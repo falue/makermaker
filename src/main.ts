@@ -342,7 +342,7 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
   length,
   number,
   askSolids: (asks) => kernel.measure(asks),
-  boxesKnown: () => render(),
+  boxesKnown: () => renderSoon(), // several answers at once: one redraw
   meshOnly: (body) => meshOnly(body),
   placeOn,
   touched() {
@@ -6535,9 +6535,11 @@ const toolHost: ToolHost = {
     shapeSel = [];
     showSelection();
   },
+  // the hint shows in the floating panel and the footer only (see showNote): nothing else to redraw
   hint(text) {
+    if (text === toolHint) return;
     toolHint = text;
-    render();
+    showNote();
   },
   cursorTip: (text, more) => tips.cursorTip(text, more),
   cursorTipRect: () => tips.cursorTipRect(),

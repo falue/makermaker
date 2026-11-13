@@ -410,6 +410,8 @@ addEventListener('pointercancel', release, { capture: true });
 /** The right-click menu list rows open (a body's; set with each render). */
 let menuOf: UIContext['bodyMenu'] | null = null;
 let revealOf: UIContext['revealInList'] | null = null;
+/** What the left list was last built from (null: rebuilt at the next render). */
+let leftBuilt: { doc: Doc; key: string } | null = null;
 
 export function renderUI(ctx: UIContext) {
   if (holding) return void (waiting = ctx);
@@ -425,10 +427,19 @@ export function renderUI(ctx: UIContext) {
   $('toolbar').replaceChildren(...toolbar(ctx));
   $('editbar').replaceChildren(...editbar(ctx));
   $('custom-sections').replaceChildren(...customSections(ctx));
-  // each list scrolls on its own: where it was stays across the rebuild
-  const scrolled = new Map([...$('left').querySelectorAll<HTMLElement>('.list-body')].map((b) => [b.dataset.list, b.scrollTop]));
-  $('left').replaceChildren(...left(ctx));
-  for (const b of $('left').querySelectorAll<HTMLElement>('.list-body')) b.scrollTop = scrolled.get(b.dataset.list) ?? 0;
+  // the left list is rebuilt only when what it shows changed (a big assembly lists hundreds of rows): a new selection
+  // alone is marked on its rows; Parameters and a name being edited always rebuild
+  const key = leftTab === 'params' || renaming ? null : JSON.stringify([leftTab, filters[leftTab], [...ctx.folded], ctx.hideAll, ctx.isolated, ctx.sketching, ctx.grouped && [...ctx.grouped], [...ctx.solid]]);
+  if (key === null || ctx.doc !== leftBuilt?.doc || key !== leftBuilt.key) {
+    // each list scrolls on its own: where it was stays across the rebuild
+    const scrolled = new Map([...$('left').querySelectorAll<HTMLElement>('.list-body')].map((b) => [b.dataset.list, b.scrollTop]));
+    $('left').replaceChildren(...left(ctx));
+    for (const b of $('left').querySelectorAll<HTMLElement>('.list-body')) b.scrollTop = scrolled.get(b.dataset.list) ?? 0;
+    leftBuilt = key === null ? null : { doc: ctx.doc, key };
+  } else {
+    const on = new Set(ctx.selected);
+    for (const el of $('left').querySelectorAll<HTMLElement>('.item[data-id]')) el.classList.toggle('selected', on.has(el.dataset.id!) || el.dataset.id === ctx.sketching);
+  }
   paintPair();
   $('right').replaceChildren(...right(ctx));
   // the footer: the hints for what is selected (`base`: a running tool's own keys stand there meanwhile, see main's showHint)
@@ -957,7 +968,8 @@ function left(ctx: UIContext): Node[] {
     h('button', { className: 'icon', title: `${on ? 'Hide' : 'Show'} (Shift-click another eye: the same for all rows between)`, innerHTML: icon(on ? 'eye' : 'eyeOff'), onclick: (e) => eyeClick(list, id, !on, e, setShown) });
   // rows can be dragged (with the rest of the selection): the upper or lower half of a row puts them before or after
   // it (in its group), the middle of a group row into the group, the header to the end of the top level
-  const dragged = (id: string) => (ctx.selected.includes(id) ? ctx.selected : [id]);
+  // (the selection as now: rows stay while only the selection changes, see renderUI)
+  const dragged = (id: string) => (latest!.selected.includes(id) ? latest!.selected : [id]);
   const row = (id: string, depth: number, group: boolean, ...cells: HTMLElement[]) => {
     const el = h('div', { className: `listed${dimmed(id)}`, draggable: renaming !== id }, ...cells);
     // hovered: it (a group: its contents; a body: its linked copies too) outlined orange in the view, and in the list and view
@@ -1011,12 +1023,12 @@ function left(ctx: UIContext): Node[] {
    * saves it, Esc keeps it); `at`: where the name is stored.
    */
   const nameOf = (id: string, name: string, at: string[]) => {
-    const only = ctx.selected.length === 1 && ctx.selected[0] === id;
+    const only = () => latest!.selected.length === 1 && latest!.selected[0] === id;
     if (renaming !== id)
-      return h('span', { className: 'name', textContent: name, onclick: (e) => only && !toggles(e) && (renaming = id) });
+      return h('span', { className: 'name', textContent: name, onclick: (e) => only() && !toggles(e) && (renaming = id) });
     const el = input(`list.${id}`, name, (text) => ((renaming = null), ctx.commit(setIn(doc, at, text))));
     el.className = 'rename';
-    el.addEventListener('blur', () => !rendering && renaming === id && ((renaming = null), renderUI(ctx)));
+    el.addEventListener('blur', () => !rendering && renaming === id && ((renaming = null), renderUI(latest!)));
     return el;
   };
   const sketchIcon = () => h('span', { className: 'kind', innerHTML: icon('sketch') });
@@ -1195,7 +1207,7 @@ function left(ctx: UIContext): Node[] {
     { className: 'tabs' },
     // a handle: its icon and count (the name on hover), room for more tabs
     ...LEFT_TABS.map(([t, label, kind]) => {
-      const b = h('button', { className: t === leftTab ? 'on' : '', title: `${label} (${counts[t]}) · click: show them`, onclick: () => t !== leftTab && (showTab(t), renderUI(ctx)) }, h('span', { className: 'kind', innerHTML: icon(kind) }), h('small', {}, String(counts[t])));
+      const b = h('button', { className: t === leftTab ? 'on' : '', title: `${label} (${counts[t]}) · click: show them`, onclick: () => t !== leftTab && (showTab(t), renderUI(latest!)) }, h('span', { className: 'kind', innerHTML: icon(kind) }), h('small', {}, String(counts[t])));
       b.dataset.tab = t;
       return b;
     }),
@@ -1203,10 +1215,10 @@ function left(ctx: UIContext): Node[] {
   // over the list: a filter (typing narrows it at once; Esc clears it) and, for objects and sketches, the eye that hides them all
   const find = h('input', { className: 'filter', value: filters[leftTab], placeholder: `Filter ${LEFT_TABS.find(([t]) => t === leftTab)![1].toLowerCase()}`, spellcheck: false });
   find.dataset.path = `filter.${leftTab}`;
-  find.oninput = () => ((filters[leftTab] = find.value), (find.dataset.dirty = '1'), renderUI(ctx));
+  find.oninput = () => ((filters[leftTab] = find.value), (find.dataset.dirty = '1'), renderUI(latest!));
   find.onkeydown = (e) => {
     // (no value returned: false from an on-handler would cancel the key)
-    if (pressed(e, 'cancel') && find.value) e.stopPropagation(), (filters[leftTab] = ''), renderUI(ctx);
+    if (pressed(e, 'cancel') && find.value) e.stopPropagation(), (filters[leftTab] = ''), renderUI(latest!);
   };
   const hides = leftTab === 'objects' ? 'objects' : leftTab === 'aids' ? 'sketches' : null;
   const all = hides ? [h('button', { className: 'icon', innerHTML: icon(ctx.hideAll[hides] ? 'eyeOff' : 'eye'), title: ctx.hideAll[hides] ? 'Show them again as they were' : `Hide all ${hides} for now (each eye stays as it is)`, onclick: () => ctx.toggleHideAll(hides) })] : [];
