@@ -115,7 +115,7 @@ function attachTest(): { bodies: Body[]; joint: Joint } {
  */
 function stepsTest(): Body {
   const block = solid('Three steps', '#c8c0a8', [230, 0, 0], [rect(50, 40)], 20);
-  const pocket = { id: newId(), type: 'extrude' as const, source: { kind: 'own' as const, plane: { kind: 'cap' as const, feature: block.features[0].id }, profiles: [circle(0, 0, 20)] }, depth: ex(-8), mode: 'cut' as const, through: false };
+  const pocket = { id: newId(), type: 'extrude' as const, source: { kind: 'own' as const, plane: { kind: 'cap' as const, feature: block.features[0].id }, profiles: [circle(0, 0, 20)] }, depth: ex(8), flip: true as const, mode: 'cut' as const, through: false };
   const tab = { id: newId(), type: 'extrude' as const, source: { kind: 'own' as const, plane: { kind: 'base' as const, axis: 'xz' as const, offset: ex(20) }, profiles: [{ ...rect(20, 10), y: ex(10) }] }, depth: ex(10), mode: 'add' as const, through: false };
   return { ...block, features: [...block.features, pocket, tab] };
 }
@@ -159,7 +159,7 @@ function shapeTests(): Sketch[] {
 function jointTests(): { bodies: Body[]; groups: Group[]; joints: Joint[] } {
   const hollow = (name: string, color: string, at: [number, number, number], w: number, h: number, depth: number, hole: Profile, holeDepth: number): Body => {
     const b = solid(name, color, at, [rect(w, h)], depth);
-    const cut = { id: newId(), type: 'extrude' as const, source: { kind: 'own' as const, plane: { kind: 'cap' as const, feature: b.features[0].id }, profiles: [hole] }, depth: ex(-holeDepth), mode: 'cut' as const, through: false };
+    const cut = { id: newId(), type: 'extrude' as const, source: { kind: 'own' as const, plane: { kind: 'cap' as const, feature: b.features[0].id }, profiles: [hole] }, depth: ex(holeDepth), flip: true as const, mode: 'cut' as const, through: false };
     return { ...b, features: [...b.features, cut] };
   };
   const box = hollow('Hinge box', '#d6b98c', [-40, 150, 0], 40, 30, 20, rect(36, 26), 16);
@@ -194,7 +194,7 @@ function fingerTests(): Body[] {
  */
 function linkTest(): Body[] {
   const block = solid('Linked original', '#b8cfa1', [-40, 340, 0], [rect(30, 30)], 15);
-  const pocket: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: block.features[0].id }, profiles: [circle(0, 0, 14)] }, depth: ex(-6), mode: 'cut', through: false };
+  const pocket: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: block.features[0].id }, profiles: [circle(0, 0, 14)] }, depth: ex(6), flip: true, mode: 'cut', through: false };
   const original = { ...block, features: [...block.features, pocket] };
   return [original, { ...solid('Linked copy', '#b8cfa1', [0, 340, 0], [], 15), link: original.id, features: [] }];
 }
@@ -287,7 +287,7 @@ export function sampleDoc(): Doc {
     position: [ex(110), ex(0), ex(0)],
     features: [
       { id: base, type: 'extrude', source: { kind: 'own', plane: { kind: 'base', axis: 'xy', offset: ex(0) }, profiles: [circle(0, 0, 50)] }, depth: ex('2 * $ply'), mode: 'add', through: false },
-      { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: base }, profiles: [circle(0, 0, 8)] }, depth: ex(-4), mode: 'cut', through: false },
+      { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: base }, profiles: [circle(0, 0, 8)] }, depth: ex(4), flip: true, mode: 'cut', through: false },
       { id: newId(), type: 'finish', mode: 'fillet', size: ex(2), edges: 'top', enabled: true, baked: false, skip: [] },
     ],
   };

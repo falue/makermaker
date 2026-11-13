@@ -26,4 +26,9 @@ describe('toBuild', () => {
   it('reports a sketch of construction lines only', () => {
     expect(toBuild(linked, 'b', new Map([['s', sketch(true)]]), () => undefined)).toMatch('construction or open lines');
   });
+
+  it('turns a flipped extrusion into a depth the other way', () => {
+    const built = toBuild({ ...linked, flip: true } as Resolved<Feature>, 'b', new Map([['s', sketch(false)]]), () => undefined);
+    expect(typeof built === 'object' && built?.type === 'extrude' && [built.depth, 'flip' in built]).toEqual([-3, false]);
+  });
 });

@@ -1421,18 +1421,21 @@ function setValue(path: string[], value: unknown, live = false) {
 }
 
 /**
- * A body's first extrude on its own base plane set below 0 (`path` ends in its depth): as deep but positive, the body
- * moved that far the other way, so it fills the same space (H −40 at Z 0: H 40 at Z −40). Not for linked steps or a
- * step reaching back too: there it keeps growing the other way.
+ * An extrusion's depth set below 0 (`path` ends in it): as deep but positive, the extrusion flipped to grow the other
+ * way, so it fills the same space. A body's own first extrude on its base plane (not flipped, not shared, not reaching
+ * back) keeps its way and the body moves that far instead (H −40 at Z 0: H 40 at Z −40).
  */
 function flippedDepth(doc: Doc, path: string[], value: Expr): Doc {
-  if (path.length !== 5 || path[0] !== 'bodies' || path[2] !== 'features' || path[3] !== '0' || path[4] !== 'depth') return doc;
+  if (path.length !== 5 || path[0] !== 'bodies' || path[2] !== 'features' || path[4] !== 'depth') return doc;
   const b = doc.bodies[+path[1]];
-  const f = b?.features[0];
-  if (f?.type !== 'extrude' || f.source.kind !== 'own' || f.source.plane.kind !== 'base' || f.back || b.link || doc.bodies.some((o) => o.link === b.id)) return doc;
-  const lookup = paramLookup(doc.params);
+  const f = b?.features[+path[3]];
   const d = length(value.e);
-  if (d === null || d >= 0) return doc;
+  if (f?.type !== 'extrude' || d === null || d >= 0) return doc;
+  if (path[3] !== '0' || f.flip || f.source.kind !== 'own' || f.source.plane.kind !== 'base' || f.back || b.link || doc.bodies.some((o) => o.link === b.id)) {
+    const { flip, ...rest } = f;
+    return setIn(doc, path.slice(0, 4), { ...rest, depth: { ...value, e: negated(value.e) }, ...(flip ? {} : { flip: true }) });
+  }
+  const lookup = paramLookup(doc.params);
   // the shift along its normal, in its parent's coordinates
   const [world, inverse] = [bodyPlaces.get(b.id) ?? new Matrix4(), parentPlace(b.id).invert()];
   const [p0, p1] = [new Vector3(), new Vector3(...BASE[f.source.plane.axis].n).multiplyScalar(d)].map((q) => q.applyMatrix4(world).applyMatrix4(inverse));
@@ -3830,7 +3833,16 @@ function extrudeEdit(id: string) {
     { key: 'depth', label: 'H', title: 'H: how far it reaches from its plane' },
     { key: 'back', label: 'Back', title: 'Back: how far it also reaches behind its plane' },
     ...(src.kind === 'own' ? ownShapeFields(src.profiles) : []),
-  ], { choices: first ? [] : [{ key: 'mode', options: [['add', 'Join', 'Click: It adds to the body'], ['cut', 'Cut', 'Click: It cuts the body']] }], extra });
+  ], {
+    choices: first ? [] : [{ key: 'mode', options: [['add', 'Join', 'Click: It adds to the body'], ['cut', 'Cut', 'Click: It cuts the body']] }],
+    extra,
+    // H kept below 0: positive, the extrusion flipped (in the same undo step)
+    done: (ok) => {
+      const p = ok && stepPath(history.current, id);
+      const next = p && flippedDepth(history.current, [...p, 'depth'], (getIn(history.current, p) as typeof f).depth);
+      if (next && next !== history.current) history.replace(next);
+    },
+  });
   return panel;
 }
 
@@ -3845,7 +3857,8 @@ function backInto(f: Extract<Feature, { type: 'extrude' }>): Extract<Feature, { 
   if (![back, depth, off].every((x) => isPlain(x.e) && x.u === depth.u)) return f;
   const s = Math.sign(Number(depth.e)) || 1;
   const sum = (a: Expr, by: number): Expr => ({ e: fmt(Number(a.e) + by), u: a.u });
-  return { ...f, back: undefined, depth: sum(depth, s * Number(back.e)), source: { ...source, plane: { ...source.plane, offset: sum(off, -s * Number(back.e)) } } };
+  const way = f.flip ? -s : s; // the way it grows
+  return { ...f, back: undefined, depth: sum(depth, s * Number(back.e)), source: { ...source, plane: { ...source.plane, offset: sum(off, -way * Number(back.e)) } } };
 }
 
 /**
@@ -6627,7 +6640,7 @@ function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: s
     const into = bodies.find((b) => b.id === r.target.body);
     if (into && !into.link && (r.op === 'join' || r.op === 'cut')) {
       const source: ExtrudeSource = { kind: 'sketch', sketch: id, shapes: ids, ...(r.areas ? { areas: r.areas } : {}) };
-      const pulled: Feature = { id: newId(), type: 'extrude', source, depth: len(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
+      const pulled: Feature = { id: newId(), type: 'extrude', source, ...depthOf(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
       const tool: Body = { ...newBody(bodies.length, [pulled], into.group), name: `${into.name} ${r.op}`, folded: true };
       const step: Feature = { id: newId(), type: 'boolean', op: r.op === 'cut' ? 'subtract' : 'union', body: tool.id };
       bodies = [...bodies.map((b) => (b === into ? { ...b, features: [...b.features, step] } : b)), tool];
@@ -6649,7 +6662,7 @@ function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: s
     const group = sketch.plane.kind === 'base' ? sketch.group : (host?.group ?? null);
     const made = (r.areas ? [...areaParts.values()].map((areas) => ({ shapes: ids, areas })) : parts.map((shapes) => ({ shapes, areas: undefined }))).map(({ shapes, areas }, k): Body => {
       const source: ExtrudeSource = { kind: 'sketch', sketch: id, shapes, areas };
-      const feature: Feature = { id: newId(), type: 'extrude', source, depth: len(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
+      const feature: Feature = { id: newId(), type: 'extrude', source, ...depthOf(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
       return newBody(bodies.length + k, [feature], group);
     });
     // drawn on a moving part of a joint: they move with it, beside it in the joint (in its moving group: by the group)
@@ -6659,6 +6672,12 @@ function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: s
     return { doc: { ...doc, sketches, bodies, joints }, id, ids, made: made.map((b) => b.id) };
   }
   return { doc: { ...doc, sketches, bodies, joints }, id, ids, made: null };
+}
+
+/** An extrusion's depth as stored: positive, `flip` when it goes the other way (`typed`: as typed). */
+function depthOf(mm: number, typed?: string): { depth: Expr; flip?: true } {
+  const depth = len(mm, typed);
+  return mm < 0 ? { depth: { ...depth, e: negated(depth.e) }, flip: true } : { depth };
 }
 
 function profileOf(drawn: Drawn): Profile {
@@ -6990,6 +7009,7 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
   if (feature?.type !== 'extrude') return push();
   const lookup = paramLookup(doc.params);
   const featurePath = ['bodies', String(bi), 'features', String(fi)];
+  const flip = feature.flip ? -1 : 1; // the stored depth against the way it grows
   if (hit.kind === 'cap') {
     const src = feature.source;
     if (hit.back && !feature.back) {
@@ -6997,14 +7017,15 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
       if (src.kind === 'sketch' || src.plane.kind !== 'base') return push();
       const off = src.plane.offset;
       const [d0, o0] = [feature.depth, off].map((x) => resolve(x, lookup, '', new Map()) as number);
-      const s = Math.sign(d0) || 1;
-      return (d, mm) => setIn(setIn(d, [...featurePath, 'depth'], plus(feature.depth, d0, s * mm * hit.rate)), [...featurePath, 'source', 'plane', 'offset'], plus(off, o0, -s * mm * hit.rate));
+      const s = Math.sign(flip * d0) || 1;
+      return (d, mm) => setIn(setIn(d, [...featurePath, 'depth'], plus(feature.depth, d0, flip * s * mm * hit.rate)), [...featurePath, 'source', 'plane', 'offset'], plus(off, o0, -s * mm * hit.rate));
     }
-    // the end face changes the depth, the face behind the plane how far it reaches back
+    // the end face changes the depth (flipped: the other way), the face behind the plane how far it reaches back
     const key = hit.back ? 'back' : 'depth';
     const value = feature[key] ?? len(0);
     const mm0 = resolve(value, lookup, '', new Map()) as number;
-    return (d, mm) => setIn(d, [...featurePath, key], plus(value, mm0, mm * hit.rate));
+    const k = hit.back ? 1 : flip;
+    return (d, mm) => setIn(d, [...featurePath, key], plus(value, mm0, k * mm * hit.rate));
   }
   const src = feature.source;
   const k = src.kind === 'sketch' ? doc.sketches.findIndex((s) => s.id === src.sketch) : -1;

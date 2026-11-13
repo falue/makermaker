@@ -101,6 +101,8 @@ function addShape(doc: Doc, args: Args, shape: Profile): Result {
 }
 
 /** An extrusion of its own on the ground, centred on the body's origin. */
+/** A depth as stored: positive, `flip` when a number below 0 goes the other way. */
+const depthOf = (v: unknown) => (typeof v === 'number' && v < 0 ? { depth: len(-v), flip: true as const } : { depth: len(v) });
 const pulled = (profile: Profile, depth: unknown): Feature => ({ id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'base', axis: 'xy', offset: ex(0) }, profiles: [profile] }, depth: len(depth), mode: 'add', through: false });
 const rect = (x: unknown, y: unknown, w: unknown, h: unknown, r: unknown = 0): Profile => ({ id: newId(), kind: 'rect', x: len(x), y: len(y), w: len(w), h: len(h), r: len(r), rot: ex(0) });
 const circle = (x: unknown, y: unknown, d: unknown): Profile => ({ id: newId(), kind: 'circle', x: len(x), y: len(y), d: len(d) });
@@ -206,13 +208,13 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   extrude: {
-    doc: "A new body pulled from a sketch's closed shapes (all, or those named) by `depth` (negative: the other way); it stays linked to the sketch.",
+    doc: "A new body pulled from a sketch's closed shapes (all, or those named) by `depth` (negative: the other way, stored positive and flipped); it stays linked to the sketch.",
     params: [{ name: 'sketch', type: 'id', doc: 'the sketch' }, { name: 'depth', type: 'number', doc: 'mm' }, { name: 'shapes', type: 'ids', doc: 'which shapes (all closed ones if left out)', optional: true }, named],
     run: (doc, a) => {
       const s = doc.sketches[sketchOf(doc, a.sketch)];
       const shapes = (a.shapes as string[] | undefined) ?? s.shapes.filter((q) => q.kind !== 'line' && !q.construction).map((q) => q.id);
       if (!shapes.length) throw new Error('extrude: the sketch has no closed shapes');
-      return addBody(doc, [{ id: newId(), type: 'extrude', source: { kind: 'sketch', sketch: s.id, shapes }, depth: len(a.depth), mode: 'add', through: false }], [0, 0, 0], a.name);
+      return addBody(doc, [{ id: newId(), type: 'extrude', source: { kind: 'sketch', sketch: s.id, shapes }, ...depthOf(a.depth), mode: 'add', through: false }], [0, 0, 0], a.name);
     },
   },
   move: {
@@ -344,7 +346,7 @@ export const COMMANDS: Record<string, Command> = {
       const first = doc.bodies[i].features.find((f) => f.type === 'extrude');
       if (!first) throw new Error('hole: the body has no extrusion to start from');
       const through = a.depth === undefined;
-      const cut: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: first.id }, profiles: [circle(a.x, a.y, a.diameter)] }, depth: through ? ex(0) : len(-num(a.depth)), mode: 'cut', through };
+      const cut: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: first.id }, profiles: [circle(a.x, a.y, a.diameter)] }, depth: through ? ex(0) : len(a.depth), ...(through ? {} : { flip: true as const }), mode: 'cut', through };
       return { doc: withBody(doc, i, { ...doc.bodies[i], features: [...doc.bodies[i].features, cut] }), result: cut.id };
     },
   },
