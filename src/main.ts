@@ -2,7 +2,8 @@ import { strToU8, zipSync } from 'fflate';
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import './style.css';
 import { evalLength, evalQuantity, fmt, inName, isPlain, negated, UNITS } from './doc/expr';
-import { followSizes, sideNow, sized } from './doc/sizes';
+import { followSizes, sideNow, sizedAround } from './doc/sizes';
+import { followPatterns } from './doc/sketchPattern';
 import { toBuild } from './doc/expand';
 import { add, BASE, capFrame, cross, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
 import { History } from './doc/history';
@@ -32,7 +33,7 @@ import { alignedFrames, jointValue, lengthBy, localPlaces, originTo, ownOrigins,
 import { carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, within } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature } from './doc/types';
-import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
+import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
 import { addVersion, EXTENSION, pack, unpack, versionDate, type Version } from './io/design';
 import { pairKey, type ClashAsk, type ClashHit } from './kernel/clash';
@@ -121,7 +122,10 @@ if (savedTheme) document.documentElement.dataset.theme = savedTheme;
 /** A new document: one 50 mm cube. */
 const cubeDoc = (units?: Unit) => runCommand(emptyDoc(units), 'box', { length: 50, width: 50, height: 50, name: 'Default cube' }).doc;
 // the test pieces only while developing
-const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, followSizes);
+/** Per shape (by id): the reference point of its fields (-1, 0, 1 per own axis; default the centre). */
+const shapeRefs = new Map<string, [number, number]>();
+const refOf = (id: string): [number, number] => shapeRefs.get(id) ?? [0, 0];
+const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, (next, prev) => followPatterns(followSizes(next, prev, refOf), prev));
 /** Selected objects (bodies and sketches) and, inside a single selected sketch, its selected shapes. */
 let selected: string[] = history.current.bodies.slice(0, 1).map((p) => p.id);
 let shapeSel: string[] = [];
@@ -2765,14 +2769,22 @@ function checkbox(label: string, title: string, on: boolean, change: (on: boolea
  * Angle ° (360: evenly all the way round), the copies turned with it or only moved. Grid: X / Y / Z pcs (whole), their
  * spacing as the gap between copies or Overall (from the first's start to the last's end: switching fills it in), T:
  * the last copy's far side at a clicked point, and a turn per copy (each further copy turns that much more around its
- * middle). A selected sketch: its selected shapes (none: all) in its plane, along its X / Y, around a point in it.
+ * middle). A selected sketch: its selected shapes (none: all) in its plane, along its X / Y, around a point in it; a
+ * pattern step in the sketch (`sketch_pattern`), its copies following the originals. Shapes selected of one such
+ * pattern only (originals or copies): that pattern again, to change (`editing`).
  */
-function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid') {
+function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid', editing?: SketchPattern) {
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
+  const own = history.current.sketches.find((s) => s.id === sketch);
   // a sketch selected alone (not drawing in it): all its shapes
-  const shapes = !sketch ? [] : shapeSel.length ? shapeSel : sketching ? [] : history.current.sketches.find((s) => s.id === sketch)!.shapes.map((q) => q.id);
+  const shapes = !own ? [] : editing ? editing.of : shapeSel.length ? shapeSel : sketching ? [] : own.shapes.map((q) => q.id);
   const on = sketch && frame && shapes.length ? { sketch, frame } : undefined;
+  if (on && !editing && shapeSel.length) {
+    const of = own!.patterns?.find((p) => shapeSel.every((id) => p.of.includes(id) || p.copies.some((c) => c.includes(id))));
+    if (of) return patternTool(of.mode, of);
+  }
+  if (on && editing?.mode === 'around' && mode === 'around') return patternPanel(shapes, mode, { at: new Vector3(...toWorld(on.frame, editing.at[0], editing.at[1])), dir: new Vector3(...on.frame.n), what: 'its centre' }, on, editing);
   // an Alt-picked edge: around it; groups as their bodies
   const sources = on ? shapes : contents(history.current, selected).filter((id) => history.current.bodies.some((b) => b.id === id));
   if (!sources.length) {
@@ -2802,7 +2814,7 @@ function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid')
   if (mode === 'around') {
     // an edge Alt-picked first is the axis
     const picked = pickedAxis();
-    if (picked) return viewer.dropPicked(), patternPanel(sources, 'around', picked, on);
+    if (picked) return viewer.dropPicked(), patternPanel(sources, 'around', picked, on, editing);
     toolHint = on ? 'Pattern around: click the centre · a circle or arc (its centre), a point, or an edge through the sketch · [Esc] Abort' : 'Pattern around: click the axis · an edge or line, a circle (its centre) or a point (Z through it) · [Esc] Abort';
     render();
     return viewer.pickAxis(
@@ -2810,17 +2822,17 @@ function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid')
         tips.cursorTip(null);
         viewer.showAxis(null);
         toolHint = null;
-        if (a) patternPanel(sources, 'around', a, on);
+        if (a) patternPanel(sources, 'around', a, on, editing);
         else render();
       },
       (a) => (tips.cursorTip(a ? `${a.what}\nClick: copies go round it` : null), viewer.showAxis(a, a?.at, 60)),
     );
   }
-  patternPanel(sources, 'grid', undefined, on);
+  patternPanel(sources, 'grid', undefined, on, editing);
 }
 
-/** `sources`: bodies, or with `on` shapes of that sketch (worked in its plane's coordinates: u, v, its normal Z). */
-function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxis, on?: { sketch: string; frame: Frame }) {
+/** `sources`: bodies, or with `on` shapes of that sketch (worked in its plane's coordinates: u, v, its normal Z); `editing`: a pattern of that sketch, changed (its values first, when of this mode). */
+function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxis, on?: { sketch: string; frame: Frame }, editing?: SketchPattern) {
   const doc0 = history.current;
   const u = UNITS[doc0.units];
   const f = on?.frame;
@@ -2836,9 +2848,7 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   };
   if (axis) axis = inPlane(axis);
   const dims = f ? 2 : 3;
-  const sketchK = doc0.sketches.findIndex((s) => s.id === on?.sketch);
-  const originals = f ? doc0.sketches[sketchK].shapes.filter((q) => sources.includes(q.id)) : [];
-  const shown = originals.map((q) => viewer.sketches.find((v) => v.id === on!.sketch)!.shapes.find((x) => x.id === q.id)!);
+  const shown = f ? viewer.sketches.find((v) => v.id === on!.sketch)!.shapes.filter((q) => sources.includes(q.id)) : [];
   const start = new Map(f ? [] : sources.map((id) => [id, bodyPlaces.get(id)!.clone()]));
   const box = f
     ? shown.reduce((b, q) => {
@@ -2847,7 +2857,9 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
       }, new Box3())
     : sources.reduce((b, id) => b.union(viewer.measure(id)?.box ?? new Box3()), new Box3());
   const [size, middle] = [box.getSize(new Vector3()), box.getCenter(new Vector3())];
-  let [turnCopies, overall] = [true, false];
+  // its values when changing a pattern of this mode
+  const was = editing?.mode === mode ? editing : undefined;
+  let [turnCopies, overall] = [was?.mode === 'around' ? was.turn : true, false];
   let texts: string[] = [];
   const gridGroup = newId();
   /** Each copy's move for these values (the original left out). */
@@ -2875,22 +2887,13 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
         }
     return out;
   };
-  /** A sketch shape moved by `m` (in the plane): a line's points, else its centre, turned with it. */
-  const movedShape = (p: DrawnProfile, m: Matrix4): DrawnProfile => {
-    const e = m.elements;
-    const at = ([x, y]: [number, number]): [number, number] => [e[0] * x + e[4] * y + e[12], e[1] * x + e[5] * y + e[13]];
-    if (p.kind === 'line') return mapPoints(p, at);
-    const [c, to] = [centre(p), at(centre(p))];
-    return shifted(rotated(p, (Math.atan2(e[1], e[0]) * 180) / Math.PI), to[0] - c[0], to[1] - c[1]);
-  };
   const apply = () => {
     // counts and degrees as numbers, the spacings as lengths (mm)
     const v = texts.map((t, i) => (mode === 'grid' && i >= dims && i < 2 * dims ? (length(t) ?? 0) : Number(t) || 0));
     if (on) {
-      // copies of the shapes (their expressions), then moved
-      const made = moves(v).flatMap((m) => originals.map((q, n) => ({ copy: { ...structuredClone(q), id: newId() }, profile: movedShape(shown[n], m) })));
-      const added = setIn(doc0, ['sketches', String(sketchK), 'shapes'], [...doc0.sketches[sketchK].shapes, ...made.map((x) => x.copy)]);
-      const next = withShapes(added, on.sketch, made.map((x) => ({ id: x.copy.id, profile: x.profile })));
+      // a pattern step in the sketch: its copies follow the shapes
+      const how = mode === 'around' ? { count: v[0], angle: v[1], at: [axis!.at.x, axis!.at.y], turnCopies } : { pcs: [v[0], v[1]], gap: [v[2], v[3]], overall, turnEach: v[4] };
+      const next = runCommand(doc0, 'sketch_pattern', { sketch: on.sketch, shapes: sources, mode, ...how, ...(editing ? { pattern: editing.id } : {}) }).doc;
       if (history.current === doc0) history.push(next);
       else history.replace(next);
       return update();
@@ -2916,7 +2919,7 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   const change = (t: string[]) => ((texts = t), apply());
   const switcher = Object.assign(document.createElement('span'), { className: 'segmented' });
   (['grid', 'around'] as const).forEach((k) => {
-    const b = Object.assign(document.createElement('button'), { textContent: k === 'grid' ? 'Grid' : 'Around', className: k === mode ? 'on' : '', onclick: () => k !== mode && (panel.end(false), patternTool(k)) });
+    const b = Object.assign(document.createElement('button'), { textContent: k === 'grid' ? 'Grid' : 'Around', className: k === mode ? 'on' : '', onclick: () => k !== mode && (panel.end(false), patternTool(k, editing)) });
     switcher.append(b);
   });
   /** How many along axis `k`, and which way (negative: the other way). */
@@ -2929,13 +2932,18 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
     return [overall ? d : pcs(k) > 1 ? (d - pcs(k) * size.getComponent(k)) / (pcs(k) - 1) : 0]; // replaces the field's value
   };
   const axes = ['X', 'Y', 'Z'].slice(0, dims);
+  /** A changed grid's gap along `k` (mm; an overall size as its gap: Overall is switched on below). */
+  const gapOf = (g: Extract<SketchPattern, { mode: 'grid' }>, k: number) => {
+    const n = Math.max(1, Math.abs(Math.round(g.pcs[k])));
+    return !g.overall ? g.gap[k] : n > 1 ? (g.gap[k] - n * size.getComponent(k)) / (n - 1) : 0;
+  };
   const fields =
     mode === 'around'
-      ? [{ label: 'Count', value: '6', raw: true, int: true }, { label: 'Angle °', value: '360', raw: true }]
+      ? [{ label: 'Count', value: was?.mode === 'around' ? fmt(was.count) : '6', raw: true, int: true }, { label: 'Angle °', value: was?.mode === 'around' ? fmt(was.angle) : '360', raw: true }]
       : [
-          ...axes.map((a, k) => ({ label: `${a} pcs`, value: k ? '1' : '3', raw: true, int: true, title: `${a} pcs: how many along ${a} (negative: the other way)` })),
-          ...axes.map((a, k) => ({ label: `${a} gap`, value: fmt(5 / u), reach: reach(k), title: `${a} gap: between the copies` })),
-          { label: 'Turn each °', value: '0', raw: true, title: 'Turn each °: every copy turned this much more than the one before, around its middle' },
+          ...axes.map((a, k) => ({ label: `${a} pcs`, value: was?.mode === 'grid' ? fmt(was.pcs[k]) : k ? '1' : '3', raw: true, int: true, title: `${a} pcs: how many along ${a} (negative: the other way)` })),
+          ...axes.map((a, k) => ({ label: `${a} gap`, value: fmt((was?.mode === 'grid' ? gapOf(was, k) : 5) / u), reach: reach(k), title: `${a} gap: between the copies` })),
+          { label: 'Turn each °', value: was?.mode === 'grid' ? fmt(was.turn) : '0', raw: true, title: 'Turn each °: every copy turned this much more than the one before, around its middle' },
         ];
   const link = checkbox('Linked', 'The copies are linked copies: they share their steps, editing one edits all of them', linkedCopies, (on) => ((linkedCopies = on), apply()));
   // around: another axis, the values kept
@@ -2971,11 +2979,13 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
           panel.inputs[dims].dispatchEvent(new Event('input'));
         });
   // sketch shapes are not linked
-  const extra = [...(mode === 'around' ? [checkbox('Turn copies', 'Copies turn with the pattern (else only move)', true, (on) => ((turnCopies = on), apply()))] : []), ...(on ? [] : [link])];
-  const panel = valuePanel(fields, change, (ok) => (angles?.end(), ok ? render() : history.current !== doc0 ? undo() : render()), mode === 'around' ? 'Pattern around: how many, over how many degrees · counting the original · [Enter] Finalize · [Esc] Abort' : `Pattern grid: counts and gaps · along ${axes.join(' / ')}, the gap between copies (or Overall), a turn per copy · [Enter] Finalize · [Esc] Abort`, extra, [switcher]);
+  const extra = [...(mode === 'around' ? [checkbox('Turn copies', 'Copies turn with the pattern (else only move)', turnCopies, (on) => ((turnCopies = on), apply()))] : []), ...(on ? [] : [link])];
+  const what = editing ? 'Change pattern' : 'Pattern';
+  const panel = valuePanel(fields, change, (ok) => (angles?.end(), ok ? render() : history.current !== doc0 ? undo() : render()), mode === 'around' ? `${what} around: how many, over how many degrees · counting the original · [Enter] Finalize · [Esc] Abort` : `${what} grid: counts and gaps · along ${axes.join(' / ')}, the gap between copies (or Overall), a turn per copy · [Enter] Finalize · [Esc] Abort`, extra, [switcher]);
   // between the fields: Overall before the distances, Set axis before the angle
   panel.inputs[mode === 'around' ? 1 : dims].parentElement!.before(overallBox ?? setAxis);
   texts = fields.map((f) => f.value);
+  if (was?.mode === 'grid' && was.overall) overallBox!.querySelector('input')!.click();
   // around: the sweep, from the selection's middle; grid: each copy's turn, while it is in use
   const turnField = panel.inputs[mode === 'around' ? 1 : 2 * dims];
   const angles = angleControl({
@@ -6625,7 +6635,9 @@ function sizesAfter(shape: Extract<Profile, { pts: unknown }>, old: DrawnProfile
     const { deg, base, ...out } = s;
     if (out.l) out.l = plus(out.l, a.l, b.l - a.l);
     if (out.d && a.d !== null && b.d !== null) out.d = plus(out.d, a.d, b.d - a.d);
-    return deg && Math.abs(a.dir - b.dir) < 1e-3 ? { ...out, deg, base } : out;
+    // an arc's sweep, a straight side's direction
+    const kept = a.sweep !== null && b.sweep !== null ? Math.abs(a.sweep - b.sweep) < 1e-3 : Math.abs(a.dir - b.dir) < 1e-3;
+    return deg && kept ? { ...out, deg, base } : out;
   });
 }
 
@@ -6645,11 +6657,9 @@ function rewrite(shape: Profile, old: DrawnProfile, next: DrawnProfile, keep: Re
   return out as Profile;
 }
 
-/** Per shape (by id): the reference point of its fields (-1, 0, 1 per own axis; default the centre), and whether its width and height change together. */
-const shapeRefs = new Map<string, [number, number]>();
 viewer.shapeRefs = shapeRefs;
+/** Per shape (by id): whether its width and height change together. */
 const linkedSizes = new Set<string>();
-const refOf = (id: string) => shapeRefs.get(id) ?? [0, 0];
 
 /**
  * A shape field typed or scrubbed (the shape at `path`): X / Y place the reference point, size and turn keep it
@@ -6703,7 +6713,7 @@ function setSide(path: string[], side: number, key: 'l' | 'deg' | 'd', value: Ex
   const asked = resolve({ ...shape, sizes }, paramLookup(doc.params), '', errors) as unknown as Extract<DrawnProfile, { pts: unknown }>;
   if (errors.size) return fail([...errors.values()][0]);
   if (key !== 'deg' && !(asked.sizes![side]![key]! > 0)) return fail(`${key === 'd' ? 'A diameter' : 'A length'} above 0`);
-  const next = sized(asked);
+  const next = sizedAround(asked, refOf(shape.id));
   // a plain number it could not reach: what it reached
   const reached = sideNow(next, side).d;
   if (key === 'd' && reached !== null && isPlain(value.e)) sizes[side] = { ...sizes[side], d: len(reached) };
@@ -7350,6 +7360,7 @@ function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string, linked = f
     plane: 'body' in s.plane ? { ...s.plane, body: renamed(s.plane.body), feature: renamed(s.plane.feature) } : s.plane, // on a copied body's face: on the copy's
     groups: s.groups.map((g) => ({ ...g, id: fresh(g.id), parent: g.parent && fresh(g.parent) })),
     shapes: s.shapes.map((q) => ({ ...structuredClone(q), id: fresh(q.id), group: q.group && fresh(q.group) })),
+    ...(s.patterns ? { patterns: s.patterns.map((p) => ({ ...structuredClone(p), id: fresh(p.id), of: p.of.map(renamed), copies: p.copies.map((c) => c.map(renamed)) })) } : {}),
   }));
   const bodyCopies = bodies.map((p): Body => ({
     ...structuredClone(p),

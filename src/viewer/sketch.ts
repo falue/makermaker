@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { BASE, extent, toWorld, type Frame, type V3 } from '../doc/frames';
-import { arcOf, area, centre, corners, curved, inside, nesting, ontoArcThrough, cornerCuts, pointAlong, segCrossings, segLength, segments, segPoints, sideDirs, sidesOf, bakeTurn, type DrawnProfile } from '../doc/profiles';
+import { arcOf, area, centre, corners, curved, inside, nesting, nearestOnOutline, ontoArcThrough, cornerCuts, pointAlong, segCrossings, segLength, segments, segPoints, sideDirs, sidesOf, bakeTurn, type DrawnProfile } from '../doc/profiles';
 import type { Resolved } from '../doc/resolve';
 import type { Area, BasePlane, Curve, ShapeGroup, SketchPlacement } from '../doc/types';
 import { marks } from './marks';
-import { ballAcross, ballOnFour, ballOnThree, ballReaching, ballsInCorner, bezierCurve, circleCurve, tangentAlong, tangentFrom, tangentStart, type Ball, type TangentCurve } from './shapes';
+import { ballAcross, ballOnFour, ballOnThree, ballReaching, ballsInCorner, bezierCurve, circleCurve, piecesCurve, tangentAlong, tangentFrom, tangentStart, type Ball, type TangentCurve } from './shapes';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import type { EdgePath } from '../kernel/paths';
 import { comboText, keysOf, MODIFIER_NAMES, MODIFIER_SIGNS, pressed, role, roleKey, roleKeyName, type Action, type ModEvent } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
@@ -119,6 +120,8 @@ export interface ToolView {
   bodyCurveTop(at: THREE.Vector3, w: THREE.Vector3, reach: number): THREE.Vector3 | null;
   /** A body edge's top along `w` from its own true curve (see `Viewer.edgeTopAlong`); undefined: not known. */
   edgeTopAlong(segs: Segment[], w: THREE.Vector3): THREE.Vector3 | null | undefined;
+  /** A body edge's world path when it is an ellipse or free curve (see `Viewer.edgePath`); null: not one. */
+  edgePath(segs: Segment[]): EdgePath | null;
   /** Base plane facing the camera most. */
   facing(): BasePlane;
   /** Where the camera looks (world, unit). */
@@ -1453,7 +1456,7 @@ export class SketchTool implements Tool {
         if (d < px && (!near || d < near.d)) near = { i, d };
       }
       if (!near || !inPlane(t.frame, l.segs[near.i][0]) || !inPlane(t.frame, l.segs[near.i][1])) continue;
-      const round = curveOf(l, near.i, t.frame);
+      const round = curveOf(l, near.i, t.frame, (segs) => this.view.edgePath(segs));
       for (const k of round?.curve.from(from) ?? []) {
         const at = round!.curve.at(k);
         const [x, y] = this.view.toScreen(v3(toWorld(t.frame, ...at)));
@@ -1516,7 +1519,7 @@ export class SketchTool implements Tool {
     // a line starting on a curve: with the modifier its tangent goes before all points
     if (this.phase.kind === 'hover' && this.kind === 'line' && this.straightMode()) {
       for (const [line, u] of real) {
-        const round = curveOf(lines[line], u.i, t.frame);
+        const round = curveOf(lines[line], u.i, t.frame, (segs) => this.view.edgePath(segs));
         if (!round) continue;
         this.tangentNear = true;
         if (!this.tangentHeld) break;
@@ -1864,7 +1867,10 @@ export class SketchTool implements Tool {
     if (closes && ph.held?.pull && ph.curves[0] && 'c1' in ph.curves[0]) ph.curves[0] = { ...ph.curves[0], c1: ph.held.pull };
     ph.curves.push(curve);
     const [typedSize, typedAngle] = ph.typed;
-    ph.sides.push(closes || (typedSize === undefined && typedAngle === undefined) ? null : curve ? ('mid' in curve && typedSize !== undefined ? { d: typedSize } : null) : { ...(typedSize !== undefined ? { l: typedSize } : {}), ...(typedAngle !== undefined ? { deg: typedAngle, base: ph.base } : {}) });
+    // an arc on from the line: its sweep (a first arc's bulge takes none)
+    const sweep = typedAngle !== undefined && !ph.arcEnd ? { deg: typedAngle } : null;
+    const arcSize = typedSize !== undefined || sweep ? { ...(typedSize !== undefined ? { d: typedSize } : {}), ...sweep } : null;
+    ph.sides.push(closes || (typedSize === undefined && typedAngle === undefined) ? null : curve ? ('mid' in curve ? arcSize : null) : { ...(typedSize !== undefined ? { l: typedSize } : {}), ...(typedAngle !== undefined ? { deg: typedAngle, base: ph.base } : {}) });
     if (closes) return this.closeLine();
     ph.pts.push(end);
     ph.z.push(ph.curZ);
@@ -2384,37 +2390,44 @@ function showMode(toggles: HTMLElement, kind: ToolKind, m: Mode, construction: b
 
 /**
  * The curve of line `l` at its segment `i` (plane coordinates) a line can be tangent to, and what it is called: a
- * sketch's circle, arc or bezier side, a body's round edge (from half a circle on: the whole circle); null: none.
+ * sketch's circle, arc, bezier side or rounded corner, a body's round edge (from half a circle on: the whole circle),
+ * elliptic or free edge (`path`: its world path, see `EdgePath`); null: none.
  */
-function curveOf(l: SnapLine, i: number, f: Frame): { curve: TangentCurve; name: string } | null {
-  const arc = (a: UV, mid: UV, b: UV) => {
+function curveOf(l: SnapLine, i: number, f: Frame, path: (segs: Segment[]) => EdgePath | null): { curve: TangentCurve; name: string } | null {
+  const arc = (a: UV, mid: UV, b: UV, name = 'arc') => {
     const o = arcOf(a, mid, b);
-    return o && { curve: circleCurve(o.c, o.r, o.a0, o.a1), name: 'arc' };
+    return o && { curve: circleCurve(o.c, o.r, o.a0, o.a1), name };
   };
   if (l.guide) return null;
   if (l.shape) {
     const { p, sketch } = l.shape;
     const uv = (q: UV) => uvOf(f, v3(toWorld(sketch.frame, ...q)));
     if (p.kind === 'circle') return { curve: circleCurve(uv([p.x, p.y]), p.d / 2), name: 'circle' };
-    if ((p.kind !== 'polygon' && p.kind !== 'line') || !curved(p)) return null;
-    const q = bakeTurn(p);
-    let side = 0;
-    for (const s of sidesOf(q)) {
-      i -= s.length - 1;
-      if (i < 0) break;
-      side++;
-    }
-    const c = q.curves?.[side];
-    if (!c) return null;
-    const [a, b] = [uv(q.pts[side]), uv(q.pts[(side + 1) % q.pts.length])];
-    return 'c1' in c ? { curve: bezierCurve(a, uv(c.c1), uv(c.c2), b), name: 'curve' } : arc(a, uv(c.mid), b);
+    // the exact side or rounded corner the segment lies on
+    const [a, b] = l.segs[i];
+    const g = segments(p)[nearestOnOutline(p, uvOf(sketch.frame, a.clone().add(b).multiplyScalar(0.5))).i];
+    if (!g.c) return null;
+    if ('c1' in g.c) return { curve: bezierCurve(uv(g.a), uv(g.c.c1), uv(g.c.c2), uv(g.b)), name: 'curve' };
+    const corner = cornerCuts(p).some((c) => c?.centre && Math.hypot(c.pts[0][0] - g.a[0], c.pts[0][1] - g.a[1]) < 1e-9);
+    return arc(uv(g.a), uv(g.c.mid), uv(g.b), corner ? 'rounded corner' : 'arc');
   }
   if (l.segs.length < 4) return null;
   const pts = [...l.segs.map(([a]) => uvOf(f, a)), uvOf(f, l.segs[l.segs.length - 1][1])];
   const fit = arcOf(pts[0], pts[Math.floor(pts.length / 3)], pts[Math.floor((2 * pts.length) / 3)]);
-  if (!fit || !pts.every((q) => Math.abs(Math.hypot(q[0] - fit.c[0], q[1] - fit.c[1]) - fit.r) < 1e-3)) return null;
-  const length = l.segs.reduce((n, [a, b]) => n + a.distanceTo(b), 0);
-  return length > 0.98 * Math.PI * fit.r ? { curve: circleCurve(fit.c, fit.r), name: 'circle' } : arc(pts[0], pts[pts.length >> 1], pts[pts.length - 1]);
+  if (fit && pts.every((q) => Math.abs(Math.hypot(q[0] - fit.c[0], q[1] - fit.c[1]) - fit.r) < 1e-3)) {
+    const length = l.segs.reduce((n, [a, b]) => n + a.distanceTo(b), 0);
+    return length > 0.98 * Math.PI * fit.r ? { curve: circleCurve(fit.c, fit.r), name: 'circle' } : arc(pts[0], pts[pts.length >> 1], pts[pts.length - 1]);
+  }
+  // an elliptic or free edge lying in the plane: its path's cubics (as `hermite` makes them)
+  const e = path(l.segs);
+  if (!e || !e.pts.every((q) => inPlane(f, new THREE.Vector3(...q)))) return null;
+  return { curve: piecesCurve(e.pts.slice(1).map((q, k) => edgePiece(e.pts[k], e.dirs[k], q, e.dirs[k + 1]).map((c) => uvOf(f, new THREE.Vector3(...c))))), name: 'curve' };
+}
+
+/** The bezier `hermite` makes from `p` to `q` leaving along `dp`, arriving along `dq` (unit): its four points. */
+function edgePiece(p: V3, dp: V3, q: V3, dq: V3): V3[] {
+  const s = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) / 3;
+  return [p, p.map((x, j) => x + dp[j] * s) as V3, q.map((x, j) => x - dq[j] * s) as V3, q];
 }
 
 /** The circle through three points (plane coordinates); null: they lie on one line. */

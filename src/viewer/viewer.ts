@@ -4130,6 +4130,15 @@ export class Viewer implements ToolView {
     return null;
   }
 
+  /** The world path (see `EdgePath`) of the elliptic or free body edge whose segments `edges` gave; null: another kind or not known. */
+  edgePath(segs: [THREE.Vector3, THREE.Vector3][]): EdgePath | null {
+    const ref = this.edgeOf.get(segs);
+    const exact = ref && this.exactEdge(ref.body, ref.index);
+    if (!exact || (exact.edge.kind !== 'ellipse' && exact.edge.kind !== 'curve') || exact.edge.path.pts.length < 2) return null;
+    const { edge: { path }, place } = exact;
+    return { pts: path.pts.map((q) => new THREE.Vector3(...q).applyMatrix4(place).toArray()), dirs: path.dirs.map((d) => new THREE.Vector3(...d).transformDirection(place).toArray()) };
+  }
+
   /** `only`: just these bodies' own edges (cut and crossing lines all the same). */
   private bodyEdges(only?: Set<string>) {
     const out: { body: string; segs: [THREE.Vector3, THREE.Vector3][]; cut?: true; index?: number }[] = [...this.cutEdges().lines, ...this.crossEdges().lines];
