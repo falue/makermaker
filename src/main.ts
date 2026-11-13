@@ -2,7 +2,7 @@ import { strToU8, zipSync } from 'fflate';
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import './style.css';
 import { evalLength, evalQuantity, fmt, inName, isPlain, negated, UNITS } from './doc/expr';
-import { followSizes, sideNow, sized } from './doc/sizes';
+import { followSizes, sideNow, sizedAround } from './doc/sizes';
 import { toBuild } from './doc/expand';
 import { add, BASE, capFrame, cross, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
 import { History } from './doc/history';
@@ -121,7 +121,10 @@ if (savedTheme) document.documentElement.dataset.theme = savedTheme;
 /** A new document: one 50 mm cube. */
 const cubeDoc = (units?: Unit) => runCommand(emptyDoc(units), 'box', { length: 50, width: 50, height: 50, name: 'Default cube' }).doc;
 // the test pieces only while developing
-const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, followSizes);
+/** Per shape (by id): the reference point of its fields (-1, 0, 1 per own axis; default the centre). */
+const shapeRefs = new Map<string, [number, number]>();
+const refOf = (id: string): [number, number] => shapeRefs.get(id) ?? [0, 0];
+const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, (next, prev) => followSizes(next, prev, refOf));
 /** Selected objects (bodies and sketches) and, inside a single selected sketch, its selected shapes. */
 let selected: string[] = history.current.bodies.slice(0, 1).map((p) => p.id);
 let shapeSel: string[] = [];
@@ -6624,11 +6627,9 @@ function rewrite(shape: Profile, old: DrawnProfile, next: DrawnProfile, keep: Re
   return out as Profile;
 }
 
-/** Per shape (by id): the reference point of its fields (-1, 0, 1 per own axis; default the centre), and whether its width and height change together. */
-const shapeRefs = new Map<string, [number, number]>();
 viewer.shapeRefs = shapeRefs;
+/** Per shape (by id): whether its width and height change together. */
 const linkedSizes = new Set<string>();
-const refOf = (id: string) => shapeRefs.get(id) ?? [0, 0];
 
 /**
  * A shape field typed or scrubbed (the shape at `path`): X / Y place the reference point, size and turn keep it
@@ -6682,7 +6683,7 @@ function setSide(path: string[], side: number, key: 'l' | 'deg' | 'd', value: Ex
   const asked = resolve({ ...shape, sizes }, paramLookup(doc.params), '', errors) as unknown as Extract<DrawnProfile, { pts: unknown }>;
   if (errors.size) return fail([...errors.values()][0]);
   if (key !== 'deg' && !(asked.sizes![side]![key]! > 0)) return fail(`${key === 'd' ? 'A diameter' : 'A length'} above 0`);
-  const next = sized(asked);
+  const next = sizedAround(asked, refOf(shape.id));
   // a plain number it could not reach: what it reached
   const reached = sideNow(next, side).d;
   if (key === 'd' && reached !== null && isPlain(value.e)) sizes[side] = { ...sizes[side], d: len(reached) };

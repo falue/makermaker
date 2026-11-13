@@ -265,6 +265,18 @@ describe('sides keep their formulas', () => {
     const next = { ...prev, bodies: [] };
     expect(followSizes(next, prev)).toBe(next);
   });
+  it('a turned polygon keeps its reference point, not its first one', () => {
+    const shape = (l: string) => ({ id: 't', kind: 'polygon', pts: [[0, 0], [30, 0], [30, 10], [0, 10]], r: ex2('0'), rot: { e: '30', u: 'mm' }, sizes: [{ l: ex2(l) }, null, null, null] });
+    const turned = (pts: UV[]) => bakeTurn({ kind: 'polygon', pts, r: 0, rot: 30 }).pts;
+    const prev = { params: { $w: ex2('30') }, bodies: [], sketches: [{ shapes: [shape('$w')] }] } as unknown as Doc;
+    const next = { ...prev, params: { $w: ex2('50') } };
+    for (const [ref, corner] of [[[-1, -1], 0], [[1, 1], 2]] as [UV, number][]) {
+      const s = followSizes(next, prev, () => ref).sketches[0].shapes[0] as unknown as { pts: UV[] };
+      const [was, now] = [turned(shape('').pts as UV[])[corner], turned(s.pts)[corner]];
+      expect(Math.hypot(now[0] - was[0], now[1] - was[1])).toBeLessThan(1e-3);
+      expect(Math.hypot(s.pts[1][0] - s.pts[0][0], s.pts[1][1] - s.pts[0][1])).toBeCloseTo(50, 3);
+    }
+  });
   it('an angle from its base', () => {
     const p = sized({ kind: 'line', pts: [[0, 0], [10, 0]], sizes: [{ l: 10, deg: 90, base: 0 }] } as Parameters<typeof sized>[0]);
     expect(p.pts[1][0]).toBeCloseTo(0);

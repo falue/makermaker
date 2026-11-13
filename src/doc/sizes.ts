@@ -1,4 +1,4 @@
-import { centreMoved, pointMoved } from '../viewer/shapes';
+import { anchorAt, centreMoved, placed, pointMoved } from '../viewer/shapes';
 import { arcOf, type DrawnProfile } from './profiles';
 import { paramLookup, resolve } from './resolve';
 import type { Curve, Doc } from './types';
@@ -57,11 +57,17 @@ export function sized<T extends Pathed>(p: T): T {
   return { ...p, pts: q.pts, ...(q.curves ? { curves: q.curves } : {}) };
 }
 
+/** `sized`; a turned polygon keeps its reference point `ref` (see `anchorAt`) in place, not its first point, as its turn's middle moves. */
+export const sizedAround = <T extends Pathed>(p: T, ref: UV): T => (p.kind === 'polygon' && p.rot ? (placed(sized(p), ref, anchorAt(p, ref)) as T) : sized(p));
+
 const round = (q: UV): UV => [+q[0].toFixed(4), +q[1].toFixed(4)];
 export const roundedCurves = (curves: (Curve | null)[]) => curves.map((c) => (!c ? null : 'c1' in c ? { c1: round(c.c1), c2: round(c.c2) } : { mid: round(c.mid) }));
 
-/** Parameters changed: every line and polygon follows its sides' sizes. What does not move stays the same object. */
-export function followSizes(next: Doc, prev: Doc): Doc {
+/**
+ * Parameters changed: every line and polygon follows its sides' sizes; a turned polygon keeps its reference point
+ * (`refOf`, by shape id). What does not move stays the same object.
+ */
+export function followSizes(next: Doc, prev: Doc, refOf: (id: string) => UV = () => [0, 0]): Doc {
   if (next.params === prev.params) return next;
   const lookup = paramLookup(next.params);
   const walk = <T>(o: T): T => {
@@ -70,12 +76,12 @@ export function followSizes(next: Doc, prev: Doc): Doc {
       const out = o.map(walk);
       return out.some((v, k) => v !== o[k]) ? (out as T) : o;
     }
-    const shape = o as unknown as { sizes?: unknown; pts?: UV[] };
+    const shape = o as unknown as { id: string; sizes?: unknown; pts?: UV[] };
     if (shape.sizes && shape.pts) {
       const errors = new Map<string, string>();
       const r = resolve(o, lookup, '', errors) as unknown as Pathed;
       if (errors.size) return o;
-      const s = sized(r);
+      const s = sizedAround(r, refOf(shape.id));
       const pts = s.pts.map(round);
       if (pts.every((q, k) => Math.hypot(q[0] - shape.pts![k][0], q[1] - shape.pts![k][1]) < 1e-4)) return o;
       return { ...o, pts, ...(s.curves ? { curves: roundedCurves(s.curves) } : {}) };
