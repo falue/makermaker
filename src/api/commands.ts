@@ -1,5 +1,6 @@
 import { assignMaterial, changeLook, findMaterial } from '../doc/materials';
-import { listedAfter, ownersOf } from '../doc/groups';
+import { listedAfter, ownersOf, sourceSketch } from '../doc/groups';
+import { BASE } from '../doc/frames';
 import { attach, jointsWithout } from '../doc/joints';
 import { Matrix4, Vector3 } from 'three';
 import { alignedFrames, alignOrigins, originTo, placesOf, turnOf } from '../doc/origins';
@@ -190,16 +191,19 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   move: {
-    doc: 'Moves bodies and groups by a distance (in their group’s coordinates; a group with all it holds).',
+    doc: 'Moves bodies and groups by a distance (in their group’s coordinates; a group with all it holds, its sketches no body is made from too).',
     params: [{ name: 'ids', type: 'ids', doc: 'the bodies and groups' }, { name: 'by', type: 'point3', doc: '[dx, dy, dz] mm' }],
     run: (doc, a) => {
       const by = xyz(a.by);
-      const [bodies, groups] = [new Set<string>(), new Set<string>()];
+      const [bodies, groups, sketches] = [new Set<string>(), new Set<string>(), new Set<string>()];
+      const made = new Set(doc.bodies.flatMap((b) => b.features.flatMap((f) => sourceSketch(f) ?? [])));
       const take = (id: string) => {
         const g = doc.groups.find((x) => x.id === id);
         if (!g) return void (bodyOf(doc, id), bodies.add(id));
         if (g.origin.kind === 'custom') return void groups.add(id); // what it holds sits in its coordinates
         doc.bodies.filter((x) => x.group === id).forEach((x) => bodies.add(x.id));
+        // its sketches on a base or fixed plane no body is made from (those go with their body)
+        doc.sketches.filter((k) => k.group === id && !made.has(k.id) && (k.plane.kind === 'base' || k.plane.kind === 'plane')).forEach((k) => sketches.add(k.id));
         doc.groups.filter((x) => x.parent === id).forEach((x) => take(x.id));
       };
       (a.ids as string[]).forEach(take);
@@ -209,9 +213,24 @@ export const COMMANDS: Record<string, Command> = {
         return d ? ex(/^[-+]?[\d.]+$/.test(e.e) ? String(+(Number(e.e) + d).toFixed(6)) : `(${e.e})+${d}`, e.u) : e;
       };
       const moved = (at: [Expr, Expr, Expr]) => at.map((e, k) => add(e, by[k])) as [Expr, Expr, Expr];
+      const along = (v: number[]) => v[0] * by[0] + v[1] * by[1] + v[2] * by[2];
+      /** A sketch moved: a base plane's shapes along it and its offset across it; a fixed plane itself. */
+      const sketchMoved = (k: Sketch): Sketch => {
+        const p = k.plane;
+        if (p.kind === 'plane') return { ...k, plane: { ...p, o: p.o.map((v, i) => v + by[i]) as typeof p.o } };
+        if (p.kind !== 'base') return k;
+        const f = BASE[p.axis];
+        const [du, dv] = [along(f.x), along(f.y)];
+        const sh = ([x, y]: [number, number]): [number, number] => [x + du, y + dv];
+        const shapes = k.shapes.map((q): Profile =>
+          'pts' in q ? { ...q, pts: q.pts.map(sh), ...(q.curves ? { curves: q.curves.map((c): Curve | null => (!c ? null : 'c1' in c ? { c1: sh(c.c1), c2: sh(c.c2) } : { mid: sh(c.mid) })) } : {}) } : { ...q, x: add(q.x, du), y: add(q.y, dv) },
+        );
+        return { ...k, shapes, plane: { ...p, offset: add(p.offset, along(f.n)) } };
+      };
       return {
         doc: {
           ...doc,
+          sketches: doc.sketches.map((k) => (sketches.has(k.id) ? sketchMoved(k) : k)),
           bodies: doc.bodies.map((b) => (bodies.has(b.id) ? { ...b, position: moved(b.position) } : b)),
           groups: doc.groups.map((g) => (groups.has(g.id) && g.origin.kind === 'custom' ? { ...g, origin: { ...g.origin, position: moved(g.origin.position) } } : g)),
         },

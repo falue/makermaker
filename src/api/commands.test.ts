@@ -87,13 +87,22 @@ describe('shared', () => {
 
 describe('move', () => {
   it('moves a group with what it holds, also a group inside it', () => {
-    const body = (id: string, group: string | null) => ({ id, group, position: [{ e: '1', u: 'mm' }, { e: '0', u: 'mm' }, { e: '0', u: 'mm' }] });
+    const body = (id: string, group: string | null) => ({ id, group, features: [], position: [{ e: '1', u: 'mm' }, { e: '0', u: 'mm' }, { e: '0', u: 'mm' }] });
     const doc = { ...empty(), bodies: [body('a', 'g'), body('b', 'h'), body('c', null)], groups: [{ id: 'g', parent: null, origin: { kind: 'parent' } }, { id: 'h', parent: 'g', origin: { kind: 'parent' } }] } as unknown as Doc;
     const next = runCommand(doc, 'move', { ids: ['g'], by: [5, 0, 0] }).doc;
     expect(next.bodies.map((b) => b.position[0].e)).toEqual(['6', '6', '1']);
   });
+  it('takes a group\'s sketches along that no body is made from: shapes along the base plane, its offset across', () => {
+    const mm = (e: string) => ({ e, u: 'mm' });
+    const sketch = { id: 's', group: 'g', plane: { kind: 'base', axis: 'xy', offset: mm('2') }, shapes: [{ id: 'c', kind: 'circle', x: mm('1'), y: mm('1'), d: mm('4') }, { id: 'l', kind: 'line', pts: [[0, 0], [3, 0]] }] };
+    const doc = { ...empty(), sketches: [sketch], groups: [{ id: 'g', parent: null, origin: { kind: 'parent' } }] } as unknown as Doc;
+    const next = runCommand(doc, 'move', { ids: ['g'], by: [5, -1, 3] }).doc;
+    const [s] = next.sketches as unknown as (typeof sketch)[];
+    expect([s.plane.offset.e, s.shapes[0].x!.e, s.shapes[0].y!.e]).toEqual(['5', '6', '0']);
+    expect(s.shapes[1].pts).toEqual([[5, -1], [8, -1]]);
+  });
   it('writes the distance (mm) in each value\'s own unit', () => {
-    const doc = { ...empty(), bodies: [{ id: 'a', group: null, position: [{ e: '1', u: 'in' }, { e: '2', u: 'cm' }, { e: '$h', u: 'mm' }] }] } as unknown as Doc;
+    const doc = { ...empty(), bodies: [{ id: 'a', group: null, features: [], position: [{ e: '1', u: 'in' }, { e: '2', u: 'cm' }, { e: '$h', u: 'mm' }] }] } as unknown as Doc;
     const next = runCommand(doc, 'move', { ids: ['a'], by: [25.4, 10, 5] }).doc;
     expect(next.bodies[0].position.map((p) => p.e)).toEqual(['2', '3', '($h)+5']);
   });
