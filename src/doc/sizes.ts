@@ -6,33 +6,44 @@ import type { Curve, Doc } from './types';
 type UV = [number, number];
 type Pathed = Extract<DrawnProfile, { pts: UV[] }>;
 
-/** A side of a resolved line or polygon as it is now: length (straight), diameter (an arc), direction (radians). */
+/** A side of a resolved line or polygon as it is now: length (straight), diameter and sweep (an arc; radians), direction (radians). */
 export function sideNow(p: Pathed, i: number) {
   const [a, b] = [p.pts[i], p.pts[(i + 1) % p.pts.length]];
   const c = p.curves?.[i];
   const arc = c && 'mid' in c ? arcOf(a, c.mid, b) : null;
-  return { l: Math.hypot(b[0] - a[0], b[1] - a[1]), d: arc ? arc.r * 2 : null, dir: Math.atan2(b[1] - a[1], b[0] - a[0]), straight: !c };
+  return { l: Math.hypot(b[0] - a[0], b[1] - a[1]), d: arc ? arc.r * 2 : null, sweep: arc ? Math.abs(arc.a1 - arc.a0) : null, dir: Math.atan2(b[1] - a[1], b[0] - a[0]), straight: !c };
 }
 
 /**
  * Point `from` moved by `by`, and what follows it along with it, up to `to` (all rigid); the side after `to` takes up the
- * change.
+ * change (a line's end: none, it all moves).
  */
 function followingMoved(p: Pathed, from: number, to: number, by: UV): Pathed {
   const at = (v: UV): UV => [v[0] + by[0], v[1] + by[1]];
-  const moved = pointMoved(p, to, at(p.pts[to]));
-  const curves = moved.curves && [...moved.curves];
+  const whole = p.kind === 'line' && to === p.pts.length - 1;
+  const moved = whole ? p : pointMoved(p, to, at(p.pts[to]));
+  // what lies before `from` and after `to` stays, though moving `to` held tangents through it
+  const curves = moved.curves?.map((c, k) => (k < from - 1 || k > to ? p.curves![k] : c));
   for (let k = from; k < to; k++) {
     const c = p.curves?.[k];
     if (curves) curves[k] = !c ? null : 'c1' in c ? { c1: at(c.c1), c2: at(c.c2) } : { mid: at(c.mid) };
   }
-  return { ...moved, pts: moved.pts.map((v, k) => (k >= from && k < to ? at(p.pts[k]) : v)), ...(curves ? { curves } : {}) };
+  return { ...moved, pts: moved.pts.map((v, k) => (k < from || k > to ? p.pts[k] : k < to || whole ? at(p.pts[k]) : v)), ...(curves ? { curves } : {}) };
+}
+
+/** Side `i`'s end moved to `end`, what follows along (a polygon's last point stays); `mid`: the side becomes the arc through it. */
+function endMoved(q: Pathed, i: number, end: UV, mid?: UV): Pathed {
+  const next = (i + 1) % q.pts.length;
+  const last = q.pts.length - (q.kind === 'polygon' ? 2 : 1);
+  if (Math.hypot(end[0] - q.pts[next][0], end[1] - q.pts[next][1]) > 1e-7) q = next && next < last ? followingMoved(q, next, last, [end[0] - q.pts[next][0], end[1] - q.pts[next][1]]) : pointMoved(q, next, end);
+  return mid ? { ...q, curves: q.curves!.map((c, k) => (k === i ? { mid } : c)) } : q;
 }
 
 /**
  * The points as a resolved line's or polygon's sides' sizes say, side after side, as if each were dragged there; what
  * follows a changed side moves along. A polygon's last point stays, so it stays closed the way it was: the side before
- * it takes up the change.
+ * it takes up the change. An arc with a sweep angle keeps its start and the way it leaves it (at its diameter, if one
+ * is set), its end moving.
  */
 export function sized<T extends Pathed>(p: T): T {
   if (!p.sizes?.some(Boolean)) return p;
@@ -40,18 +51,22 @@ export function sized<T extends Pathed>(p: T): T {
   p.sizes.forEach((s, i) => {
     if (!s || i >= q.pts.length) return;
     const now = sideNow(q, i);
-    if (now.d !== null && s.d && s.d > 0) q = centreMoved(q, i, [0, 0], s.d / 2);
-    else if (now.straight && (s.l || s.deg !== undefined)) {
-      const typedDir = s.deg !== undefined && Number.isFinite(s.deg) ? (s.base ?? 0) + (s.deg * Math.PI) / 180 : null;
+    const deg = s.deg !== undefined && Number.isFinite(s.deg) ? s.deg : null;
+    if (now.d !== null && deg) {
+      const a = q.pts[i];
+      const arc = arcOf(a, (q.curves![i] as { mid: UV }).mid, q.pts[(i + 1) % q.pts.length])!;
+      const r = s.d && s.d > 0 ? s.d / 2 : arc.r;
+      const m: UV = [a[0] + ((arc.c[0] - a[0]) * r) / arc.r, a[1] + ((arc.c[1] - a[1]) * r) / arc.r];
+      const turn = Math.sign(arc.a1 - arc.a0) * Math.min((Math.abs(deg) * Math.PI) / 180, 2 * Math.PI - 0.01);
+      const round = (k: number): UV => [m[0] + r * Math.cos(arc.a0 + k), m[1] + r * Math.sin(arc.a0 + k)];
+      q = endMoved(q, i, round(turn), round(turn / 2));
+    } else if (now.d !== null && s.d && s.d > 0) q = centreMoved(q, i, [0, 0], s.d / 2);
+    else if (now.straight && (s.l || deg !== null)) {
+      const typedDir = deg === null ? null : (s.base ?? 0) + (deg * Math.PI) / 180;
       const l = s.l && Number.isFinite(s.l) ? (typedDir === null ? Math.abs(s.l) : s.l) : now.l;
       const dir = typedDir ?? now.dir;
-      const next = (i + 1) % q.pts.length;
       const a = q.pts[i];
-      const end: UV = [a[0] + l * Math.cos(dir), a[1] + l * Math.sin(dir)];
-      if (Math.hypot(end[0] - q.pts[next][0], end[1] - q.pts[next][1]) > 1e-7) {
-        const last = q.pts.length - (q.kind === 'polygon' ? 2 : 1);
-        q = next && next < last ? followingMoved(q, next, last, [end[0] - q.pts[next][0], end[1] - q.pts[next][1]]) : pointMoved(q, next, end);
-      }
+      q = endMoved(q, i, [a[0] + l * Math.cos(dir), a[1] + l * Math.sin(dir)]);
     }
   });
   return { ...p, pts: q.pts, ...(q.curves ? { curves: q.curves } : {}) };

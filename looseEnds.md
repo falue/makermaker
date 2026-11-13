@@ -7,7 +7,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## Lines and polygons
 - What follows a changed side moves along rigidly; a polygon's last point stays, so the side before it takes up the change. A shape closed in another way than that (its last side meant to stay at an angle, say) can shift differently than wanted. Only sides changed through a formula do this: dragging a point moves that point.
-- A typed sweep angle of an arc is used once (its diameter stays). `cad.line` and `cad.polygon` take plain points, no side formulas. Decided (user, 2026-11-13): a typed angle (or formula) stays with the arc, its ends follow it.
+- An arc's typed sweep angle stays with it (only one drawn on from a line: a first arc's bulge takes none); its start stays, its end moves. Mirroring drops typed angles, an arc's sweep too. `cad.line` and `cad.polygon` take plain points, no side formulas.
 - A turned polygon whose side follows a parameter (or is typed) keeps its reference point (the diamond in its card); an unturned one keeps its first point instead, whatever the diamond (as before). The diamond is not saved with the file: after reopening it is the centre again.
 - A tangent line starts on a sketch circle, arc, bezier side or rounded corner, or a body's round, elliptic or spline edge (those two only on an exact body lying in the plane: a mesh body's are not curves to it). A line ends tangent (Ctrl, `tangentTo`) only from a corner in the plane, not when it started tangent too: none tangent to two curves. It holds while drawing, no lasting link to the curve. In the one-line and polygon modes, not bezier or arc. A typed angle no tangent of a short arc runs at is ignored.
 

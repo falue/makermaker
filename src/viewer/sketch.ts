@@ -1867,7 +1867,10 @@ export class SketchTool implements Tool {
     if (closes && ph.held?.pull && ph.curves[0] && 'c1' in ph.curves[0]) ph.curves[0] = { ...ph.curves[0], c1: ph.held.pull };
     ph.curves.push(curve);
     const [typedSize, typedAngle] = ph.typed;
-    ph.sides.push(closes || (typedSize === undefined && typedAngle === undefined) ? null : curve ? ('mid' in curve && typedSize !== undefined ? { d: typedSize } : null) : { ...(typedSize !== undefined ? { l: typedSize } : {}), ...(typedAngle !== undefined ? { deg: typedAngle, base: ph.base } : {}) });
+    // an arc on from the line: its sweep (a first arc's bulge takes none)
+    const sweep = typedAngle !== undefined && !ph.arcEnd ? { deg: typedAngle } : null;
+    const arcSize = typedSize !== undefined || sweep ? { ...(typedSize !== undefined ? { d: typedSize } : {}), ...sweep } : null;
+    ph.sides.push(closes || (typedSize === undefined && typedAngle === undefined) ? null : curve ? ('mid' in curve ? arcSize : null) : { ...(typedSize !== undefined ? { l: typedSize } : {}), ...(typedAngle !== undefined ? { deg: typedAngle, base: ph.base } : {}) });
     if (closes) return this.closeLine();
     ph.pts.push(end);
     ph.z.push(ph.curZ);

@@ -6607,7 +6607,9 @@ function sizesAfter(shape: Extract<Profile, { pts: unknown }>, old: DrawnProfile
     const { deg, base, ...out } = s;
     if (out.l) out.l = plus(out.l, a.l, b.l - a.l);
     if (out.d && a.d !== null && b.d !== null) out.d = plus(out.d, a.d, b.d - a.d);
-    return deg && Math.abs(a.dir - b.dir) < 1e-3 ? { ...out, deg, base } : out;
+    // an arc's sweep, a straight side's direction
+    const kept = a.sweep !== null && b.sweep !== null ? Math.abs(a.sweep - b.sweep) < 1e-3 : Math.abs(a.dir - b.dir) < 1e-3;
+    return deg && kept ? { ...out, deg, base } : out;
   });
 }
 
