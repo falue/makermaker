@@ -6088,8 +6088,8 @@ function pickFrame(turn: Quaternion, hint: string, done: (m: Matrix4 | null, wha
 
 /**
  * Align origins: the groups with an origin of their own among `ids` (and all they hold) get frames whose X, Y or Z
- * (the ones switched on) point as the drawing's, or take a frame picked in the view; nothing moves. Their new axes show
- * in the view meanwhile; ✓ or Enter aligns them (one undo step), Esc or ✕ leaves them. First switched on: Z where
+ * (the ones switched on) point as the drawing's, or take a frame picked in the view; nothing moves. Each shows its axes
+ * as they will be (unchanged: as they are); ✓ or Enter aligns them (one undo step), Esc or ✕ leaves them. First switched on: Z where
  * some have it pointing elsewhere (a part drawn another way up), else the axis the most of them have so.
  */
 function alignOriginsPanel(ids: string[]) {
@@ -6124,9 +6124,9 @@ function alignOriginsPanel(ids: string[]) {
     end(pressed(e, 'confirm'));
   };
   const draw = () => {
-    // their axes as they point now (a Z pointing down points down), the new ones faint beside them
+    // one set of axes per group: as they will be, unchanged ones as they point now (a Z pointing down points down)
     const changes = frames();
-    viewer.previewOrigin([...changes.keys()].map((id) => groupPlace(id)), [...changes.values()]);
+    viewer.previewOrigin(groups.map((id) => changes.get(id) ?? groupPlace(id)));
     const n = changes.size;
     const toggles = Object.assign(document.createElement('span'), { className: 'segmented' });
     toggles.append(
@@ -6154,7 +6154,7 @@ function alignOriginsPanel(ids: string[]) {
       ok,
       closeButton('Close: leave them as they are (Esc)', () => end(false)),
     );
-    toolHint = `Align origins: X / Y / Z the axes to straighten, ${picked ? 'to the origin picked' : "as the drawing's"} · ${n} of ${groups.length} group origin${groups.length === 1 ? '' : 's'} change (their axes now, the new ones faint) · nothing moves · [Enter] Align · [Esc] Leave them`;
+    toolHint = `Align origins: X / Y / Z the axes to straighten, ${picked ? 'to the origin picked' : "as the drawing's"} · ${n} of ${groups.length} group origin${groups.length === 1 ? '' : 's'} change (axes shown as they will be) · nothing moves · [Enter] Align · [Esc] Leave them`;
     render();
     atTop(box);
   };
