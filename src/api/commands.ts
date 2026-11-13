@@ -1,7 +1,7 @@
 import { assignMaterial, changeLook, findMaterial } from '../doc/materials';
 import { listedAfter, ownersOf, sourceSketch } from '../doc/groups';
 import { BASE } from '../doc/frames';
-import { ballAcross, ballOnFour, ballOnThree } from '../viewer/shapes';
+import { ballAcross, ballOnFour, ballOnThree, ballsInCorner } from '../viewer/shapes';
 import { attach, jointsWithout } from '../doc/joints';
 import { Matrix4, Vector3 } from 'three';
 import { alignedFrames, alignOrigins, originTo, placesOf, turnOf } from '../doc/origins';
@@ -154,6 +154,18 @@ export const COMMANDS: Record<string, Command> = {
       if (ball === undefined) throw new Error('sphere-through: 2, 3 or 4 points');
       if (!ball) throw new Error('sphere-through: the points lie on one line (three) or one plane (four): no ball through them');
       return addBody(doc, [{ id: newId(), type: 'sphere', x: ex(0), y: ex(0), z: ex(0), d: len(ball.d) }], ball.center.toArray(), a.name, 'Ball');
+    },
+  },
+  'sphere-planes': {
+    doc: 'A new ball body of a diameter touching three planes (world), each a point on it and its normal: the ball lies on the side the normals point to; its origin at its centre.',
+    params: [{ name: 'points', type: 'points3', doc: 'a point on each plane, [[x, y, z], …] mm' }, { name: 'normals', type: 'points3', doc: 'each plane\'s normal, [[x, y, z], …]' }, { name: 'diameter', type: 'number', doc: 'mm' }, named],
+    run: (doc, a) => {
+      const [pts, ns] = [a.points, a.normals] as [number, number, number][][];
+      if (pts.length !== 3 || ns.length !== 3) throw new Error('sphere-planes: three points and three normals');
+      const corner = ballsInCorner(pts.map((p, i) => ({ at: new Vector3(...p), n: new Vector3(...ns[i]).normalize() })));
+      if (!corner) throw new Error('sphere-planes: two of the planes are parallel: no corner for a ball');
+      const d = a.diameter as number;
+      return addBody(doc, [{ id: newId(), type: 'sphere', x: ex(0), y: ex(0), z: ex(0), d: len(d) }], corner.at.clone().addScaledVector(corner.along, d / 2).toArray(), a.name, 'Ball');
     },
   },
   sketch: {

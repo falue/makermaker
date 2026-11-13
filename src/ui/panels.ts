@@ -900,8 +900,9 @@ function customSections(ctx: UIContext): Node[] {
     const drop = deleteButton('Delete this section', () => ctx.commit({ ...doc, sections: doc.sections.filter((_, k) => k !== i) }));
     const turn = exprField(ctx, `sections.${i}.turn`, 'Turn °', true, { value: c.turn ?? { e: '0', u: doc.units }, set: (x, live) => ctx.setValue(['sections', String(i), 'turn'], x, live), error: ctx.exprErrors.get(`sections.${i}.turn`) });
     const axis = button('Set axis', () => ctx.sectionAxis(i), c.axis ? 'Click: Pick another line for it to turn around' : 'Click: Pick a line for it to turn around (now: a line in its plane)');
+    const ownLine = c.axis ? [closeButton('Click: Turn around its own line in its plane again', () => set(i, { axis: null }))] : [];
     // hovered or typed in: what it turns around shows in the view
-    const turning = h('div', { className: 'turn' }, turn, axis);
+    const turning = h('div', { className: 'turn' }, turn, axis, ...ownLine);
     const show = (on: boolean) => ctx.showSectionAxis(on ? i : null);
     Object.assign(turning, { onmouseenter: () => show(true), onmouseleave: () => !turning.contains(document.activeElement) && show(false), onfocusin: () => show(true), onfocusout: () => show(false) });
     return h('div', { className: 'custom' }, on, name, exprField(ctx, `sections.${i}.offset`, 'Offset'), flip, drop, turning);

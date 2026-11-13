@@ -1867,7 +1867,7 @@ function copyMoved(by: Vector3, linked: boolean) {
 let copied: { token: string; bodies: Body[]; sketches: Sketch[]; joints: Joint[]; shapes: { sketch: string; profiles: Profile[] } | null; cut: boolean } | null = null;
 
 /** What ⌘C or ⌘X took, for the system clipboard (other tabs paste it, see `pasteFrom`); written by the copy event. */
-type Clip = { schema: Doc['schema']; token: string; bodies: Body[]; sketches: Sketch[]; joints: Joint[]; shapes: Profile[] | null; groups: Group[]; materials: Material[] };
+type Clip = { schema: Doc['schema']; token: string; bodies: Body[]; sketches: Sketch[]; joints: Joint[]; shapes: Profile[] | null; groups: Group[]; materials: Material[]; params: Doc['params'] };
 const CLIP = 'application/x-makermaker';
 let clip = '';
 
@@ -1880,20 +1880,29 @@ function copy(cut: boolean) {
   const take = <T extends { id: string }>(list: T[]) => (shapes ? [] : structuredClone(list.filter((o) => selected.includes(o.id))));
   const bodyIds = new Set(selected);
   copied = { token: newId(), bodies: take(doc.bodies), sketches: take(doc.sketches), joints: structuredClone(doc.joints.filter((j) => bodyIds.has(j.parent))), shapes, cut };
-  // for another document: linked copies with the steps they share, and the groups and materials they are in
-  const bodies = copied.bodies.map((b) => (b.link ? { ...b, link: null, features: [...(doc.bodies.find((x) => x.id === b.link)?.features ?? []), ...b.features] } : b));
+  // for another document: linked copies with the steps they share, their tool bodies and the sketches they are pulled
+  // from, the groups and materials they are in, the parameters
+  const owners = ownersOf(doc);
+  const taken = new Set(copied.bodies.map((b) => b.id));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [tool, owner] of owners) if (taken.has(owner) && !taken.has(tool)) (taken.add(tool), (grew = true));
+  }
+  const bodies = doc.bodies.filter((b) => taken.has(b.id)).map((b) => structuredClone(b.link ? { ...b, link: null, features: [...(doc.bodies.find((x) => x.id === b.link)?.features ?? []), ...b.features] } : b));
+  const pulledFrom = new Set(bodies.flatMap((b) => b.features.flatMap((f) => sourceSketch(f) ?? [])));
+  const sketches = [...copied.sketches, ...structuredClone(doc.sketches.filter((k) => pulledFrom.has(k.id) && !copied!.sketches.some((x) => x.id === k.id)))];
   const groups = new Map<string, Group>();
   const addGroup = (id: string | null) => {
     const g = doc.groups.find((x) => x.id === id);
     if (g && !groups.has(g.id)) groups.set(g.id, g), addGroup(g.parent);
   };
-  for (const o of [...bodies, ...copied.sketches]) addGroup(o.group);
+  for (const o of [...bodies, ...sketches]) addGroup(o.group);
   const used = new Set([...bodies, ...groups.values()].map((o) => o.material));
-  clip = JSON.stringify({ schema: doc.schema, token: copied.token, bodies, sketches: copied.sketches, joints: copied.joints, shapes: shapes?.profiles ?? null, groups: [...groups.values()], materials: doc.materials.filter((x) => used.has(x.id)) } satisfies Clip);
+  clip = JSON.stringify({ schema: doc.schema, token: copied.token, bodies, sketches, joints: copied.joints, shapes: shapes?.profiles ?? null, groups: [...groups.values()], materials: doc.materials.filter((x) => used.has(x.id)), params: doc.params } satisfies Clip);
   if (cut) remove();
 }
 
-/** ⌘V of what another tab (or an earlier session) copied: in the same place, with its groups and materials where this document lacks them. */
+/** ⌘V of what another tab (or an earlier session) copied: in the same place, with its groups, materials and parameters where this document lacks them. */
 function pasteFrom(c: Clip) {
   const doc = history.current;
   if (c.schema !== doc.schema) return fail('That was copied from another version of makermaker: reload both tabs, then copy again');
@@ -1902,7 +1911,7 @@ function pasteFrom(c: Clip) {
     return sketch ? addShapes(sketch, c.shapes, 0) : fail('Select a sketch to paste the copied shapes into');
   }
   const missing = <T extends { id: string }>(list: T[], have: T[]) => list.filter((o) => !have.some((x) => x.id === o.id));
-  placeCopies(copiesOf(c.bodies, c.sketches, ''), [0, 0, 0], undefined, { ...doc, groups: [...doc.groups, ...missing(c.groups, doc.groups)], materials: [...doc.materials, ...missing(c.materials, doc.materials)] }, c.joints);
+  placeCopies(copiesOf(c.bodies, c.sketches, ''), [0, 0, 0], undefined, { ...doc, params: { ...c.params, ...doc.params }, groups: [...doc.groups, ...missing(c.groups, doc.groups)], materials: [...doc.materials, ...missing(c.materials, doc.materials)] }, c.joints);
 }
 
 /** ⌘V: copies of what ⌘C or ⌘X took, as Duplicate makes them (after ⌘X: as they were, in place); nothing taken: pick what to copy. */

@@ -214,3 +214,11 @@ describe('sphere-through', () => {
     expect(() => ball([[0, 0, 0], [1, 0, 0], [2, 0, 0]])).toThrow(/one line/);
   });
 });
+
+describe('sphere-planes', () => {
+  it('puts a ball of a diameter into the corner of three planes, on the side their normals point to', () => {
+    const { doc, result } = runCommand(empty(), 'sphere-planes', { points: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], normals: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], diameter: 10 });
+    expect(doc.bodies.find((b) => b.id === result)!.position.map((p) => +p.e)).toEqual([5, 5, 5]);
+    expect(() => runCommand(empty(), 'sphere-planes', { points: [[0, 0, 0], [5, 0, 0], [0, 0, 0]], normals: [[1, 0, 0], [1, 0, 0], [0, 0, 1]], diameter: 10 })).toThrow(/parallel/);
+  });
+});
