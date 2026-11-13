@@ -4,7 +4,7 @@ import { arcOf, area, centre, corners, curved, inside, nesting, ontoArcThrough, 
 import type { Resolved } from '../doc/resolve';
 import type { Area, BasePlane, Curve, ShapeGroup, SketchPlacement } from '../doc/types';
 import { marks } from './marks';
-import { ballAcross, ballOnFour, ballOnThree, ballsInCorner, bezierCurve, circleCurve, tangentAlong, tangentFrom, tangentStart, type Ball, type TangentCurve } from './shapes';
+import { ballAcross, ballOnFour, ballOnThree, ballReaching, ballsInCorner, bezierCurve, circleCurve, tangentAlong, tangentFrom, tangentStart, type Ball, type TangentCurve } from './shapes';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
@@ -515,6 +515,24 @@ export class SketchTool implements Tool {
     if (e.button !== 0) return false;
     this.tangentHeld = role(e, 'tangent');
     const ph = this.phase;
+    if (ph.kind === 'ball' && this.reaching) {
+      // the ball in its planes grows until its surface reaches the point clicked: its Ø goes into the field
+      if (!this.view.pointAt(e)) return true;
+      this.reaching = false;
+      this.aimed = null;
+      void this.view.truePointAt(e).then((p) => {
+        const corner = p && ballsInCorner(ph.planes);
+        const r = corner && ballReaching(corner, p, ph.r < 0 ? -1 : 1);
+        if (this.phase !== ph) return;
+        if (r === null || r === undefined) return this.host.hint('To object: no ball in these planes reaches that point'), this.update();
+        ph.r = r;
+        ph.typed = (ph.typed ?? '') + this.host.lengthText(2 * Math.abs(r));
+        this.update();
+      });
+      this.view.aimAt(null);
+      this.update();
+      return true;
+    }
     if (this.ballMode() && (ph.kind === 'hover' || ph.kind === 'ball')) return void this.ballPress(e), true;
     if (ph.kind === 'hover' && this.mode?.kind === 'plane') {
       const target = this.planeTarget(e);
@@ -613,6 +631,7 @@ export class SketchTool implements Tool {
     this.snapWhat = this.snapKey = null;
     this.snapSeg = this.onGuide = null;
     this.tangentHeld = role(e, 'tangent');
+    if (ph.kind === 'ball' && this.reaching) return this.aim(this.view.aimAt(e)); // aiming: the ball stays as it is
     if (this.ballMode() && (ph.kind === 'hover' || ph.kind === 'ball')) return this.ballMove(e, ph);
     if (ph.kind === 'hover') {
       if (!this.kind && this.mode?.kind !== 'plane') return;
@@ -819,7 +838,7 @@ export class SketchTool implements Tool {
     const end = ' · [Alt] another way · [Esc] ' + (ph ? 'starts over' : 'stops');
     if (this.drawMode()!.id === 'planes') {
       const n = ph?.planes.length ?? 0;
-      return n < 3 ? `${name}: click flat face or plane ${n + 1} of 3${end}` : `${name}: move along, or type its Ø ([${comboText(keysOf('measureValue')[0])}] measures it) · click or [Enter] makes it${end}`;
+      return n < 3 ? `${name}: click flat face or plane ${n + 1} of 3${end}` : `${name}: move along, or type its Ø ([${comboText(keysOf('toObject')[0])}] to a point, [${comboText(keysOf('measureValue')[0])}] measures it) · click or [Enter] makes it${end}`;
     }
     return `${name}: click point ${(ph?.pts.length ?? 0) + 1} of ${BALL_POINTS[this.drawMode()!.id]} · [A] / [Shift A] split a line${end}`;
   }
@@ -936,7 +955,7 @@ export class SketchTool implements Tool {
       }
     }
     // To object while drawing a shape: the next click's distance goes into the size being typed (not a polygon's sides)
-    if (ph.kind === 'shape' && pressed(e, 'toObject') && !(this.kind === 'ngon' && ph.axis === 1) && !inName(ph.typed[ph.axis] ?? '')) {
+    if (((ph.kind === 'shape' && !(this.kind === 'ngon' && ph.axis === 1) && !inName(ph.typed[ph.axis] ?? '')) || (ph.kind === 'ball' && ph.planes.length === 3 && !inName(ph.typed ?? ''))) && pressed(e, 'toObject')) {
       this.reaching = true;
       this.host.hint('To object: click a corner, edge or face · its distance goes into the size (type on to calculate with it) · [Esc] Abort');
       this.aim(this.view.aimHere());

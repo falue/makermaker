@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { anchorAt, ballAcross, ballOnFour, ballOnThree, ballsInCorner, placed, sizedTo, bezierCurve, circleCurve, tangentAlong, tangentFrom, turnedTo } from './shapes';
+import { anchorAt, ballAcross, ballOnFour, ballOnThree, ballReaching, ballsInCorner, placed, sizedTo, bezierCurve, circleCurve, tangentAlong, tangentFrom, turnedTo } from './shapes';
 
 const rect = { kind: 'rect', x: 0, y: 0, w: 40, h: 20, r: 0, rot: 0 } as const;
 
@@ -38,6 +38,13 @@ describe('balls', () => {
     expect(corner.at.toArray()).toEqual([1, 2, 3]);
     expect(corner.along.toArray()).toEqual([1, 1, 1]);
     expect(ballsInCorner([{ at: v(0, 0, 0), n: v(1, 0, 0) }, { at: v(5, 0, 0), n: v(1, 0, 0) }, { at: v(0, 0, 0), n: v(0, 0, 1) }])).toBeNull();
+  });
+  it('three planes: the first ball growing from their corner whose surface reaches a point', () => {
+    const corner = ballsInCorner([{ at: v(0, 0, 0), n: v(1, 0, 0) }, { at: v(0, 0, 0), n: v(0, 1, 0) }, { at: v(0, 0, 0), n: v(0, 0, 1) }])!;
+    const r = ballReaching(corner, v(10, 10, 10), 1)!;
+    expect(r).toBeCloseTo(30 / (3 + Math.sqrt(3)), 9);
+    expect(v(r, r, r).distanceTo(v(10, 10, 10))).toBeCloseTo(r, 9); // on its surface
+    expect(ballReaching(corner, v(10, 10, 10), -1)).toBeNull(); // the planes' other side: never
   });
 });
 

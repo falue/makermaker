@@ -783,6 +783,11 @@ export function commands(): Command[] {
     if (NOT_COMMANDS.has(a) || k.chapter === 'While a tool runs' || k.chapter === 'Drawing aids' || names.has(k.name)) continue;
     out.set(a, { name: k.name, hint: k.hint, keys: keys(k.name), run: () => send(a) });
   }
+  // the view's switches while they show (Section at sketch, Upright to group, 3D line)
+  for (const label of document.querySelectorAll<HTMLLabelElement>('.view-toggles > label:not([hidden])')) {
+    const box = label.querySelector('input');
+    if (box) out.set(`switch ${label.textContent}`, { name: label.textContent!.trim(), hint: `${box.checked ? 'Switch off' : 'Switch on'} · ${label.title}`, run: () => box.click() });
+  }
   return [...out.values()];
 }
 

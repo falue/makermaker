@@ -7587,7 +7587,7 @@ function render() {
       versions: (id) => run(() => showVersions(id)),
       live(id) {
         const shot = history.current.renders.find((r) => r.id === id);
-        if (shot) viewer.showLive(shot.camera, shot.background, id);
+        if (shot) viewer.showLive(shot.camera, shot.background, id, shot.aspect ?? '16:9');
       },
       folder: { to: history.current.renderTo, lost: renderFolderLost, can: canUseFolders(), saved: !!file.handle },
       pickFolder: (to, pick) => run(() => pickRenderFolder(to, pick)),

@@ -791,20 +791,25 @@ function spaceLine(f: Frame, { pts, z }: { pts: [number, number][]; z?: number[]
 function shell(shape: Shape3D | null, s: Of<'shell'>): Shape3D {
   if (!shape) throw new Error('nothing to hollow yet');
   if (!(s.thickness > 0)) throw new Error('the wall thickness must be greater than 0');
-  if (s.open.length) return hollowed(shape, s.thickness, new FaceFinder().either(s.open.map((p) => (g: FaceFinder) => g.near(p, ON_FACE))).find(shape));
-  const flat = shape.faces.filter((f) => f.geomType === 'PLANE').sort((a, b) => measureArea(b) - measureArea(a))[0];
-  if (!flat) throw new Error('a closed shell needs a flat face (or pick faces to leave open)');
-  const at = flat.center;
-  const n = flat.normalAt(at);
-  const hollow = hollowed(shape, s.thickness, [flat]);
-  // the wall that face was: the body within the thickness of it
-  const b = shape.boundingBox;
-  const far = 2 * Math.hypot(b.width, b.height, b.depth) + 10;
-  const x = Math.abs(n.z) < 0.9 ? new Vector([0, 0, 1]).cross(n).normalized() : new Vector([1, 0, 0]);
-  const band = drawRectangle(2 * far, 2 * far).sketchOnPlane(new Plane(at.toTuple(), x.toTuple(), n.multiply(-1).toTuple())).extrude(s.thickness) as Shape3D;
-  const wall = shape.clone().intersect(band);
-  band.delete();
-  return joined(hollow, wall, 'add');
+  const flat = !s.open.length && shape.faces.filter((f) => f.geomType === 'PLANE').sort((a, b) => measureArea(b) - measureArea(a))[0];
+  if (flat === undefined) throw new Error('a closed shell needs a flat face (or pick faces to leave open)');
+  // whatever OpenCascade throws on the way, the wall did not fit
+  try {
+    if (!flat) return hollowed(shape, s.thickness, new FaceFinder().either(s.open.map((p) => (g: FaceFinder) => g.near(p, ON_FACE))).find(shape));
+    const at = flat.center;
+    const n = flat.normalAt(at);
+    const hollow = hollowed(shape, s.thickness, [flat]);
+    // the wall that face was: the body within the thickness of it
+    const b = shape.boundingBox;
+    const far = 2 * Math.hypot(b.width, b.height, b.depth) + 10;
+    const x = Math.abs(n.z) < 0.9 ? new Vector([0, 0, 1]).cross(n).normalized() : new Vector([1, 0, 0]);
+    const band = drawRectangle(2 * far, 2 * far).sketchOnPlane(new Plane(at.toTuple(), x.toTuple(), n.multiply(-1).toTuple())).extrude(s.thickness) as Shape3D;
+    const wall = shape.clone().intersect(band);
+    band.delete();
+    return joined(hollow, wall, 'add');
+  } catch {
+    throw new Error(`walls ${s.thickness} mm thick do not fit this body: try thinner ones`);
+  }
 }
 
 /**

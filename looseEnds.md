@@ -38,7 +38,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - "From 30°" comes from steps (hinges 3°, sliders 1 mm, at most 60: a revolve's whole turn 6°), so the start can be up to a step late. The sweep: flat faces sliding are exact; curved bodies and hinges also stand at each step (3°, 1 mm, at most 60), so a wall thinner than a step could slip past a curved part only if that part is thinner than a step too, and a cut along a joint has ridges of hundredths of a mm. A long slider (over 60 mm) has bigger steps. Big curved files: not timed.
 - Deleting a body that makes a linked cut removes the cut. A and B cutting each other is refused with the usual build error.
 - Large documents on Everything can take a while, and the worker builds nothing meanwhile (Stop ends it between two tests; one long boolean or a slow grow still has to finish first). Not measured on big files.
-- Assumed for the sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. No Python command of its own yet: `cad.sphere` takes a centre and diameter. T does not reach into its Ø field (D measures into it).
+- Assumed for the sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. No Python command of its own yet: `cad.sphere` takes a centre and diameter.
 - `await cad.check` keeps what the run did so far as its own undo step, because solids have to be built for it: a script with checks can be more than one undo step.
 
 ## Finger joint
@@ -62,7 +62,6 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## Shell
 - When OpenCascade's shell fails or is broken (some lofts), the body less its inside `t` in is used (`hollowedByOffset`): only flat open faces open that way, and a wall slanted at an open face keeps a lip there of the thickness times its slope.
-- A wall that does not fit shows OpenCascade's own message ("This shape has not type, it is null") in the Wall panel and the body's card, not a plain one.
 
 ## Coat
 - Growing fills holes and cuts back concave rounds smaller than the thickness only where they are plain cylinders: torus corners, spheres and spline rounds smaller than it can still make it fail. The montage block in testdata/türkartenleser 4.mmk (the case reported 2026-11-12) was not tried again in the app: it builds only there.
@@ -103,7 +102,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 ## Renders
 - The Python `look` command cannot set a material's own render look.
 - A glowing body's light comes from its middle: a long glowing strip lights like a ball. In renders a glowing body casts no shadow (so its light gets out).
-- "See in live render" sets the view's camera but not its picture size: the live picture has the view's shape, not the render's Aspect.
+- "See in live render" cuts the live picture to the render's Aspect (dark bars beside it); an Aspect changed while that view is open counts only from the next "See in live render", and the live view's own Live render button shows the whole view.
 - Before its first render, a render's thumbnail is the view cut to its Aspect from the middle: a wider Aspect really shows a little more at the sides.
 - The Photo sphere dropdown on each render does not belong there: it should be global, but a photo sphere is a setting of both the 3D view (background) and the renders (background and light). Needs a rethink of where backgrounds and photo spheres live.
 - A render saved from a live view gets its preview as thumbnail; its camera is the live view's at its size on screen.
@@ -170,14 +169,14 @@ Answers assumed where a request left a question open.
 ## Group origins
 - Inside a group's own origin a base plane seen from behind still draws into that plane's sketch (the sketch from behind is a fixed plane, which would not move with the group).
 - A group origin change pins the group's free base-plane sketches as fixed planes: they no longer follow when the group moves later.
-- "Upright to group" off: the view cube still shows the group's sides, so a cube side clicked inside a group whose Z points down may look odd (not tried). The switch has no command box entry, as "Section at sketch".
+- "Upright to group" off: the view cube still shows the group's sides, so a cube side clicked inside a group whose Z points down may look odd (not tried).
 
 ## Not tried in the app yet (2026-11-13)
 - Delete on picked faces of a fillet or chamfer the view does not tell as its parts: the step that made them goes (`stepAt`); only typechecked, a script cannot pick those faces.
 - Open with a file to import: the browser's file picker cannot be driven by the test scripts.
 - Live render view: Save showing with the first picture and saving the canvas so far (the render queue's Save now was tried).
 - Unwrap: nets laid square to their straight edges (a quarter of the outline or more one way, else the smallest box) and the key's folds green only where both faces show: tested in Node only.
-- Align origins' 200 ms turn, the "Upright to group" switch, the entangle icon while turning with Rotate, D measuring a sphere's Ø.
+- Align origins' 200 ms turn, the "Upright to group" switch, the entangle icon in Rotate, T and D into a sphere's Ø (three planes), the view's switches in the command box, the live render cut to the Aspect.
 
 ## Found by hand (2026-11-07 / 08, user-observed, not reproduced)
 - The candle's chamfer itself was not timed (no way to build a document in Node yet); what changed is that its 7 linked copies no longer build it again.

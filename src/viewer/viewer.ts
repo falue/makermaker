@@ -27,7 +27,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DEFAULT_LIGHT, lightDirections, plainLook, toLook, type Look } from '../doc/materials';
 import { applyLook, boxUv, glowLight, needsUv, pictureLoaded, renderMaterial, sphereOf } from './look';
 import { loadImage, photoPass, photoTexture } from './photo';
-import { cameraFrom, pathTraced, type RenderWatch } from './render';
+import { cameraFrom, fittedCamera, pathTraced, type RenderWatch } from './render';
 import type { Exact, ExactEdge } from '../kernel/exact';
 import { farthestOnPath, nearestOnPath, type EdgePath } from '../kernel/paths';
 import { turnedBox } from './turnedBox';
@@ -154,7 +154,7 @@ type SavedView = Views['views'][number];
  * counts restarts (an older run stops), `stale`: something changed while another view rendered; `image`: done;
  * `shot`: the render Save adds to; `background`: its own (a render's), else the view's.
  */
-type LiveRender = { gen: number; timer: number; stale: boolean; key?: string; running?: boolean; picture: HTMLElement; status: HTMLElement; save: HTMLButtonElement; image?: Blob; shot?: string; background?: Backdrop };
+type LiveRender = { gen: number; timer: number; stale: boolean; key?: string; running?: boolean; picture: HTMLElement; status: HTMLElement; save: HTMLButtonElement; image?: Blob; shot?: string; background?: Backdrop; aspect?: string };
 
 export interface PickedFace {
   point: THREE.Vector3;
@@ -5378,9 +5378,9 @@ export class Viewer implements ToolView {
 
   /**
    * "See in live render": a live render view with `camera` and `background` (the one there, else a new view), Save
-   * adding to render `shot`.
+   * adding to render `shot`; its picture cut to `aspect` as the render's, dark bars beside it.
    */
-  showLive(camera: CameraState, background: Backdrop, shot: string) {
+  showLive(camera: CameraState, background: Backdrop, shot: string, aspect?: string) {
     const view = this.views.find((v) => v.live) ?? this.addView('3d');
     view.setOrtho(camera.ortho);
     for (const c of [view.ortho, view.persp]) c.position.set(...camera.position);
@@ -5389,7 +5389,8 @@ export class Viewer implements ToolView {
     view.ortho.zoom = 1;
     view.controls.update();
     view.setLive(true);
-    Object.assign(view.live!, { background, shot });
+    Object.assign(view.live!, { background, shot, aspect });
+    view.live!.picture.classList.toggle('framed', !!aspect && aspect !== 'view');
     this.liveView = view;
     this.restartLive(view);
   }
@@ -5416,13 +5417,13 @@ export class Viewer implements ToolView {
       // the tracer's picture shows with its first pass: until then what was there stays (the 3D view while turned, else the last render)
       let first: HTMLCanvasElement | null = null;
       try {
-        const image = await this.renderNice(this.viewCamera(view), l.background ?? this.backdropColours(), host.light, host.haze, samples, {
+        const image = await this.renderNice(fittedCamera(this.viewCamera(view), l.aspect), l.background ?? this.backdropColours(), host.light, host.haze, samples, {
           show: (canvas) => (first = canvas),
           progress: (done) => {
             if (!mine()) return;
             if (first) {
               l.picture.hidden = false;
-              l.picture.style.background = backdropCss(l.background ?? this.backdropColours());
+              first.style.background = backdropCss(l.background ?? this.backdropColours());
               l.picture.replaceChildren(first);
               first = null;
               l.save.hidden = false; // from its first picture on
@@ -5443,6 +5444,7 @@ export class Viewer implements ToolView {
         l.status.textContent = 'Done';
         l.save.hidden = false;
         const img = Object.assign(document.createElement('img'), { src: URL.createObjectURL(image), alt: 'Live render' });
+        img.style.background = backdropCss(l.background ?? this.backdropColours());
         img.onload = () => URL.revokeObjectURL(img.src);
         l.picture.replaceChildren(img);
       } catch (err) {

@@ -458,6 +458,20 @@ export function ballsInCorner(planes: { at: Vector3; n: Vector3 }[]) {
 }
 
 /**
+ * Of the balls in three planes' corner (`ballsInCorner`), the radius of the first, growing from the corner on `side`
+ * (1, or -1: the planes' other side), whose surface reaches `p`; null: none does.
+ */
+export function ballReaching(corner: { at: Vector3; along: Vector3 }, p: Vector3, side: number) {
+  // |at + along·r − p| = |r|: a quadratic in r
+  const d = corner.at.clone().sub(p);
+  const [a, b, c] = [corner.along.lengthSq() - 1, 2 * corner.along.dot(d), d.lengthSq()];
+  const disc = b * b - 4 * a * c;
+  if (Math.abs(a) < 1e-12 || disc < 0) return null;
+  const roots = [(-b - Math.sqrt(disc)) / (2 * a), (-b + Math.sqrt(disc)) / (2 * a)].filter((r) => Math.sign(r) === side);
+  return roots.length ? roots.reduce((x, y) => (Math.abs(y) < Math.abs(x) ? y : x)) : null;
+}
+
+/**
  * A curve a line can be drawn tangent to: its point and direction (any length, either way) at `t`, 0..1; `from` /
  * `along`: the `t`s of its exact tangent points from a point or in a direction (radians).
  */
