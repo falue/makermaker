@@ -6089,21 +6089,14 @@ function pickFrame(turn: Quaternion, hint: string, done: (m: Matrix4 | null, wha
 /**
  * Align origins: the groups with an origin of their own among `ids` (and all they hold) get frames whose X, Y or Z
  * (the ones switched on) point as the drawing's, or take a frame picked in the view; nothing moves. Each shows its axes
- * as they will be (unchanged: as they are); ✓ or Enter aligns them (one undo step), Esc or ✕ leaves them. First switched on: Z where
- * some have it pointing elsewhere (a part drawn another way up), else the axis the most of them have so.
+ * as they will be (unchanged: as they are); ✓ or Enter aligns them (one undo step), Esc or ✕ leaves them. None switched
+ * on first: the axes show as they are.
  */
 function alignOriginsPanel(ids: string[]) {
   const doc = history.current;
   const groups = ownOrigins(doc, ids);
   if (!groups.length) return fail('No group with an origin of its own: nothing to align');
-  const unit = (k: number) => new Vector3().setComponent(k, 1);
-  const off = (id: string, k: number) => {
-    const q = new Quaternion();
-    groupPlace(id).decompose(new Vector3(), q, new Vector3());
-    return unit(k).applyQuaternion(q).dot(unit(k)) < 0.9998;
-  };
-  const counts = [0, 1, 2].map((k) => groups.filter((id) => off(id, k)).length);
-  let axes = [counts[2] ? 2 : counts.reduce((best, n, k) => (n > counts[best] ? k : best), 0)];
+  let axes: number[] = [];
   let picked: { m: Matrix4; what: string } | null = null;
   const frames = () => alignedFrames(history.current, ids, axes, picked?.m);
   const box = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel align-panel' });
