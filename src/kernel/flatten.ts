@@ -138,6 +138,108 @@ export function lscm(pts: Float64Array, tris: Uint32Array): Float64Array {
   return x.map((v) => v * k);
 }
 
+/**
+ * `flat` (from `lscm`) relaxed toward true lengths, as rigid as possible (Liu et al. 2008): per triangle the turn that
+ * fits its flat shape best, then the points that fit those turned triangles best (K·x = b: conjugate gradients from
+ * where they are, point 0 held), for at most `rounds` rounds while each lowers the misfit by over 3 %. Its size is
+ * the one true lengths give (its area within a fraction of a percent of the face's), not scaled. A round that flips a
+ * triangle is dropped; the result is kept only where it stretches less than `flat` (`stretchOf`). `flat` is mirrored
+ * in place to counter-clockwise first, as `facingOut` does.
+ */
+export function relax(pts: Float64Array, tris: Uint32Array, flat: Float64Array, rounds = 8): Float64Array {
+  facingOut(flat, tris);
+  const n = flat.length / 2;
+  const m = tris.length / 3;
+  // per triangle its area and its corners' gradients in its own plane (corners 0, 0 / x1, 0 / x2, y2; no area: 0)
+  const area = new Float64Array(m);
+  const grad = new Float64Array(6 * m);
+  const diag = new Float64Array(n);
+  for (let t = 0; t < m; t++) {
+    const tri = local(pts, tris[3 * t], tris[3 * t + 1], tris[3 * t + 2]);
+    if (!tri) continue;
+    const [x1, x2, y2] = [tri.z[2], tri.z[4], tri.z[5]];
+    area[t] = tri.area;
+    grad.set([-1 / x1, (x2 - x1) / (x1 * y2), 1 / x1, -x2 / (x1 * y2), 0, 1 / y2], 6 * t);
+    for (let j = 0; j < 3; j++) diag[tris[3 * t + j]] += tri.area * (grad[6 * t + 2 * j] ** 2 + grad[6 * t + 2 * j + 1] ** 2);
+  }
+  // K's diagonal inverted, the conjugate gradients' preconditioner (0: a point held or on no triangle)
+  const inv = diag.map((d, i) => (d && i ? 1 / d : 0));
+  // a triangle's flat map from its own plane into J: Σ f_j ⊗ g_j (row-major)
+  const J = new Float64Array(4);
+  const jacobian = (f: Float64Array, t: number) => {
+    J.fill(0);
+    for (let j = 0; j < 3; j++) {
+      const v = 2 * tris[3 * t + j];
+      const gx = grad[6 * t + 2 * j];
+      const gy = grad[6 * t + 2 * j + 1];
+      J[0] += f[v] * gx;
+      J[1] += f[v] * gy;
+      J[2] += f[v + 1] * gx;
+      J[3] += f[v + 1] * gy;
+    }
+  };
+  // per point Σ area · (turn − J(f)) · g_i: b − K·f (rot false: Σ area · J(f) · g_i, K·f); 0 at the held point 0
+  const turns = new Float64Array(4 * m);
+  const apply = (f: Float64Array, out: Float64Array, rot: boolean) => {
+    out.fill(0);
+    for (let t = 0; t < m; t++) {
+      if (!area[t]) continue;
+      jacobian(f, t);
+      if (rot) for (let k = 0; k < 4; k++) J[k] = turns[4 * t + k] - J[k];
+      for (let j = 0; j < 3; j++) {
+        const v = 2 * tris[3 * t + j];
+        const gx = area[t] * grad[6 * t + 2 * j];
+        const gy = area[t] * grad[6 * t + 2 * j + 1];
+        out[v] += J[0] * gx + J[1] * gy;
+        out[v + 1] += J[2] * gx + J[3] * gy;
+      }
+    }
+    out[0] = out[1] = 0;
+  };
+  const flipped = (f: Float64Array) => {
+    for (let t = 0; t < m; t++) if (area[t] && signedArea(f, tris[3 * t], tris[3 * t + 1], tris[3 * t + 2]) <= 0 && signedArea(flat, tris[3 * t], tris[3 * t + 1], tris[3 * t + 2]) > 0) return true;
+    return false;
+  };
+  let x = Float64Array.from(flat);
+  const [r, p, q] = [new Float64Array(2 * n), new Float64Array(2 * n), new Float64Array(2 * n)];
+  let before = Infinity;
+  for (let round = 0; round < rounds; round++) {
+    // local: each triangle's nearest turn (of a 2 × 2 map: the angle of (a + d, c − b)), and the misfit left
+    let misfit = 0;
+    for (let t = 0; t < m; t++) {
+      if (!area[t]) continue;
+      jacobian(x, t);
+      const angle = Math.atan2(J[2] - J[1], J[0] + J[3]);
+      const [c, s] = [Math.cos(angle), Math.sin(angle)];
+      turns.set([c, -s, s, c], 4 * t);
+      misfit += area[t] * ((J[0] - c) ** 2 + (J[1] + s) ** 2 + (J[2] - s) ** 2 + (J[3] - c) ** 2);
+    }
+    if (misfit > before * 0.97) break;
+    before = misfit;
+    // global: K·x = b by preconditioned conjugate gradients from x
+    const next = Float64Array.from(x);
+    apply(next, r, true);
+    for (let k = 0; k < 2 * n; k++) p[k] = r[k] * inv[k >> 1];
+    let gamma = dot2(r, p);
+    const first = gamma;
+    for (let it = 0; it < 500 && gamma > first * 1e-8 && gamma > 1e-30; it++) {
+      apply(p, q, false);
+      const alpha = gamma / (dot2(p, q) || 1);
+      for (let k = 0; k < 2 * n; k++) {
+        next[k] += alpha * p[k];
+        r[k] -= alpha * q[k];
+      }
+      let g = 0;
+      for (let k = 0; k < 2 * n; k++) g += r[k] * r[k] * inv[k >> 1];
+      for (let k = 0; k < 2 * n; k++) p[k] = r[k] * inv[k >> 1] + (g / gamma) * p[k];
+      gamma = g;
+    }
+    if (flipped(next)) break;
+    x = next;
+  }
+  return stretchOf({ pts, tris, flat: x }) < stretchOf({ pts, tris, flat }) ? x : flat;
+}
+
 const dot2 = (a: Float64Array, b: Float64Array) => {
   let s = 0;
   for (let i = 0; i < a.length; i++) s += a[i] * b[i];
@@ -257,7 +359,7 @@ function band(pts: Float64Array, uv: Float64Array, tris: Uint32Array, free: Map<
 
 /**
  * A face curved both ways cut into gores: bands along one of its surface parameters (`uv`, per point), each flattened
- * (`lscm`); 2, 4, 8 … up to `most` of them, until each is under `limit` stretch or doubling hardly helps. Of all tried,
+ * (`lscm`, `relax`); 2, 4, 8 … up to `most` of them, until each is under `limit` stretch or doubling hardly helps. Of all tried,
  * the one with the fewest pieces under `limit`, or within a quarter of the least stretch reached. `free`: points where
  * a parameter (0: u, 1: v) means nothing, by point.
  */
@@ -270,7 +372,7 @@ export function gores(pts: Float64Array, uv: Float64Array, tris: Uint32Array, fr
     for (let count = 2; count <= most; count *= 2) {
       const parts = Array.from({ length: count }, (_, i) => band(pts, uv, tris, free, k, lo + ((hi - lo) * i) / count, lo + ((hi - lo) * (i + 1)) / count))
         .flatMap((q) => connected(q.pts, q.tris, Array.from({ length: q.tris.length / 3 }, (_, t) => t)))
-        .map((q) => ({ ...q, flat: facingOut(lscm(q.pts, q.tris), q.tris) }));
+        .map((q) => ({ ...q, flat: relax(q.pts, q.tris, lscm(q.pts, q.tris)) }));
       const worst = Math.max(...parts.map(stretchOf));
       const before = tries.at(-1);
       tries.push({ parts, worst });
