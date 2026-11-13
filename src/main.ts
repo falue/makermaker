@@ -968,14 +968,15 @@ function select(id: string | null, how: Pick = false) {
 }
 
 /**
- * The step of a body that made `face` (an extrusion's end or side, its tool body's in a boolean: that boolean), as
- * `stepSel` holds it; null: the body's own first step (the body itself), or none found.
+ * The step of a body that made `face` (an extrusion's end or side, its tool body's in a boolean: that boolean; any
+ * other face: the step its build says, by `index`), as `stepSel` holds it; null: the body's own first step (the body
+ * itself), or none found.
  */
-function stepAt(face: { body: string; point: Vector3; n: Vector3 }): { body: string; feature: string } | null {
+function stepAt(face: { body: string; point: Vector3; n: Vector3; index?: number }): { body: string; feature: string } | null {
   const features = built.get(face.body);
   if (!features) return null;
   const pl = bodyPlace(face.body);
-  const id = faceAt(features, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true))?.feature;
+  const id = faceAt(features, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true))?.feature ?? (face.index === undefined ? undefined : viewer.faceStep(face.body, face.index));
   const doc = history.current;
   const steps = doc.bodies[stepsOf(doc, face.body)];
   if (!id || !steps) return null;
@@ -991,7 +992,7 @@ function selectStep(sel: { body: string; feature: string } | null) {
   viewer.setStepMark(
     s && {
       body: s.body,
-      of: (at, n, free) => (stepAt({ body: s.body, point: at, n })?.feature ?? (free ? bulgeNear(s.body, at)?.feature : undefined)) === s.feature,
+      of: (at, n, free, index) => (stepAt({ body: s.body, point: at, n, index })?.feature ?? (free ? bulgeNear(s.body, at)?.feature : undefined)) === s.feature,
     },
   );
 }

@@ -2444,7 +2444,7 @@ export class Viewer implements ToolView {
     for (const g of [geometry, edges, threads]) if (g) this.geometryUsers.set(g, (this.geometryUsers.get(g) ?? 0) + 1);
     const solid = Object.assign(new THREE.Mesh(geometry), { raycast: fastRaycast });
     // `capped`: the middles of finished edges held at the largest size they take (orange while selected)
-    Object.assign(solid.userData, { bodyId: id, faces: mesh.faces, corners: mesh.corners, finishFaces: mesh.finishFaces, finishes: mesh.finishes, exact: mesh.exact, capped: Object.values(mesh.capped).flat().map((c) => c.pts[4]) });
+    Object.assign(solid.userData, { bodyId: id, faces: mesh.faces, steps: mesh.steps, corners: mesh.corners, finishFaces: mesh.finishFaces, finishes: mesh.finishes, exact: mesh.exact, capped: Object.values(mesh.capped).flat().map((c) => c.pts[4]) });
     const lines = new THREE.LineSegments(edges);
     lines.userData.edgeGroups = mesh.edgeGroups;
     lines.userData.exact = mesh.exact; // its edges' curves, by edge group
@@ -4312,7 +4312,7 @@ export class Viewer implements ToolView {
       faces.map((k) => {
         const [groups, index, at] = [mesh.userData.faces as Uint32Array, mesh.geometry.index!.array, mesh.geometry.attributes.position];
         const [a, b, c] = [0, 1, 2].map((j) => new THREE.Vector3().fromBufferAttribute(at, index[groups[k * 2] + j]).applyMatrix4(mesh.matrixWorld));
-        return { body: mesh.userData.bodyId as string, point: a.clone().add(b).add(c).divideScalar(3), n: b.clone().sub(a).cross(c.clone().sub(a)).normalize() };
+        return { body: mesh.userData.bodyId as string, point: a.clone().add(b).add(c).divideScalar(3), n: b.clone().sub(a).cross(c.clone().sub(a)).normalize(), index: k };
       }),
     );
   }
@@ -4741,8 +4741,8 @@ export class Viewer implements ToolView {
    * A step of a body selected (see main's `stepSel`): its faces lit, those `of` says made it (each face asked with a point
    * on it and its outward normal, world); null: none.
    */
-  /** Lights the faces of a step: `of` says for each face (a point on it, its normal, whether it is free-form) whether that step made it. */
-  setStepMark(sel: { body: string; of: (at: THREE.Vector3, n: THREE.Vector3, free: boolean) => boolean } | null) {
+  /** Lights the faces of a step: `of` says for each face (a point on it, its normal, whether it is free-form, its index) whether that step made it. */
+  setStepMark(sel: { body: string; of: (at: THREE.Vector3, n: THREE.Vector3, free: boolean, index: number) => boolean } | null) {
     this.stepSel = sel;
     const solid = sel && (this.bodies.get(sel.body)?.children[0] as THREE.Mesh | undefined);
     const groups = solid?.userData.faces as Uint32Array | undefined;
@@ -4755,13 +4755,18 @@ export class Viewer implements ToolView {
         // its first triangle: its middle lies on the face, its winding gives the outward normal
         const [a, b, c] = [0, 1, 2].map((k) => corner(groups[f * 2] + k));
         const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
-        if (sel.of(a.add(b).add(c).divideScalar(3), n, exact?.faces[f]?.kind === 'free')) faces.push(f);
+        if (sel.of(a.add(b).add(c).divideScalar(3), n, exact?.faces[f]?.kind === 'free', f)) faces.push(f);
       }
     }
     this.stepMark = this.replaceMark(this.stepMark, solid ?? undefined, faces, PICKED);
     this.render();
   }
-  private stepSel: { body: string; of: (at: THREE.Vector3, n: THREE.Vector3, free: boolean) => boolean } | null = null;
+  private stepSel: { body: string; of: (at: THREE.Vector3, n: THREE.Vector3, free: boolean, index: number) => boolean } | null = null;
+
+  /** The step that made face `index` of `body`, as its build says (undefined: not known). */
+  faceStep(body: string, index: number): string | undefined {
+    return ((this.bodies.get(body)?.children[0] as THREE.Mesh | undefined)?.userData.steps as string[] | undefined)?.[index] || undefined;
+  }
   private stepMark: THREE.Mesh | null = null;
 
   /** The finish part under a body hit, if the hit face is one. */

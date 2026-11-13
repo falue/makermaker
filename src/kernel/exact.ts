@@ -42,7 +42,7 @@ const read = (p: Gp): V3 => {
  * The faces or edges of `shape` by hash code (what the mesh groups carry as their ids), in one pass: replicad's
  * `faces` / `edges` compare each one with all before it, which a big import takes minutes for.
  */
-function byHash<T extends Face | Edge>(shape: Shape3D, kind: 'face' | 'edge'): Map<number, T> {
+export function byHash<T extends Face | Edge>(shape: Shape3D, kind: 'face' | 'edge'): Map<number, T> {
   const oc = getOC();
   const explorer = new oc.TopExp_Explorer(shape.wrapped, kind === 'face' ? oc.TopAbs_ShapeEnum.TopAbs_FACE : oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
   const out = new Map<number, T>();
@@ -95,6 +95,57 @@ export function* exactSteps(shape: Shape3D, faceIds: number[], edgeIds: number[]
     exact.edges.push(edgeOf(edges.get(id)));
   }
   return exact;
+}
+
+/**
+ * What surface a face lies on, as a text to compare (to 1 µm; a plane and a round face also which way they face): two
+ * faces on one surface have the same. Other surfaces than planes, cylinders and spheres (cones and tori are not bound): their box.
+ */
+export function surfaceKey(f: Face): string {
+  const oc = getOC();
+  const s = new oc.BRepAdaptor_Surface(f.wrapped, false);
+  const r = (x: number) => Math.round(x * 1000);
+  const t = oc.GeomAbs_SurfaceType;
+  const k = f.wrapped.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1;
+  // an axis as a direction its first part positive and the point of it nearest the origin
+  type Ax = { Location(): Gp; Direction(): Gp; delete(): void };
+  const axis = (ax: Ax) => {
+    const [p, d] = [read(ax.Location()), read(ax.Direction())];
+    ax.delete();
+    const way = (d[0] || d[1] || d[2]) < 0 ? -1 : 1;
+    const along = p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
+    return [...d.map((x) => r(way * x)), ...p.map((x, j) => r(x - along * d[j]))].join();
+  };
+  try {
+    const type = s.GetType();
+    if (type === t.GeomAbs_Plane) {
+      const pl = s.Plane();
+      const ax = pl.Axis();
+      pl.delete();
+      const [p, d] = [read(ax.Location()), read(ax.Direction())];
+      ax.delete();
+      return `p${d.map((x) => r(k * x)).join()},${r(p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) * k}`;
+    }
+    if (type === t.GeomAbs_Cylinder) {
+      const c = s.Cylinder();
+      const out = `c${axis(c.Axis())},${r(c.Radius())},${k}`;
+      c.delete();
+      return out;
+    }
+    if (type === t.GeomAbs_Sphere) {
+      const c = s.Sphere();
+      const out = `s${read(c.Location()).map(r).join()},${r(c.Radius())},${k}`;
+      c.delete();
+      return out;
+    }
+    const box = new oc.Bnd_Box();
+    oc.BRepBndLib.Add(f.wrapped, box, false);
+    const out = `f${[...read(box.CornerMin()), ...read(box.CornerMax())].map(r).join()}`;
+    box.delete();
+    return out;
+  } finally {
+    s.delete();
+  }
 }
 
 /** A face's area and centre of mass, in one go (empty for none). */
