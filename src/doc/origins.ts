@@ -179,10 +179,12 @@ export function ownOrigins(doc: Doc, ids: string[]) {
 /**
  * The new frames (world) of the groups with an origin of their own among `ids` and inside them, aligned along `axes`
  * to `target` (none: the drawing's axes, each origin where it is; given: also its point); those already so left out.
+ * No axes: none change.
  */
 export function alignedFrames(doc: Doc, ids: string[], axes: number[], target?: Matrix4) {
-  const { world } = placesOf(doc);
   const out = new Map<string, Matrix4>();
+  if (!axes.length) return out;
+  const { world } = placesOf(doc);
   for (const id of ownOrigins(doc, ids)) {
     const was = world.get(id) ?? new Matrix4();
     const m = alignedFrame(was, target ?? new Matrix4(), axes, !!target);

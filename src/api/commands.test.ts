@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { placesOf } from '../doc/origins';
+import { alignedFrames, placesOf } from '../doc/origins';
 import type { Doc } from '../doc/types';
 import { COMMANDS, describe as tools, fingersFor, runCommand, shared } from './commands';
 
@@ -170,6 +170,8 @@ describe('attach', () => {
     expect(new Vector3().setFromMatrixPosition(world(aligned.doc).get(outer)!).toArray().map((v) => +v.toFixed(6))).toEqual([5, 5, 5]);
     expect(bodies(aligned.doc)).toEqual(before);
     expect(runCommand(aligned.doc, 'align-origins', { ids: [outer], axes: 'z' }).result).toBe(0);
+    // no axes switched on (the panel's preview): none change
+    expect(alignedFrames(doc, [outer], []).size).toBe(0);
     // to a picked origin: all take it
     const picked = runCommand(doc, 'align-origins', { axes: 'xyz', at: [1, 2, 3] }).doc;
     expect([outer, inner].map((id) => world(picked).get(id)!.elements.map((v) => +v.toFixed(6) + 0))).toEqual([0, 1].map(() => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]));
