@@ -42,7 +42,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## Finger joint
 - Bodies that are not boxes and meet only along an edge (no shared face) are refused; boxes meeting so still work. "The thinner one" behind a shared face is measured to its nearest flat back face over that face (by boxes), else to its farthest point.
-- One Fingers count for all joints of a batch gives short joints the same number of tiny fingers (Finger length avoids it).
+- One Fingers count for all joints of a batch gives short joints the same number of tiny fingers (Finger length avoids it). Decided (user, 2026-11-13): the count is for the longest joint; shorter ones get proportionally fewer fingers (at least 3), the same finger size.
 
 ## Laser export
 - Seen from the face: a round face that turns away from the view part way counts only its seen part for cylinders and spheres; a torus or spline face doing that is left out (where no other face covers it the outline can come out a little small). Green lines come only where flat faces of the body as modelled meet, not at fillets or chamfers.
@@ -67,7 +67,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - A concave round is cut back over its whole length along its axis: one whose ends are cut at an angle can lose a sliver beside them before growing.
 - Excluding a flat face removes what grew out of it over the face's own box and a margin; where another part of the body rises right beside that face, its coat there can get cut too.
 - Only flat faces can be excluded. Meshes cannot be coated.
-- Attach: a group as one of its objects moving by itself takes the others along (by its own origin, else when all its bodies moved as one). The anchor only shows where it is: Rotate still asks for its point. Joint swap (⇅ in a joint's panel) keeps the motion between the two, so the whole assembly can shift when the joint is not at 0.
+- Attach: a group as one of its objects moving by itself takes the others along (by its own origin, else when all its bodies moved as one). The anchor only shows where it is: Rotate still asks for its point. Joint swap (⇅ in a joint's panel) keeps the motion between the two, so the whole assembly can shift when the joint is not at 0. Rotate around the anchor: the user wants to try it first, ask again later.
 
 ## Curves
 - Sketch areas closed by lines come from OpenCascade's splitter on the true curves, fuzzy within 1e-3 mm: a line ending up to 1e-3 mm short of a curve still closes its area. Picked areas are joined as solids, not flat.
@@ -144,7 +144,7 @@ Answers assumed where a request left a question open.
 - "Edit material…" beside the material list uses the materials icon, the same as the top bar's button.
 - An image's rotate button turns it right away with the pointer, as Rotate does for bodies; the Turn field stays typed from 0 each time, because images store no turn value of their own.
 - A tool body listed in another group than its body: moving that whole group moves the tool alone and so reshapes the cut, and moving a group holding only the body leaves the tool behind. Moving the body itself takes the tool along.
-- A tool body in a group turned differently from its body's: going along with the body is not tested there.
+- A tool body in a group turned differently from its body's: going along with the body is not tested there. Decided (user, 2026-11-13): test it, fix what the test shows.
 - Deleting a tool body removes its cut too, also when it is listed elsewhere, since the cut is built from it. Keeping the cut would need a Flatten step (see CAD goals).
 - Dragging a tool body right under its owner, or among that owner's other tool bodies, lists it under the owner again; anywhere else lists it there.
 - Tab goes through on line / on edge / a point along it only before anything is drawn; while drawing Tab keeps its other uses (a size's other field, a line's angle), so the nearest wins there.
@@ -160,7 +160,7 @@ Answers assumed where a request left a question open.
 
 ## Group origins
 - Inside a group's own origin a base plane seen from behind still draws into that plane's sketch (the sketch from behind is a fixed plane, which would not move with the group).
-- A group origin change pins the group's free base-plane sketches as fixed planes: they no longer follow when the group moves later.
+- A group origin change pins the group's free base-plane sketches as fixed planes: they no longer follow when the group moves later. Decided (user, 2026-11-13): keep them in the group: a fixed plane in the group's own coordinates, so they move and turn with it later.
 
 ## Not tried in the app yet (2026-11-13)
 - Delete on picked faces of a fillet or chamfer the view does not tell as its parts: the step that made them goes (`stepAt`); only typechecked; tried in the app (2026-11-13) only on faces the view tells as finish parts ("Del leaves this edge out": works).
