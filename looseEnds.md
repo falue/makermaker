@@ -42,7 +42,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - `await cad.check` keeps what the run did so far as its own undo step, because solids have to be built for it: a script with checks can be more than one undo step.
 
 ## Finger joint
-- Bodies that are not boxes and meet only along an edge (no shared face) are refused; boxes meeting so still work. "The thinner one" behind a shared face is measured to the body's farthest corner, so an L-shaped body can count as thicker than it is there.
+- Bodies that are not boxes and meet only along an edge (no shared face) are refused; boxes meeting so still work. "The thinner one" behind a shared face is measured to the body's farthest corner, so an L-shaped body can count as thicker than it is there. Decided (user, 2026-11-13): measure to the nearest parallel back face behind the shared face.
 - One Fingers count for all joints of a batch gives short joints the same number of tiny fingers (Finger length avoids it).
 
 ## Laser export
@@ -106,7 +106,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - A render saved from a live view gets its preview as thumbnail; its camera is the live view's at its size on screen.
 
 ## Copy and paste between tabs
-- Kept simple: what a pasted body points to and that was not copied stays behind, so its step shows an error: a Join / Cut's tool body, a sketch an extrusion follows (or a body face a sketch lies on), parameters ($ply) the other document lacks. Joints stay behind. Units are not converted (mm either way, the fields show the other unit). Copied in an older version of the app: refused.
+- Kept simple: what a pasted body points to and that was not copied stays behind, so its step shows an error: a Join / Cut's tool body, a sketch an extrusion follows (or a body face a sketch lies on), parameters ($ply) the other document lacks. Joints stay behind. Units are not converted (mm either way, the fields show the other unit). Copied in an older version of the app: refused. Decided (user, 2026-11-13): joints come along when their parent and moving parts are all pasted, their axis moving with the copies.
 
 ## Moving the view without a button
 - The command box now opens when Space is let go, not when pressed. Space-pan and -orbit only reach a view while the pointer is over its canvas and no field has the focus. The trackpad mode is a setting since browsers cannot tell a trackpad from a mouse wheel; with it on a mouse wheel pans too. Shift + swipe was not tried on a real trackpad (macOS may swap Shift + scrolling to sideways, which would turn orbit up / down into left / right).
@@ -118,23 +118,23 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Versions are kept per save, up to 50, autosave one every 5 minutes; a design never saved has none. They have no names; × on a row deletes one (written at once when the file has a handle, else with the next save). A version shown replaces what is on screen, so its tool panels and selection reset.
 
 ## Terminal
-- A script's result arriving while a tool is in the middle of a drag or a drawing is not held back. Not tested what that does to the drag.
+- A script's result arriving while a tool is in the middle of a drag or a drawing is not held back. Not tested what that does to the drag. Decided (user, 2026-11-13): hold the result until the drag ends, then apply it as its own undo step.
 - `cad.measure` knows bodies as built when the run began: a shape changed in the same run is measured as it was. Boxes of something turned in the run are the turned box's box. It only gets its numbers if the run's text contains the word measure, so a helper function loaded from elsewhere would not.
-- `cad.move` on a group without its own origin moves its bodies, not sketches that have no body.
+- `cad.move` on a group without its own origin moves its bodies, not sketches that have no body. Decided (user, 2026-11-13): move them along (the commands get the sketch frames they need).
 
 ## Imports
 - Native CAD files (cadmpeg): Hasi.f3z comes in where Fusion's own STEP export puts it (all 320 of its solids within 0.01 mm, the linked Raspberry Pi included, 2026-11-12), with its groups named. It brings 15 solids more than Fusion's export (a 105 × 78 × 165 mm block, bars and pads; not checked whether they are hidden in Fusion), and one tiny Pi part sits 0.5 mm off. Solids without a name in the file (the Pi's, most of Hasi's) take their group's name. Sketches, features and parameters are dropped (STEP has none). Up came out right on Hasi (checked by hand, 2026-11-11; nothing is turned). NX and Creo .prt give no geometry at cadmpeg's level. Its worker stops once no file waits (started again for the next). No test runs it (needs a Worker).
 - One colour or one texture per part: several vertex colours become their average, see-through is ignored. Above 200 parts they merge by colour and texture, as bodies each would be too heavy. A texture is kept as the picture only: its tint, a SketchUp texture's own colour change (colorized) and transparency are not. 3MF textures and OBJ materials are not read. A GLB's texture is drawn anew: a JPEG one stays JPEG (quality 0.92), others PNG. A textured material on a body without texture coordinates (not imported) repeats every 12 mm. Big textures make the design file big, as pictures do. An all-white file counts as having no colours. OBJ and STL stay one body.
 
 ## Speed
-- Drawing over big STEP assemblies (testdata/LIO test with lights.mmk, about 330 bodies): a pointer move over a dense part still takes about 0.2 s (2026-11-09): the snap points of all body edges are gathered on every move (`snapPoints`, `bodyEdges`), not only those near the pointer.
+- Drawing over big STEP assemblies (testdata/LIO test with lights.mmk, about 330 bodies): a pointer move over a dense part still takes about 0.2 s (2026-11-09): the snap points of all body edges are gathered on every move (`snapPoints`, `bodyEdges`), not only those near the pointer. Decided (user, 2026-11-13): search only bodies whose screen box is near the pointer; measure on LIO before and after.
 - Reading and meshing a 15 MB STEP file (7,948 faces, about 7.7 s per copy) takes the worker's memory up to 1.9 GB; a few times that size could hit the browser's WebAssembly limit. Not caused by keeping solids; the copy or the mesh step is where to look first.
 - Rebuilding a body leaves some memory behind in the worker even when its shape is deleted; dropping the mesh first reduced this. Over very long sessions it could add up.
 - A fillet or chamfer too big for some edges still takes 1-2 s on testdata/blowout.mmk's candle holder (2026-11-09): every trial of the size search takes the result's tight box (`sound` in `finish`), slow on the bulge's spline face.
 - Measured against the 50-60 fps goal (2026-11-10, headless Chrome at 2x, 2400×1350): LIO and blowout orbit at 60 fps in Shaded, Lines and with Soft shadows; a click on LIO ~100-170 ms (the left list rebuilt, then the browser's layout of its ~400 rows). Dragging bodies and editing sketches not measured yet.
 - A live render view keeps the GPU busy for its whole render (~80 s on LIO at 468×810); it pauses while the main camera moves, but other extra views still turn at 15-30 fps meanwhile.
 - Every live render restart builds the tracer's BVH on the main thread (~0.95 s on LIO, the UI frozen meanwhile), even when only its camera turned: a kept tracer would skip it (camera) or refit it (moved body); three-mesh-bvh's worker could build it off the main thread.
-- The first click after loading still compiles two programs in an extra view (~0.1 s), not covered by `warmShaders`.
+- The first click after loading still compiles two programs in an extra view (~0.1 s), not covered by `warmShaders`. Decided (user, 2026-11-13): profile the two programs and add them to the warm-up.
 - Geometry workers (2026-11-12): exact numbers of a big STEP body are slow, ~4 ms per face or edge (LIO's biggest, 411 faces and 1413 edges: 7.8 s); they pause between faces and edges, but its tight box (`AddOptimal`, ~2 s there) is one step that cannot, so a file opened or a drag right after LIO waits up to that long in that worker. Storing STEP bodies' meshes and exact numbers in the file would skip reading, meshing and these on opening.
 - Export, print check and areas run in the first worker: STEP files the other workers read, it reads again (once, ~3 s for LIO's) and then keeps twice in memory. The print check and STL export could go by worker instead.
 - Many linked copies (2026-11-12, testdata "1000 linked candles.mmk"): the view draws each copy on its own (1000 draw calls; orbiting not measured); an InstancedMesh per linked group would cut that.
