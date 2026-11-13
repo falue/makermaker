@@ -24,7 +24,8 @@ export type SketchPlacement =
   | { kind: 'base'; axis: BasePlane; offset: Expr }
   | { kind: 'cap'; body: string; feature: string }
   | { kind: 'side'; body: string; feature: string; shape: string; edge: number; flip: boolean }
-  | { kind: 'plane'; o: [number, number, number]; x: [number, number, number]; y: [number, number, number]; n: [number, number, number] }
+  /** `group`: o, x, y and n count in that group's frame (moving and turning with it), else in the world. */
+  | { kind: 'plane'; o: [number, number, number]; x: [number, number, number]; y: [number, number, number]; n: [number, number, number]; group?: string }
   | { kind: 'work'; plane: string };
 
 /** How a side bends, in plane coordinates (mm): a bezier curve's two handles, or a round arc through `mid`. */
@@ -65,7 +66,17 @@ export interface Sketch {
   shapes: Profile[];
   groups: ShapeGroup[];
   visible: boolean;
+  /** Patterns of its shapes, in the order made: their copies follow the originals. */
+  patterns?: SketchPattern[];
 }
+
+/**
+ * Copies of sketch shapes `of` that follow them (see `patterned`): `copies`, per copy in pattern order, its shapes' ids
+ * as in `of`. Grid: `pcs` along X / Y (negative: the other way), `gap` between copies in mm (`overall`: from the
+ * first's start to the last's end), each copy turned `turn`° more around the originals' middle. Around: `count` with
+ * the originals over `angle`° (360: evenly all round) around plane point `at`; `turn`: the copies turn with it.
+ */
+export type SketchPattern = { id: string; of: string[]; copies: string[][] } & ({ mode: 'grid'; pcs: [number, number]; gap: [number, number]; overall: boolean; turn: number } | { mode: 'around'; count: number; angle: number; at: [number, number]; turn: boolean });
 
 /** Which edges a finish takes: by rule, or picked ones (`pts`: per edge, points along it in body coordinates). */
 /** Picked edges: polylines where they were picked and, per polyline, the normals of the faces that met there: they find the edge again when an edit moves it. */
@@ -474,6 +485,9 @@ export interface Joint {
   speed: Expr;
 }
 
+/** A background of the 3D view and its renders: the theme's grey, two colours meeting sharply at the horizon, a sky preset (`sky`: its index), or a photo sphere (`turn`: degrees). */
+export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
+
 export interface Doc {
   schema: 32;
   units: Unit;
@@ -500,6 +514,8 @@ export interface Doc {
   renderTo?: { kind: RenderTo; name: string };
   /** How it was looked at when saved (written only into the file, see main's `save`). */
   views?: Views;
+  /** Its background (3D view and renders); set when it is first opened, from the background last chosen. */
+  background?: ViewBackground;
 }
 
 /** The main camera, the extra views beside it (each: from where, its camera, its own section: null ends open, its explode) and where their borders lie. */

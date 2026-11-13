@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alignment, bounds, closedLoop, cornerCuts, cornerLimits, cornerRadii, inside, segments, sideDirs } from './profiles';
+import { alignment, bounds, closedLoop, cornerCuts, cornerLimits, cornerRadii, inside, nearestOnOutline, segments, sideDirs } from './profiles';
 
 describe('profiles', () => {
   it('finds the loop lines close, either way round', () => {
@@ -62,6 +62,14 @@ describe('segments', () => {
     // the arc's middle at the corner: on the circle of 2 round (-3, -3)
     const mid = (segs[0].c as { mid: [number, number] }).mid;
     expect(Math.hypot(mid[0] + 3, mid[1] + 3)).toBeCloseTo(2, 9);
+  });
+
+  it('the side nearest a point: a rounded corner is its own (a tangent starts on it)', () => {
+    const p = { kind: 'rect', x: 0, y: 0, w: 10, h: 10, r: 2, rot: 0 } as const;
+    const near = nearestOnOutline(p, [4.5, 4.5]);
+    expect(segments(p)[near.i].c).toHaveProperty('mid');
+    expect(Math.hypot(near.at[0] - 3, near.at[1] - 3)).toBeCloseTo(2, 9);
+    expect(segments(p)[nearestOnOutline(p, [0, 5.2]).i].c).toBeFalsy();
   });
 });
 

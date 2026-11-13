@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { alignedFrames, placesOf } from '../doc/origins';
 import type { Doc } from '../doc/types';
-import { COMMANDS, describe as tools, fingersFor, runCommand, shared } from './commands';
+import { COMMANDS, describe as tools, fingersFor, fingersScaled, runCommand, shared } from './commands';
 
 const empty = (): Doc => ({ schema: 32, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
 
@@ -116,6 +116,14 @@ describe('finger joint fingers', () => {
     expect(fingersFor(300, 3)).toBe(21);
     expect(fingersFor(10, 5)).toBe(3);
   });
+  it("a batch: the count is the longest joint's, shorter ones get fewer as long, 3 at least", () => {
+    expect(fingersScaled(21, 300, 300)).toBe(21);
+    expect(fingersScaled(21, 100, 300)).toBe(7); // 14.3 mm each, as the longest's
+    expect(fingersScaled(7, 60, 100)).toBe(5); // 4.2: the nearest odd one
+    expect(fingersScaled(8, 50, 100)).toBe(4); // even stays even
+    expect(fingersScaled(9, 10, 100)).toBe(3);
+    expect(fingersScaled(2, 10, 100)).toBe(2); // never more than the longest's
+  });
 });
 
 describe('coat', () => {
@@ -220,5 +228,29 @@ describe('sphere-planes', () => {
     const { doc, result } = runCommand(empty(), 'sphere-planes', { points: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], normals: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], diameter: 10 });
     expect(doc.bodies.find((b) => b.id === result)!.position.map((p) => +p.e)).toEqual([5, 5, 5]);
     expect(() => runCommand(empty(), 'sphere-planes', { points: [[0, 0, 0], [5, 0, 0], [0, 0, 0]], normals: [[1, 0, 0], [1, 0, 0], [0, 0, 1]], diameter: 10 })).toThrow(/parallel/);
+  });
+});
+
+describe('set-origin keeps free sketches with the group', () => {
+  it('writes a base-plane sketch as a plane in the new origin, which then moves with the group', async () => {
+    const { placeFrame } = await import('../doc/frames');
+    const { toPlace } = await import('../doc/origins');
+    const mm = (e: string) => ({ e, u: 'mm' });
+    const doc = {
+      ...empty(),
+      groups: [{ id: 'g', name: 'G', parent: null, visible: true, origin: { kind: 'custom', position: [mm('0'), mm('0'), mm('0')], rotation: { rx: mm('0'), ry: mm('0'), rz: mm('0') } } }],
+      sketches: [{ id: 's', name: 'S', group: 'g', plane: { kind: 'base', axis: 'xy', offset: mm('2') }, shapes: [], groups: [], visible: true }],
+    } as unknown as Doc;
+    const worldOf = (d: Doc) => {
+      const p = d.sketches[0].plane as { o: number[]; x: number[]; y: number[]; n: number[]; group?: string };
+      const f = { o: p.o, x: p.x, y: p.y, n: p.n } as Parameters<typeof placeFrame>[1];
+      return p.group ? placeFrame(toPlace(placesOf(d).world.get(p.group)!), f) : f;
+    };
+    const round = (f: ReturnType<typeof worldOf>) => [f.o, f.n].map((v) => v.map((x) => +x.toFixed(6) + 0));
+    const turned = runCommand(doc, 'set-origin', { id: 'g', at: [10, 0, 0], turn: [0, 0, 90] }).doc;
+    expect(turned.sketches[0].plane).toMatchObject({ kind: 'plane', group: 'g' });
+    expect(round(worldOf(turned))).toEqual([[0, 0, 2], [0, 0, 1]]); // where it was
+    const moved = runCommand(turned, 'move', { ids: ['g'], by: [0, 0, 5] }).doc;
+    expect(round(worldOf(moved))).toEqual([[0, 0, 7], [0, 0, 1]]); // along with the group
   });
 });

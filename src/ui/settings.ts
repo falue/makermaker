@@ -2,7 +2,7 @@ import { closeButton, deleteButton, icon } from './icons';
 import { UNITS } from '../doc/expr';
 import { DEFAULT_LIGHT, effectiveLight, STANDARD_MATERIALS, toLook } from '../doc/materials';
 import { MaterialPreview } from '../viewer/preview';
-import type { Light, PhotoSphere, RenderLight, Unit } from '../doc/types';
+import type { Light, PhotoSphere, RenderLight, Unit, ViewBackground } from '../doc/types';
 import { lightRows } from './light';
 import { BUILT_IN_PHOTOS } from './photospheres';
 import { backdropCss, SKIES } from '../viewer/sky';
@@ -20,8 +20,8 @@ export interface Settings {
   guideMs: number;
   /** How long a joint plays from its min to its max at speed 1, in seconds. */
   jointSeconds: number;
-  /** Background of the 3D view and of new renders: the theme's grey, two colours meeting sharply at the horizon, a sky preset (`sky`: its index), or a photo sphere of the open document (`turn`: degrees; another document without it: the grey). */
-  background: { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
+  /** The background last chosen: the one a design opened without its own takes (each design keeps its own, see `Doc.background`). */
+  background: ViewBackground;
   /** The light of the 3D view. */
   light: Light;
   /** How far (mm) the 3D view's surfaces may stray from the real ones. */

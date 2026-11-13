@@ -200,26 +200,53 @@ export class Kernel {
     return out;
   }
 
-  /** Overlaps and clearances of the bodies (see `ClashAsk`): in the worker that keeps most of them, the others' solids copied there. */
+  /** The worker interference checks run in (made when first needed), so building goes on meanwhile; the checks it owes, by id. */
+  private checker: Worker | null = null;
+  private checking = new Map<number, (result: ClashResult) => void>();
+
+  /** Overlaps and clearances of the bodies (see `ClashAsk`): in a worker of its own, the bodies' solids copied there. */
   async clash(ask: ClashAsk): Promise<ClashResult> {
     const run = ++this.clashRun;
+    const stopped: ClashResult = { hits: [], zones: [], sweeps: [], failed: [], stopped: true };
     const by = new Map<Shard, string[]>();
     for (const { id } of ask.bodies) {
       const s = this.owner.get(id);
       if (s) by.set(s, [...(by.get(s) ?? []), id]);
     }
-    const home = [...by].sort((a, b) => b[1].length - a[1].length)[0]?.[0] ?? this.shards[0];
-    const copies = await Promise.all([...by].filter(([s]) => s !== home).map(([s, bodies]) => this.ask(s, { kind: 'share', id: this.nextAsk++, bodies })));
-    if (this.clashStop >= run) return { hits: [], zones: [], sweeps: [], failed: [], stopped: true }; // stopped while copying
+    const copies = await Promise.all([...by].map(([s, bodies]) => this.ask(s, { kind: 'share', id: this.nextAsk++, bodies })));
+    if (this.clashStop >= run) return stopped; // stopped while copying
     const extra = copies.flatMap((c) => (c.kind === 'share' ? c.solids : []));
-    const answer = await this.ask(home, { kind: 'clash', id: this.nextAsk++, ask, extra });
-    return answer.kind === 'clash' ? answer.result : { hits: [], zones: [], sweeps: [], failed: [] };
+    if (!this.checker) {
+      this.checker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+      this.checker.onmessage = ({ data }: MessageEvent<Response>) => {
+        if (data.kind !== 'clash') return;
+        this.checking.get(data.id)?.(data.result);
+        this.checking.delete(data.id);
+      };
+    }
+    const id = this.nextAsk++;
+    return new Promise((done) => {
+      this.checking.set(id, done);
+      this.checker!.postMessage({ kind: 'clash', id, ask, extra } satisfies Request);
+    });
   }
 
-  /** Ends a check under way: it answers with what it found so far. */
-  stopClash() {
+  /**
+   * Ends a check under way: it answers with what it found so far; a check that does not within `ms` (one long test)
+   * is ended at once, its worker made anew for the next.
+   */
+  stopClash(ms = 1000) {
     this.clashStop = this.clashRun;
-    for (const s of this.shards) s.worker.postMessage({ kind: 'stopClash' } satisfies Request);
+    const [checker, owed] = [this.checker, [...this.checking.keys()]];
+    if (!checker || !owed.length) return;
+    checker.postMessage({ kind: 'stopClash' } satisfies Request);
+    setTimeout(() => {
+      if (this.checker !== checker || !owed.some((id) => this.checking.has(id))) return;
+      checker.terminate();
+      this.checker = null;
+      for (const done of this.checking.values()) done({ hits: [], zones: [], sweeps: [], failed: [], stopped: true });
+      this.checking.clear();
+    }, ms);
   }
 
   private ask(shard: Shard, request: Extract<Request, { id: number }>): Promise<Response> {

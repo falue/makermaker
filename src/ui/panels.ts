@@ -5,14 +5,13 @@ import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { ex, newFinish } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
 import { shapesIn } from '../doc/shapegroups';
-import { backdropCss, twoColours } from '../viewer/sky';
+import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
-import type { Body, BooleanOp, Doc, Expr, Feature, Group, Joint, Material, PhotoSphere, Profile, RenderTo, Unit } from '../doc/types';
+import type { Body, BooleanOp, Doc, Expr, Feature, Group, Joint, Material, Profile, RenderTo, Unit } from '../doc/types';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
 import type { ToolKind } from '../viewer/sketch';
 import type { CappedEdge } from '../kernel/build';
 import { axisHtml, sizeHtml } from './axes';
-import { BUILT_IN_PHOTOS } from './photospheres';
 import { closeButton, deleteButton, icon, tool, type IconName } from './icons';
 import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
 import type { Command } from './commandBox';
@@ -241,8 +240,6 @@ export interface UIContext {
   openSettings(): void;
   /** Settings at the light of renders. */
   openRenderLight(): void;
-  /** The photo spheres of this document and of this browser. */
-  photos(): PhotoSphere[];
   /** Nice renders: the panel (open: it replaces the right column), this session's jobs, and what can be done. */
   renders: {
     open: boolean;
@@ -756,7 +753,7 @@ function editbar(ctx: UIContext): Node[] {
     tool('offset', 'Offset / Shell: selected sketch shapes get outlines a distance outside (or inside); a body (selected, or clicked next) is hollowed to walls, the faces clicked left open', ctx.offsetTool),
     tool('coat', 'Coat: a body (selected, or clicked next) made thicker all round, like paint', ctx.coatTool),
     tool('clash', 'Interference and clearance: where bodies overlap or come too close, also as their joints move', ctx.clashTool),
-    tool('pattern', 'Pattern: copies of the selected bodies in a grid (counts, gap or overall size, a turn per copy) or around an axis (count, angle)', ctx.patternTool),
+    tool('pattern', 'Pattern: copies of the selected bodies in a grid (counts, gap or overall size, a turn per copy) or around an axis (count, angle); in a sketch: of its shapes, the copies following them (shapes of one pattern selected: change it)', ctx.patternTool),
     tool('mirror', 'Mirror: selected bodies (or the ones clicked next, Enter) across a face clicked next (empty space: the base plane facing you): mirrored copies', ctx.mirrorTool),
     tool('thread', 'Thread: a round face of a hole or a shaft (Alt-picked, or clicked next): a thread cut into it (Modelled), or a pilot hole at tap-drill size with the thread only drawn (Pilot; a shaft: Plain), its size by the face\'s Ø first; the hole or shaft is resized to fit it', ctx.threadTool),
     h('hr'),
@@ -1312,26 +1309,6 @@ function rendersPanel(ctx: UIContext): Node[] {
       button('Versions', () => renders.versions(shot.id), 'All its pictures, newest first (with a render folder: every one saved there, full size)'),
     ];
     const remove = Object.assign(deleteButton('Delete this render', () => ctx.commit({ ...doc, renders: doc.renders.filter((r) => r !== shot) })), { className: 'icon danger remove' });
-    // its photo sphere, for the next render of this view
-    const spheres = [...BUILT_IN_PHOTOS, ...ctx.photos()];
-    const photos = [
-      h('div', { className: 'row' }, h('span', {}, 'Photo'), select(shot.background.photo?.id ?? '', { '': 'None', ...Object.fromEntries(spheres.map((p) => [p.id, p.name])) }, (id) => {
-        const { photo: _, ...rest } = shot.background;
-        ctx.commit(setIn(doc, ['renders', String(i), 'background'], id ? { ...rest, photo: { id, turn: shot.background.photo?.turn ?? 0 } } : rest));
-      })),
-      ...(shot.background.photo ? [h('div', { className: 'row light' }, h('span', {}, 'Turn'), turnSlider(ctx, i, shot.background.photo.turn))] : []),
-    ];
-    // its background, for the next render of this view: picking a colour makes it two colours (the ends of its stops)
-    const stops = shot.background.stops;
-    const ends = { top: stops[0].color, bottom: stops[stops.length - 1].color };
-    const colour = (key: 'top' | 'bottom', title: string) => {
-      const el = h('input', { type: 'color', value: ends[key], title, className: 'color' });
-      el.onchange = () => {
-        const next = { ...ends, [key]: el.value };
-        ctx.commit(setIn(doc, ['renders', String(i), 'background'], twoColours(next.top, next.bottom)));
-      };
-      return el;
-    };
     return h(
       'section',
       { className: 'render' },
@@ -1341,8 +1318,7 @@ function rendersPanel(ctx: UIContext): Node[] {
       h('div', { className: 'listed' }, h('strong', {}, state), remove),
       h('div', { className: 'hint', title: `Made ${new Date(shot.at).toLocaleString()}` }, how),
       h('div', { className: 'row' }, h('span', {}, 'Aspect'), aspect),
-      h('div', { className: 'row', title: 'Background of the next render of this view: above and below the horizon (the same twice: solid)' }, h('span', {}, 'Background'), h('span', { className: 'backdrop-pick' }, colour('top', 'Above the horizon'), colour('bottom', 'Below'))),
-      ...photos,
+      h('div', { className: 'row' }, h('span', {}, 'Background'), button('Edit…', ctx.openSettings, "The design's background and photo sphere, for its 3D view and every render: Settings")),
       h('div', { className: 'row' }, h('span', {}, 'Light'), button('Edit…', ctx.openRenderLight, 'The light every render of this file takes: Settings, Light, Rendering')),
       h('div', { className: 'actions' }, ...main),
       h('div', { className: 'actions' }, ...more),
@@ -1352,7 +1328,7 @@ function rendersPanel(ctx: UIContext): Node[] {
     h('div', { className: 'head' }, h('h3', {}, 'Renders'), closeButton('Close the renders', renders.toggle)),
     h('button', { className: 'primary wide', onclick: renders.shoot, title: 'Render the view as it is now; renders queue up' }, 'Render this view'),
     ...renderFolderRow(renders),
-    h('p', { className: 'hint' }, 'Each render keeps its camera and background (new ones take the background of the settings), its light comes from Settings, Light, Rendering: Render again renders the same view with the model as it is now and saves itself (Save to: Downloads, or a folder keeping every version). Snapshots land here too. Full pictures stay until the page reloads; small copies are saved in the file.'),
+    h('p', { className: 'hint' }, 'Each render keeps its camera; its background is the design’s (Settings), its light comes from Settings, Light, Rendering: Render again renders the same view with the model as it is now and saves itself (Save to: Downloads, or a folder keeping every version). Snapshots land here too. Full pictures stay until the page reloads; small copies are saved in the file.'),
     ...shots,
   ];
 }
@@ -1379,15 +1355,6 @@ function renderFolderRow(renders: UIContext['renders']) {
   list.title = `Where finished renders are saved: Downloads (Render again and snapshots), or a folder that keeps every version of every render${to ? ` (now ${to.name})` : ''}. Next to the document and ./renderings ask once for the document's folder`;
   if (lost) list.classList.add('invalid');
   return [h('div', { className: 'row' }, h('span', { className: 'hint' }, 'Save to'), list)];
-}
-
-/** How far a render's photo sphere is turned, degrees. */
-function turnSlider(ctx: UIContext, i: number, turn: number) {
-  let live = false;
-  const el = h('input', { type: 'range', min: '-180', max: '180', step: '1', value: String(turn), title: 'Turn the photo around, degrees' });
-  el.oninput = () => (ctx.setValue(['renders', String(i), 'background', 'photo', 'turn'], +el.value, live), (live = true));
-  el.onchange = () => (live = false);
-  return el;
 }
 
 /**
@@ -1879,7 +1846,7 @@ function shapeFields(ctx: UIContext, path: string, p: Profile, place = true, rou
     const arc = c && 'mid' in c ? arcOf(p.pts[side], c.mid, p.pts[(side + 1) % p.pts.length]) : null;
     const size = p.sizes?.[side];
     const set = (key: 'l' | 'deg' | 'd', label: string, value: Expr, raw = false) => exprField(ctx, `${path}.@side${side}${key}`, label, raw, { value, set: (x, live) => ctx.setSide(keys, side, key, x, live) });
-    if (arc) return [set('d', `Ø ${side + 1}`, size?.d ?? mm(+(arc.r * 2).toFixed(3)))];
+    if (arc) return [set('d', `Ø ${side + 1}`, size?.d ?? mm(+(arc.r * 2).toFixed(3))), ...(size?.deg ? [set('deg', `∠ ${side + 1}`, size.deg, true)] : [])];
     return [...(size?.l ? [set('l', `L ${side + 1}`, size.l)] : []), ...(size?.deg ? [set('deg', `∠ ${side + 1}`, size.deg, true)] : [])];
   }) : [];
   const arcRows = Array.from({ length: Math.ceil(sideRows.length / 3) }, (_, k) => row(...sideRows.slice(k * 3, k * 3 + 3)));

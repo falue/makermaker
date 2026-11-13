@@ -2,7 +2,8 @@ import { strToU8, zipSync } from 'fflate';
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import './style.css';
 import { evalLength, evalQuantity, fmt, inName, isPlain, negated, UNITS } from './doc/expr';
-import { followSizes, sideNow, sized } from './doc/sizes';
+import { followSizes, sideNow, sizedAround } from './doc/sizes';
+import { followPatterns } from './doc/sketchPattern';
 import { toBuild } from './doc/expand';
 import { add, BASE, capFrame, cross, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
 import { History } from './doc/history';
@@ -32,7 +33,7 @@ import { alignedFrames, jointValue, lengthBy, localPlaces, originTo, ownOrigins,
 import { carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, within } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature } from './doc/types';
-import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
+import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
 import { addVersion, EXTENSION, pack, unpack, versionDate, type Version } from './io/design';
 import { pairKey, type ClashAsk, type ClashHit } from './kernel/clash';
@@ -41,7 +42,7 @@ import type { Exact } from './kernel/exact';
 import { extents, meshBody, mtlFiles, mtlPictures, objKind, parse3mf, parseGlb, parseObj, parseSkp, parseStl, toBase64, type MeshPart } from './io/mesh';
 import { dxfShapes, svgShapes, type Shape2 } from './io/vector';
 import { cutFiles, dxfOf, previewSvg, sheetOf, sketchCuts, svgOf } from './io/cutfile';
-import { coatAsBody, describe as describeCommands, fingersFor, runCommand, shared, type Args } from './api/commands';
+import { coatAsBody, describe as describeCommands, fingersFor, fingersScaled, runCommand, shared, type Args } from './api/commands';
 import type { AreaMesh, BuildFeature, CappedEdge, Sweep } from './kernel/build';
 import { Kernel } from './kernel/client';
 import { canUseFolders, recall, remember } from './io/scriptFolder';
@@ -121,7 +122,10 @@ if (savedTheme) document.documentElement.dataset.theme = savedTheme;
 /** A new document: one 50 mm cube. */
 const cubeDoc = (units?: Unit) => runCommand(emptyDoc(units), 'box', { length: 50, width: 50, height: 50, name: 'Default cube' }).doc;
 // the test pieces only while developing
-const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, followSizes);
+/** Per shape (by id): the reference point of its fields (-1, 0, 1 per own axis; default the centre). */
+const shapeRefs = new Map<string, [number, number]>();
+const refOf = (id: string): [number, number] => shapeRefs.get(id) ?? [0, 0];
+const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, (next, prev) => followPatterns(followSizes(next, prev, refOf), prev));
 /** Selected objects (bodies and sketches) and, inside a single selected sketch, its selected shapes. */
 let selected: string[] = history.current.bodies.slice(0, 1).map((p) => p.id);
 let shapeSel: string[] = [];
@@ -330,9 +334,17 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
     const im = history.current.images[i];
     commit(setIn(history.current, ['images', String(i)], { ...im, width: width ?? im.width, frame: { ...im.frame, o } }));
   },
-  imageDragged: (by) => moveImages(by),
+  imageDrag() {
+    const panel = moveImages();
+    const u = history.current.units;
+    return {
+      set: (by) => (panel.inputs.forEach((f, k) => (f.value = fmt(by[k] / UNITS[u]))), panel.inputs[0].dispatchEvent(new Event('input'))),
+      cancel: () => panel.end(false),
+    };
+  },
   bodyMenu: (id, x, y) => void bodyMenu(id, x, y),
   facePicking: () => showNote(),
+  sketchMenu: (id, x, y) => sketchMenu(id, x, y),
   dragMove: () => moveAlong(0, true) ?? (() => {}),
   pickShape(sketch, shape, how) {
     pickShape(sketch, shape, how);
@@ -448,9 +460,16 @@ function applySettings() {
   viewer.setSpeeds(settings.speeds);
   viewer.trackpad = settings.trackpad;
   viewer.setSurroundings(settings.surroundings);
-  viewer.setBackdrop(settings.background);
+  showBackdrop();
   viewer.setLight(effectiveLight(settings.light), !settings.light.standard);
   viewer.liveChanged();
+}
+
+/** The design's background in the view (a design without one: the background last chosen), set again only when it changed. */
+let backdropShown: Doc['background'] | null = null;
+function showBackdrop() {
+  const bg = history.current.background ?? settings.background;
+  if (bg !== backdropShown) viewer.setBackdrop((backdropShown = bg));
 }
 applySettings();
 
@@ -541,6 +560,7 @@ let wallCheck: (() => void) | null = null;
 /** Resolves expressions, moves bodies, and rebuilds bodies whose features changed and resolved cleanly. */
 function update() {
   const doc = history.current;
+  showBackdrop();
   viewer.imperial = doc.units === 'in' || doc.units === 'ft'; // steps and grid in inches
   const lookup = paramLookup(doc.params);
   exprErrors = new Map();
@@ -626,7 +646,7 @@ function update() {
   /** A placement's frame in the world; undefined while its body is not built (or its face is gone). */
   const worldFrame = (p: Resolved<SketchPlacement>): Frame | undefined => {
     if (p.kind === 'base') return { ...BASE[p.axis], o: scale(BASE[p.axis].n, p.offset) };
-    if (p.kind === 'plane') return { o: p.o, x: p.x, y: p.y, n: p.n };
+    if (p.kind === 'plane') return p.group ? placeFrame(toPlace(groupPlace(p.group)), { o: p.o, x: p.x, y: p.y, n: p.n }) : { o: p.o, x: p.x, y: p.y, n: p.n };
     if (p.kind === 'work') return workFrames.get(p.plane);
     if (p.kind === 'cap') return caps.find((c) => c.body === p.body && c.feature === p.feature)?.frame;
     const parts = own.get(p.body);
@@ -851,6 +871,8 @@ function follow(before: Doc, next: Doc): Doc {
   const still = (v: Vec3 | undefined) => !v || v.every((x) => !(Math.abs(x) > 1e-9));
   const moved = (id: string) => !still(by(id)) && by(id)!.every(Number.isFinite);
   let out = next;
+  const spin = (m: Matrix4) => new Matrix4().extractRotation(m);
+  // `d` in `id`'s group's coordinates; each tool takes it in its own group's (turned otherwise: the same move in the world)
   const drag = (id: string, d: Vec3, seen: Set<string>) => {
     for (const [tool, o] of owner) {
       // a tool drawn on its owner's face goes along with that face already
@@ -858,14 +880,14 @@ function follow(before: Doc, next: Doc): Doc {
       seen.add(tool);
       const i = out.bodies.findIndex((b) => b.id === tool);
       const p = at(out, tool)!;
-      out = setIn(out, ['bodies', String(i), 'position'], out.bodies[i].position.map((x, k) => plus(x, p[k], d[k])));
-      drag(tool, d, seen);
+      const local = new Vector3(...d).applyMatrix4(spin(parentPlace(id))).applyMatrix4(spin(parentPlace(tool)).invert()).toArray() as Vec3;
+      out = setIn(out, ['bodies', String(i), 'position'], out.bodies[i].position.map((x, k) => plus(x, p[k], local[k])));
+      drag(tool, local, seen);
     }
   };
   for (const b of next.bodies) if (moved(b.id)) drag(b.id, by(b.id)!, new Set([b.id]));
   // what goes along moves by as much in the world (a joint's parts would else swing around an axis that left them),
   // each counting it in its own group's (turned) coordinates
-  const spin = (m: Matrix4) => new Matrix4().extractRotation(m);
   const world = (id: string) => new Vector3(...by(id)!).applyMatrix4(spin(parentPlace(id)));
   const shift = (id: string, w: Vector3) => {
     if (!still(by(id))) return; // moved itself
@@ -1506,7 +1528,7 @@ function toggleVisible() {
  * typing replaces them). Copy: the selection stays (shown whole, not as a ghost) and a copy of it moves.
  */
 function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: { sources: string[]; copies: string[] }) {
-  if (selected.length && selectedImages().length === selected.length) return moveImages();
+  if (selected.length && selectedImages().length === selected.length) return void moveImages();
   if (!selected.length) {
     // tool first: a click picks what moves and opens the field; Shift / ⌘ clicks collect several, Enter then
     pending = {
@@ -1780,7 +1802,7 @@ function moveBy(by: Vector3) {
     const p = sketch.plane;
     if (p.kind === 'base') next = setIn(next, ['sketches', String(k), 'plane', 'offset'], plus(p.offset, resolve(p.offset, paramLookup(doc.params), '', new Map()), d));
     else if (carrier && positions.has(carrier)) next = withPlaces(next, [{ id: carrier, position: new Vector3(...positions.get(carrier)!).addScaledVector(n, d).toArray() }]);
-    else if (p.kind === 'plane') next = setIn(next, ['sketches', String(k), 'plane', 'o'], new Vector3(...p.o).addScaledVector(n, d).toArray());
+    else if (p.kind === 'plane') next = setIn(next, ['sketches', String(k), 'plane', 'o'], new Vector3(...p.o).addScaledVector(new Vector3(...p.n).normalize(), d).toArray()); // its own normal: also in its group's coordinates
     else if (!users.length) next = setIn(next, ['sketches', String(k), 'plane'], { kind: 'plane', ...frame, o: new Vector3(...frame.o).addScaledVector(n, d).toArray() });
     else return fail('A sketch extruded by the body it lies on stays on its face');
     shapeSel = []; // the whole sketch went
@@ -2747,14 +2769,22 @@ function checkbox(label: string, title: string, on: boolean, change: (on: boolea
  * Angle ° (360: evenly all the way round), the copies turned with it or only moved. Grid: X / Y / Z pcs (whole), their
  * spacing as the gap between copies or Overall (from the first's start to the last's end: switching fills it in), T:
  * the last copy's far side at a clicked point, and a turn per copy (each further copy turns that much more around its
- * middle). A selected sketch: its selected shapes (none: all) in its plane, along its X / Y, around a point in it.
+ * middle). A selected sketch: its selected shapes (none: all) in its plane, along its X / Y, around a point in it; a
+ * pattern step in the sketch (`sketch_pattern`), its copies following the originals. Shapes selected of one such
+ * pattern only (originals or copies): that pattern again, to change (`editing`).
  */
-function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid') {
+function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid', editing?: SketchPattern) {
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
+  const own = history.current.sketches.find((s) => s.id === sketch);
   // a sketch selected alone (not drawing in it): all its shapes
-  const shapes = !sketch ? [] : shapeSel.length ? shapeSel : sketching ? [] : history.current.sketches.find((s) => s.id === sketch)!.shapes.map((q) => q.id);
+  const shapes = !own ? [] : editing ? editing.of : shapeSel.length ? shapeSel : sketching ? [] : own.shapes.map((q) => q.id);
   const on = sketch && frame && shapes.length ? { sketch, frame } : undefined;
+  if (on && !editing && shapeSel.length) {
+    const of = own!.patterns?.find((p) => shapeSel.every((id) => p.of.includes(id) || p.copies.some((c) => c.includes(id))));
+    if (of) return patternTool(of.mode, of);
+  }
+  if (on && editing?.mode === 'around' && mode === 'around') return patternPanel(shapes, mode, { at: new Vector3(...toWorld(on.frame, editing.at[0], editing.at[1])), dir: new Vector3(...on.frame.n), what: 'its centre' }, on, editing);
   // an Alt-picked edge: around it; groups as their bodies
   const sources = on ? shapes : contents(history.current, selected).filter((id) => history.current.bodies.some((b) => b.id === id));
   if (!sources.length) {
@@ -2784,7 +2814,7 @@ function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid')
   if (mode === 'around') {
     // an edge Alt-picked first is the axis
     const picked = pickedAxis();
-    if (picked) return viewer.dropPicked(), patternPanel(sources, 'around', picked, on);
+    if (picked) return viewer.dropPicked(), patternPanel(sources, 'around', picked, on, editing);
     toolHint = on ? 'Pattern around: click the centre · a circle or arc (its centre), a point, or an edge through the sketch · [Esc] Abort' : 'Pattern around: click the axis · an edge or line, a circle (its centre) or a point (Z through it) · [Esc] Abort';
     render();
     return viewer.pickAxis(
@@ -2792,17 +2822,17 @@ function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid')
         tips.cursorTip(null);
         viewer.showAxis(null);
         toolHint = null;
-        if (a) patternPanel(sources, 'around', a, on);
+        if (a) patternPanel(sources, 'around', a, on, editing);
         else render();
       },
       (a) => (tips.cursorTip(a ? `${a.what}\nClick: copies go round it` : null), viewer.showAxis(a, a?.at, 60)),
     );
   }
-  patternPanel(sources, 'grid', undefined, on);
+  patternPanel(sources, 'grid', undefined, on, editing);
 }
 
-/** `sources`: bodies, or with `on` shapes of that sketch (worked in its plane's coordinates: u, v, its normal Z). */
-function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxis, on?: { sketch: string; frame: Frame }) {
+/** `sources`: bodies, or with `on` shapes of that sketch (worked in its plane's coordinates: u, v, its normal Z); `editing`: a pattern of that sketch, changed (its values first, when of this mode). */
+function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxis, on?: { sketch: string; frame: Frame }, editing?: SketchPattern) {
   const doc0 = history.current;
   const u = UNITS[doc0.units];
   const f = on?.frame;
@@ -2818,9 +2848,7 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   };
   if (axis) axis = inPlane(axis);
   const dims = f ? 2 : 3;
-  const sketchK = doc0.sketches.findIndex((s) => s.id === on?.sketch);
-  const originals = f ? doc0.sketches[sketchK].shapes.filter((q) => sources.includes(q.id)) : [];
-  const shown = originals.map((q) => viewer.sketches.find((v) => v.id === on!.sketch)!.shapes.find((x) => x.id === q.id)!);
+  const shown = f ? viewer.sketches.find((v) => v.id === on!.sketch)!.shapes.filter((q) => sources.includes(q.id)) : [];
   const start = new Map(f ? [] : sources.map((id) => [id, bodyPlaces.get(id)!.clone()]));
   const box = f
     ? shown.reduce((b, q) => {
@@ -2829,7 +2857,9 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
       }, new Box3())
     : sources.reduce((b, id) => b.union(viewer.measure(id)?.box ?? new Box3()), new Box3());
   const [size, middle] = [box.getSize(new Vector3()), box.getCenter(new Vector3())];
-  let [turnCopies, overall] = [true, false];
+  // its values when changing a pattern of this mode
+  const was = editing?.mode === mode ? editing : undefined;
+  let [turnCopies, overall] = [was?.mode === 'around' ? was.turn : true, false];
   let texts: string[] = [];
   const gridGroup = newId();
   /** Each copy's move for these values (the original left out). */
@@ -2857,22 +2887,13 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
         }
     return out;
   };
-  /** A sketch shape moved by `m` (in the plane): a line's points, else its centre, turned with it. */
-  const movedShape = (p: DrawnProfile, m: Matrix4): DrawnProfile => {
-    const e = m.elements;
-    const at = ([x, y]: [number, number]): [number, number] => [e[0] * x + e[4] * y + e[12], e[1] * x + e[5] * y + e[13]];
-    if (p.kind === 'line') return mapPoints(p, at);
-    const [c, to] = [centre(p), at(centre(p))];
-    return shifted(rotated(p, (Math.atan2(e[1], e[0]) * 180) / Math.PI), to[0] - c[0], to[1] - c[1]);
-  };
   const apply = () => {
     // counts and degrees as numbers, the spacings as lengths (mm)
     const v = texts.map((t, i) => (mode === 'grid' && i >= dims && i < 2 * dims ? (length(t) ?? 0) : Number(t) || 0));
     if (on) {
-      // copies of the shapes (their expressions), then moved
-      const made = moves(v).flatMap((m) => originals.map((q, n) => ({ copy: { ...structuredClone(q), id: newId() }, profile: movedShape(shown[n], m) })));
-      const added = setIn(doc0, ['sketches', String(sketchK), 'shapes'], [...doc0.sketches[sketchK].shapes, ...made.map((x) => x.copy)]);
-      const next = withShapes(added, on.sketch, made.map((x) => ({ id: x.copy.id, profile: x.profile })));
+      // a pattern step in the sketch: its copies follow the shapes
+      const how = mode === 'around' ? { count: v[0], angle: v[1], at: [axis!.at.x, axis!.at.y], turnCopies } : { pcs: [v[0], v[1]], gap: [v[2], v[3]], overall, turnEach: v[4] };
+      const next = runCommand(doc0, 'sketch_pattern', { sketch: on.sketch, shapes: sources, mode, ...how, ...(editing ? { pattern: editing.id } : {}) }).doc;
       if (history.current === doc0) history.push(next);
       else history.replace(next);
       return update();
@@ -2898,7 +2919,7 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   const change = (t: string[]) => ((texts = t), apply());
   const switcher = Object.assign(document.createElement('span'), { className: 'segmented' });
   (['grid', 'around'] as const).forEach((k) => {
-    const b = Object.assign(document.createElement('button'), { textContent: k === 'grid' ? 'Grid' : 'Around', className: k === mode ? 'on' : '', onclick: () => k !== mode && (panel.end(false), patternTool(k)) });
+    const b = Object.assign(document.createElement('button'), { textContent: k === 'grid' ? 'Grid' : 'Around', className: k === mode ? 'on' : '', onclick: () => k !== mode && (panel.end(false), patternTool(k, editing)) });
     switcher.append(b);
   });
   /** How many along axis `k`, and which way (negative: the other way). */
@@ -2911,13 +2932,18 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
     return [overall ? d : pcs(k) > 1 ? (d - pcs(k) * size.getComponent(k)) / (pcs(k) - 1) : 0]; // replaces the field's value
   };
   const axes = ['X', 'Y', 'Z'].slice(0, dims);
+  /** A changed grid's gap along `k` (mm; an overall size as its gap: Overall is switched on below). */
+  const gapOf = (g: Extract<SketchPattern, { mode: 'grid' }>, k: number) => {
+    const n = Math.max(1, Math.abs(Math.round(g.pcs[k])));
+    return !g.overall ? g.gap[k] : n > 1 ? (g.gap[k] - n * size.getComponent(k)) / (n - 1) : 0;
+  };
   const fields =
     mode === 'around'
-      ? [{ label: 'Count', value: '6', raw: true, int: true }, { label: 'Angle °', value: '360', raw: true }]
+      ? [{ label: 'Count', value: was?.mode === 'around' ? fmt(was.count) : '6', raw: true, int: true }, { label: 'Angle °', value: was?.mode === 'around' ? fmt(was.angle) : '360', raw: true }]
       : [
-          ...axes.map((a, k) => ({ label: `${a} pcs`, value: k ? '1' : '3', raw: true, int: true, title: `${a} pcs: how many along ${a} (negative: the other way)` })),
-          ...axes.map((a, k) => ({ label: `${a} gap`, value: fmt(5 / u), reach: reach(k), title: `${a} gap: between the copies` })),
-          { label: 'Turn each °', value: '0', raw: true, title: 'Turn each °: every copy turned this much more than the one before, around its middle' },
+          ...axes.map((a, k) => ({ label: `${a} pcs`, value: was?.mode === 'grid' ? fmt(was.pcs[k]) : k ? '1' : '3', raw: true, int: true, title: `${a} pcs: how many along ${a} (negative: the other way)` })),
+          ...axes.map((a, k) => ({ label: `${a} gap`, value: fmt((was?.mode === 'grid' ? gapOf(was, k) : 5) / u), reach: reach(k), title: `${a} gap: between the copies` })),
+          { label: 'Turn each °', value: was?.mode === 'grid' ? fmt(was.turn) : '0', raw: true, title: 'Turn each °: every copy turned this much more than the one before, around its middle' },
         ];
   const link = checkbox('Linked', 'The copies are linked copies: they share their steps, editing one edits all of them', linkedCopies, (on) => ((linkedCopies = on), apply()));
   // around: another axis, the values kept
@@ -2953,11 +2979,13 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
           panel.inputs[dims].dispatchEvent(new Event('input'));
         });
   // sketch shapes are not linked
-  const extra = [...(mode === 'around' ? [checkbox('Turn copies', 'Copies turn with the pattern (else only move)', true, (on) => ((turnCopies = on), apply()))] : []), ...(on ? [] : [link])];
-  const panel = valuePanel(fields, change, (ok) => (angles?.end(), ok ? render() : history.current !== doc0 ? undo() : render()), mode === 'around' ? 'Pattern around: how many, over how many degrees · counting the original · [Enter] Finalize · [Esc] Abort' : `Pattern grid: counts and gaps · along ${axes.join(' / ')}, the gap between copies (or Overall), a turn per copy · [Enter] Finalize · [Esc] Abort`, extra, [switcher]);
+  const extra = [...(mode === 'around' ? [checkbox('Turn copies', 'Copies turn with the pattern (else only move)', turnCopies, (on) => ((turnCopies = on), apply()))] : []), ...(on ? [] : [link])];
+  const what = editing ? 'Change pattern' : 'Pattern';
+  const panel = valuePanel(fields, change, (ok) => (angles?.end(), ok ? render() : history.current !== doc0 ? undo() : render()), mode === 'around' ? `${what} around: how many, over how many degrees · counting the original · [Enter] Finalize · [Esc] Abort` : `${what} grid: counts and gaps · along ${axes.join(' / ')}, the gap between copies (or Overall), a turn per copy · [Enter] Finalize · [Esc] Abort`, extra, [switcher]);
   // between the fields: Overall before the distances, Set axis before the angle
   panel.inputs[mode === 'around' ? 1 : dims].parentElement!.before(overallBox ?? setAxis);
   texts = fields.map((f) => f.value);
+  if (was?.mode === 'grid' && was.overall) overallBox!.querySelector('input')!.click();
   // around: the sweep, from the selection's middle; grid: each copy's turn, while it is in use
   const turnField = panel.inputs[mode === 'around' ? 1 : 2 * dims];
   const angles = angleControl({
@@ -3769,6 +3797,7 @@ function clashTool() {
   let run = 0;
   let timer = 0;
   let hits: ClashHit[] = [];
+  let grewNot: string[] = []; // bodies that could not grow by the clearance: checked without it
   let lit: number | null = null;
   const box = Object.assign(document.createElement('div'), { className: 'clash-panel', onmousedown: (e: MouseEvent) => e.stopPropagation() });
   const head = Object.assign(document.createElement('div'), { className: 'head' });
@@ -3817,7 +3846,8 @@ function clashTool() {
     const j = jointName(h.joint);
     const where = j ? ` · ${j.name}${h.value === undefined ? ' on its way' : ` from ${turns(j) ? `${fmt(+h.value.toFixed(1))}°` : distance(h.value)}`}` : '';
     const how = j && h.closest === undefined ? 'in the way' : h.closest === undefined ? `overlap ${size(h.volume)}` : h.closest > 1e-4 ? `only ${distance(h.closest)} apart` : 'touching or overlapping';
-    return { pair: `${name(h.a)} ↔ ${name(h.b)}`, how: `${how}${where}` };
+    const plain = [h.a, h.b].filter((id) => grewNot.includes(id)).map(name);
+    return { pair: `${name(h.a)} ↔ ${name(h.b)}`, how: `${how}${where}${plain.length ? ` · checked without clearance: ${plain.join(', ')} could not grow by it` : ''}` };
   };
   const light = (k: number | null) => {
     lit = k;
@@ -3869,6 +3899,7 @@ function clashTool() {
     busy.delete('Checking');
     stopCheck.hidden = true;
     hits = result.hits;
+    grewNot = result.failed;
     viewer.showClashes(hits, result.zones, result.sweeps);
     clearanceNow = c;
     note.textContent = [
@@ -3934,7 +3965,7 @@ function clashTool() {
 
 /** Coat: the bodies (selected, or one clicked next) each get a coat, 1 mm at first, shown at once; its panel has the rest. */
 function coatTool() {
-  // an Alt-picked face's body (that face left out, if flat), else every selected body (a group's: its bodies); shared steps once
+  // an Alt-picked face's body (that face left out), else every selected body (a group's: its bodies); shared steps once
   const face = viewer.pickedFaceItems()[0];
   const doc = history.current;
   const owners = [...new Set((face ? [face.body] : contents(doc, selected)).map((id) => stepsOf(doc, id)))].filter((i) => i >= 0);
@@ -3943,16 +3974,15 @@ function coatTool() {
     toolHint = 'Coat: click a body · [Esc] Abort';
     return render();
   }
-  const flat = face && (face.mesh.userData.exact as Exact | null | undefined)?.faces[face.index]?.kind === 'plane';
   const pl = face && bodyPlace(face.body);
-  const exclude = flat ? [{ at: unplaced(pl!, face.point.toArray()), n: unplaced(pl!, face.n.toArray(), true) }] : [];
+  const exclude = face ? [{ at: unplaced(pl!, face.point.toArray()), n: unplaced(pl!, face.n.toArray(), true) }] : [];
   if (face) viewer.dropPicked();
   const coats = owners.map((i, k) => ({ body: doc.bodies[i].id, feature: newId(), exclude: k ? [] : exclude }));
   commit(coats.reduce((d, c, k) => setIn(d, ['bodies', String(owners[k]), 'features'], [...d.bodies[owners[k]].features, { id: c.feature, type: 'coat' as const, thickness: len(1), corners: 'sharp' as const, exclude: c.exclude }]), doc));
   coatPanel(coats[0].body, coats[0].feature, true, coats.slice(1));
 }
 
-/** A coat's floating panel, live, one undo step: thickness, corners, the flat faces it leaves where they are. Esc: as before. `also`: more bodies' coats taking the same thickness and corners (then no faces or new body). */
+/** A coat's floating panel, live, one undo step: thickness, corners, the faces it leaves where they are. Esc: as before. `also`: more bodies' coats taking the same thickness and corners (then no faces or new body). */
 function coatPanel(body: string, feature: string, isNew = false, also: { body: string; feature: string }[] = []) {
   /** The body it coats when it is a new body of its own, made here (reopened later: none). */
   let source: string | null = null;
@@ -4027,7 +4057,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
   // while picking: no coat to see past (thickness 0 meanwhile; its card shows the real one), the real faces to click, nothing else changes until it ends
   let picking = false;
   const faceCount = (n: number) => `Select faces to exclude (${n})`;
-  const facesButton = panelButton(faceCount(start.f.exclude.length), 'Click: Show the body without its coat, then click flat faces that stay where they are (again: back)', () => (picking ? viewer.cancelFacePick() : void pickFaces()));
+  const facesButton = panelButton(faceCount(start.f.exclude.length), 'Click: Show the body without its coat, then click faces that stay where they are (again: back)', () => (picking ? viewer.cancelFacePick() : void pickFaces()));
   const pickFaces = async () => {
     const c = now();
     if (!c) return;
@@ -4044,7 +4074,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
     chosen = chosen.map((e) => ({ ...e, item: viewer.faceItemAt(body, e.at, e.n) }));
     const next = () => {
       viewer.markFaces(chosen.flatMap((e) => e.item ?? []));
-      toolHint = 'Coat: click flat faces to exclude: they stay where they are · again: back · [Esc] shows the coat again';
+      toolHint = 'Coat: click faces to exclude: they stay where they are · again: back · [Esc] shows the coat again';
       render();
       viewer.pickFace((face) => {
         if (!face) {
@@ -4052,7 +4082,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
           coatHeld = null;
           viewer.markFaces([]);
           facesButton.textContent = faceCount(chosen.length);
-          facesButton.title = 'Click: Show the body without its coat, then click flat faces that stay where they are (again: back)';
+          facesButton.title = 'Click: Show the body without its coat, then click faces that stay where they are (again: back)';
           toolHint = hint;
           set({ thickness: { e: panel.inputs[0].value || '0', u: history.current.units }, exclude: chosen.map(({ at, n }) => ({ at, n })) });
           return render();
@@ -4062,7 +4092,8 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
           const at = unplaced(pl, face.point.toArray());
           const n = unplaced(pl, face.normal.clone().negate().toArray(), true);
           const v = (q: Vec3) => new Vector3(...q);
-          const same = (e: { at: Vec3; n: Vec3 }) => v(e.n).dot(v(n)) > 0.999 && Math.abs(v(at).sub(v(e.at)).dot(v(n))) <= 1e-3;
+          // the same face (a curved one: its normal differs from click to click), else the same plane
+          const same = (e: { at: Vec3; n: Vec3; item: FaceItem | null }) => (e.item && face.item ? e.item.mesh === face.item.mesh && e.item.index === face.item.index : v(e.n).dot(v(n)) > 0.999 && Math.abs(v(at).sub(v(e.at)).dot(v(n))) <= 1e-3);
           chosen = chosen.some(same) ? chosen.filter((e) => !same(e)) : [...chosen, { at, n, item: face.item ?? null }];
           facesButton.textContent = `Done with faces (${chosen.length})`;
         }
@@ -4157,11 +4188,14 @@ function fingerJoint() {
   const all = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => [a, b] as const));
   const kept = all.map(([a, b]) => joint(a, b)).filter((j): j is [string, string] => !!j);
   const pairs = all.filter(([a, b]) => !joint(a, b)).map(([a, b]) => [a, b, fingerPair(a, b)] as const);
-  const made = pairs.filter((p): p is readonly [string, string, number] => typeof p[2] === 'number');
+  const made = pairs.filter((p): p is readonly [string, string, [number, number]] => typeof p[2] !== 'string');
   if (!made.length && !kept.length) return fail(ids.length === 2 ? (pairs[0][2] as string) : `Finger joint: none of the ${ids.length} bodies meet another. Move them onto or into each other`);
   const step = (body: string, first: boolean, count: number): Feature => ({ id: newId(), type: 'fingers', body, count: ex(String(count)), width: len(0), from: null, first, clearance: len(0) });
+  // the longest joint's count sets the finger size for all
+  const [n, longest] = made.reduce((best, p) => (p[2][1] > best[1] ? p[2] : best), [7, 0]);
   const added = new Map<string, Feature[]>();
-  for (const [a, b, count] of made) {
+  for (const [a, b, [, span]] of made) {
+    const count = fingersScaled(n, span, longest);
     added.set(a, [...(added.get(a) ?? []), step(b, true, count)]);
     added.set(b, [...(added.get(b) ?? []), step(a, false, count)]);
   }
@@ -4171,12 +4205,12 @@ function fingerJoint() {
   fingersPanel(...steps[0], made.length > 0, steps.slice(1));
 }
 
-/** Finger joint between bodies `a` and `b`: the number of fingers to start with, or why they cannot have one. */
-function fingerPair(a: string, b: string): number | string {
+/** Finger joint between bodies `a` and `b`: the number of fingers to start with and the overlap's longest side, or why they cannot have one. */
+function fingerPair(a: string, b: string): [number, number] | string {
   const doc = history.current;
   // in the first one's coordinates, as the kernel cuts them: plates turned together (a slant) measure true
   const [boxA, boxB] = [viewer.boxIn(a, a), viewer.boxIn(b, a)];
-  if (!boxA || !boxB) return 7;
+  if (!boxA || !boxB) return [7, 0];
   const meet = boxA.clone().intersect(boxB);
   const sides: number[] = meet.isEmpty() ? [] : meet.getSize(new Vector3()).toArray();
   const flat = sides.filter((x) => x <= 1e-3).length;
@@ -4188,14 +4222,16 @@ function fingerPair(a: string, b: string): number | string {
   if (flat && turn.some((x) => Math.abs(x) > 1e-6 && Math.abs(Math.abs(x) - 1) > 1e-6)) return `Finger joint: ${names} only touch and stand slanted to each other. Turn them square, or move one into the other`;
   // the material: the thinner one along the meeting's short side (it may only touch or partly reach in)
   const k = sides.indexOf(Math.min(...sides));
-  return fingersFor(Math.max(...sides), Math.min(boxA.getSize(new Vector3()).getComponent(k), boxB.getSize(new Vector3()).getComponent(k)));
+  const long = Math.max(...sides);
+  return [fingersFor(long, Math.min(boxA.getSize(new Vector3()).getComponent(k), boxB.getSize(new Vector3()).getComponent(k))), long];
 }
 
 /**
  * A finger joint's panel, on the step that holds its values for both bodies (the first's; `id` of either leads there):
  * Fingers (1 or more, equal ones) or Finger length (above 0: exactly that long, from the overlap's low end or From a
  * point clicked, both ways; the count then empties); each shows what the other makes. Live; `fresh`: Esc leaves
- * nothing, else Esc puts it back. `more`: other joints ([body, step id]) set to the same values (no From point then).
+ * nothing, else Esc puts it back. `more`: other joints ([body, step id]) set to the same values (no From point then),
+ * the count the longest joint's (shorter ones get fewer, as long).
  */
 function fingersPanel(body: string, id: string, fresh = false, more: [string, string][] = []) {
   const doc0 = history.current;
@@ -4206,11 +4242,9 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
     const [owner, partner] = mine.first ? [body, mine.body] : [mine.body, body];
     const i = doc0.bodies.findIndex((b) => b.id === owner);
     const j = doc0.bodies[i]?.features.findIndex((f) => f.type === 'fingers' && f.body === partner && f.first) ?? -1;
-    const span = () => {
-      const [a, b] = [viewer.measure(owner)?.box, viewer.measure(partner)?.box];
-      const o = a && b && a.clone().intersect(b);
-      return o && !o.isEmpty() ? Math.max(...o.getSize(new Vector3()).toArray()) : 0;
-    };
+    const [a, b] = [viewer.measure(owner)?.box, viewer.measure(partner)?.box];
+    const o = a && b && a.clone().intersect(b);
+    const span = o && !o.isEmpty() ? Math.max(...o.getSize(new Vector3()).toArray()) : 0;
     return j < 0 ? [] : [{ path: ['bodies', String(i), 'features', String(j)], span }];
   });
   if (!joints.length) return;
@@ -4224,15 +4258,17 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
   };
   /** `doc` with `key` of every joint set to `value`. */
   const setAll = (doc: Doc, key: string, value: unknown) => joints.reduce((d, j) => setIn(d, [...j.path, key], value), doc);
-  // what a count makes: shown only when it is the same for all
-  const lengthOf = (n: number) => {
-    const all = [...new Set(joints.map((j) => fmt(j.span() / Math.max(1, n) / UNITS[u])))];
-    return all.length === 1 ? all[0] : '';
-  };
+  // the count is the longest joint's: shorter ones get fewer, as long (`fingersScaled`)
+  const spans = joints.map((j) => j.span);
+  const longest = Math.max(...spans);
+  const countAll = (doc: Doc, n: number) => joints.reduce((d, j, i) => setIn(d, [...j.path, 'count'], ex(String(fingersScaled(n, spans[i], longest)))), doc);
+  // what a count makes (the longest joint's fingers)
+  const lengthOf = (n: number) => fmt(longest / Math.max(1, n) / UNITS[u]);
   const f0 = now();
   const byLength = (length(f0.width.e) ?? 0) > 0;
-  const counts = new Set(joints.map((j) => (getIn(doc0, j.path) as FingersFeature).count.e));
-  const count = counts.size === 1 ? f0.count.e : '';
+  // shown when every joint has what the longest one's count gives it
+  const lead = (getIn(doc0, joints[spans.indexOf(longest)].path) as FingersFeature).count.e;
+  const count = joints.length === 1 || joints.every((j, i) => (getIn(doc0, j.path) as FingersFeature).count.e === String(fingersScaled(Number(lead), spans[i], longest))) ? lead : '';
   let last = [byLength ? '' : count, byLength ? f0.width.e : count && lengthOf(Number(count) || 1), f0.clearance?.e ?? '0'];
   const write = () => {
     const [n, w, c] = panel.inputs;
@@ -4248,7 +4284,7 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
     } else if (n.value !== last[0] && n.value !== '') {
       // a count: the length shows what it makes
       w.value = lengthOf(Number(n.value));
-      change(setAll(setAll(history.current, 'count', ex(n.value)), 'width', len(0)));
+      change(setAll(countAll(history.current, Number(n.value)), 'width', len(0)));
     }
     last = [n.value, w.value, c.value];
   };
@@ -6604,7 +6640,9 @@ function sizesAfter(shape: Extract<Profile, { pts: unknown }>, old: DrawnProfile
     const { deg, base, ...out } = s;
     if (out.l) out.l = plus(out.l, a.l, b.l - a.l);
     if (out.d && a.d !== null && b.d !== null) out.d = plus(out.d, a.d, b.d - a.d);
-    return deg && Math.abs(a.dir - b.dir) < 1e-3 ? { ...out, deg, base } : out;
+    // an arc's sweep, a straight side's direction
+    const kept = a.sweep !== null && b.sweep !== null ? Math.abs(a.sweep - b.sweep) < 1e-3 : Math.abs(a.dir - b.dir) < 1e-3;
+    return deg && kept ? { ...out, deg, base } : out;
   });
 }
 
@@ -6624,11 +6662,9 @@ function rewrite(shape: Profile, old: DrawnProfile, next: DrawnProfile, keep: Re
   return out as Profile;
 }
 
-/** Per shape (by id): the reference point of its fields (-1, 0, 1 per own axis; default the centre), and whether its width and height change together. */
-const shapeRefs = new Map<string, [number, number]>();
 viewer.shapeRefs = shapeRefs;
+/** Per shape (by id): whether its width and height change together. */
 const linkedSizes = new Set<string>();
-const refOf = (id: string) => shapeRefs.get(id) ?? [0, 0];
 
 /**
  * A shape field typed or scrubbed (the shape at `path`): X / Y place the reference point, size and turn keep it
@@ -6682,7 +6718,7 @@ function setSide(path: string[], side: number, key: 'l' | 'deg' | 'd', value: Ex
   const asked = resolve({ ...shape, sizes }, paramLookup(doc.params), '', errors) as unknown as Extract<DrawnProfile, { pts: unknown }>;
   if (errors.size) return fail([...errors.values()][0]);
   if (key !== 'deg' && !(asked.sizes![side]![key]! > 0)) return fail(`${key === 'd' ? 'A diameter' : 'A length'} above 0`);
-  const next = sized(asked);
+  const next = sizedAround(asked, refOf(shape.id));
   // a plain number it could not reach: what it reached
   const reached = sideNow(next, side).d;
   if (key === 'd' && reached !== null && isPlain(value.e)) sizes[side] = { ...sizes[side], d: len(reached) };
@@ -7092,9 +7128,16 @@ const allPhotos = () => [...history.current.photos, ...library.filter((p) => !hi
 
 function settingsDialog(start?: 'light-render') {
   openSettings(
-    settings,
+    // the background shown and changed is the design's; changed, it is also the one new designs start with
+    { ...settings, background: history.current.background ?? settings.background },
     (next) => {
       const remesh = next.meshDetail !== settings.meshDetail;
+      const bg = next.background;
+      if (bg !== (history.current.background ?? settings.background)) {
+        const doc = history.current;
+        const from = library.find((p) => p.id === bg.photo); // a photo sphere of this browser goes into the file with it
+        commit({ ...doc, background: bg, photos: from && !doc.photos.some((p) => p.id === from.id) ? [...doc.photos, from] : doc.photos });
+      }
       settings = next;
       applySettings();
       if (remesh) {
@@ -7322,6 +7365,7 @@ function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string, linked = f
     plane: 'body' in s.plane ? { ...s.plane, body: renamed(s.plane.body), feature: renamed(s.plane.feature) } : s.plane, // on a copied body's face: on the copy's
     groups: s.groups.map((g) => ({ ...g, id: fresh(g.id), parent: g.parent && fresh(g.parent) })),
     shapes: s.shapes.map((q) => ({ ...structuredClone(q), id: fresh(q.id), group: q.group && fresh(q.group) })),
+    ...(s.patterns ? { patterns: s.patterns.map((p) => ({ ...structuredClone(p), id: fresh(p.id), of: p.of.map(renamed), copies: p.copies.map((c) => c.map(renamed)) })) } : {}),
   }));
   const bodyCopies = bodies.map((p): Body => ({
     ...structuredClone(p),
@@ -7727,7 +7771,7 @@ function render() {
       versions: (id) => run(() => showVersions(id)),
       live(id) {
         const shot = history.current.renders.find((r) => r.id === id);
-        if (shot) viewer.showLive(shot.camera, shot.background, id, shot.aspect ?? '16:9');
+        if (shot) viewer.showLive(shot.camera, viewer.backdropColours(), id, shot.aspect ?? '16:9');
       },
       folder: { to: history.current.renderTo, lost: renderFolderLost, can: canUseFolders(), saved: !!file.handle },
       pickFolder: (to, pick) => run(() => pickRenderFolder(to, pick)),
@@ -7741,7 +7785,6 @@ function render() {
     terminal: { toggle: () => terminal.toggle(), open: terminal.isOpen() },
     reportBug: () => void reportBug(),
     openRenderLight: () => settingsDialog('light-render'),
-    photos: allPhotos,
     duplicate: () => (shapeSel.length ? duplicateShapes() : selected.length ? duplicate() : pickFor('duplicate', duplicate)),
     remove,
     newDoc: () => run(newDesign),
@@ -8154,7 +8197,7 @@ async function renderQueue() {
       render();
       let shown = -1;
       try {
-        const image = await viewer.renderNice(shotCamera(shot.camera, shot.aspect), shot.background, renderLight(), docRenderLight(), 256, {
+        const image = await viewer.renderNice(shotCamera(shot.camera, shot.aspect), viewer.backdropColours(), renderLight(), docRenderLight(), 256, {
           show: (canvas) => ((job.canvas = canvas), render()),
           progress(done) {
             job.done = done;
@@ -8694,6 +8737,7 @@ function moveImages(by: Vec3 = [0, 0, 0]) {
     'Move the picture: X, Y, Z · [Enter] Finalize · [Esc] Abort · or drag it in the view',
   );
   if (by.some(Boolean)) panel.inputs[0].dispatchEvent(new Event('input'));
+  return panel;
 }
 
 /** Rotate on images: each turns about its middle, in its plane, the angle shown as for a line. */
@@ -8833,7 +8877,9 @@ async function run(task: () => Promise<unknown>) {
   }
 }
 
-function load(doc: Doc, f: Omit<typeof file, 'saved'>) {
+function load(opened: Doc, f: Omit<typeof file, 'saved'>) {
+  // a design without its own background keeps the one last chosen from now on (a later choice does not change it)
+  const doc = opened.background ? opened : { ...opened, background: settings.background };
   history.reset(doc);
   file = { ...f, saved: doc };
   void remember('lastDesign', f.handle); // opened again on the next start (`reopenLast`); a new design: none

@@ -1,7 +1,7 @@
 import { cast, getOC, type Face, type Shape3D } from 'replicad';
 import type { TopAbs_ShapeEnum, TopoDS_Edge, TopoDS_Shape } from 'replicad-opencascadejs';
 import type { Cut } from '../io/cutfile';
-import { facingOut, gores, lscm, netLines, nets, stretchOf, type FlatFace, type P2 } from './flatten';
+import { facingOut, gores, lscm, netLines, nets, relax, stretchOf, type FlatFace, type P2 } from './flatten';
 
 /**
  * One net of a body: its outline cut (red) and folds (green marks), y down; each face's loops and stretch, for a
@@ -69,8 +69,8 @@ const MESH = { linear: 0.05, angular: 0.2 };
 
 /**
  * A solid unwrapped into flat nets at 1:1, seen from outside: flat faces as they are, cylinders and cones rolled out
- * exactly (their surface parameters are lengths and angles), other faces by least squares conformal maps (`lscm`),
- * stretched a little (over `limit`: cut into `gores`, pieces of their own; null: never); joined along shared edges where they lie flat without overlapping (`nets`). Of a hollow solid
+ * exactly (their surface parameters are lengths and angles), other faces by least squares conformal maps (`lscm`)
+ * relaxed toward true lengths (`relax`), stretched a little (over `limit`: cut into `gores`, pieces of their own; null: never); joined along shared edges where they lie flat without overlapping (`nets`). Of a hollow solid
  * only the faces on `side` (see `facesOn`). `stretch`: the worst face's (0.05: 5 %); `hollow`: it has a cavity.
  */
 export function unwrap(shape: Shape3D, side?: Side, limit: number | null = 0.05): { pieces: UnwrapPiece[]; stretch: number; hollow: boolean; side: Side } {
@@ -120,6 +120,31 @@ export function unwrap(shape: Shape3D, side?: Side, limit: number | null = 0.05)
       tris.set(forward ? [a, b, c] : [b, a, c], 3 * t);
       k.delete();
     }
+    // its edges to other faces (not a seam, where it meets itself, nor a pole), by node along each; a pole's points: the
+    // parameter that runs along it means nothing there, and they are one point (`same`: each node's first such)
+    const edges: FlatFace['edges'] = [];
+    const free = new Map<number, number>();
+    const same = Uint32Array.from({ length: n }, (_, i) => i);
+    const explorer = new oc.TopExp_Explorer(face.wrapped, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    for (; explorer.More(); explorer.Next()) {
+      const edge = oc.TopoDS.Edge(explorer.Current());
+      if (oc.BRep_Tool.IsClosed(edge, face.wrapped)) continue;
+      const poly = oc.BRep_Tool.PolygonOnTriangulation(edge, tri, loc);
+      if (!poly || poly.isNull()) continue;
+      if (oc.BRep_Tool.Degenerated(edge)) {
+        const nodes = Array.from({ length: poly.NbNodes() }, (_, i) => poly.Node(i + 1) - 1);
+        const span = (k: number) => Math.max(...nodes.map((v) => uv[2 * v + k])) - Math.min(...nodes.map((v) => uv[2 * v + k]));
+        const [k, first] = [span(1) > span(0) ? 1 : 0, Math.min(...nodes)];
+        for (const v of nodes) {
+          free.set(v, k);
+          same[v] = first;
+        }
+        continue;
+      }
+      edges.push({ key: keyOf(edge), nodes: Array.from({ length: poly.NbNodes() }, (_, i) => poly.Node(i + 1) - 1) });
+    }
+    explorer.delete();
+    loc.delete();
     const kind = face.geomType;
     const flat = new Float64Array(n * 2);
     if (tri.HasUVNodes() && (kind === 'PLANE' || kind === 'CYLINDRE' || kind === 'CONE')) {
@@ -144,28 +169,13 @@ export function unwrap(shape: Shape3D, side?: Side, limit: number | null = 0.05)
           [flat[2 * i], flat[2 * i + 1]] = [s * Math.cos(u * slope), s * Math.sin(u * slope)];
         }
       }
-    } else flat.set(lscm(pts, tris));
-    facingOut(flat, tris);
-    // its edges to other faces (not a seam, where it meets itself, nor a pole), by node along each; a pole's points: the
-    // parameter that runs along it means nothing there
-    const edges: FlatFace['edges'] = [];
-    const free = new Map<number, number>();
-    const explorer = new oc.TopExp_Explorer(face.wrapped, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
-    for (; explorer.More(); explorer.Next()) {
-      const edge = oc.TopoDS.Edge(explorer.Current());
-      if (oc.BRep_Tool.IsClosed(edge, face.wrapped)) continue;
-      const poly = oc.BRep_Tool.PolygonOnTriangulation(edge, tri, loc);
-      if (!poly || poly.isNull()) continue;
-      if (oc.BRep_Tool.Degenerated(edge)) {
-        const nodes = Array.from({ length: poly.NbNodes() }, (_, i) => poly.Node(i + 1) - 1);
-        const span = (k: number) => Math.max(...nodes.map((v) => uv[2 * v + k])) - Math.min(...nodes.map((v) => uv[2 * v + k]));
-        for (const v of nodes) free.set(v, span(1) > span(0) ? 1 : 0);
-        continue;
-      }
-      edges.push({ key: keyOf(edge), nodes: Array.from({ length: poly.NbNodes() }, (_, i) => poly.Node(i + 1) - 1) });
+    } else {
+      // flattened with each pole one node, so it cannot open up flat
+      const one = tris.map((v) => same[v]);
+      const welded = relax(pts, one, lscm(pts, one));
+      for (let i = 0; i < n; i++) [flat[2 * i], flat[2 * i + 1]] = [welded[2 * same[i]], welded[2 * same[i] + 1]];
     }
-    explorer.delete();
-    loc.delete();
+    facingOut(flat, tris);
     const flatFace = { pts, tris, flat, edges };
     const worst = kind === 'PLANE' || kind === 'CYLINDRE' || kind === 'CONE' ? 0 : stretchOf(flatFace);
     // stretched too much: cut into gores, pieces of their own (they join nothing)

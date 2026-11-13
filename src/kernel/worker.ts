@@ -235,7 +235,6 @@ async function handle(data: Job) {
     return;
   }
   if (data.kind === 'clash') {
-    for (const { id } of data.ask.bodies) await solidOf(id);
     [checking, stopCheck] = [true, false];
     const extra = data.extra.map(({ ids, brep }) => [ids, new Solid(deserializeShape(brep) as Shape3D)] as const);
     const result = await clashes(new Map([...solids, ...extra.flatMap(([ids, solid]) => ids.map((id) => [id, solid] as const))]), data.ask, () => stopCheck);

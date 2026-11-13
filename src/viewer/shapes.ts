@@ -510,6 +510,22 @@ export function bezierCurve(a: [number, number], c1: [number, number], c2: [numb
   };
 }
 
+/** Cubic beziers end to end as one curve (a body's elliptic or free edge), `t` spread evenly over them. */
+export function piecesCurve(pieces: [number, number][][]): TangentCurve {
+  const cs = pieces.map(([a, c1, c2, b]) => bezierCurve(a, c1, c2, b));
+  const n = cs.length;
+  const split = (t: number): [TangentCurve, number] => {
+    const k = Math.max(0, Math.min(n - 1, Math.floor(t * n)));
+    return [cs[k], t * n - k];
+  };
+  const all = (ts: (c: TangentCurve) => number[]) => cs.flatMap((c, k) => ts(c).map((u) => (k + u) / n));
+  return {
+    at: (t) => split(t)[0].at(split(t)[1]),
+    dir: (t) => split(t)[0].dir(split(t)[1]),
+    from: (to) => all((c) => c.from(to)),
+    along: (dir) => all((c) => c.along(dir)),
+  };
+}
 
 /** The `t` of those that lies nearest `near`; null: none where the curve has a direction. */
 function nearestOf(c: TangentCurve, ts: number[], near: [number, number]) {
