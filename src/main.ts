@@ -330,9 +330,17 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
     const im = history.current.images[i];
     commit(setIn(history.current, ['images', String(i)], { ...im, width: width ?? im.width, frame: { ...im.frame, o } }));
   },
-  imageDragged: (by) => moveImages(by),
+  imageDrag() {
+    const panel = moveImages();
+    const u = history.current.units;
+    return {
+      set: (by) => (panel.inputs.forEach((f, k) => (f.value = fmt(by[k] / UNITS[u]))), panel.inputs[0].dispatchEvent(new Event('input'))),
+      cancel: () => panel.end(false),
+    };
+  },
   bodyMenu: (id, x, y) => void bodyMenu(id, x, y),
   facePicking: () => showNote(),
+  sketchMenu: (id, x, y) => sketchMenu(id, x, y),
   dragMove: () => moveAlong(0, true) ?? (() => {}),
   pickShape(sketch, shape, how) {
     pickShape(sketch, shape, how);
@@ -1506,7 +1514,7 @@ function toggleVisible() {
  * typing replaces them). Copy: the selection stays (shown whole, not as a ghost) and a copy of it moves.
  */
 function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: { sources: string[]; copies: string[] }) {
-  if (selected.length && selectedImages().length === selected.length) return moveImages();
+  if (selected.length && selectedImages().length === selected.length) return void moveImages();
   if (!selected.length) {
     // tool first: a click picks what moves and opens the field; Shift / ⌘ clicks collect several, Enter then
     pending = {
@@ -3769,6 +3777,7 @@ function clashTool() {
   let run = 0;
   let timer = 0;
   let hits: ClashHit[] = [];
+  let grewNot: string[] = []; // bodies that could not grow by the clearance: checked without it
   let lit: number | null = null;
   const box = Object.assign(document.createElement('div'), { className: 'clash-panel', onmousedown: (e: MouseEvent) => e.stopPropagation() });
   const head = Object.assign(document.createElement('div'), { className: 'head' });
@@ -3817,7 +3826,8 @@ function clashTool() {
     const j = jointName(h.joint);
     const where = j ? ` · ${j.name}${h.value === undefined ? ' on its way' : ` from ${turns(j) ? `${fmt(+h.value.toFixed(1))}°` : distance(h.value)}`}` : '';
     const how = j && h.closest === undefined ? 'in the way' : h.closest === undefined ? `overlap ${size(h.volume)}` : h.closest > 1e-4 ? `only ${distance(h.closest)} apart` : 'touching or overlapping';
-    return { pair: `${name(h.a)} ↔ ${name(h.b)}`, how: `${how}${where}` };
+    const plain = [h.a, h.b].filter((id) => grewNot.includes(id)).map(name);
+    return { pair: `${name(h.a)} ↔ ${name(h.b)}`, how: `${how}${where}${plain.length ? ` · checked without clearance: ${plain.join(', ')} could not grow by it` : ''}` };
   };
   const light = (k: number | null) => {
     lit = k;
@@ -3869,6 +3879,7 @@ function clashTool() {
     busy.delete('Checking');
     stopCheck.hidden = true;
     hits = result.hits;
+    grewNot = result.failed;
     viewer.showClashes(hits, result.zones, result.sweeps);
     clearanceNow = c;
     note.textContent = [
@@ -8681,6 +8692,7 @@ function moveImages(by: Vec3 = [0, 0, 0]) {
     'Move the picture: X, Y, Z · [Enter] Finalize · [Esc] Abort · or drag it in the view',
   );
   if (by.some(Boolean)) panel.inputs[0].dispatchEvent(new Event('input'));
+  return panel;
 }
 
 /** Rotate on images: each turns about its middle, in its plane, the angle shown as for a line. */
