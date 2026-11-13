@@ -2364,8 +2364,51 @@ export class Viewer implements ToolView {
   }
 
   toScreen(p: THREE.Vector3): [number, number] {
-    const v = p.clone().project(this.camera);
+    const v = this.onScreen.copy(p).project(this.camera);
     return [((v.x + 1) / 2) * this.el.clientWidth, ((1 - v.y) / 2) * this.el.clientHeight];
+  }
+
+  private onScreen = new THREE.Vector3();
+  /** The camera's matrices and the view's size `screen`'s lines were put on screen for. */
+  private screenView = new Float64Array(34);
+  private screenKept = new WeakMap<[THREE.Vector3, THREE.Vector3][], Float64Array>();
+
+  /**
+   * World to screen as `toScreen`, for many at once while nothing moves the camera: `point`, and `segs`: a line's
+   * segments as [ax, ay, bx, by] each, then their box [x0, y0, x1, y1], kept while the camera and the view's size stay.
+   */
+  screen() {
+    const [w, h, view, cam, v] = [this.el.clientWidth, this.el.clientHeight, this.screenView, this.camera, this.onScreen];
+    let same = view[32] === w && view[33] === h;
+    for (let i = 0; same && i < 16; i++) same = view[i] === cam.matrixWorldInverse.elements[i] && view[16 + i] === cam.projectionMatrix.elements[i];
+    if (!same) {
+      view.set(cam.matrixWorldInverse.elements);
+      view.set(cam.projectionMatrix.elements, 16);
+      [view[32], view[33]] = [w, h];
+      this.screenKept = new WeakMap();
+    }
+    const kept = this.screenKept;
+    return {
+      point: (p: THREE.Vector3): [number, number] => (v.copy(p).project(cam), [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h]),
+      segs: (segs: [THREE.Vector3, THREE.Vector3][]) => {
+        let s = kept.get(segs);
+        if (s) return s;
+        s = new Float64Array(segs.length * 4 + 4);
+        let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]; // NaN (a point at the camera) stays: no box
+        for (let i = 0; i < segs.length * 2; i++) {
+          v.copy(segs[i >> 1][i & 1]).project(cam);
+          const x = (s[2 * i] = ((v.x + 1) / 2) * w);
+          const y = (s[2 * i + 1] = ((1 - v.y) / 2) * h);
+          x0 = Math.min(x0, x);
+          y0 = Math.min(y0, y);
+          x1 = Math.max(x1, x);
+          y1 = Math.max(y1, y);
+        }
+        s.set([x0, y0, x1, y1], segs.length * 4);
+        kept.set(segs, s);
+        return s;
+      },
+    };
   }
 
   get isOrthographic() {
@@ -2380,7 +2423,8 @@ export class Viewer implements ToolView {
     for (const c of this.bodies.get(id)?.children ?? [])
       if ('exact' in c.userData) {
         c.userData.exact = exact;
-        this.roundCentres.delete(c); // fitted to its segments meanwhile
+        const kept = this.worldKept.get(c);
+        if (kept) kept.centres = undefined; // fitted to its segments meanwhile
       }
   }
 
@@ -3988,26 +4032,34 @@ export class Viewer implements ToolView {
   }
 
   /** The edges of the shown bodies (world segments), with their body; cut outlines of the section too (`cut`). */
-  /** Centres of round body edges (world), per edge lines: kept while their geometry and place stay. */
-  private roundCentres = new WeakMap<THREE.Object3D, { key: string; pts: THREE.Vector3[] }>();
+  /**
+   * Per body part (a rebuilt body gets new ones): its edges, corners and round edges' centres in the world, each made
+   * when first asked; kept while its body's place stays. Shared: not to be changed.
+   */
+  private worldKept = new WeakMap<THREE.Object3D, { m: THREE.Matrix4; edges?: { body: string; segs: [THREE.Vector3, THREE.Vector3][]; index: number }[]; corners?: THREE.Vector3[]; centres?: THREE.Vector3[] }>();
 
+  private keptOf(c: THREE.Object3D, g: THREE.Object3D) {
+    let kept = this.worldKept.get(c);
+    if (!kept?.m.equals(g.matrix)) this.worldKept.set(c, (kept = { m: g.matrix.clone() }));
+    return kept;
+  }
+
+  /** Centres of round body edges (world). */
   edgeCentres() {
     const out: THREE.Vector3[] = [];
     for (const [id, g] of this.bodies)
       for (const c of this.hidden.has(id) ? [] : g.children) {
         const groups = c.userData.edgeGroups as Uint32Array | undefined;
         if (!groups) continue;
-        const pos = (c as THREE.LineSegments).geometry.attributes.position;
-        const key = `${(c as THREE.LineSegments).geometry.id} ${g.matrix.elements.join()}`;
-        let kept = this.roundCentres.get(c);
+        const kept = this.keptOf(c, g);
         const exact = c.userData.exact as Exact | null | undefined;
-        if (kept?.key !== key && exact) {
+        if (!kept.centres && exact) {
           // the kernel's circles and ellipses: their centres exact
-          const pts = exact.edges.flatMap((e) => (e.kind === 'circle' || e.kind === 'ellipse' ? [new THREE.Vector3(...e.c).applyMatrix4(g.matrix)] : []));
-          this.roundCentres.set(c, (kept = { key, pts }));
+          kept.centres = exact.edges.flatMap((e) => (e.kind === 'circle' || e.kind === 'ellipse' ? [new THREE.Vector3(...e.c).applyMatrix4(g.matrix)] : []));
         }
-        if (kept?.key !== key) {
+        if (!kept.centres) {
           // a mesh body: circles fitted to its edges' segments
+          const pos = (c as THREE.LineSegments).geometry.attributes.position;
           const pts: THREE.Vector3[] = [];
           for (let k = 0; k < groups.length; k += 2) {
             // segment starts and middles: a rectangle's corners alone lie on a circle
@@ -4019,9 +4071,9 @@ export class Viewer implements ToolView {
             const circle = circleOf(ring);
             if (circle) pts.push(circle.centre);
           }
-          this.roundCentres.set(c, (kept = { key, pts }));
+          kept.centres = pts;
         }
-        out.push(...kept.pts);
+        out.push(...kept.centres);
       }
     return out;
   }
@@ -4054,14 +4106,19 @@ export class Viewer implements ToolView {
       for (const c of this.hidden.has(id) || (only && !only.has(id)) ? [] : g.children) {
         const groups = c.userData.edgeGroups as Uint32Array | undefined;
         if (!groups) continue;
-        const pos = (c as THREE.LineSegments).geometry.attributes.position;
-        const at = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(g.matrix);
-        for (let k = 0; k < groups.length; k += 2) {
-          const segs: [THREE.Vector3, THREE.Vector3][] = [];
-          for (let i = groups[k]; i + 1 < groups[k] + groups[k + 1]; i += 2) segs.push([at(i), at(i + 1)]);
-          out.push({ body: id, segs, index: k / 2 });
-          this.edgeOf.set(segs, { body: id, index: k / 2 });
+        const kept = this.keptOf(c, g);
+        if (!kept.edges) {
+          const pos = (c as THREE.LineSegments).geometry.attributes.position;
+          const at = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(g.matrix);
+          kept.edges = [];
+          for (let k = 0; k < groups.length; k += 2) {
+            const segs: [THREE.Vector3, THREE.Vector3][] = [];
+            for (let i = groups[k]; i + 1 < groups[k] + groups[k + 1]; i += 2) segs.push([at(i), at(i + 1)]);
+            kept.edges.push({ body: id, segs, index: k / 2 });
+            this.edgeOf.set(segs, { body: id, index: k / 2 });
+          }
         }
+        out.push(...kept.edges);
       }
     return out;
   }
@@ -4327,7 +4384,13 @@ export class Viewer implements ToolView {
     for (const [id, g] of this.bodies)
       for (const c of this.hidden.has(id) || (only && !only.has(id)) ? [] : g.children) {
         const xyz = c.userData.corners as Float32Array | undefined;
-        for (let i = 0; xyz && i < xyz.length; i += 3) out.push(new THREE.Vector3(xyz[i], xyz[i + 1], xyz[i + 2]).applyMatrix4(g.matrix));
+        if (!xyz) continue;
+        const kept = this.keptOf(c, g);
+        if (!kept.corners) {
+          kept.corners = [];
+          for (let i = 0; i < xyz.length; i += 3) kept.corners.push(new THREE.Vector3(xyz[i], xyz[i + 1], xyz[i + 2]).applyMatrix4(g.matrix));
+        }
+        out.push(...kept.corners);
       }
     return [...out, ...this.balls.map((b) => b.center), ...this.cutEdges().corners, ...this.crossEdges().ends];
   }
@@ -4463,9 +4526,12 @@ export class Viewer implements ToolView {
   onBodyEdge(at: THREE.Vector3, reach = 0.1) {
     let best: [number, THREE.Vector3] | null = null;
     for (const [id, g] of this.bodies) {
-      const exact = g.children.find((c) => c.userData.exact)?.userData.exact as Exact | undefined;
-      if (!exact || this.hidden.has(id)) continue;
+      const part = g.children.find((c) => c.userData.exact) as THREE.Mesh | undefined;
+      const exact = part?.userData.exact as Exact | undefined;
+      if (!part || !exact || this.hidden.has(id)) continue;
       const p = at.clone().applyMatrix4(g.matrix.clone().invert()); // in the body's coordinates, as its edges
+      const box = part.geometry.boundingBox ?? (part.geometry.computeBoundingBox(), part.geometry.boundingBox!);
+      if (box.distanceToPoint(p) > reach + 1) continue; // its edges lie on its mesh, within the mesh's sag
       for (const e of exact.edges) {
         let q: THREE.Vector3 | null = null;
         if (e.kind === 'line') q = new THREE.Line3(new THREE.Vector3(...e.a), new THREE.Vector3(...e.b)).closestPointToPoint(p, true, new THREE.Vector3());
