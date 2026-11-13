@@ -4,7 +4,7 @@ import init from 'replicad-opencascadejs';
 import { makeBox, makeCylinder, makeSphere, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildBody, type BuildFeature } from './build';
-import { loopArea } from './flatten';
+import { loopArea, type P2 } from './flatten';
 import { unwrap } from './unwrap';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
@@ -88,6 +88,25 @@ describe('unwrap', () => {
     const straight = edges.filter(([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]) > 5);
     expect(straight.length).toBeGreaterThan(4);
     for (const [p, q] of straight) expect(Math.min(Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1]))).toBeLessThan(1e-6);
+  });
+  it("joins a plate's faces round holes and pockets into nets whose faces never overlap", () => {
+    let plate: Shape3D = makeBox([0, 0, 0], [58, 58, 20]);
+    for (let i = 0; i < 4; i++)
+      for (let j = 0; j < 4; j++) {
+        const tool = (i + j) % 2 ? makeBox([8 + 12 * i, 8 + 12 * j, 12], [14 + 12 * i, 14 + 12 * j, 30]) : makeCylinder(3, 40, [11 + 12 * i, 11 + 12 * j, -5]);
+        const next = plate.cut(tool);
+        [plate, tool].forEach((s) => s.delete());
+        plate = next;
+      }
+    const { pieces } = unwrap(plate);
+    plate.delete();
+    // the pockets' walls (deeper than wide) would overlap folded into their openings
+    const side = (a: P2, b: P2, c: P2) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const crosses = ([p, q]: P2[], [r, s]: P2[]) => side(r, s, p) * side(r, s, q) < -1e-6 && side(p, q, r) * side(p, q, s) < -1e-6;
+    for (const { faces } of pieces) {
+      const segs = faces.map((f) => f.loops.flatMap((l) => l.map((p, k) => [p, l[(k + 1) % l.length]])));
+      segs.forEach((own, i) => segs.slice(i + 1).forEach((other) => expect(own.some((s) => other.some((t) => crosses(s, t)))).toBe(false)));
+    }
   });
 });
 
