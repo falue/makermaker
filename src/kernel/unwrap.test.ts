@@ -77,5 +77,17 @@ describe('unwrap', () => {
     box.delete();
     expect([solid.hollow, solid.side, area(solid.pieces)]).toEqual([false, 'outside', 600]);
   });
+  it("lays a cut block's net square to X and Y (its straight edges, not its smallest box)", () => {
+    const [box, ball, pipe] = [makeBox([0, 0, 0], [50, 40, 25]), makeSphere(12).translate([50, 40, 25]), makeCylinder(5, 60, [-5, 20, 12], [1, 0, 0])];
+    const cut = box.cut(ball).cut(pipe);
+    [box, ball, pipe].forEach((s) => s.delete());
+    const { pieces } = unwrap(cut);
+    cut.delete();
+    const big = pieces.reduce((a, b) => (b.faces.length > a.faces.length ? b : a));
+    const edges = big.cuts.filter((c) => !c.mark).flatMap((c) => c.pts.slice(1).map((q, i) => [c.pts[i], q]));
+    const straight = edges.filter(([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]) > 5);
+    expect(straight.length).toBeGreaterThan(4);
+    for (const [p, q] of straight) expect(Math.min(Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1]))).toBeLessThan(1e-6);
+  });
 });
 

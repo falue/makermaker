@@ -416,37 +416,64 @@ export function nets(faces: FlatFace[]): Island[] {
     islands[ia].folds.push(...islands[ib].folds, { a, b });
     islands[ib] = { faces: [], folds: [] };
   }
-  // each net turned to lie in its smallest box, the long way across (a flat face's own axes point any way)
+  // each net turned square to its straight edges, else into its smallest box, the long way across (a flat face's own axes point any way)
   return islands
     .filter((i) => i.faces.length)
     .map((i) => {
-      const turn = upright(i.faces.flatMap(({ face }) => outlines[face].flat().map((n) => flatAt(face, n))));
+      const turn = upright(i.faces.flatMap(({ face }) => outlines[face].map((loop) => loop.map((n) => flatAt(face, n)))));
       return { faces: i.faces.map(({ face }) => ({ face, m: then(turn, transform[face]) })), folds: i.folds };
     });
 }
 
-/** The turn (cos, sin, 0, 0) that sets `pts` in their smallest box (one side along a side of their hull), wider than high. */
-function upright(pts: P2[]): number[] {
+/**
+ * The turn (cos, sin, 0, 0) that sets the outline `loops` square to X and Y where a quarter or more of their length runs
+ * along one direction (or square to it), else in their smallest box (one side along a side of their hull); wider than high.
+ */
+function upright(loops: P2[][]): number[] {
+  const QUARTER = Math.PI / 2;
+  const BINS = 450; // 0.2° each, directions taken modulo a quarter turn
+  const share = new Float64Array(BINS);
+  const segs: [number, number][] = [];
+  let total = 0;
+  for (const loop of loops)
+    loop.forEach((p, k) => {
+      const q = loop[(k + 1) % loop.length];
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l < 1e-9) return;
+      const a = ((Math.atan2(q[1] - p[1], q[0] - p[0]) % QUARTER) + QUARTER) % QUARTER;
+      share[Math.floor((a / QUARTER) * BINS) % BINS] += l;
+      segs.push([a, l]);
+      total += l;
+    });
+  const near = (b: number) => share[(b + BINS - 1) % BINS] + share[b] + share[(b + 1) % BINS];
+  const top = share.reduce((best, _, b) => (near(b) > near(best) ? b : best), 0);
   // the convex hull, counter-clockwise (Andrew's monotone chain)
-  const sorted = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const sorted = loops.flat().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const turn = (o: P2, a: P2, b: P2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const half = (ps: P2[]) => ps.reduce<P2[]>((h, p) => {
     while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop();
     return [...h, p];
   }, []);
   const hull = [...half(sorted).slice(0, -1), ...half([...sorted].reverse()).slice(0, -1)];
+  let angles: number[];
+  if (near(top) >= total / 4) {
+    // the length-weighted mean direction of the segments in those bins
+    const mid = ((top + 0.5) / BINS) * QUARTER;
+    const [sum, weight] = segs.reduce(([s, w], [a, l]) => {
+      const d = ((a - mid + 1.5 * QUARTER) % QUARTER) - QUARTER / 2;
+      return Math.abs(d) <= (1.5 * QUARTER) / BINS ? [s + d * l, w + l] : [s, w];
+    }, [0, 0]);
+    angles = [mid + sum / weight];
+  } else angles = hull.map((p, i) => Math.atan2(hull[(i + 1) % hull.length][1] - p[1], hull[(i + 1) % hull.length][0] - p[0]));
   let best = { area: Infinity, c: 1, s: 0, wide: true };
-  hull.forEach((p, i) => {
-    const q = hull[(i + 1) % hull.length];
-    const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    if (l < 1e-9) return;
-    // turned by minus this side's angle: the side lies along x
-    const [c, s] = [(q[0] - p[0]) / l, -(q[1] - p[1]) / l];
+  for (const a of angles) {
+    // turned by minus this angle: that direction lies along x
+    const [c, s] = [Math.cos(a), -Math.sin(a)];
     const xs = hull.map(([x, y]) => c * x - s * y);
     const ys = hull.map(([x, y]) => s * x + c * y);
     const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
     if (w * h < best.area - 1e-9) best = { area: w * h, c, s, wide: w >= h };
-  });
+  }
   // a quarter turn more when it stands upright
   return best.wide ? [best.c, best.s, 0, 0] : [-best.s, best.c, 0, 0];
 }

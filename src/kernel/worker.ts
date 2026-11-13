@@ -278,7 +278,7 @@ async function handle(data: Job) {
     });
     const anchors = data.anchors.map(({ body, at, dir, folds, ...rest }) => {
       const place = data.bodies[body].place;
-      return { ...rest, at: placed(place, at), dir: placed(place, dir, true), folds: folds?.map((line) => line.map((p) => placed(place, p))) };
+      return { ...rest, at: placed(place, at), dir: placed(place, dir, true), folds: folds?.map((f) => ({ pts: f.pts.map((p) => placed(place, p)), normals: f.normals.map((ns) => ns.map((n) => placed(place, n, true)) as [V3, V3]) })) };
     });
     const piece = keyPiece(shapes, anchors)[0] ?? null;
     for (const s of shapes) s.delete();

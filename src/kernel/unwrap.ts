@@ -8,7 +8,10 @@ import { facingOut, gores, lscm, netLines, nets, stretchOf, type FlatFace, type 
  * preview; `anchor`: a point well inside its biggest face, the way that face looks, and its folds as they run on the
  * body (body coordinates), for a key.
  */
-export type UnwrapPiece = { cuts: Cut[]; faces: { loops: P2[][]; stretch: number }[]; anchor: { at: V3; dir: V3; folds: V3[][] } };
+export type UnwrapPiece = { cuts: Cut[]; faces: { loops: P2[][]; stretch: number }[]; anchor: { at: V3; dir: V3; folds: Fold[] } };
+
+/** A fold as it runs on the body: its points, and at each the outward normals of the faces on either side. */
+export type Fold = { pts: V3[]; normals: [V3, V3][] };
 
 type V3 = [number, number, number];
 
@@ -174,6 +177,25 @@ export function unwrap(shape: Shape3D, side?: Side, limit: number | null = 0.05)
   }
   for (const same of known.values()) for (const e of same) e.delete();
   const points = faces.map(inside);
+  // each face's outward normal at its nodes (its triangles' normals added up, by area), worked out when first asked
+  const normals = new Map<number, Float64Array>();
+  const normalAt = (f: number, node: number): V3 => {
+    let ns = normals.get(f);
+    if (!ns) {
+      const { pts, tris } = faces[f];
+      ns = new Float64Array(pts.length);
+      for (let t = 0; t < tris.length; t += 3) {
+        const [a, b, c] = [tris[t], tris[t + 1], tris[t + 2]];
+        const [u, v] = [0, 1, 2].map((k) => [0, 1, 2].map((j) => pts[3 * [b, c][k] + j] - pts[3 * a + j]));
+        const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        for (const i of [a, b, c]) for (let j = 0; j < 3; j++) ns[3 * i + j] += n[j];
+      }
+      normals.set(f, ns);
+    }
+    const n = [ns[3 * node], ns[3 * node + 1], ns[3 * node + 2]];
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    return n.map((x) => x / l) as V3;
+  };
   const pieces = nets(faces).map((island) => {
     const { loops, folds, regions } = netLines(island, faces);
     const cuts: Cut[] = [
@@ -181,7 +203,10 @@ export function unwrap(shape: Shape3D, side?: Side, limit: number | null = 0.05)
       ...folds.map((pts): Cut => ({ hole: false, pts, curves: pts.map(() => null), open: true, mark: true })),
     ];
     const { at, dir } = points[island.faces.reduce((a, b) => (points[b.face].total > points[a.face].total ? b : a)).face];
-    const creases = island.folds.map(({ a }) => a.nodes.map((n): V3 => [faces[a.face].pts[3 * n], faces[a.face].pts[3 * n + 1], faces[a.face].pts[3 * n + 2]]));
+    const creases = island.folds.map(({ a, b }): Fold => ({
+      pts: a.nodes.map((n): V3 => [faces[a.face].pts[3 * n], faces[a.face].pts[3 * n + 1], faces[a.face].pts[3 * n + 2]]),
+      normals: a.nodes.map((n, k): [V3, V3] => [normalAt(a.face, n), normalAt(b.face, b.nodes[k])]),
+    }));
     return { cuts, faces: regions.map((r) => ({ loops: r.loops, stretch: stretch[r.face] })), anchor: { at, dir, folds: creases } };
   });
   return { pieces, stretch: Math.max(0, ...stretch), hollow, side: on };
