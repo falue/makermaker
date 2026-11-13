@@ -13,6 +13,12 @@ describe('design file', () => {
     expect(back.versions).toEqual(versions);
   });
 
+  it('keeps the names given to versions', () => {
+    const doc = sampleDoc();
+    const versions = [{ ...addVersion([], doc)[0], name: 'Before the lid' }];
+    expect(unpack(pack(doc, versions)).versions[0].name).toBe('Before the lid');
+  });
+
   // a body holding an imported file of `text`
   const base = sampleDoc();
   const withFile = (text: string, name = 'A') => {
