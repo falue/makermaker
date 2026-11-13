@@ -34,7 +34,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - While a long build runs, a picked point waits up to 1.5 s for the solid, then takes the mesh's point (the Distance measure shows it with ~).
 
 ## Interference and clearance
-- A body that cannot grow by the clearance has no zone in the view, and on a joint's way only its overlaps count (no clearance there). Decided (user, 2026-11-13): its row says so ("checked without clearance: it could not grow by it").
+- A body that cannot grow by the clearance has no zone in the view, and on a joint's way only its overlaps count (no clearance there); the panel names it and each of its rows says "checked without clearance".
 - "From 30°" comes from steps (hinges 3°, sliders 1 mm, at most 60: a revolve's whole turn 6°), so the start can be up to a step late. The sweep: flat faces sliding are exact; curved bodies and hinges also stand at each step (3°, 1 mm, at most 60), so a wall thinner than a step could slip past a curved part only if that part is thinner than a step too, and a cut along a joint has ridges of hundredths of a mm. A long slider (over 60 mm) has bigger steps. Big curved files: not timed.
 - Deleting a body that makes a linked cut removes the cut. A and B cutting each other is refused with the usual build error.
 - Large documents on Everything can take a while, and the worker builds nothing meanwhile (Stop ends it between two tests; one long boolean or a slow grow still has to finish first). Not measured on big files. Decided (user, 2026-11-13): the check gets its own worker, so building goes on and Stop ends it at once.
@@ -90,16 +90,16 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## View
 - Size labels (drawing, pulling, pushing a face) move off the view's own controls (view cube, breadcrumb, buttons) the shortest way that still fits; where none fits they stay under it. The turn label (∠) and the move label at the pointer do the same; the move fields sit at the top, beside the view cube.
-- The file name in the top bar cannot show the file's full path on hover: browsers give only the name (File System Access), a desktop wrapper could. Decided (user, 2026-11-13): show the last folder name where the browser gives one; a file picked alone comes with no folder at all, so this works only for designs opened through a folder (to check what the browser allows).
+- The file name in the top bar cannot show its folder: a file picked or dropped comes with no folder at all (File System Access); only a design inside a folder the app already holds (the scripts or render folder) could be resolved to a path. Not built; a desktop wrapper could show the full path.
 - After the view cube was dragged over the top or bottom, the camera stays upside down until a cube side, a corner, Home or orbiting the view itself (it glides upright first; not tried in the app); the view's own orbit stops at the poles (kept so, user 2026-11-13; only the cube goes over the top).
-- Dragging a body or sketch shapes opens the move fields at the first step; an image's open only on letting go (its fields have no gizmo for the drag to write). Decided (user, 2026-11-13): images match: their fields open at the first step and follow the drag.
+- Dragging a body, sketch shapes or an image opens the move fields at the first step; the drag writes them, Enter moves.
 - Field of view as a setting (user, 2026-11-13; pushed back): the 3D view and renders each their own, a snap tick at today's 35° (about a 38 mm lens on full frame), ideally set as a focal length on a sensor size (a small built-in list of sensors, or a public database such as Lensfun or openMVG's sensor list: a new dependency, to research first).
 
 ## Renders
 - A glowing body lights the 3D view from its middle (a long strip like a ball; kept so by choice, user 2026-11-13: more lights would slow the view); renders light from a row of lamps along its length (up to 8). In renders a glowing body casts no shadow (so its light gets out).
 - "See in live render" cuts the live picture to the render's Aspect (dark bars beside it); an Aspect changed while it is open re-renders it; the live view's own Live render button shows the whole view.
 - Before its first render, a render's thumbnail is the view in its Aspect: a narrower one cut at the sides, a wider one with empty sides (the render shows more there).
-- The Photo sphere dropdown on each render does not belong there. Decided (user, 2026-11-13): the background and photo sphere are one setting per design (its 3D view and renders); changing it also makes it the default for new designs, while designs made before keep their own.
+- Background and photo sphere are the design's (`Doc.background`, Settings → 3D view; its 3D view and every render): a design opened without one takes the background last chosen and keeps it; choosing one also makes it the one new designs start with. Renders have no background of their own any more (their card's Background opens Settings); a render's stored background is only its thumbnail's.
 - A render saved from a live view gets its preview as thumbnail; its camera is the live view's at its size on screen.
 
 ## Copy and paste between tabs
@@ -169,7 +169,7 @@ Answers assumed where a request left a question open.
 ## Found by hand (2026-11-07 / 08, user-observed, not reproduced)
 - The candle's chamfer itself was not timed (no way to build a document in Node yet); what changed is that its 7 linked copies no longer build it again.
 - An example script saved in this browser before 2026-11-09 keeps that copy (also a broken one); only later saves store just what differs.
-- Sketch export: the list's right-click and the sketch card's export button. Decided (user, 2026-11-13): also the view's right-click on a sketch shape.
+- Sketch export: the list's right-click, the sketch card's export button and a right-click on its shape in the view.
 - Closing a polygon inside sketch mode (Line tool, polygon mode, three corners, click the start) leaves sketch mode; it should stay flat and the tool go on (checklist: "Closed inside sketch mode"). Not reproduced (2026-11-08, headless Chrome, sample sketch "Plate outline": it stayed in the sketch, the tool went on); the exact steps are needed.
 - Negative sizes: H turns positive (the body moved) only for a body's own extrude on a base plane, not linked and not reaching back; from a sketch, a face or linked it still grows the other way and shows −40. Scrubbing (no final step on letting go): L / W stop above 0, H goes on below 0 as before; only typed values flip. Decided (user, 2026-11-13): flip everywhere: H always shows positive and the extrude's direction flips instead, also from a sketch, a face or a linked copy.
 - Command box (Space): app actions only, by choice (user, 2026-11-13: no Python lines, no API commands with arguments, no button); no aliases beyond the names and hints ("split" finds Cut through its hint). Settings → Hotkeys lists it.

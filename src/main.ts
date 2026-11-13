@@ -456,9 +456,16 @@ function applySettings() {
   viewer.setSpeeds(settings.speeds);
   viewer.trackpad = settings.trackpad;
   viewer.setSurroundings(settings.surroundings);
-  viewer.setBackdrop(settings.background);
+  showBackdrop();
   viewer.setLight(effectiveLight(settings.light), !settings.light.standard);
   viewer.liveChanged();
+}
+
+/** The design's background in the view (a design without one: the background last chosen), set again only when it changed. */
+let backdropShown: Doc['background'] | null = null;
+function showBackdrop() {
+  const bg = history.current.background ?? settings.background;
+  if (bg !== backdropShown) viewer.setBackdrop((backdropShown = bg));
 }
 applySettings();
 
@@ -549,6 +556,7 @@ let wallCheck: (() => void) | null = null;
 /** Resolves expressions, moves bodies, and rebuilds bodies whose features changed and resolved cleanly. */
 function update() {
   const doc = history.current;
+  showBackdrop();
   viewer.imperial = doc.units === 'in' || doc.units === 'ft'; // steps and grid in inches
   const lookup = paramLookup(doc.params);
   exprErrors = new Map();
@@ -7103,9 +7111,16 @@ const allPhotos = () => [...history.current.photos, ...library.filter((p) => !hi
 
 function settingsDialog(start?: 'light-render') {
   openSettings(
-    settings,
+    // the background shown and changed is the design's; changed, it is also the one new designs start with
+    { ...settings, background: history.current.background ?? settings.background },
     (next) => {
       const remesh = next.meshDetail !== settings.meshDetail;
+      const bg = next.background;
+      if (bg !== (history.current.background ?? settings.background)) {
+        const doc = history.current;
+        const from = library.find((p) => p.id === bg.photo); // a photo sphere of this browser goes into the file with it
+        commit({ ...doc, background: bg, photos: from && !doc.photos.some((p) => p.id === from.id) ? [...doc.photos, from] : doc.photos });
+      }
       settings = next;
       applySettings();
       if (remesh) {
@@ -7738,7 +7753,7 @@ function render() {
       versions: (id) => run(() => showVersions(id)),
       live(id) {
         const shot = history.current.renders.find((r) => r.id === id);
-        if (shot) viewer.showLive(shot.camera, shot.background, id, shot.aspect ?? '16:9');
+        if (shot) viewer.showLive(shot.camera, viewer.backdropColours(), id, shot.aspect ?? '16:9');
       },
       folder: { to: history.current.renderTo, lost: renderFolderLost, can: canUseFolders(), saved: !!file.handle },
       pickFolder: (to, pick) => run(() => pickRenderFolder(to, pick)),
@@ -7752,7 +7767,6 @@ function render() {
     terminal: { toggle: () => terminal.toggle(), open: terminal.isOpen() },
     reportBug: () => void reportBug(),
     openRenderLight: () => settingsDialog('light-render'),
-    photos: allPhotos,
     duplicate: () => (shapeSel.length ? duplicateShapes() : selected.length ? duplicate() : pickFor('duplicate', duplicate)),
     remove,
     newDoc: () => run(newDesign),
@@ -8165,7 +8179,7 @@ async function renderQueue() {
       render();
       let shown = -1;
       try {
-        const image = await viewer.renderNice(shotCamera(shot.camera, shot.aspect), shot.background, renderLight(), docRenderLight(), 256, {
+        const image = await viewer.renderNice(shotCamera(shot.camera, shot.aspect), viewer.backdropColours(), renderLight(), docRenderLight(), 256, {
           show: (canvas) => ((job.canvas = canvas), render()),
           progress(done) {
             job.done = done;
@@ -8827,7 +8841,9 @@ async function run(task: () => Promise<unknown>) {
   }
 }
 
-function load(doc: Doc, f: Omit<typeof file, 'saved'>) {
+function load(opened: Doc, f: Omit<typeof file, 'saved'>) {
+  // a design without its own background keeps the one last chosen from now on (a later choice does not change it)
+  const doc = opened.background ? opened : { ...opened, background: settings.background };
   history.reset(doc);
   file = { ...f, saved: doc };
   void remember('lastDesign', f.handle); // opened again on the next start (`reopenLast`); a new design: none

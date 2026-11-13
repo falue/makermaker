@@ -474,6 +474,9 @@ export interface Joint {
   speed: Expr;
 }
 
+/** A background of the 3D view and its renders: the theme's grey, two colours meeting sharply at the horizon, a sky preset (`sky`: its index), or a photo sphere (`turn`: degrees). */
+export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
+
 export interface Doc {
   schema: 32;
   units: Unit;
@@ -500,6 +503,8 @@ export interface Doc {
   renderTo?: { kind: RenderTo; name: string };
   /** How it was looked at when saved (written only into the file, see main's `save`). */
   views?: Views;
+  /** Its background (3D view and renders); set when it is first opened, from the background last chosen. */
+  background?: ViewBackground;
 }
 
 /** The main camera, the extra views beside it (each: from where, its camera, its own section: null ends open, its explode) and where their borders lie. */
