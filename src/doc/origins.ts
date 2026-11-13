@@ -87,7 +87,7 @@ export function placesOf(doc: Doc) {
 /**
  * `doc` with group `id`'s origin at `to` (world), its contents staying where they are in the world: its bodies and
  * sub-groups of their own origin re-placed in it (also those of sub-groups counting from it), its joints' axes and
- * anchors with it, its free base-plane sketches pinned where they are (a body's sketch moves with its body). `origin`:
+ * anchors with it, its free sketches (base planes, planes in its coordinates) kept in the new coordinates where they are (a body's sketch moves with its body). `origin`:
  * what the group stores (else `to` as numbers).
  */
 export function originTo(doc: Doc, id: string, to: Matrix4, origin?: Group['origin']): Doc {
@@ -134,11 +134,17 @@ export function originTo(doc: Doc, id: string, to: Matrix4, origin?: Group['orig
       })) ?? g
     );
   });
+  // its free sketches stay with it: a base plane, or a plane in its coordinates, written as a plane in the new ones
   const sketches = doc.sketches.map((sk) => {
-    if (sk.plane.kind !== 'base' || !sk.group || !same.has(sk.group) || carrierOf(doc, sk.id)) return sk;
-    const plane = resolve(sk.plane, lookup, '', new Map());
-    const { o, x, y, n } = placeFrame(toPlace(world.get(sk.group) ?? new Matrix4()), { ...BASE[plane.axis], o: scale(BASE[plane.axis].n, plane.offset) });
-    return { ...sk, plane: { kind: 'plane' as const, o, x, y, n } };
+    const p = sk.plane;
+    const mine = p.kind === 'base' || (p.kind === 'plane' && !!p.group);
+    if (!mine || !sk.group || !same.has(sk.group) || carrierOf(doc, sk.id)) return sk;
+    const local = p.kind === 'base' ? (() => {
+      const r = resolve(p, lookup, '', new Map());
+      return { ...BASE[r.axis], o: scale(BASE[r.axis].n, r.offset) };
+    })() : { o: p.o, x: p.x, y: p.y, n: p.n };
+    const inWorld = placeFrame(toPlace(world.get(sk.group) ?? new Matrix4()), local);
+    return { ...sk, plane: { kind: 'plane' as const, ...placeFrame(toPlace(to), inWorld, true), group: sk.group } };
   });
   const joints = doc.joints.map((j) =>
     same.has(j.parent) ? { ...j, axis: { at: new Vector3(...j.axis.at).applyMatrix4(by).toArray(), dir: new Vector3(...j.axis.dir).transformDirection(by).toArray() } } : j,

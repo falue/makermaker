@@ -24,7 +24,8 @@ export type SketchPlacement =
   | { kind: 'base'; axis: BasePlane; offset: Expr }
   | { kind: 'cap'; body: string; feature: string }
   | { kind: 'side'; body: string; feature: string; shape: string; edge: number; flip: boolean }
-  | { kind: 'plane'; o: [number, number, number]; x: [number, number, number]; y: [number, number, number]; n: [number, number, number] }
+  /** `group`: o, x, y and n count in that group's frame (moving and turning with it), else in the world. */
+  | { kind: 'plane'; o: [number, number, number]; x: [number, number, number]; y: [number, number, number]; n: [number, number, number]; group?: string }
   | { kind: 'work'; plane: string };
 
 /** How a side bends, in plane coordinates (mm): a bezier curve's two handles, or a round arc through `mid`. */

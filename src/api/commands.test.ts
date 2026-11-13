@@ -222,3 +222,27 @@ describe('sphere-planes', () => {
     expect(() => runCommand(empty(), 'sphere-planes', { points: [[0, 0, 0], [5, 0, 0], [0, 0, 0]], normals: [[1, 0, 0], [1, 0, 0], [0, 0, 1]], diameter: 10 })).toThrow(/parallel/);
   });
 });
+
+describe('set-origin keeps free sketches with the group', () => {
+  it('writes a base-plane sketch as a plane in the new origin, which then moves with the group', async () => {
+    const { placeFrame } = await import('../doc/frames');
+    const { toPlace } = await import('../doc/origins');
+    const mm = (e: string) => ({ e, u: 'mm' });
+    const doc = {
+      ...empty(),
+      groups: [{ id: 'g', name: 'G', parent: null, visible: true, origin: { kind: 'custom', position: [mm('0'), mm('0'), mm('0')], rotation: { rx: mm('0'), ry: mm('0'), rz: mm('0') } } }],
+      sketches: [{ id: 's', name: 'S', group: 'g', plane: { kind: 'base', axis: 'xy', offset: mm('2') }, shapes: [], groups: [], visible: true }],
+    } as unknown as Doc;
+    const worldOf = (d: Doc) => {
+      const p = d.sketches[0].plane as { o: number[]; x: number[]; y: number[]; n: number[]; group?: string };
+      const f = { o: p.o, x: p.x, y: p.y, n: p.n } as Parameters<typeof placeFrame>[1];
+      return p.group ? placeFrame(toPlace(placesOf(d).world.get(p.group)!), f) : f;
+    };
+    const round = (f: ReturnType<typeof worldOf>) => [f.o, f.n].map((v) => v.map((x) => +x.toFixed(6) + 0));
+    const turned = runCommand(doc, 'set-origin', { id: 'g', at: [10, 0, 0], turn: [0, 0, 90] }).doc;
+    expect(turned.sketches[0].plane).toMatchObject({ kind: 'plane', group: 'g' });
+    expect(round(worldOf(turned))).toEqual([[0, 0, 2], [0, 0, 1]]); // where it was
+    const moved = runCommand(turned, 'move', { ids: ['g'], by: [0, 0, 5] }).doc;
+    expect(round(worldOf(moved))).toEqual([[0, 0, 7], [0, 0, 1]]); // along with the group
+  });
+});
