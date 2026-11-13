@@ -364,6 +364,8 @@ function listItem(id: string, className: string, pick: (how: Pick) => void, ...c
     className,
     onclick: (e) => {
       const how = role(e, 'add') ? 'range' : role(e, 'addOne');
+      // its name clicked to rename it (see `nameOf`): it stays selected, its field shows
+      if (!how && renaming === id) return renderUI(latest!);
       // a plain click on a search result: the search goes, the row shows in the whole list
       const found = !how && !!filters[leftTab];
       if (found) filters[leftTab] = '';
