@@ -57,7 +57,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Outlines are polylines from the mesh (0.05 mm off the true edge at most), not arcs; no seam allowance, no glue flaps, no grain direction. Arcs, seam allowance and glue tabs are wanted later (user, 2026-11-13; also for the laser).
 - 8 or more bodies: asked first, then all rows start switched off; a body is unwrapped once switched on.
 - Faces flattened with stretch join a neighbour only where their shared edge still matches within 0.05 mm + 0.5 % of its length; otherwise they come out as pieces of their own.
-- The overlap check compares every outline segment of the two nets (boxes first). Timed (2026-11-13, Hasi.f3z): the worst body, a Raspberry Pi of 119 pieces, 6.7 s from click to result, building it included (a one-piece body there: 3 s).
+- The overlap check tries only outline segments sharing a cell of a grid over both nets (boxes first); each face's placed outline is kept between joins. Joining nets (`nets`, Node, 2026-11-13): a plate with 16 × 16 holes and pockets, 774 faces, 3.0 s → 0.11 s; 306 faces 0.33 s → 0.03 s. Before that, Hasi.f3z's worst body, a Raspberry Pi of 119 pieces, took 6.7 s from click to result, building it included (a one-piece body there: 3 s); not timed again in the app since.
 
 ## Shell
 - When OpenCascade's shell fails or is broken (some lofts), the body less its inside `t` in is used (`hollowedByOffset`): only flat open faces open that way, and a wall slanted at an open face keeps a lip there of the thickness times its slope.

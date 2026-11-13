@@ -182,18 +182,20 @@ export function stretchOf(face: Pick<FlatFace, 'pts' | 'tris' | 'flat'>) {
   return worst;
 }
 
+/** A triangle side's key, the same either way round (nodes under 2²⁶). */
+const sideKey = (a: number, b: number) => Math.min(a, b) * 2 ** 26 + Math.max(a, b);
+
 /** The triangles `keep` of a mesh in connected parts (triangles sharing a side), each with its own points. */
 function connected(pts: Float64Array, tris: Uint32Array, keep: number[]): Pick<FlatFace, 'pts' | 'tris'>[] {
   // joined by the sides they share (union–find over the kept triangles)
   const up = keep.map((_, i) => i);
   const root = (i: number): number => (up[i] === i ? i : (up[i] = root(up[i])));
-  const by = new Map<string, number>();
+  const by = new Map<number, number>();
   keep.forEach((t, i) => {
     for (let j = 0; j < 3; j++) {
       const [a, b] = [tris[3 * t + j], tris[3 * t + ((j + 1) % 3)]];
-      const key = a < b ? `${a},${b}` : `${b},${a}`;
-      const other = by.get(key);
-      if (other === undefined) by.set(key, i);
+      const other = by.get(sideKey(a, b));
+      if (other === undefined) by.set(sideKey(a, b), i);
       else up[root(other)] = root(i);
     }
   });
@@ -284,18 +286,17 @@ export function gores(pts: Float64Array, uv: Float64Array, tris: Uint32Array, fr
 
 /** A face's outline: its triangles' sides used once, as directed pairs of nodes (counter-clockwise around it, holes clockwise). */
 function rim(tris: Uint32Array): [number, number][] {
-  const used = new Map<string, number>();
+  const used = new Map<number, number>();
   for (let t = 0; t < tris.length; t += 3)
     for (let j = 0; j < 3; j++) {
       const [a, b] = [tris[t + j], tris[t + ((j + 1) % 3)]];
-      const key = a < b ? `${a},${b}` : `${b},${a}`;
-      used.set(key, (used.get(key) ?? 0) + 1);
+      used.set(sideKey(a, b), (used.get(sideKey(a, b)) ?? 0) + 1);
     }
   const out: [number, number][] = [];
   for (let t = 0; t < tris.length; t += 3)
     for (let j = 0; j < 3; j++) {
       const [a, b] = [tris[t + j], tris[t + ((j + 1) % 3)]];
-      if (used.get(a < b ? `${a},${b}` : `${b},${a}`) === 1) out.push([a, b]);
+      if (used.get(sideKey(a, b)) === 1) out.push([a, b]);
     }
   return out;
 }
@@ -338,6 +339,42 @@ function inside(p: P2, loops: P2[][]) {
   return odd;
 }
 
+type Seg = { face: number; a: number; b: number; p: P2; q: P2; box: Box };
+type Box = [number, number, number, number];
+const boxOf = (ps: P2[]): Box => ps.reduce<Box>((o, p) => [Math.min(o[0], p[0]), Math.min(o[1], p[1]), Math.max(o[2], p[0]), Math.max(o[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+const corners = (bs: Box[]) => bs.flatMap((b): P2[] => [[b[0], b[1]], [b[2], b[3]]]);
+const meet = (a: Box, b: Box) => a[2] >= b[0] && a[0] <= b[2] && a[3] >= b[1] && a[1] <= b[3];
+
+/** Whether a segment of `h` crosses one of `c`: only pairs sharing a cell of a grid over both are tried. */
+function anyCrossing(h: Seg[], c: Seg[]) {
+  if (!h.length || !c.length) return false;
+  const [hb, cb] = [h.map((s) => s.box), c.map((s) => s.box)];
+  const all = boxOf(corners([...hb, ...cb]));
+  const [w, ht, n] = [all[2] - all[0], all[3] - all[1], h.length + c.length];
+  // about one cell per segment
+  const size = Math.max(Math.sqrt((w * ht) / n), w / n, ht / n, 1e-9);
+  const [nx, ny] = [Math.min(1024, Math.floor(w / size) + 1), Math.min(1024, Math.floor(ht / size) + 1)];
+  const cell = (v: number, lo: number, count: number) => Math.min(count - 1, Math.max(0, Math.floor((v - lo) / size)));
+  const span = (b: Box) => [cell(b[0], all[0], nx), cell(b[1], all[1], ny), cell(b[2], all[0], nx), cell(b[3], all[1], ny)];
+  const grid: number[][] = [];
+  cb.forEach((b, k) => {
+    const [x0, y0, x1, y1] = span(b);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) (grid[x * ny + y] ??= []).push(k);
+  });
+  const seen = new Int32Array(c.length).fill(-1);
+  return h.some((s, i) => {
+    const [x0, y0, x1, y1] = span(hb[i]);
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++)
+        for (const k of grid[x * ny + y] ?? []) {
+          if (seen[k] === i) continue;
+          seen[k] = i;
+          if (crossing(s.p, s.q, c[k].p, c[k].q)) return true;
+        }
+    return false;
+  });
+}
+
 /** Directed pairs of nodes chained into loops (pairs that do not close stay open, as they are). */
 function chain(pairs: [number, number][]): number[][] {
   const next = new Map<number, number[]>();
@@ -375,12 +412,29 @@ export function nets(faces: FlatFace[]): Island[] {
       return { a, b, length };
     })
     .sort((x, y) => y.length - x.length);
-  /** An island's outline segments, as placed now (or after `m`), each with its face and nodes. */
-  const segments = (island: Island, m?: number[]) =>
-    island.faces.flatMap(({ face }) => {
-      const mm = m ? then(m, transform[face]) : transform[face];
-      return outlines[face].flatMap((loop) => loop.map((node, k) => ({ face, a: node, b: loop[(k + 1) % loop.length], p: flatAt(face, node, mm), q: flatAt(face, loop[(k + 1) % loop.length], mm) })));
-    });
+  // a point well inside each face: its biggest triangle's middle
+  const biggest = faces.map(({ pts, tris }) => {
+    let [best, most] = [0, local(pts, tris[0], tris[1], tris[2])?.area ?? 0];
+    for (let t = 3; t < tris.length; t += 3) {
+      const area = local(pts, tris[t], tris[t + 1], tris[t + 2])?.area ?? 0;
+      if (area > most) [best, most] = [t, area];
+    }
+    return best;
+  });
+  /** A face's outline placed by `mm`: its loops, their segments (with face and nodes) and box, and its point well inside. */
+  const placeFace = (face: number, mm: number[]) => {
+    const loops = outlines[face].map((loop) => loop.map((n) => flatAt(face, n, mm)));
+    const segs = outlines[face].flatMap((loop, l) =>
+      loop.map((a, k): Seg => {
+        const [p, q] = [loops[l][k], loops[l][(k + 1) % loop.length]];
+        return { face, a, b: loop[(k + 1) % loop.length], p, q, box: [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])] };
+      }),
+    );
+    const ps = [0, 1, 2].map((j) => flatAt(face, faces[face].tris[biggest[face] + j], mm));
+    return { loops, segs, box: boxOf(loops.flat()), mid: [(ps[0][0] + ps[1][0] + ps[2][0]) / 3, (ps[0][1] + ps[1][1] + ps[2][1]) / 3] as P2 };
+  };
+  // each face as placed now, kept up to date as islands join
+  const placed = faces.map((_, f) => placeFace(f, transform[f]));
   for (const { a, b, length } of pairs) {
     const [ia, ib] = [islandOf[a.face], islandOf[b.face]];
     if (ia === ib) continue;
@@ -390,28 +444,16 @@ export function nets(faces: FlatFace[]): Island[] {
     if (from.some((p, k) => Math.hypot(...place(m, p[0], p[1]).map((v, j) => v - to[k][j])) > 0.05 + 0.005 * length)) continue;
     // the hinge's own segments do not count, on either side
     const hinge = new Set([...a.nodes.slice(1).map((n, k) => `${a.face}:${a.nodes[k]}:${n}`), ...b.nodes.slice(1).map((n, k) => `${b.face}:${b.nodes[k]}:${n}`)]);
-    const free = (s: { face: number; a: number; b: number }) => !hinge.has(`${s.face}:${s.a}:${s.b}`) && !hinge.has(`${s.face}:${s.b}:${s.a}`);
-    const [here, coming] = [segments(islands[ia]).filter(free), segments(islands[ib], m).filter(free)];
-    const box = (ss: { p: P2; q: P2 }[]) => ss.reduce((o, s) => [Math.min(o[0], s.p[0], s.q[0]), Math.min(o[1], s.p[1], s.q[1]), Math.max(o[2], s.p[0], s.q[0]), Math.max(o[3], s.p[1], s.q[1])], [Infinity, Infinity, -Infinity, -Infinity]);
-    const [bh, bc] = [box(here), box(coming)];
-    const near = (s: { p: P2; q: P2 }, o: number[]) => Math.max(s.p[0], s.q[0]) >= o[0] && Math.min(s.p[0], s.q[0]) <= o[2] && Math.max(s.p[1], s.q[1]) >= o[1] && Math.min(s.p[1], s.q[1]) <= o[3];
-    const [h, c] = [here.filter((s) => near(s, bc)), coming.filter((s) => near(s, bh))];
-    let overlaps = h.some((s) => c.some((t) => crossing(s.p, s.q, t.p, t.q)));
-    // one wholly inside the other: a point well inside each face of one, in a face of the other
-    const loopsOf = (island: Island, mm?: number[]) => island.faces.map(({ face }) => outlines[face].map((loop) => loop.map((n) => flatAt(face, n, mm ? then(mm, transform[face]) : transform[face]))));
-    const pointIn = (face: number, mm: number[]) => {
-      const { tris, pts } = faces[face];
-      let best = 0;
-      for (let t = 3; t < tris.length; t += 3) if ((local(pts, tris[t], tris[t + 1], tris[t + 2])?.area ?? 0) > (local(pts, tris[best], tris[best + 1], tris[best + 2])?.area ?? 0)) best = t;
-      const ps = [0, 1, 2].map((j) => flatAt(face, tris[best + j], mm));
-      return [(ps[0][0] + ps[1][0] + ps[2][0]) / 3, (ps[0][1] + ps[1][1] + ps[2][1]) / 3] as P2;
-    };
-    if (!overlaps) {
-      const [lh, lc] = [loopsOf(islands[ia]), loopsOf(islands[ib], m)];
-      overlaps = islands[ib].faces.some(({ face }) => lh.some((loops) => inside(pointIn(face, then(m, transform[face])), loops))) || islands[ia].faces.some(({ face }) => lc.some((loops) => inside(pointIn(face, transform[face]), loops)));
-    }
-    if (overlaps) continue;
-    for (const f of islands[ib].faces) (transform[f.face] = then(m, transform[f.face])), (islandOf[f.face] = ia);
+    const free = (s: Seg) => (s.face !== a.face && s.face !== b.face) || (!hinge.has(`${s.face}:${s.a}:${s.b}`) && !hinge.has(`${s.face}:${s.b}:${s.a}`));
+    const here = islands[ia].faces.map(({ face }) => placed[face]);
+    const coming = islands[ib].faces.map(({ face }) => placeFace(face, then(m, transform[face])));
+    const [bh, bc] = [here, coming].map((fs) => boxOf(corners(fs.map((f) => f.box))));
+    // of each, the segments near the other's box
+    const near = (fs: typeof here, o: Box) => fs.filter((f) => meet(f.box, o)).flatMap((f) => f.segs.filter((s) => meet(s.box, o) && free(s)));
+    // one wholly inside the other: a point well inside each face of one, in a face of the other (not right of its box)
+    const within = (p: P2, fs: typeof here) => fs.some((f) => p[1] >= f.box[1] && p[1] <= f.box[3] && p[0] <= f.box[2] + 1e-6 && inside(p, f.loops));
+    if (anyCrossing(near(here, bc), near(coming, bh)) || coming.some((f) => within(f.mid, here)) || here.some((f) => within(f.mid, coming))) continue;
+    islands[ib].faces.forEach(({ face }, k) => ((transform[face] = then(m, transform[face])), (islandOf[face] = ia), (placed[face] = coming[k])));
     islands[ia].faces.push(...islands[ib].faces);
     islands[ia].folds.push(...islands[ib].folds, { a, b });
     islands[ib] = { faces: [], folds: [] };
