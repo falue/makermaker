@@ -7,8 +7,8 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## Lines and polygons
 - What follows a changed side moves along rigidly; a polygon's last point stays, so the side before it takes up the change. A shape closed in another way than that (its last side meant to stay at an angle, say) can shift differently than wanted. Only sides changed through a formula do this: dragging a point moves that point.
-- A typed sweep angle of an arc is used once (its diameter stays). `cad.line` and `cad.polygon` take plain points, no side formulas.
-- A turned polygon following a parameter turns around its new middle, so it can shift a little.
+- A typed sweep angle of an arc is used once (its diameter stays). `cad.line` and `cad.polygon` take plain points, no side formulas. Decided (user, 2026-11-13): a typed angle (or formula) stays with the arc, its ends follow it.
+- A turned polygon following a parameter turns around its new middle, so it can shift a little. Decided (user, 2026-11-13): it keeps its reference point (the diamond in its card) when the parameter changes.
 - A tangent line starts on a sketch circle, arc or bezier side, or a body's round edge: not on a rounded rectangle's corner or a body's elliptic or spline edge. A line ends tangent (Ctrl, `tangentTo`) only from a corner in the plane, not when it started tangent too: none tangent to two curves. It holds while drawing, no lasting link to the curve. In the one-line and polygon modes, not bezier or arc. A typed angle no tangent of a short arc runs at is ignored. Decided (user, 2026-11-13): add rounded rectangle corners and a body's elliptic and spline edges as tangent starts.
 
 - 3D lines: no point handles to drag yet (move them as a whole). A typed length or angle without an axis lock puts the point on the plane (measured on it). A line started in 3D and switched to bezier or arc mode is kept flat. A 3D line's own points snap only on the plane while drawing it; sketch Offset, Mirror and laser / DXF export use its plane projection. A click on a snap off the plane in one-line mode keeps the mesh point (no time to move it onto the real geometry). To talk through with the wire tool (user, 2026-11-13).
@@ -75,7 +75,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - The sketch shows a curved polygon's corner radius only on the extruded body, as with straight polygons.
 
 ## Extrude
-- A round face pulled: T (to object) makes it reach the point clicked (its radius: the point's distance from the axis); D measures the size itself. Several round faces pulled at once take the first one's size (the others the same offset).
+- A round face pulled: T (to object) makes it reach the point clicked (its radius: the point's distance from the axis); D measures the size itself. Several round faces pulled at once: the typed size is the first one's, the others move by the same offset (as wanted, user 2026-11-13).
 - A round edge picked (Alt-click) and E: the face just past its centre along its axis pulls (a cylinder's end, a blind hole's floor), picked as faces are: Enter or a drag starts the pull. A hole through has none: its circle then pulls at once from the flat face beside it (as if drawn there: a new sketch each time, join / cut / new body as a drawn shape), and Extrude starts again after; no flat face beside it: "Nothing to pull along this edge". An edge of a rounded corner or a half rim counts too, if its points lie on one circle.
 - Seen once by hand (2026-11-08): "Extrude: memory access out of bounds" (a WebAssembly error out of the kernel). Steps to reproduce unknown yet.
 
@@ -91,7 +91,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 ## View
 - Size labels (drawing, pulling, pushing a face) move off the view's own controls (view cube, breadcrumb, buttons) the shortest way that still fits; where none fits they stay under it. The turn label (∠) and the move label at the pointer do the same; the move fields sit at the top, beside the view cube.
 - The file name in the top bar cannot show the file's full path on hover: browsers give only the name (File System Access), a desktop wrapper could.
-- After the view cube was dragged over the top or bottom, the camera stays upside down until a cube side, a corner, Home or orbiting the view itself (it glides upright first; not tried in the app); the view's own orbit still stops at the poles.
+- After the view cube was dragged over the top or bottom, the camera stays upside down until a cube side, a corner, Home or orbiting the view itself (it glides upright first; not tried in the app); the view's own orbit stops at the poles (kept so, user 2026-11-13; only the cube goes over the top).
 - Dragging a body or sketch shapes opens the move fields at the first step; an image's open only on letting go (its fields have no gizmo for the drag to write). Decided (user, 2026-11-13): images match: their fields open at the first step and follow the drag.
 - Field of view as a setting (user, 2026-11-13; pushed back): the 3D view and renders each their own, a snap tick at today's 35° (about a 38 mm lens on full frame), ideally set as a focal length on a sensor size (a small built-in list of sensors, or a public database such as Lensfun or openMVG's sensor list: a new dependency, to research first).
 
