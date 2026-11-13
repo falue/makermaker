@@ -1033,6 +1033,17 @@ describe('coat', () => {
       s.delete();
     }
   });
+  it('a curved face excluded stays where it is: a cylinder coated on its ends only, flush with its side', () => {
+    const rod: BuildFeature = { ...cube, profiles: [{ id: 'q', kind: 'circle', x: 0, y: 0, d: 20 }], depth: 20 } as BuildFeature;
+    for (const corners of ['sharp', 'round']) {
+      const s = buildBody([rod, coat({ corners, exclude: [{ at: [10, 0, 10], n: [1, 0, 0] }] })]);
+      expect(bounds(s)).toEqual([-10, -10, -1, 10, 10, 21]);
+      expect(measureVolume(s)).toBeCloseTo(Math.PI * 100 * 22, 1);
+      s.delete();
+    }
+    // as a skin: the two end discs; the side picked on the coat over it as well
+    expect(measureVolume(buildBody([rod, coat({ skin: true, exclude: [{ at: [0, 11, 5], n: [0, 1, 0] }] })]))).toBeCloseTo(Math.PI * 100 * 2, 1);
+  });
   it('a hole it closes: as if it were not there', () => {
     const plate: BuildFeature = { ...cube, profiles: [{ id: 'r', kind: 'rect', x: 0, y: 0, w: 60, h: 40, r: 0, rot: 0 }], depth: 20 } as BuildFeature;
     const holed = { ...plate, profiles: [...(plate as { profiles: object[] }).profiles, { id: 'h', kind: 'circle', x: 0, y: 0, d: 20 }] } as BuildFeature;

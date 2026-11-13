@@ -69,6 +69,12 @@ export function fingersFor(long: number, thick: number) {
   return Math.max(3, n % 2 ? n : n + 1);
 }
 
+/** Fingers for a joint `span` long in a batch whose longest joint (`longest`) has `n`: about as long each, keeping n's odd or even, 3 at least, n at most. */
+export function fingersScaled(n: number, span: number, longest: number) {
+  if (!(span < longest)) return n;
+  return Math.min(n, Math.max(3, n - 2 * Math.round((n - (n * span) / longest) / 2)));
+}
+
 /** Group `id`, checked: it must be there. */
 const groupOf = (doc: Doc, id: unknown) => {
   if (!doc.groups.some((g) => g.id === id)) throw new Error(`no group "${id}"`);

@@ -1,4 +1,4 @@
-import { assembleWire, basicFaceExtrusion, cast, makeBox, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
+import { assembleWire, basicFaceExtrusion, cast, Face, makeBox, makeVertex, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
 import { add, cross, cutPlane, dot, extent, frames, norm, scale, sub, toWorld, type Frame, type Place } from '../doc/frames';
 import type { DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
@@ -971,13 +971,26 @@ function coat(shape: Shape3D | null, s: Of<'coat'>): Shape3D {
       const over = p[0] > x0 - reach && p[0] < x1 + reach && p[1] > y0 - reach && p[1] < y1 + reach && p[2] > z0 - reach && p[2] < z1 + reach;
       return m.x * n[0] + m.y * n[1] + m.z * n[2] > 0.999 && (Math.abs(off) < 1e-3 || Math.abs(off - s.thickness) < 1e-3) && over;
     });
-    if (!face) throw new Error('only flat faces can be excluded: click one of them again to take it back');
+    const margin = s.thickness * 1.5 + 0.1;
+    if (!face) {
+      // a curved face (and those of its kind running on smoothly, as a round side's halves): what grew out of each over
+      // its surface, a margin past it
+      const round = curvedAt(shape, p, s.thickness);
+      if (!round) throw new Error('no face of the body there: click it again to take it back');
+      for (const f of smoothKin(shape, round)) {
+        const grown = grownOver(f, s.thickness + 0.01, margin);
+        const cut = out.cut(grown);
+        out.delete();
+        grown.delete();
+        out = cut;
+      }
+      continue;
+    }
     // over the face and as far as the coat reaches around it, what grew out of it goes
     const c = face.center;
     const m = face.normalAt(c);
     const x = Math.abs(m.z) < 0.9 ? new Vector([0, 0, 1]).cross(m).normalized() : new Vector([1, 0, 0]).cross(m).normalized();
     const y = m.cross(x);
-    const margin = s.thickness * 1.5 + 0.1;
     // points along the edges at most `margin` apart: an arc bulges less than that between two
     const around = (f: typeof face) => f.edges.flatMap((e) => {
       const n = Math.max(4, Math.ceil(e.length / margin));
@@ -1000,6 +1013,85 @@ function coat(shape: Shape3D | null, s: Of<'coat'>): Shape3D {
   const skin = out.cut(shape);
   out.delete();
   return skin;
+}
+
+/** The curved face of `shape` with point `p` on it or `t` out from it (the nearest), if any. */
+function curvedAt(shape: Shape3D, p: V3, t: number): BRepFace | undefined {
+  const oc = getOC();
+  const point = makeVertex(p);
+  const far = (f: BRepFace) => {
+    const tool = new oc.BRepExtrema_DistShapeShape();
+    tool.LoadS1(point.wrapped);
+    tool.LoadS2(f.wrapped);
+    tool.Perform();
+    const d = tool.IsDone() ? tool.Value() : Infinity;
+    tool.delete();
+    return Math.min(d, Math.abs(d - t));
+  };
+  const near = shape.faces.filter((f) => f.geomType !== 'PLANE').map((f) => [f, far(f)] as const).filter(([, d]) => d < 1e-3).sort((a, b) => a[1] - b[1]);
+  point.delete();
+  return near[0]?.[0];
+}
+
+/** `face` and the faces of its kind running on from it smoothly, across shared edges (a round side split in halves). */
+function smoothKin(shape: Shape3D, face: BRepFace): BRepFace[] {
+  const out = [face];
+  const others = shape.faces.filter((f) => f.geomType === face.geomType && !f.isSame(face));
+  for (let i = 0; i < out.length; i++)
+    for (const e of out[i].edges) {
+      const at = e.pointAt(0.5);
+      const n = out[i].normalAt(at).normalized();
+      const next = others.find((f) => !out.some((g) => g.isSame(f)) && f.edges.some((g) => g.isSame(e)) && f.normalAt(at).normalized().dot(n) > 0.999);
+      if (next) out.push(next);
+    }
+  return out;
+}
+
+/**
+ * What grows `t` out of curved `face`: its surface over the face's parameter box, `margin` wider all round (as far as
+ * the surface goes; a closed one once round), thickened outward by `t`.
+ */
+function grownOver(face: BRepFace, t: number, margin: number): Shape3D {
+  const oc = getOC();
+  const surface = oc.BRep_Tool.Surface(face.wrapped);
+  const { uMin, uMax, vMin, vMax } = face.UVBounds;
+  const [u, v] = [(uMin + uMax) / 2, (vMin + vMax) / 2];
+  const at = (a: number, b: number): V3 => {
+    const q = surface.Value(a, b);
+    const out: V3 = [q.X(), q.Y(), q.Z()];
+    q.delete();
+    return out;
+  };
+  // `margin` in parameters: over how fast the surface runs at the face's middle
+  const step = (du: number, dv: number) => margin / Math.max(1e-9, Math.hypot(...sub(at(u + du, v + dv), at(u, v))) / (du + dv));
+  const h = 1e-4;
+  const { U1, U2, V1, V2 } = surface.Bounds(0, 0, 0, 0);
+  const widen = (lo: number, hi: number, d: number, min: number, max: number, period: number | null) =>
+    period ? (hi - lo + 2 * d >= period ? [lo, lo + period] : [lo - d, hi + d]) : [Math.max(min, lo - d), Math.min(max, hi + d)];
+  const [u0, u1] = widen(uMin, uMax, step(h, 0), U1, U2, surface.IsUPeriodic() ? surface.UPeriod() : null);
+  const [v0, v1] = widen(vMin, vMax, step(0, h), V1, V2, surface.IsVPeriodic() ? surface.VPeriod() : null);
+  const maker = new oc.BRepBuilderAPI_MakeFace(surface, u0, u1, v0, v1, 1e-6);
+  const thick = new oc.BRepOffsetAPI_MakeThickSolid();
+  try {
+    if (!maker.IsDone()) throw new Error('this face cannot be excluded');
+    const patch = new Face(maker.Face());
+    // outward: the way the face looks (the patch may look the other way)
+    const mid = new Vector(at(u, v));
+    const sign = patch.normalAt(mid).dot(face.normalAt(mid)) > 0 ? 1 : -1;
+    thick.MakeThickSolidBySimple(patch.wrapped, sign * t);
+    patch.delete();
+    if (!thick.IsDone()) throw new Error('this face cannot be excluded');
+    const solid = cast(thick.Shape()) as Shape3D;
+    if (measureVolume(solid) >= 0) return solid;
+    // inside out when offset against the patch's own way
+    const flipped = cast(solid.wrapped.Reversed()) as Shape3D;
+    solid.delete();
+    return flipped;
+  } finally {
+    maker.delete();
+    thick.delete();
+    surface.delete();
+  }
 }
 
 /**
@@ -1640,13 +1732,17 @@ function finish(shape: Shape3D | null, s: Of<'finish'>, circles: Circle[], finis
     return lo;
   };
   // OpenCascade can hand back a broken solid instead of failing: sound only if valid and within the body's box (a
-  // fillet or chamfer only takes from corners or fills them, never reaches beyond)
-  const sound = (out: Shape3D) => {
-    if (!valid(out)) return false;
+  // fillet or chamfer only takes from corners or fills them, never reaches beyond). Face by face, as the whole tight box
+  // would tell: faces left as they were pass, others by their quick box, the tight one only where that reaches out (a
+  // spline face's quick box can reach far out, its tight one takes long)
+  let before: Map<number, BRepFace[]> | undefined;
+  const kept = (f: BRepFace) => (before ??= shape.faces.reduce((m, g) => m.set(g.hashCode, [...(m.get(g.hashCode) ?? []), g]), new Map<number, BRepFace[]>())).get(f.hashCode)?.some((g) => g.isSame(f));
+  const inside = (f: BRepFace, tight: boolean) => {
     const [lo, hi] = bounds();
-    const [a, b] = out.boundingBox.bounds;
+    const [a, b] = tight ? f.boundingBox.bounds : quickBox(f);
     return [0, 1, 2].every((k) => a[k] > lo[k] - 1e-3 && b[k] < hi[k] + 1e-3);
   };
+  const sound = (out: Shape3D) => valid(out) && out.faces.every((f) => kept(f) || inside(f, false) || inside(f, true));
   const tried = (make: () => Shape3D) => {
     try {
       const out = make();
@@ -1718,6 +1814,19 @@ function finish(shape: Shape3D | null, s: Of<'finish'>, circles: Circle[], finis
     finished(picked.map(() => s.size));
     throw new FeatureError(s.id, `${s.mode} on ${count} edges failed (size too large?${s.baked || typeof s.edges === 'object' ? '' : ' Bake it to leave edges of later cuts sharp'})`, common || undefined);
   }
+}
+
+/** A shape's quick box: from its curves' and surfaces' control points, never smaller than its tight one. */
+function quickBox(shape: { wrapped: TopoDS_Shape }): [V3, V3] {
+  const oc = getOC();
+  const box = new oc.Bnd_Box();
+  oc.BRepBndLib.Add(shape.wrapped, box, false);
+  const [lo, hi] = [box.CornerMin(), box.CornerMax()];
+  const out: [V3, V3] = [[lo.X(), lo.Y(), lo.Z()], [hi.X(), hi.Y(), hi.Z()]];
+  lo.delete();
+  hi.delete();
+  box.delete();
+  return out;
 }
 
 /** How many edges a finish too big for some is still sized edge by edge (each one tried alone first). */

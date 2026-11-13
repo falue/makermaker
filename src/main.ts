@@ -42,7 +42,7 @@ import type { Exact } from './kernel/exact';
 import { extents, meshBody, objKind, parse3mf, parseGlb, parseObj, parseSkp, parseStl, toBase64, type MeshPart } from './io/mesh';
 import { dxfShapes, svgShapes, type Shape2 } from './io/vector';
 import { cutFiles, dxfOf, previewSvg, sheetOf, sketchCuts, svgOf } from './io/cutfile';
-import { coatAsBody, describe as describeCommands, fingersFor, runCommand, shared, type Args } from './api/commands';
+import { coatAsBody, describe as describeCommands, fingersFor, fingersScaled, runCommand, shared, type Args } from './api/commands';
 import type { AreaMesh, BuildFeature, CappedEdge, Sweep } from './kernel/build';
 import { Kernel } from './kernel/client';
 import { canUseFolders, recall, remember } from './io/scriptFolder';
@@ -3965,7 +3965,7 @@ function clashTool() {
 
 /** Coat: the bodies (selected, or one clicked next) each get a coat, 1 mm at first, shown at once; its panel has the rest. */
 function coatTool() {
-  // an Alt-picked face's body (that face left out, if flat), else every selected body (a group's: its bodies); shared steps once
+  // an Alt-picked face's body (that face left out), else every selected body (a group's: its bodies); shared steps once
   const face = viewer.pickedFaceItems()[0];
   const doc = history.current;
   const owners = [...new Set((face ? [face.body] : contents(doc, selected)).map((id) => stepsOf(doc, id)))].filter((i) => i >= 0);
@@ -3974,16 +3974,15 @@ function coatTool() {
     toolHint = 'Coat: click a body · [Esc] Abort';
     return render();
   }
-  const flat = face && (face.mesh.userData.exact as Exact | null | undefined)?.faces[face.index]?.kind === 'plane';
   const pl = face && bodyPlace(face.body);
-  const exclude = flat ? [{ at: unplaced(pl!, face.point.toArray()), n: unplaced(pl!, face.n.toArray(), true) }] : [];
+  const exclude = face ? [{ at: unplaced(pl!, face.point.toArray()), n: unplaced(pl!, face.n.toArray(), true) }] : [];
   if (face) viewer.dropPicked();
   const coats = owners.map((i, k) => ({ body: doc.bodies[i].id, feature: newId(), exclude: k ? [] : exclude }));
   commit(coats.reduce((d, c, k) => setIn(d, ['bodies', String(owners[k]), 'features'], [...d.bodies[owners[k]].features, { id: c.feature, type: 'coat' as const, thickness: len(1), corners: 'sharp' as const, exclude: c.exclude }]), doc));
   coatPanel(coats[0].body, coats[0].feature, true, coats.slice(1));
 }
 
-/** A coat's floating panel, live, one undo step: thickness, corners, the flat faces it leaves where they are. Esc: as before. `also`: more bodies' coats taking the same thickness and corners (then no faces or new body). */
+/** A coat's floating panel, live, one undo step: thickness, corners, the faces it leaves where they are. Esc: as before. `also`: more bodies' coats taking the same thickness and corners (then no faces or new body). */
 function coatPanel(body: string, feature: string, isNew = false, also: { body: string; feature: string }[] = []) {
   /** The body it coats when it is a new body of its own, made here (reopened later: none). */
   let source: string | null = null;
@@ -4058,7 +4057,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
   // while picking: no coat to see past (thickness 0 meanwhile; its card shows the real one), the real faces to click, nothing else changes until it ends
   let picking = false;
   const faceCount = (n: number) => `Select faces to exclude (${n})`;
-  const facesButton = panelButton(faceCount(start.f.exclude.length), 'Click: Show the body without its coat, then click flat faces that stay where they are (again: back)', () => (picking ? viewer.cancelFacePick() : void pickFaces()));
+  const facesButton = panelButton(faceCount(start.f.exclude.length), 'Click: Show the body without its coat, then click faces that stay where they are (again: back)', () => (picking ? viewer.cancelFacePick() : void pickFaces()));
   const pickFaces = async () => {
     const c = now();
     if (!c) return;
@@ -4075,7 +4074,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
     chosen = chosen.map((e) => ({ ...e, item: viewer.faceItemAt(body, e.at, e.n) }));
     const next = () => {
       viewer.markFaces(chosen.flatMap((e) => e.item ?? []));
-      toolHint = 'Coat: click flat faces to exclude: they stay where they are · again: back · [Esc] shows the coat again';
+      toolHint = 'Coat: click faces to exclude: they stay where they are · again: back · [Esc] shows the coat again';
       render();
       viewer.pickFace((face) => {
         if (!face) {
@@ -4083,7 +4082,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
           coatHeld = null;
           viewer.markFaces([]);
           facesButton.textContent = faceCount(chosen.length);
-          facesButton.title = 'Click: Show the body without its coat, then click flat faces that stay where they are (again: back)';
+          facesButton.title = 'Click: Show the body without its coat, then click faces that stay where they are (again: back)';
           toolHint = hint;
           set({ thickness: { e: panel.inputs[0].value || '0', u: history.current.units }, exclude: chosen.map(({ at, n }) => ({ at, n })) });
           return render();
@@ -4093,7 +4092,8 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
           const at = unplaced(pl, face.point.toArray());
           const n = unplaced(pl, face.normal.clone().negate().toArray(), true);
           const v = (q: Vec3) => new Vector3(...q);
-          const same = (e: { at: Vec3; n: Vec3 }) => v(e.n).dot(v(n)) > 0.999 && Math.abs(v(at).sub(v(e.at)).dot(v(n))) <= 1e-3;
+          // the same face (a curved one: its normal differs from click to click), else the same plane
+          const same = (e: { at: Vec3; n: Vec3; item: FaceItem | null }) => (e.item && face.item ? e.item.mesh === face.item.mesh && e.item.index === face.item.index : v(e.n).dot(v(n)) > 0.999 && Math.abs(v(at).sub(v(e.at)).dot(v(n))) <= 1e-3);
           chosen = chosen.some(same) ? chosen.filter((e) => !same(e)) : [...chosen, { at, n, item: face.item ?? null }];
           facesButton.textContent = `Done with faces (${chosen.length})`;
         }
@@ -4188,11 +4188,14 @@ function fingerJoint() {
   const all = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => [a, b] as const));
   const kept = all.map(([a, b]) => joint(a, b)).filter((j): j is [string, string] => !!j);
   const pairs = all.filter(([a, b]) => !joint(a, b)).map(([a, b]) => [a, b, fingerPair(a, b)] as const);
-  const made = pairs.filter((p): p is readonly [string, string, number] => typeof p[2] === 'number');
+  const made = pairs.filter((p): p is readonly [string, string, [number, number]] => typeof p[2] !== 'string');
   if (!made.length && !kept.length) return fail(ids.length === 2 ? (pairs[0][2] as string) : `Finger joint: none of the ${ids.length} bodies meet another. Move them onto or into each other`);
   const step = (body: string, first: boolean, count: number): Feature => ({ id: newId(), type: 'fingers', body, count: ex(String(count)), width: len(0), from: null, first, clearance: len(0) });
+  // the longest joint's count sets the finger size for all
+  const [n, longest] = made.reduce((best, p) => (p[2][1] > best[1] ? p[2] : best), [7, 0]);
   const added = new Map<string, Feature[]>();
-  for (const [a, b, count] of made) {
+  for (const [a, b, [, span]] of made) {
+    const count = fingersScaled(n, span, longest);
     added.set(a, [...(added.get(a) ?? []), step(b, true, count)]);
     added.set(b, [...(added.get(b) ?? []), step(a, false, count)]);
   }
@@ -4202,12 +4205,12 @@ function fingerJoint() {
   fingersPanel(...steps[0], made.length > 0, steps.slice(1));
 }
 
-/** Finger joint between bodies `a` and `b`: the number of fingers to start with, or why they cannot have one. */
-function fingerPair(a: string, b: string): number | string {
+/** Finger joint between bodies `a` and `b`: the number of fingers to start with and the overlap's longest side, or why they cannot have one. */
+function fingerPair(a: string, b: string): [number, number] | string {
   const doc = history.current;
   // in the first one's coordinates, as the kernel cuts them: plates turned together (a slant) measure true
   const [boxA, boxB] = [viewer.boxIn(a, a), viewer.boxIn(b, a)];
-  if (!boxA || !boxB) return 7;
+  if (!boxA || !boxB) return [7, 0];
   const meet = boxA.clone().intersect(boxB);
   const sides: number[] = meet.isEmpty() ? [] : meet.getSize(new Vector3()).toArray();
   const flat = sides.filter((x) => x <= 1e-3).length;
@@ -4219,14 +4222,16 @@ function fingerPair(a: string, b: string): number | string {
   if (flat && turn.some((x) => Math.abs(x) > 1e-6 && Math.abs(Math.abs(x) - 1) > 1e-6)) return `Finger joint: ${names} only touch and stand slanted to each other. Turn them square, or move one into the other`;
   // the material: the thinner one along the meeting's short side (it may only touch or partly reach in)
   const k = sides.indexOf(Math.min(...sides));
-  return fingersFor(Math.max(...sides), Math.min(boxA.getSize(new Vector3()).getComponent(k), boxB.getSize(new Vector3()).getComponent(k)));
+  const long = Math.max(...sides);
+  return [fingersFor(long, Math.min(boxA.getSize(new Vector3()).getComponent(k), boxB.getSize(new Vector3()).getComponent(k))), long];
 }
 
 /**
  * A finger joint's panel, on the step that holds its values for both bodies (the first's; `id` of either leads there):
  * Fingers (1 or more, equal ones) or Finger length (above 0: exactly that long, from the overlap's low end or From a
  * point clicked, both ways; the count then empties); each shows what the other makes. Live; `fresh`: Esc leaves
- * nothing, else Esc puts it back. `more`: other joints ([body, step id]) set to the same values (no From point then).
+ * nothing, else Esc puts it back. `more`: other joints ([body, step id]) set to the same values (no From point then),
+ * the count the longest joint's (shorter ones get fewer, as long).
  */
 function fingersPanel(body: string, id: string, fresh = false, more: [string, string][] = []) {
   const doc0 = history.current;
@@ -4237,11 +4242,9 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
     const [owner, partner] = mine.first ? [body, mine.body] : [mine.body, body];
     const i = doc0.bodies.findIndex((b) => b.id === owner);
     const j = doc0.bodies[i]?.features.findIndex((f) => f.type === 'fingers' && f.body === partner && f.first) ?? -1;
-    const span = () => {
-      const [a, b] = [viewer.measure(owner)?.box, viewer.measure(partner)?.box];
-      const o = a && b && a.clone().intersect(b);
-      return o && !o.isEmpty() ? Math.max(...o.getSize(new Vector3()).toArray()) : 0;
-    };
+    const [a, b] = [viewer.measure(owner)?.box, viewer.measure(partner)?.box];
+    const o = a && b && a.clone().intersect(b);
+    const span = o && !o.isEmpty() ? Math.max(...o.getSize(new Vector3()).toArray()) : 0;
     return j < 0 ? [] : [{ path: ['bodies', String(i), 'features', String(j)], span }];
   });
   if (!joints.length) return;
@@ -4255,15 +4258,17 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
   };
   /** `doc` with `key` of every joint set to `value`. */
   const setAll = (doc: Doc, key: string, value: unknown) => joints.reduce((d, j) => setIn(d, [...j.path, key], value), doc);
-  // what a count makes: shown only when it is the same for all
-  const lengthOf = (n: number) => {
-    const all = [...new Set(joints.map((j) => fmt(j.span() / Math.max(1, n) / UNITS[u])))];
-    return all.length === 1 ? all[0] : '';
-  };
+  // the count is the longest joint's: shorter ones get fewer, as long (`fingersScaled`)
+  const spans = joints.map((j) => j.span);
+  const longest = Math.max(...spans);
+  const countAll = (doc: Doc, n: number) => joints.reduce((d, j, i) => setIn(d, [...j.path, 'count'], ex(String(fingersScaled(n, spans[i], longest)))), doc);
+  // what a count makes (the longest joint's fingers)
+  const lengthOf = (n: number) => fmt(longest / Math.max(1, n) / UNITS[u]);
   const f0 = now();
   const byLength = (length(f0.width.e) ?? 0) > 0;
-  const counts = new Set(joints.map((j) => (getIn(doc0, j.path) as FingersFeature).count.e));
-  const count = counts.size === 1 ? f0.count.e : '';
+  // shown when every joint has what the longest one's count gives it
+  const lead = (getIn(doc0, joints[spans.indexOf(longest)].path) as FingersFeature).count.e;
+  const count = joints.length === 1 || joints.every((j, i) => (getIn(doc0, j.path) as FingersFeature).count.e === String(fingersScaled(Number(lead), spans[i], longest))) ? lead : '';
   let last = [byLength ? '' : count, byLength ? f0.width.e : count && lengthOf(Number(count) || 1), f0.clearance?.e ?? '0'];
   const write = () => {
     const [n, w, c] = panel.inputs;
@@ -4279,7 +4284,7 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
     } else if (n.value !== last[0] && n.value !== '') {
       // a count: the length shows what it makes
       w.value = lengthOf(Number(n.value));
-      change(setAll(setAll(history.current, 'count', ex(n.value)), 'width', len(0)));
+      change(setAll(countAll(history.current, Number(n.value)), 'width', len(0)));
     }
     last = [n.value, w.value, c.value];
   };
