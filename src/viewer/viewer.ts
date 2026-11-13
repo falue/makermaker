@@ -3127,10 +3127,15 @@ export class Viewer implements ToolView {
 
   private warmed = false;
 
-  /** Compiles what selections and marks draw with, in every view, before a first click waits for it (once). */
+  /** Compiles what selections and marks draw with, in every view, before a first click waits for it (once; a view added later: in `addView`). */
   warmShaders() {
     if (this.warmed) return;
     this.warmed = true;
+    this.warm([[this.renderer, this.camera], ...this.views.map((v) => [v.renderer, v.camera] as const)]);
+  }
+
+  /** Compiles the scene and the marks' materials for each renderer, seen from its camera. */
+  private warm(targets: (readonly [THREE.WebGLRenderer, THREE.Camera])[]) {
     const pts = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0];
     const plain = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     const coloured = plain.clone().setAttribute('color', new THREE.Float32BufferAttribute(Array(16).fill(1), 4));
@@ -3145,7 +3150,7 @@ export class Viewer implements ToolView {
       new THREE.LineSegments(plain, new THREE.LineBasicMaterial({ transparent: true })),
     );
     this.scene.add(warm);
-    for (const [r, camera] of [[this.renderer, this.camera], ...this.views.map((v) => [v.renderer, v.camera] as const)] as const) {
+    for (const [r, camera] of targets) {
       r.compile(this.scene, camera);
       this.keepPrograms(r);
     }
@@ -5332,6 +5337,7 @@ export class Viewer implements ToolView {
       view.controls.update();
       if (saved.live) live(true);
     } else this.aimView(view, kind, look);
+    if (this.warmed) this.warm([[renderer, view.camera]]); // added after `warmShaders`
     return view;
   }
 
