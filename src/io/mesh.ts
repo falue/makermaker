@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { unzipSync, strFromU8 } from 'fflate';
+import { strFromU8, unzipSync } from 'fflate';
 import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -102,7 +103,7 @@ function colorOf(o: THREE.Mesh) {
 }
 
 /**
- * The meshes under `root` as parts, in its world, corners within `weld` (file units) shared. All white: no colours
+ * The meshes under `root` as parts, in its world, corners within `weld` (file units) shared. All white (textured ones aside): no colours
  * in the file. Very many: one per colour, as a body each would be too heavy to work with (`most`).
  */
 function partsOf(root: THREE.Object3D, kind: string, weld = 1e-4, most = 200): (Omit<MeshPart, 'vertices' | 'triangles'> & { g: THREE.BufferGeometry })[] {
@@ -124,7 +125,7 @@ function partsOf(root: THREE.Object3D, kind: string, weld = 1e-4, most = 200): (
     if (all.length) found.push({ name, color: picture ? null : colorOf(o), all, in: chain, uvs, picture, ...clear });
   });
   if (!found.length) throw new Error(`no triangles in this ${kind} file`);
-  if (found.every((f) => f.color === '#ffffff')) found.forEach((f) => (f.color = null));
+  if (found.every((f) => !f.color || f.color === '#ffffff')) found.forEach((f) => (f.color = null));
   let parts = found;
   if (found.length > most) {
     const byLook = new Map<string, (typeof found)[number]>();
@@ -141,11 +142,54 @@ function partsOf(root: THREE.Object3D, kind: string, weld = 1e-4, most = 200): (
 
 const meshOf = (g: THREE.BufferGeometry) => ({ vertices: g.attributes.position.array as Float32Array, triangles: new Uint32Array(g.index!.array), ...(g.attributes.uv ? { uvs: g.attributes.uv.array as Float32Array } : {}) });
 
-/** The triangles of an OBJ file, corners shared; y up is turned to z up unless `zUp`. */
-export function parseObj(text: string, zUp = false): { vertices: Float32Array; triangles: Uint32Array } {
-  const g = merged(new OBJLoader().parse(text), 'OBJ');
-  if (!zUp) g.rotateX(Math.PI / 2); // y up → z up
-  return meshOf(g);
+/** A file name as a path in a file names it: its last part, lower case. */
+const fileName = (path: string) => path.trim().split(/[\\/]/).pop()!.toLowerCase();
+
+/** The .mtl files an OBJ file names (`mtllib`), lower case. */
+export const mtlFiles = (obj: string) => [...obj.matchAll(/^mtllib\s+(.+?)\s*$/gm)].map((m) => fileName(m[1]));
+
+/** The picture file a `map_Kd` names (options before the name left out), lower case. */
+const pictureName = (value: string) => fileName(value.startsWith('-') ? value.split(/\s+/).pop()! : value);
+
+/** The picture files an .mtl file's materials name, lower case. */
+export const mtlPictures = (mtl: string) => [...mtl.matchAll(/^\s*map_Kd\s+(.+?)\s*$/gim)].map((m) => pictureName(m[1]));
+
+/**
+ * An OBJ file's triangles, corners shared; y up is turned to z up unless `zUp`. Without `mtl` (its .mtl files' text)
+ * one part; with it a part per object and material, in its colour (`Kd`), picture (`map_Kd`, from `pictures`: data URLs
+ * by file name, lower case; its tint not kept) and see-through (`d`, `Tr`).
+ */
+export function parseObj(text: string, zUp = false, mtl?: string, pictures: Record<string, string> = {}): MeshPart[] {
+  const root = new OBJLoader().parse(text);
+  if (!mtl) {
+    const g = merged(root, 'OBJ');
+    if (!zUp) g.rotateX(Math.PI / 2); // y up → z up
+    return [{ ...meshOf(g), name: '', color: null }];
+  }
+  const looks = new MTLLoader().parse(mtl, '').materialsInfo as Record<string, { kd?: number[]; map_kd?: string; d?: string; tr?: string }>;
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => o instanceof THREE.Mesh && meshes.push(o));
+  for (const o of meshes) {
+    // one mesh per material (the loader's are not indexed)
+    const materials = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
+    const g = o.geometry as THREE.BufferGeometry;
+    const groups = g.groups.length ? g.groups : [{ start: 0, count: g.attributes.position.count, materialIndex: 0 }];
+    o.removeFromParent();
+    for (const { start, count, materialIndex } of groups) {
+      const part = new THREE.BufferGeometry();
+      for (const k of ['position', 'uv'])
+        if (g.attributes[k]) part.setAttribute(k, new THREE.BufferAttribute(g.attributes[k].array.slice(start * g.attributes[k].itemSize, (start + count) * g.attributes[k].itemSize), g.attributes[k].itemSize));
+      const name = materials[materialIndex ?? 0]?.name ?? '';
+      const look = looks[name] ?? {};
+      const opacity = look.d !== undefined ? +look.d : look.tr !== undefined ? 1 - +look.tr : 1;
+      const material = new THREE.MeshStandardMaterial({ transparent: opacity < 1, opacity, ...(look.kd ? { color: new THREE.Color().setRGB(look.kd[0], look.kd[1], look.kd[2], THREE.SRGBColorSpace) } : {}) });
+      const mesh = Object.assign(new THREE.Mesh(part, material), { name: o.name || name });
+      const picture = look.map_kd && part.attributes.uv && pictures[pictureName(look.map_kd)];
+      if (picture) mesh.userData.picture = { url: picture, name };
+      root.add(mesh);
+    }
+  }
+  return partsOf(root, 'OBJ').map(({ g, ...p }) => ({ ...p, ...meshOf(zUp ? g : g.rotateX(Math.PI / 2)) }));
 }
 
 /** How near corners of a file in metres are shared: 1 µm (Float32 keeps about that on a 10 m model). */
@@ -197,11 +241,25 @@ export async function parseSkp(data: ArrayBuffer): Promise<MeshPart[]> {
 
 const UNITS_3MF: Record<string, Unit> = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft' };
 
-/** A 3MF's parts as placed on its build plate, corners shared (z up), and the file's unit. */
-export function parse3mf(data: ArrayBuffer): { parts: MeshPart[]; unit: Unit } {
-  const found = partsOf(new ThreeMFLoader().parse(data), '3MF');
-  const files = unzipSync(new Uint8Array(data), { filter: (f) => /\.model$/i.test(f.name) });
-  const named = /<model\b[^>]*\bunit="(\w+)"/.exec(strFromU8(Object.values(files)[0] ?? new Uint8Array()))?.[1] ?? 'millimeter';
+/** A 3MF's parts as placed on its build plate, corners shared (z up), with their textures (drawn anew, see `pictureOf`), and the file's unit. */
+export async function parse3mf(data: ArrayBuffer): Promise<{ parts: MeshPart[]; unit: Unit }> {
+  // its textures load as pictures after parsing: waited for
+  const manager = new THREE.LoadingManager();
+  const loaded = new Promise<void>((done) => (manager.onLoad = done));
+  let loading = false;
+  manager.onStart = () => (loading = true);
+  const root = new ThreeMFLoader(manager).parse(data);
+  if (loading) await loaded;
+  const model = strFromU8(Object.values(unzipSync(new Uint8Array(data), { filter: (f) => /\.model$/i.test(f.name) }))[0] ?? new Uint8Array());
+  // JPEG textures stay JPEG when all are
+  const types = [...model.matchAll(/<(?:\w+:)?texture2d\b[^>]*\bcontenttype="([^"]+)"/g)].map((m) => m[1]);
+  if (types.length && types.every((t) => t === 'image/jpeg'))
+    root.traverse((o) => {
+      const map = o instanceof THREE.Mesh && (o.material as THREE.MeshStandardMaterial).map;
+      if (map) map.userData.mimeType = 'image/jpeg';
+    });
+  const found = partsOf(root, '3MF');
+  const named = /<model\b[^>]*\bunit="(\w+)"/.exec(model)?.[1] ?? 'millimeter';
   if (named === 'micron') found.forEach(({ g }) => g.scale(0.001, 0.001, 0.001));
   return { parts: found.map(({ g, ...p }) => ({ ...p, ...meshOf(g) })), unit: UNITS_3MF[named] ?? 'mm' };
 }

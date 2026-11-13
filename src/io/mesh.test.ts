@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { create } from 'openskp';
-import { extents, objKind, parseGlb, parseObj, parseSkp, parseStl } from './mesh';
+import { extents, mtlFiles, mtlPictures, objKind, parseGlb, parseObj, parseSkp, parseStl } from './mesh';
 
 // a 50 × 50 × 50 mm cube exported from Fusion 360 (z up, standing on the ground)
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
@@ -17,10 +17,50 @@ describe('mesh import sizes', () => {
     const text = fixture('cube50.obj').toString();
     const kind = objKind(text);
     expect(kind).toEqual({ unit: 'cm', zUp: true });
-    const { vertices } = parseObj(text, kind.zUp);
+    const [{ vertices }] = parseObj(text, kind.zUp);
     expect(extents(vertices).map((v) => v * 10)).toEqual([50, 50, 50]);
     // still standing on the ground: z from 0 up
     expect(Math.min(...Array.from(vertices).filter((_, i) => i % 3 === 2))).toBe(0);
+  });
+});
+
+describe('OBJ with its .mtl', () => {
+  const obj = `mtllib My parts.mtl
+v 0 0 0
+v 1 0 0
+v 0 1 0
+v 0 0 2
+vt 0 0
+vt 1 0
+vt 0 1
+o Lid
+usemtl Red
+f 1 2 3
+usemtl Glass
+f 2 3 4
+o Box
+usemtl Flag
+f 1/1 2/2 4/3
+`;
+  const mtl = `newmtl Red\nKd 1 0 0\n\nnewmtl Flag\nKd 0.5 0.5 0.5\nmap_Kd -s 1 1 1 textures\\Flag.PNG\n\nnewmtl Glass\nKd 0 0 1\nd 0.25\n`;
+  it('finds the .mtl files it names and the pictures they name', () => {
+    expect(mtlFiles(obj)).toEqual(['my parts.mtl']);
+    expect(mtlPictures(mtl)).toEqual(['flag.png']);
+  });
+  it('makes a part per object and material, in its colour, picture and see-through', () => {
+    const url = 'data:image/png;base64,AAAA';
+    const parts = parseObj(obj, false, mtl, { 'flag.png': url });
+    expect(parts.map((p) => [p.name, p.color, p.picture?.url ?? null, p.translucency ?? 0])).toEqual([
+      ['Lid', '#ff0000', null, 0],
+      ['Lid', '#0000ff', null, 0.75],
+      ['Box', null, url, 0],
+    ]);
+    // y up turned to z up; the picture's corners where the file puts them
+    expect(extents(parts[2].vertices).map((v) => +v.toFixed(6))).toEqual([1, 2, 0]);
+    expect([...parts[2].uvs!].sort()).toEqual([0, 0, 0, 0, 1, 1]);
+  });
+  it('stays one part without one', () => {
+    expect(parseObj(obj)).toHaveLength(1);
   });
 });
 

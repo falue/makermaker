@@ -38,7 +38,7 @@ import { addVersion, EXTENSION, pack, unpack, versionDate, type Version } from '
 import { pairKey, type ClashAsk, type ClashHit } from './kernel/clash';
 import type { MeasureAsk, SolidMeasure } from './kernel/measure';
 import type { Exact } from './kernel/exact';
-import { extents, meshBody, objKind, parse3mf, parseGlb, parseObj, parseSkp, parseStl, toBase64, type MeshPart } from './io/mesh';
+import { extents, meshBody, mtlFiles, mtlPictures, objKind, parse3mf, parseGlb, parseObj, parseSkp, parseStl, toBase64, type MeshPart } from './io/mesh';
 import { dxfShapes, svgShapes, type Shape2 } from './io/vector';
 import { cutFiles, dxfOf, previewSvg, sheetOf, sketchCuts, svgOf } from './io/cutfile';
 import { coatAsBody, describe as describeCommands, fingersFor, runCommand, shared, type Args } from './api/commands';
@@ -8491,9 +8491,10 @@ const IMPORTS = ['.step', '.stp', '.stl', '.obj', '.3mf', '.glb', '.skp', '.svg'
 /**
  * Imports a file by its extension; false: not one it takes. STEP, native CAD files (through STEP) and meshes become bodies; SVG and DXF a sketch,
  * 1:1, and pictures an image to calibrate: on what lies at client point `at` (a work plane, a flat face, else the
- * ground; none: the ground at the origin), a drawing centred there.
+ * ground; none: the ground at the origin), a drawing centred there. `along`: the files dropped or picked with it: an
+ * OBJ takes its .mtl files from them (those it names, else all) and the pictures those name.
  */
-function importFile(f: File, at?: { x: number; y: number }) {
+function importFile(f: File, at?: { x: number; y: number }, along: File[] = []) {
   const ext = f.name.toLowerCase().match(/\.[^.]*$/)?.[0] ?? '';
   if (!IMPORTS.includes(ext)) return false;
   const ground = { placement: { kind: 'base', axis: 'xy', offset: 0 } as const, frame: { o: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], n: [0, 0, 1] } as Frame, body: null, name: 'the ground', point: null };
@@ -8527,14 +8528,26 @@ function importFile(f: File, at?: { x: number; y: number }) {
     if (ext === '.glb') return importMesh(f.name, await parseGlb(await f.arrayBuffer()), 'm', true);
     if (ext === '.skp') return importMesh(f.name, await parseSkp(await f.arrayBuffer()), 'm', true);
     if (ext === '.3mf') {
-      const { parts, unit } = parse3mf(await f.arrayBuffer());
+      const { parts, unit } = await parse3mf(await f.arrayBuffer());
       return importMesh(f.name, parts, unit, true);
     }
     if (ext !== '.obj') return importStep(f.name, await f.text());
     const text = await f.text();
     const kind = objKind(text);
-    importMesh(f.name, plain(parseObj(text, kind.zUp)), kind.unit);
+    const mtls = along.filter((m) => /\.mtl$/i.test(m.name));
+    const named = mtls.filter((m) => mtlFiles(text).includes(m.name.toLowerCase()));
+    const mtl = (await Promise.all((named.length ? named : mtls).map((m) => m.text()))).join('\n');
+    const pictures = await Promise.all(along.filter((p) => mtlPictures(mtl).includes(p.name.toLowerCase())).map(async (p) => [p.name.toLowerCase(), `data:${p.type || 'image/png'};base64,${toBase64(new Uint8Array(await p.arrayBuffer()))}`]));
+    importMesh(f.name, parseObj(text, kind.zUp, mtl || undefined, Object.fromEntries(pictures)), kind.unit);
   }
+}
+
+/** Of files dropped or picked together, those an OBJ among them takes along (see `importFile`): not imported on their own. */
+async function objCompanions(files: File[]): Promise<Set<File>> {
+  if (!files.some((f) => /\.obj$/i.test(f.name))) return new Set();
+  const mtls = files.filter((f) => /\.mtl$/i.test(f.name));
+  const named = (await Promise.all(mtls.map((f) => f.text()))).flatMap(mtlPictures);
+  return new Set([...mtls, ...files.filter((f) => named.includes(f.name.toLowerCase()))]);
 }
 
 /** A drawing's shapes as a new sketch on `target`, 1:1, its middle at `target.point` (none: its own origin there). */
@@ -8706,10 +8719,15 @@ function turnImages() {
   angles.arm();
 }
 
-/** Asks for a file to import. */
+/** Asks for files to import (an OBJ with its .mtl and pictures). */
 function pickImport() {
-  const input = Object.assign(document.createElement('input'), { type: 'file', accept: IMPORTS.join(',') });
-  input.onchange = () => input.files?.[0] && importFile(input.files[0]);
+  const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: [...IMPORTS, '.mtl'].join(',') });
+  input.onchange = () =>
+    run(async () => {
+      const files = [...(input.files ?? [])];
+      const taken = await objCompanions(files);
+      for (const f of files) if (!taken.has(f)) importFile(f, undefined, files);
+    });
   input.click();
 }
 
@@ -9130,15 +9148,18 @@ addEventListener('drop', (e) => {
   const at = { x: e.clientX, y: e.clientY };
   run(async () => {
     const scripts: FileSystemFileHandle[] = [];
+    const files = dropped.flatMap((d) => (d.file && !d.folder ? [d.file] : []));
+    const taken = await objCompanions(files);
     for (const { folder, file: f, handle } of dropped) {
       const name = f?.name ?? 'That';
+      if (f && taken.has(f)) continue;
       if (folder) fail(`"${name}" is a folder, and a folder cannot be opened or imported here. Drop files, or drop a folder of Python scripts on the Scripts list in the terminal.`);
       else if (!f) fail(`${name} could not be read.`);
       else if (/\.py$/i.test(f.name)) {
         const h = await handle;
         if (h instanceof FileSystemFileHandle) scripts.push(h);
         else fail(`${f.name}: Python scripts as files need Chrome or Edge.`);
-      } else if (importFile(f, at)) continue;
+      } else if (importFile(f, at, files)) continue;
       else if (f.name.toLowerCase().endsWith(EXTENSION)) {
         if (!(await mayReplace())) continue;
         await loading(f.name, async () => {
