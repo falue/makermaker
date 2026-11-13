@@ -1174,8 +1174,25 @@ function boxy(shape: Shape3D) {
  * the thinner of the two there (how far it reaches behind that face), within it. Null: no such faces.
  */
 function contact(a: Shape3D, b: Shape3D): Shape3D | null {
-  // how far `s` reaches behind its face at `at` facing `n`
-  const depth = (s: Shape3D, at: Vector, n: Vector) => Math.max(...s.edges.flatMap((e) => [e.startPoint, e.endPoint]).map((p) => at.sub(p).dot(n)));
+  // how thick `s` is behind its `face` at `at` facing `n`: to the nearest flat face looking the other way behind it, over
+  // it (across `n`, by their boxes; an L-shaped body counts as thick as its leg there); none such: its farthest point
+  const across = (f: BRepFace, n: Vector) => {
+    const u = Math.abs(n.z) < 0.9 ? new Vector([0, 0, 1]).cross(n).normalized() : new Vector([1, 0, 0]).cross(n).normalized();
+    const v = n.cross(u);
+    const [lo, hi] = f.boundingBox.bounds;
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => new Vector([(k & 1 ? hi : lo)[0], (k & 2 ? hi : lo)[1], (k & 4 ? hi : lo)[2]]));
+    return [u, v].map((w) => [Math.min(...corners.map((c) => c.dot(w))), Math.max(...corners.map((c) => c.dot(w)))]);
+  };
+  const depth = (s: Shape3D, face: BRepFace, at: Vector, n: Vector) => {
+    const span = across(face, n);
+    const behind = s.faces.flatMap((g) => {
+      if (g.geomType !== 'PLANE' || g.normalAt().dot(n) > -1 + 1e-6) return [];
+      const d = at.sub(g.center).dot(n);
+      const over = across(g, n).every(([lo, hi], k) => Math.min(hi, span[k][1]) - Math.max(lo, span[k][0]) > EPS);
+      return d > EPS && over ? [d] : [];
+    });
+    return behind.length ? Math.min(...behind) : Math.max(...s.edges.flatMap((e) => [e.startPoint, e.endPoint]).map((p) => at.sub(p).dot(n)));
+  };
   let out: Shape3D | null = null;
   for (const fa of a.faces) {
     if (fa.geomType !== 'PLANE') continue;
@@ -1185,7 +1202,7 @@ function contact(a: Shape3D, b: Shape3D): Shape3D | null {
       const [cb, nb] = [fb.center, fb.normalAt()];
       if (na.dot(nb) > -1 + 1e-6 || Math.abs(cb.sub(ca).dot(na)) > EPS) continue;
       // into the thinner one: the other's face pushed through it, what of it lies inside
-      const [da, db] = [depth(a, ca, na), depth(b, cb, nb)];
+      const [da, db] = [depth(a, fa, ca, na), depth(b, fb, cb, nb)];
       // as thick: into the one the face's normal points out of along its first axis it has (either way round the same)
       const first = [na.x, na.y, na.z].find((v) => Math.abs(v) > 1e-9) ?? 0;
       const [into, face, n, far] = (Math.abs(da - db) > EPS ? da < db : first > 0) ? [a, fb, na, da] : [b, fa, nb, db];

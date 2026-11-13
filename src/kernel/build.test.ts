@@ -275,6 +275,11 @@ describe('buildBody', () => {
     const sheetEdge = buildBody([sheet, at([base(100)], false, -4)]);
     expect(measureVolume(sheetEdge)).toBeCloseTo(4 * 60 * 40 + 7 * slice - 4 * slice, 0);
     sheetEdge.delete();
+    // an L-shaped plate (a leg 40 down at its other end): as thick as 4 under the sheet, not 44: the sheet grows the same
+    const leg: BuildFeature = { id: 'g', type: 'extrude', plane: ground, profiles: [{ id: 'k', kind: 'rect', x: -48, y: 0, w: 4, h: 60, r: 0, rot: 0 }], depth: -40, mode: 'add', through: false };
+    const onL = buildBody([sheet, on([base(100), leg], false, -4)]);
+    expect(measureVolume(onL)).toBeCloseTo(4 * 60 * 40 + 7 * slice - 4 * slice, 0);
+    onL.delete();
     // the sheet reaching only 2 into the plate: it grows the other 2 through it
     const partly = buildBody([sheet, on([base(100)], false, -2)]);
     expect(measureVolume(partly)).toBeCloseTo(4 * 60 * 40 + 4 * 60 * 2 - 4 * slice, 0);
