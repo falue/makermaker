@@ -7791,7 +7791,7 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
   };
   const names = bodies.map(nameOf);
   const sheet = format === 'svg' || format === 'dxf';
-  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), around.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), sheet && exportChoice.apart);
+  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), around.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), sheet && exportChoice.apart, bodies.map((b) => b.id));
   const type = { stl: 'model/stl', '3mf': 'model/3mf', step: 'model/step', svg: 'image/svg+xml', dxf: 'image/vnd.dxf' }[format];
   // laser: one sheet of all (named after the body when it is one), or a file per piece in a ZIP
   if (sheet && files.length === 1) download(new Blob([files[0].data], { type }), `${bodies.length === 1 ? names[0] : project()}.${format}`);
@@ -7878,7 +7878,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const todo = bodies.filter((b) => on.has(b.id) && unwrapAsked.get(b.id) !== askedFor(b.id));
     if (!todo.length) return;
     for (const b of todo) unwrapAsked.set(b.id, askedFor(b.id)), unwraps.delete(b.id);
-    void kernel.unwrap(todo.map((b) => ({ name: b.id, features: built.get(b.id)!, side: sides.get(b.id), limit: limit() }))).then((results) => {
+    void kernel.unwrap(todo.map((b) => ({ name: b.id, features: built.get(b.id)!, side: sides.get(b.id), limit: limit() })), todo.map((b) => b.id)).then((results) => {
       for (const r of results) {
         if (unwrapAsked.get(r.name) !== askedFor(r.name)) continue; // asked again since
         unwraps.set(r.name, r);
@@ -7904,7 +7904,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const at = new Map(chosen.map((b, i) => [b.id, i]));
     // a body's inside alone: all its numbers hidden, dotting them tells nothing (Both: dotted ones are the inside's)
     const anchors = unwrappedPieces(chosen).map((p, i) => ({ n: i + 1, body: at.get(p.body.id)!, ...p.anchor, solid: unwraps.get(p.body.id)?.side === 'inside' }));
-    const asked: typeof keyAsked = { key, piece: kernel.legend(chosen.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), anchors) };
+    const asked: typeof keyAsked = { key, piece: kernel.legend(chosen.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), anchors, chosen.map((b) => b.id)) };
     void asked.piece.then((piece) => {
       asked.done = piece;
       if (keyAsked === asked && box.isConnected) showPreview();
@@ -7923,7 +7923,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     if (!chosen.length) return (lasered = null), showPreview();
     const kerf = length(sheetValues().kerf) ?? 0;
     const off = bodies.filter((b) => !on.has(b.id)).map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) }));
-    void kernel.laser(chosen.map((b) => ({ name: b.id, label: b.name, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id), face: faces.get(b.id), kerf })), off).then((r) => {
+    void kernel.laser(chosen.map((b) => ({ name: b.id, label: b.name, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id), face: faces.get(b.id), kerf })), off, chosen.map((b) => b.id)).then((r) => {
       if (key !== laserKey || !box.isConnected) return;
       lasered = r;
       showPreview();
@@ -8050,7 +8050,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   render();
   addEventListener('keydown', keys, { capture: true });
   if (kind === 'print') {
-    const results = await kernel.check(bodies.map((b) => ({ name: b.id, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id) })));
+    const results = await kernel.check(bodies.map((b) => ({ name: b.id, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id) })), bodies.map((b) => b.id));
     for (const r of results) checks.set(r.name, r);
     if (box.isConnected) draw();
   }

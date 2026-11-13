@@ -102,37 +102,47 @@ export class Kernel {
     return answer.kind === 'areas' ? answer.areas : [];
   }
 
+  /** The worker that built most of the bodies `ids` (the first: none of them): STEP files it read, it need not read again. */
+  private home(ids: string[]) {
+    const count = new Map<Shard, number>();
+    for (const id of ids) {
+      const s = this.owner.get(id);
+      if (s) count.set(s, (count.get(s) ?? 0) + 1);
+    }
+    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? this.shards[0];
+  }
+
   /**
    * The files of an export (see the worker's export), and the names of the bodies that could not be made. Exports and
-   * checks build anew, all in the first worker: STEP files the other workers read, it reads again (once). `around`:
-   * bodies a laser cut must stay out of besides `bodies`.
+   * checks build anew, in the worker that built most of the bodies (`ids`, see `home`). `around`: bodies a laser cut
+   * must stay out of besides `bodies`.
    */
-  async export(format: ExportFormat, bodies: ExportBody[], around: Pick<ExportBody, 'features' | 'place'>[] = [], apart = false): Promise<{ files: ExportFile[]; failed: string[] }> {
-    const answer = await this.ask(this.shards[0], { kind: 'export', format, id: this.nextAsk++, bodies, around, apart });
+  async export(format: ExportFormat, bodies: ExportBody[], around: Pick<ExportBody, 'features' | 'place'>[] = [], apart = false, ids: string[] = []): Promise<{ files: ExportFile[]; failed: string[] }> {
+    const answer = await this.ask(this.home(ids), { kind: 'export', format, id: this.nextAsk++, bodies, around, apart });
     return answer.kind === 'export' ? answer : { files: [], failed: [] };
   }
 
   /** The laser pieces of `bodies`, as an export would cut them (see the worker's `laserPieces`): for a preview. */
-  async laser(bodies: ExportBody[], around: Pick<ExportBody, 'features' | 'place'>[] = []): Promise<{ pieces: Piece[]; failed: string[] }> {
-    const answer = await this.ask(this.shards[0], { kind: 'laser', id: this.nextAsk++, bodies, around });
+  async laser(bodies: ExportBody[], around: Pick<ExportBody, 'features' | 'place'>[] = [], ids: string[] = []): Promise<{ pieces: Piece[]; failed: string[] }> {
+    const answer = await this.ask(this.home(ids), { kind: 'laser', id: this.nextAsk++, bodies, around });
     return answer.kind === 'laser' ? answer : { pieces: [], failed: [] };
   }
 
   /** A key drawing of `bodies` with numbers pointing to `anchors` (in their body's coordinates) as a sheet piece; null: none. */
-  async legend(bodies: Pick<ExportBody, 'features' | 'place'>[], anchors: (Anchor & { body: number })[]): Promise<Piece | null> {
-    const answer = await this.ask(this.shards[0], { kind: 'legend', id: this.nextAsk++, bodies, anchors });
+  async legend(bodies: Pick<ExportBody, 'features' | 'place'>[], anchors: (Anchor & { body: number })[], ids: string[] = []): Promise<Piece | null> {
+    const answer = await this.ask(this.home(ids), { kind: 'legend', id: this.nextAsk++, bodies, anchors });
     return answer.kind === 'legend' ? answer.piece : null;
   }
 
   /** Each body unwrapped into flat nets (see the worker's `unwrap`). */
-  async unwrap(bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[]): Promise<Unwrapped[]> {
-    const answer = await this.ask(this.shards[0], { kind: 'unwrap', id: this.nextAsk++, bodies });
+  async unwrap(bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[], ids: string[] = []): Promise<Unwrapped[]> {
+    const answer = await this.ask(this.home(ids), { kind: 'unwrap', id: this.nextAsk++, bodies });
     return answer.kind === 'unwrap' ? answer.results : [];
   }
 
   /** For 3D printing: whether each body is closed, manifold and sound, and its size. */
-  async check(bodies: ExportBody[]): Promise<PrintCheck[]> {
-    const answer = await this.ask(this.shards[0], { kind: 'check', id: this.nextAsk++, bodies });
+  async check(bodies: ExportBody[], ids: string[] = []): Promise<PrintCheck[]> {
+    const answer = await this.ask(this.home(ids), { kind: 'check', id: this.nextAsk++, bodies });
     return answer.kind === 'check' ? answer.results : [];
   }
 
