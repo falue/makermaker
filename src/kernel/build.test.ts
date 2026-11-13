@@ -745,8 +745,9 @@ describe('buildBody', () => {
   });
 
   it('reports the failing feature instead of guessing', () => {
+    // a wall thicker than the plate: no shell can be made
     try {
-      buildBody(plate(100, { ...corners, size: 40 }));
+      buildBody(plate(100, { id: 'f1', type: 'shell', thickness: 40, open: [[0, 0, 4]] } as BuildFeature));
       expect.unreachable();
     } catch (err) {
       expect(err).toBeInstanceOf(FeatureError);

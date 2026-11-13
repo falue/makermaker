@@ -330,6 +330,7 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
   },
   imageDragged: (by) => moveImages(by),
   bodyMenu: (id, x, y) => void bodyMenu(id, x, y),
+  facePicking: () => showNote(),
   dragMove: () => moveAlong(0, true) ?? (() => {}),
   pickShape(sketch, shape, how) {
     pickShape(sketch, shape, how);
@@ -474,6 +475,7 @@ const kernel = new Kernel((results, done) => {
   if (done) viewer.holdFit(false);
   if (done) viewer.liveChanged(), viewer.warmShaders();
   cutting?.refresh();
+  wallCheck?.();
   renderSoon();
 }, (results) => {
   for (const { id, exact } of results) viewer.setExact(id, exact);
@@ -485,6 +487,9 @@ let renderFrame = 0;
 const renderSoon = () => (renderFrame ||= requestAnimationFrame(() => ((renderFrame = 0), render())));
 
 kernel.setTolerance(settings.meshDetail);
+
+/** The Shell tool's Wall panel, while open: shows whether the wall fits after each build. */
+let wallCheck: (() => void) | null = null;
 
 /** Resolves expressions, moves bodies, and rebuilds bodies whose features changed and resolved cleanly. */
 function update() {
@@ -3584,7 +3589,8 @@ function offsetTool() {
   const path = ['bodies', String(i), 'features', String(doc0.bodies[i].features.length)];
   const open: [number, number, number][] = faces.filter((f) => f.body === body).map((f) => unplaced(bodyPlace(body), f.point.toArray()));
   if (faces.length) viewer.dropPicked();
-  commit(setIn(doc0, ['bodies', String(i), 'features'], [...doc0.bodies[i].features, { id: newId(), type: 'shell' as const, thickness: len(2), open }]));
+  const shellId = newId();
+  commit(setIn(doc0, ['bodies', String(i), 'features'], [...doc0.bodies[i].features, { id: shellId, type: 'shell' as const, thickness: len(2), open }]));
   let ended = false;
   const keys = (e: KeyboardEvent) => pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), walls());
   const stop = () => ((ended = true), removeEventListener('keydown', keys, { capture: true }), viewer.cancelFacePick());
@@ -3605,7 +3611,15 @@ function offsetTool() {
   const walls = () => {
     stop();
     const u = history.current.units;
-    valuePanel([{ label: 'Wall', value: fmt(2 / UNITS[u]), reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], ([t]) => (history.replace(setIn(history.current, [...path, 'thickness'], { e: t, u })), update()), (ok) => (ok ? render() : undo()), 'Shell: the wall thickness · type or scrub it · [Enter] Finalize · [Esc] Abort');
+    // the wall that does not fit says so in the panel, as in the body's card
+    const problem = Object.assign(document.createElement('span'), { className: 'error', hidden: true });
+    wallCheck = () => {
+      const e = kernelErrors.get(body);
+      problem.hidden = e?.featureId !== shellId;
+      problem.textContent = e?.error ?? '';
+    };
+    valuePanel([{ label: 'Wall', value: fmt(2 / UNITS[u]), reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], ([t]) => (history.replace(setIn(history.current, [...path, 'thickness'], { e: t, u })), update()), (ok) => ((wallCheck = null), ok ? render() : undo()), 'Shell: the wall thickness · type or scrub it · [Enter] Finalize · [Esc] Abort', [problem]);
+    wallCheck();
   };
   addEventListener('keydown', keys, { capture: true });
   next();
@@ -4948,6 +4962,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   /** Turning: waits for the click that keeps it (a drag turns the view; a click on its point takes the next axis); Esc puts it back. */
   const turnPick = () => {
     mode = 'turn';
+    if (!frame) viewer.tagEntangled(selected);
     lightAxis();
     if (!typed) angles.arm(false);
     turnHint();
@@ -5035,6 +5050,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     angles.end();
     viewer.showPoint(null);
     viewer.showAxis(null);
+    viewer.tagEntangled(null);
     tips.cursorTip(null);
     toolHint = null;
     if (!ok && history.current !== doc0) return undo();
@@ -8593,7 +8609,10 @@ const noteHtml = (t: string) => axisHtml(t).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>
 function showNote() {
   const el = document.querySelector<HTMLElement>('#topbar .status');
   if (!el) return;
-  showHint([toolHint, pointerNote].filter(Boolean).join(' · '));
+  // a tool waiting for a face: Tab reaches the faces behind the one lit
+  const tab = keysOf('cycle')[0];
+  const behind = toolHint && tab && viewer.picksFace ? `[${comboText(tab)}] Face behind` : null;
+  showHint([toolHint, behind, pointerNote].filter(Boolean).join(' · '));
   const [text, kind] = statusError && status ? [status, 'error'] : statusGood && status ? [status, 'note'] : [status, ''];
   const [head, ...rest] = kind === 'note' ? text.split(' · ') : [text];
   const action = !kind && statusAction;

@@ -79,6 +79,8 @@ export interface ViewerHost {
   select(id: string | null, add: boolean): void;
   /** A right-click on body `id` at screen (x, y): its menu, if it has one. */
   bodyMenu(id: string, x: number, y: number): void;
+  /** A tool began or stopped waiting for a face click (`picksFace`). */
+  facePicking(): void;
   /** A drag of the selected bodies began: the move fields open (all three at 0); returns their close. */
   dragMove(): () => void;
   /** An image was corner-dragged to a new middle (world, mm) and width. */
@@ -1902,6 +1904,12 @@ export class Viewer implements ToolView {
     this.pickParts = parts;
     this.pickPlanes = planes;
     if (!quiet) this.renderer.domElement.classList.add('drawing');
+    this.host.facePicking();
+  }
+
+  /** A tool waits for a face click, lighting the face under the pointer (Tab: the one behind it). */
+  get picksFace() {
+    return !!this.facePick && !this.quietPick;
   }
 
   /** What a click points at (world): a body corner within `cornerPx`, else the nearest point of an edge within 6 px, else the face point; null: empty space. */
@@ -2589,8 +2597,18 @@ export class Viewer implements ToolView {
   carried = new Map<string, string[]>();
   /** Bodies in an attach (set by the host): while one moves, the others going along carry the entangle icon. */
   entangled = new Set<string>();
-  /** While moving: the entangle icon on each body that goes along by an attach. */
+  /** While moving or turning: the entangle icon on each body that goes along by an attach. */
   private tags: { id: string; el: HTMLElement }[] = [];
+
+  /** The entangle icon on each body that goes along with `ids` by an attach (null: none). */
+  tagEntangled(ids: string[] | null) {
+    for (const { el } of this.tags) el.remove();
+    this.tags = (ids ? this.withOwned(ids).filter((id) => this.entangled.has(id) && !ids.includes(id)) : []).map((id) => ({
+      id,
+      el: this.el.appendChild(Object.assign(document.createElement('div'), { className: 'entangled-tag', innerHTML: icon('entangle'), title: 'Entangled: moves along' })),
+    }));
+    this.render();
+  }
 
   /** The entangle icons at their bodies' middles (each frame: they follow the camera and the move). */
   private placeTags() {
@@ -4755,9 +4773,7 @@ export class Viewer implements ToolView {
       this.moving = { from: new Map(), carried: new Map(), ghosts: new THREE.Group(), looks };
       this.scene.add(this.moving.ghosts);
       for (const id of this.withOwned(this.selection)) this.ghostAt(id, this.moving.from);
-      this.tags = this.withOwned(this.selection)
-        .filter((id) => this.entangled.has(id) && !this.selection.includes(id))
-        .map((id) => ({ id, el: this.el.appendChild(Object.assign(document.createElement('div'), { className: 'entangled-tag', innerHTML: icon('entangle'), title: 'Entangled: moves along' })) }));
+      this.tagEntangled(this.selection);
     }
     const m = this.moving;
     if (!m) return;
@@ -4778,8 +4794,7 @@ export class Viewer implements ToolView {
       m.ghosts.removeFromParent();
       for (const look of m.looks) look.dispose();
       this.moving = this.shifted = null;
-      for (const { el } of this.tags) el.remove();
-      this.tags = [];
+      this.tagEntangled(null);
     }
     this.renderSketches();
     this.applySection(false);
@@ -4867,6 +4882,7 @@ export class Viewer implements ToolView {
     if (this.pickParts) this.markEdge();
     if (this.pickPlanes) this.lightPlane(null);
     if (!this.tool) this.renderer.domElement.classList.remove('drawing');
+    this.host.facePicking();
     done?.(face);
   }
 

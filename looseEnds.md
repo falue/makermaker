@@ -38,7 +38,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - "From 30°" comes from steps (hinges 3°, sliders 1 mm, at most 60: a revolve's whole turn 6°), so the start can be up to a step late. The sweep: flat faces sliding are exact; curved bodies and hinges also stand at each step (3°, 1 mm, at most 60), so a wall thinner than a step could slip past a curved part only if that part is thinner than a step too, and a cut along a joint has ridges of hundredths of a mm. A long slider (over 60 mm) has bigger steps. Big curved files: not timed.
 - Deleting a body that makes a linked cut removes the cut. A and B cutting each other is refused with the usual build error.
 - Large documents on Everything can take a while, and the worker builds nothing meanwhile (Stop ends it between two tests; one long boolean or a slow grow still has to finish first). Not measured on big files.
-- Assumed for the sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. No Python command of its own yet: `cad.sphere` takes a centre and diameter. T and M do not reach into its Ø field yet.
+- Assumed for the sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. No Python command of its own yet: `cad.sphere` takes a centre and diameter. T does not reach into its Ø field (D measures into it).
 - `await cad.check` keeps what the run did so far as its own undo step, because solids have to be built for it: a script with checks can be more than one undo step.
 
 ## Finger joint
@@ -62,7 +62,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## Shell
 - When OpenCascade's shell fails or is broken (some lofts), the body less its inside `t` in is used (`hollowedByOffset`): only flat open faces open that way, and a wall slanted at an open face keeps a lip there of the thickness times its slope.
-- A wall that does not fit shows as an error in the body's card; the Wall panel itself does not say so.
+- A wall that does not fit shows OpenCascade's own message ("This shape has not type, it is null") in the Wall panel and the body's card, not a plain one.
 
 ## Coat
 - Growing fills holes and cuts back concave rounds smaller than the thickness only where they are plain cylinders: torus corners, spheres and spline rounds smaller than it can still make it fail. The montage block in testdata/türkartenleser 4.mmk (the case reported 2026-11-12) was not tried again in the app: it builds only there.
@@ -95,7 +95,6 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## View
 - Size labels (drawing, pulling, pushing a face) move off the view's own controls (view cube, breadcrumb, buttons) the shortest way that still fits; where none fits they stay under it. Other floating notes (the move fields, the turn label) do not avoid them yet.
-- Tab through faces while a tool picks one: only Settings → Hotkeys and the command box say so, no tool's pointer note does yet.
 - The file name in the top bar cannot show the file's full path on hover: browsers give only the name (File System Access), a desktop wrapper could.
 - After the view cube was dragged over the top or bottom, the camera stays upside down until a cube side, a corner or Home: orbiting the view itself meanwhile feels the other way round sideways, and the view's own orbit still stops at the poles.
 - Dragging a body or sketch shapes opens the move fields at the first step; an image's open only on letting go (its fields have no gizmo for the drag to write).
@@ -145,7 +144,6 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - A single big body is the floor of opening (LIO's biggest: 3.5 s to read and mesh, whatever the worker count). replicad ships a multi-threaded OpenCascade build (`replicad-opencascadejs/multi`) that could split one body's work over cores; it needs cross-origin isolation (COOP/COEP headers on the dev server and wherever it is hosted), and whether reading STEP and meshing gain from it is untested.
 
 ## Tests
-- `build.test.ts` › "reports the failing feature instead of guessing" fails (seen 2026-11-09, already on 3c042fa): a 40 mm corner fillet on the 100×60 plate is no longer refused; the edge-by-edge search caps all four corners at ~30 mm and returns that.
 - `setPointerCapture` threw InvalidStateError in Playwright pulls, cause unknown; not seen by hand.
 
 ## Assumed, change if wrong
@@ -172,15 +170,17 @@ Answers assumed where a request left a question open.
 ## Group origins
 - Inside a group's own origin a base plane seen from behind still draws into that plane's sketch (the sketch from behind is a fixed plane, which would not move with the group).
 - A group origin change pins the group's free base-plane sketches as fixed planes: they no longer follow when the group moves later.
+- "Upright to group" off: the view cube still shows the group's sides, so a cube side clicked inside a group whose Z points down may look odd (not tried). The switch has no command box entry, as "Section at sketch".
 
 ## Not tried in the app yet (2026-11-13)
 - Delete on picked faces of a fillet or chamfer the view does not tell as its parts: the step that made them goes (`stepAt`); only typechecked, a script cannot pick those faces.
 - Open with a file to import: the browser's file picker cannot be driven by the test scripts.
 - Live render view: Save showing with the first picture and saving the canvas so far (the render queue's Save now was tried).
+- Unwrap: nets laid square to their straight edges (a quarter of the outline or more one way, else the smallest box) and the key's folds green only where both faces show: tested in Node only.
+- Align origins' 200 ms turn, the "Upright to group" switch, the entangle icon while turning with Rotate, D measuring a sphere's Ø.
 
 ## Found by hand (2026-11-07 / 08, user-observed, not reproduced)
 - The candle's chamfer itself was not timed (no way to build a document in Node yet); what changed is that its 7 linked copies no longer build it again.
-- The entangle icon shows while moving (move fields, drags, Align), not while turning with Rotate.
 - An example script saved in this browser before 2026-11-09 keeps that copy (also a broken one); only later saves store just what differs.
 - Sketch export: from the list's right-click only, not from the 3D view.
 - Closing a polygon inside sketch mode (Line tool, polygon mode, three corners, click the start) leaves sketch mode; it should stay flat and the tool go on (checklist: "Closed inside sketch mode"). Not reproduced (2026-11-08, headless Chrome, sample sketch "Plate outline": it stayed in the sketch, the tool went on); the exact steps are needed.

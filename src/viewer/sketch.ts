@@ -819,7 +819,7 @@ export class SketchTool implements Tool {
     const end = ' · [Alt] another way · [Esc] ' + (ph ? 'starts over' : 'stops');
     if (this.drawMode()!.id === 'planes') {
       const n = ph?.planes.length ?? 0;
-      return n < 3 ? `${name}: click flat face or plane ${n + 1} of 3${end}` : `${name}: move along, or type its Ø · click or [Enter] makes it${end}`;
+      return n < 3 ? `${name}: click flat face or plane ${n + 1} of 3${end}` : `${name}: move along, or type its Ø ([${comboText(keysOf('measureValue')[0])}] measures it) · click or [Enter] makes it${end}`;
     }
     return `${name}: click point ${(ph?.pts.length ?? 0) + 1} of ${BALL_POINTS[this.drawMode()!.id]} · [A] / [Shift A] split a line${end}`;
   }
@@ -910,9 +910,9 @@ export class SketchTool implements Tool {
     // Cmd / Ctrl + A: the size being typed marked whole (a pull: in `pullKey`)
     if ((ph.kind === 'shape' || ph.kind === 'polygon') && selectTyped(e, ph.typed[ph.axis], () => (ph.typed[ph.axis] = undefined), typing)) return this.update(), true;
     if (ph.kind === 'ball' && selectTyped(e, ph.typed, () => (ph.typed = undefined), typing)) return this.update(), true;
-    // Measure while a size is typed: this tool waits, the value goes in (a line: its length or an arc's diameter)
-    if ((ph.kind === 'shape' && !(this.kind === 'ngon' && ph.axis === 1)) || ph.kind === 'pull' || (ph.kind === 'polygon' && ph.axis === 0)) {
-      if (pressed(e, 'measureValue') && !inName((ph.kind === 'pull' ? (ph.side ? ph.typedBack : ph.typed) : ph.typed[ph.axis]) ?? '')) {
+    // Measure while a size is typed: this tool waits, the value goes in (a line: its length or an arc's diameter; a ball in its planes: its Ø)
+    if ((ph.kind === 'shape' && !(this.kind === 'ngon' && ph.axis === 1)) || ph.kind === 'pull' || (ph.kind === 'polygon' && ph.axis === 0) || (ph.kind === 'ball' && ph.planes.length === 3)) {
+      if (pressed(e, 'measureValue') && !inName((ph.kind === 'pull' ? (ph.side ? ph.typedBack : ph.typed) : ph.kind === 'ball' ? ph.typed : ph.typed[ph.axis]) ?? '')) {
         this.measuring = true;
         this.view.unlockPointer();
         // the depth measured counts from the start: a free pull before goes
@@ -923,6 +923,7 @@ export class SketchTool implements Tool {
             if (this.phase !== ph) return;
             const text = this.host.lengthText(mm);
             if (ph.kind === 'pull') typeInto(ph, text);
+            else if (ph.kind === 'ball') ph.typed = (ph.typed ?? '') + text;
             else {
               const axis = ph.typed[ph.axis] ?? '';
               ph.typed[ph.axis] = axis + text;
