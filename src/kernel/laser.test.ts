@@ -135,6 +135,22 @@ describe('curved outlines', () => {
     const [cut] = laserCuts(rounded);
     expect(area({ kind: 'polygon', pts: cut.pts, curves: cut.curves, r: 0, rot: 0 })).toBeCloseTo(6000 - (4 - Math.PI) * 25, 3);
   });
+
+  it('upright edges filleted on the model cut round, as modelled; rim fillets change nothing in the cut', () => {
+    const plate: BuildFeature = { id: 'p', type: 'extrude', plane: ground, profiles: [{ id: 'r', kind: 'rect', x: 0, y: 0, w: 100, h: 60, r: 0, rot: 0 }], depth: 4, mode: 'add', through: false };
+    const fillet = (id: string, size: number, edges: string) => ({ id, type: 'finish', mode: 'fillet', size, edges, enabled: true, baked: false, skip: [] }) as BuildFeature;
+    const outline = (features: BuildFeature[]) => {
+      const cuts = laserCuts(features).filter((k) => !k.mark);
+      expect(cuts).toHaveLength(1);
+      return { cut: cuts[0], area: area({ kind: 'polygon', pts: cuts[0].pts, curves: cuts[0].curves, r: 0, rot: 0 }) };
+    };
+    const r = 8;
+    const corners = outline([plate, fillet('f', r, 'vertical')]);
+    expect(corners.area).toBeCloseTo(6000 - 4 * (r * r - (Math.PI * r * r) / 4), 3);
+    expect(corners.cut.curves.filter(Boolean)).toHaveLength(4); // four true arcs
+    expect(outline([plate, fillet('f', 1.5, 'top'), fillet('g', 1.5, 'bottom')]).area).toBeCloseTo(6000, 3);
+    expect(outline([plate, fillet('f', r, 'vertical'), fillet('g', 1.5, 'top')]).area).toBeCloseTo(corners.area, 3);
+  });
 });
 
 describe('loops', () => {
