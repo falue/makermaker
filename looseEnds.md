@@ -42,7 +42,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## Finger joint
 - Bodies that are not boxes and meet only along an edge (no shared face) are refused; boxes meeting so still work. "The thinner one" behind a shared face is measured to its nearest flat back face over that face (by boxes), else to its farthest point.
-- One Fingers count for all joints of a batch gives short joints the same number of tiny fingers (Finger length avoids it). Decided (user, 2026-11-13): the count is for the longest joint; shorter ones get proportionally fewer fingers (at least 3), the same finger size.
+- A batch's Fingers count is its longest joint's: shorter joints get proportionally fewer, about as long (3 at least, the count's odd or even kept; `fingersScaled`), by the overlap boxes' longest sides (mesh boxes, not the kernel's slanted edge). Each card then edits its own count.
 
 ## Laser export
 - Seen from the face: a round face that turns away from the view part way counts only its seen part for cylinders and spheres; a torus or spline face doing that is left out (where no other face covers it the outline can come out a little small). Green lines come only where flat faces of the body as modelled meet, not at fillets or chamfers.

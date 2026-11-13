@@ -41,7 +41,7 @@ import type { Exact } from './kernel/exact';
 import { extents, meshBody, objKind, parse3mf, parseGlb, parseObj, parseSkp, parseStl, toBase64, type MeshPart } from './io/mesh';
 import { dxfShapes, svgShapes, type Shape2 } from './io/vector';
 import { cutFiles, dxfOf, previewSvg, sheetOf, sketchCuts, svgOf } from './io/cutfile';
-import { coatAsBody, describe as describeCommands, fingersFor, runCommand, shared, type Args } from './api/commands';
+import { coatAsBody, describe as describeCommands, fingersFor, fingersScaled, runCommand, shared, type Args } from './api/commands';
 import type { AreaMesh, BuildFeature, CappedEdge, Sweep } from './kernel/build';
 import { Kernel } from './kernel/client';
 import { canUseFolders, recall, remember } from './io/scriptFolder';
@@ -4157,11 +4157,14 @@ function fingerJoint() {
   const all = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => [a, b] as const));
   const kept = all.map(([a, b]) => joint(a, b)).filter((j): j is [string, string] => !!j);
   const pairs = all.filter(([a, b]) => !joint(a, b)).map(([a, b]) => [a, b, fingerPair(a, b)] as const);
-  const made = pairs.filter((p): p is readonly [string, string, number] => typeof p[2] === 'number');
+  const made = pairs.filter((p): p is readonly [string, string, [number, number]] => typeof p[2] !== 'string');
   if (!made.length && !kept.length) return fail(ids.length === 2 ? (pairs[0][2] as string) : `Finger joint: none of the ${ids.length} bodies meet another. Move them onto or into each other`);
   const step = (body: string, first: boolean, count: number): Feature => ({ id: newId(), type: 'fingers', body, count: ex(String(count)), width: len(0), from: null, first, clearance: len(0) });
+  // the longest joint's count sets the finger size for all
+  const [n, longest] = made.reduce((best, p) => (p[2][1] > best[1] ? p[2] : best), [7, 0]);
   const added = new Map<string, Feature[]>();
-  for (const [a, b, count] of made) {
+  for (const [a, b, [, span]] of made) {
+    const count = fingersScaled(n, span, longest);
     added.set(a, [...(added.get(a) ?? []), step(b, true, count)]);
     added.set(b, [...(added.get(b) ?? []), step(a, false, count)]);
   }
@@ -4171,12 +4174,12 @@ function fingerJoint() {
   fingersPanel(...steps[0], made.length > 0, steps.slice(1));
 }
 
-/** Finger joint between bodies `a` and `b`: the number of fingers to start with, or why they cannot have one. */
-function fingerPair(a: string, b: string): number | string {
+/** Finger joint between bodies `a` and `b`: the number of fingers to start with and the overlap's longest side, or why they cannot have one. */
+function fingerPair(a: string, b: string): [number, number] | string {
   const doc = history.current;
   // in the first one's coordinates, as the kernel cuts them: plates turned together (a slant) measure true
   const [boxA, boxB] = [viewer.boxIn(a, a), viewer.boxIn(b, a)];
-  if (!boxA || !boxB) return 7;
+  if (!boxA || !boxB) return [7, 0];
   const meet = boxA.clone().intersect(boxB);
   const sides: number[] = meet.isEmpty() ? [] : meet.getSize(new Vector3()).toArray();
   const flat = sides.filter((x) => x <= 1e-3).length;
@@ -4188,14 +4191,16 @@ function fingerPair(a: string, b: string): number | string {
   if (flat && turn.some((x) => Math.abs(x) > 1e-6 && Math.abs(Math.abs(x) - 1) > 1e-6)) return `Finger joint: ${names} only touch and stand slanted to each other. Turn them square, or move one into the other`;
   // the material: the thinner one along the meeting's short side (it may only touch or partly reach in)
   const k = sides.indexOf(Math.min(...sides));
-  return fingersFor(Math.max(...sides), Math.min(boxA.getSize(new Vector3()).getComponent(k), boxB.getSize(new Vector3()).getComponent(k)));
+  const long = Math.max(...sides);
+  return [fingersFor(long, Math.min(boxA.getSize(new Vector3()).getComponent(k), boxB.getSize(new Vector3()).getComponent(k))), long];
 }
 
 /**
  * A finger joint's panel, on the step that holds its values for both bodies (the first's; `id` of either leads there):
  * Fingers (1 or more, equal ones) or Finger length (above 0: exactly that long, from the overlap's low end or From a
  * point clicked, both ways; the count then empties); each shows what the other makes. Live; `fresh`: Esc leaves
- * nothing, else Esc puts it back. `more`: other joints ([body, step id]) set to the same values (no From point then).
+ * nothing, else Esc puts it back. `more`: other joints ([body, step id]) set to the same values (no From point then),
+ * the count the longest joint's (shorter ones get fewer, as long).
  */
 function fingersPanel(body: string, id: string, fresh = false, more: [string, string][] = []) {
   const doc0 = history.current;
@@ -4206,11 +4211,9 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
     const [owner, partner] = mine.first ? [body, mine.body] : [mine.body, body];
     const i = doc0.bodies.findIndex((b) => b.id === owner);
     const j = doc0.bodies[i]?.features.findIndex((f) => f.type === 'fingers' && f.body === partner && f.first) ?? -1;
-    const span = () => {
-      const [a, b] = [viewer.measure(owner)?.box, viewer.measure(partner)?.box];
-      const o = a && b && a.clone().intersect(b);
-      return o && !o.isEmpty() ? Math.max(...o.getSize(new Vector3()).toArray()) : 0;
-    };
+    const [a, b] = [viewer.measure(owner)?.box, viewer.measure(partner)?.box];
+    const o = a && b && a.clone().intersect(b);
+    const span = o && !o.isEmpty() ? Math.max(...o.getSize(new Vector3()).toArray()) : 0;
     return j < 0 ? [] : [{ path: ['bodies', String(i), 'features', String(j)], span }];
   });
   if (!joints.length) return;
@@ -4224,15 +4227,17 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
   };
   /** `doc` with `key` of every joint set to `value`. */
   const setAll = (doc: Doc, key: string, value: unknown) => joints.reduce((d, j) => setIn(d, [...j.path, key], value), doc);
-  // what a count makes: shown only when it is the same for all
-  const lengthOf = (n: number) => {
-    const all = [...new Set(joints.map((j) => fmt(j.span() / Math.max(1, n) / UNITS[u])))];
-    return all.length === 1 ? all[0] : '';
-  };
+  // the count is the longest joint's: shorter ones get fewer, as long (`fingersScaled`)
+  const spans = joints.map((j) => j.span);
+  const longest = Math.max(...spans);
+  const countAll = (doc: Doc, n: number) => joints.reduce((d, j, i) => setIn(d, [...j.path, 'count'], ex(String(fingersScaled(n, spans[i], longest)))), doc);
+  // what a count makes (the longest joint's fingers)
+  const lengthOf = (n: number) => fmt(longest / Math.max(1, n) / UNITS[u]);
   const f0 = now();
   const byLength = (length(f0.width.e) ?? 0) > 0;
-  const counts = new Set(joints.map((j) => (getIn(doc0, j.path) as FingersFeature).count.e));
-  const count = counts.size === 1 ? f0.count.e : '';
+  // shown when every joint has what the longest one's count gives it
+  const lead = (getIn(doc0, joints[spans.indexOf(longest)].path) as FingersFeature).count.e;
+  const count = joints.length === 1 || joints.every((j, i) => (getIn(doc0, j.path) as FingersFeature).count.e === String(fingersScaled(Number(lead), spans[i], longest))) ? lead : '';
   let last = [byLength ? '' : count, byLength ? f0.width.e : count && lengthOf(Number(count) || 1), f0.clearance?.e ?? '0'];
   const write = () => {
     const [n, w, c] = panel.inputs;
@@ -4248,7 +4253,7 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
     } else if (n.value !== last[0] && n.value !== '') {
       // a count: the length shows what it makes
       w.value = lengthOf(Number(n.value));
-      change(setAll(setAll(history.current, 'count', ex(n.value)), 'width', len(0)));
+      change(setAll(countAll(history.current, Number(n.value)), 'width', len(0)));
     }
     last = [n.value, w.value, c.value];
   };

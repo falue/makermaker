@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { alignedFrames, placesOf } from '../doc/origins';
 import type { Doc } from '../doc/types';
-import { COMMANDS, describe as tools, fingersFor, runCommand, shared } from './commands';
+import { COMMANDS, describe as tools, fingersFor, fingersScaled, runCommand, shared } from './commands';
 
 const empty = (): Doc => ({ schema: 32, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
 
@@ -115,6 +115,14 @@ describe('finger joint fingers', () => {
     expect(fingersFor(150, 5)).toBe(7); // 6: the odd one above
     expect(fingersFor(300, 3)).toBe(21);
     expect(fingersFor(10, 5)).toBe(3);
+  });
+  it("a batch: the count is the longest joint's, shorter ones get fewer as long, 3 at least", () => {
+    expect(fingersScaled(21, 300, 300)).toBe(21);
+    expect(fingersScaled(21, 100, 300)).toBe(7); // 14.3 mm each, as the longest's
+    expect(fingersScaled(7, 60, 100)).toBe(5); // 4.2: the nearest odd one
+    expect(fingersScaled(8, 50, 100)).toBe(4); // even stays even
+    expect(fingersScaled(9, 10, 100)).toBe(3);
+    expect(fingersScaled(2, 10, 100)).toBe(2); // never more than the longest's
   });
 });
 
