@@ -148,7 +148,16 @@ function shapeTests(): Sketch[] {
     // a closed line of a straight side, a bezier curve and a round arc (extrude it); a bent line with curves (sweep along it)
     sketch('Curved outline', { kind: 'base', axis: 'xy', offset: ex(0) }, [{ id: newId(), kind: 'polygon', pts: [[-200, 60], [-170, 60], [-170, 90]], curves: [null, { c1: [-160, 70], c2: [-160, 80] }, { mid: [-196, 84] }], r: ex(0), rot: ex(0) }]),
     sketch('Sweep profile', { kind: 'base', axis: 'xy', offset: ex(0) }, [circle(-80, -175, 8)]),
+    patternTest(),
   ];
+}
+
+/** A sketch pattern: a hole of Ø 2 × $ply and three copies 6 apart that follow it (change $ply, or the hole). */
+function patternTest(): Sketch {
+  const hole: Profile = { id: newId(), kind: 'circle', x: ex(-200), y: ex(-120), d: ex('2*$ply') };
+  const copies = [1, 2, 3].map((k): Profile => ({ ...hole, id: newId(), x: ex(-200 + 14 * k) }));
+  const pattern = { id: newId(), of: [hole.id], copies: copies.map((c) => [c.id]), mode: 'grid' as const, pcs: [4, 1] as [number, number], gap: [6, 6] as [number, number], overall: false, turn: 0 };
+  return { id: newId(), name: 'Pattern of holes', group: null, groups: [], plane: { kind: 'base', axis: 'xy', offset: ex(0) }, shapes: [hole, ...copies], visible: true, patterns: [pattern] };
 }
 
 /**

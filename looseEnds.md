@@ -24,7 +24,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - An extra view's section has the axis sliders only: no custom (face) sections there, since extra views pick nothing. The extra views' Section view drawer is remembered open or closed for all of them together.
 
 ## Pattern
-- In a sketch the copies are plain shapes: editing the original later does not change them. Around a line lying in the sketch's plane turns around its start point. Decided (user, 2026-11-13): sketch pattern copies follow their original (a pattern step in the sketch).
+- In a sketch the copies follow their originals (a pattern step in the sketch): typing into a copy's own fields or dragging it is undone at once (it is made anew); there is no way yet to cut a copy loose but deleting the original (its copies then stay as plain shapes). Selecting shapes of one pattern opens that pattern on Pattern, so a second pattern of the same shapes needs them selected together with another shape. Copies carry no side formulas of their own. Around a line lying in the sketch's plane turns around its start point.
 
 ## Thread
 - A cosmetic thread is not in STEP or STL (it is not geometry). A linked copy's own thread steps still show the old card (its fields do not resize the hole). A face not pulled from a circle (a revolve, a sphere, a STEP or mesh body) is not resized. A circle's Ø written as a formula keeps it, the change added (`$d + 0.3`).
