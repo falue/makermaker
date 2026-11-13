@@ -159,6 +159,24 @@ describe('SketchUp import', () => {
     const at = (k: number) => [part.vertices[k * 3] / 0.0254, part.vertices[k * 3 + 1] / 0.0254, part.uvs![k * 2], part.uvs![k * 2 + 1]].map((x) => +x.toFixed(3));
     expect(Array.from({ length: part.vertices.length / 3 }, (_, k) => at(k)).sort((a, b) => a[0] - b[0] || a[1] - b[1])).toEqual([[0, 0, 0, 0], [0, 20, 0, 1], [40, 0, 1, 0], [40, 20, 1, 1]]);
   });
+  it('keeps a texture\'s name and how see-through it is', async () => {
+    const skp = create();
+    const png = new Uint8Array(readFileSync('src/io/fixtures/texture.png'));
+    skp.addFace([[0, 0, 0], [40, 0, 0], [40, 20, 0], [0, 20, 0]], { material: skp.addTextureMaterial('Flag', png, 'flag.png', 20, 40, 0.4) });
+    const bytes = skp.toBytes();
+    const [part] = await parseSkp(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    expect(part.picture?.name).toBe('Flag');
+    expect(part.translucency).toBeCloseTo(0.6, 3);
+  });
+  it('keeps colours as SketchUp has them, and how see-through', async () => {
+    const skp = create();
+    const [grey, glass] = [skp.addMaterial('Grey', [128, 128, 128, 255]), skp.addMaterial('Glass', [0, 0, 255, 255], 0.25)];
+    skp.addFace([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], { material: grey });
+    skp.addFace([[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], { material: glass });
+    const bytes = skp.toBytes();
+    const parts = await parseSkp(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    expect(parts.map((p) => [p.color, p.translucency ?? 0])).toEqual([['#808080', 0], ['#0000ff', 0.75]]);
+  });
   it('keeps its components inside each other, each placement apart', async () => {
     // two tables, each a component of two legs
     const skp = create();

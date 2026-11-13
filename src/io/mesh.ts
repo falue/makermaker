@@ -202,12 +202,51 @@ export async function parseGlb(data: ArrayBuffer): Promise<MeshPart[]> {
 }
 
 /**
+ * A picture (`data`, of type `mime`) colorized as SketchUp does toward `rgb` (0–1, sRGB): `tint` gives each pixel that
+ * hue and saturation, else (shift) each pixel's hue, saturation and lightness move as far as `rgb` lies from the
+ * picture's average (our reading of it: SketchUp does not say). As a data URL; in a browser only (elsewhere: null).
+ */
+async function colorize(data: Uint8Array, mime: string, rgb: number[], tint: boolean): Promise<string | null> {
+  if (typeof document === 'undefined') return null;
+  const image = await createImageBitmap(new Blob([data as BlobPart], { type: mime }));
+  const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(image, 0, 0);
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const px = pixels.data;
+  const SRGB = THREE.SRGBColorSpace;
+  const c = new THREE.Color();
+  const hsl = (r: number, g: number, b: number) => c.setRGB(r, g, b, SRGB).getHSL({ h: 0, s: 0, l: 0 }, SRGB);
+  const sum = [0, 0, 0];
+  for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += px[i + k];
+  const n = (px.length / 4) * 255;
+  const [avg, to] = [hsl(sum[0] / n, sum[1] / n, sum[2] / n), hsl(rgb[0], rgb[1], rgb[2])];
+  const clamp = (x: number) => Math.min(1, Math.max(0, x));
+  const out = { r: 0, g: 0, b: 0 };
+  for (let i = 0; i < px.length; i += 4) {
+    const p = hsl(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255);
+    if (tint) c.setHSL(to.h, to.s, p.l, SRGB);
+    else c.setHSL((p.h + to.h - avg.h + 1) % 1, clamp(p.s + to.s - avg.s), clamp(p.l + to.l - avg.l), SRGB);
+    c.getRGB(out, SRGB);
+    [px[i], px[i + 1], px[i + 2]] = [out.r * 255, out.g * 255, out.b * 255];
+  }
+  ctx.putImageData(pixels, 0, 0);
+  return mime === 'image/jpeg' ? canvas.toDataURL('image/jpeg', 0.92) : canvas.toDataURL('image/png');
+}
+
+/**
  * A SketchUp file's parts (openskp, loaded when first needed): what is placed, as SketchUp shows it (hidden faces left
- * out, each face once), in metres, named and coloured as there, in its components and groups.
+ * out, each face once), in metres, named, coloured and see-through as there (a texture colorized too), in its components and groups.
  */
 export async function parseSkp(data: ArrayBuffer): Promise<MeshPart[]> {
-  const { buildScene } = await import('openskp');
+  const { buildScene, parseSkp: readSkp } = await import('openskp');
   const scene = buildScene(data, { respectEdgeVisibility: true, frontSideOnly: true });
+  // a textured material's name and colorize, found by its picture and colour (the scene's materials have neither)
+  const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.subarray(0, 16).every((x, i) => x === b[i]);
+  const materials = scene.textures.length ? readSkp(data).materials : [];
+  const sourceOf = (texture: (typeof scene.textures)[number], c: number[]) =>
+    materials.find((m) => m.texture?.data && same(m.texture.data, texture.data) && [m.color.r, m.color.g, m.color.b].every((v, k) => Math.abs(v / 255 - c[k]) < 1e-6));
+  const pictures = new Map<string, string>();
   // the placed components and groups as a tree; each mesh goes to its instance, found by its path and place (in order)
   const root = new THREE.Group();
   const nodes: { path: string; at: number[]; group: THREE.Group }[] = [];
@@ -223,7 +262,7 @@ export async function parseSkp(data: ArrayBuffer): Promise<MeshPart[]> {
   let from = 0;
   for (const p of scene.glbPrimitives) {
     const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(p.positions, 3)).setIndex(new THREE.BufferAttribute(p.indices, 1));
-    const look = scene.gltfMaterials[p.materialIndex] as { name?: string; pbrMetallicRoughness?: { baseColorFactor?: number[]; baseColorTexture?: { index: number } } } | undefined;
+    const look = scene.gltfMaterials[p.materialIndex] as { pbrMetallicRoughness?: { baseColorFactor?: number[]; baseColorTexture?: { index: number } } } | undefined;
     const c = look?.pbrMetallicRoughness?.baseColorFactor;
     const texture = scene.textures[look?.pbrMetallicRoughness?.baseColorTexture?.index ?? -1];
     if (texture) g.setAttribute('uv', new THREE.BufferAttribute(p.uvs, 2));
@@ -232,8 +271,16 @@ export async function parseSkp(data: ArrayBuffer): Promise<MeshPart[]> {
     const k = nodes.findIndex((n, i) => i >= from && mine(n));
     const at = k >= 0 ? k : nodes.findIndex(mine);
     if (at >= 0) from = at;
-    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial(c ? { color: new THREE.Color(c[0], c[1], c[2]) } : {}));
-    if (texture) Object.assign(mesh.userData, { picture: { url: `data:${texture.mimeType};base64,${toBase64(texture.data)}`, name: look?.name ?? '' } });
+    // its colour as SketchUp's bytes (sRGB), its alpha how opaque
+    const opacity = c?.[3] ?? 1;
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ transparent: opacity < 1, opacity, ...(c ? { color: new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace) } : {}) }));
+    if (texture) {
+      const source = sourceOf(texture, c ?? []);
+      const key = `${scene.textures.indexOf(texture)} ${c}`;
+      const plain = `data:${texture.mimeType};base64,${toBase64(texture.data)}`;
+      if (!pictures.has(key)) pictures.set(key, (source?.colorized && (await colorize(texture.data, texture.mimeType, c!, source.colorizeType === 1))) || plain);
+      Object.assign(mesh.userData, { picture: { url: pictures.get(key)!, name: source?.name ?? '' } });
+    }
     (nodes[at]?.group ?? root).add(mesh);
   }
   return partsOf(root, 'SketchUp', METRES).map(({ g, ...p }) => ({ ...p, ...meshOf(g.rotateX(Math.PI / 2)) }));
