@@ -13,6 +13,8 @@ export interface StepPart {
   appearance: string | null;
   /** 0–1 if the file says how see-through it is. */
   translucency: number | null;
+  /** The file marks it hidden (INVISIBILITY, on it or its style). */
+  hidden: boolean;
 }
 
 /** A product where it is used: its place in its parent (mm), its own bodies, and the products in it. */
@@ -158,6 +160,9 @@ export function readStep(text: string): StepNode | null {
     }
     if (style.color || style.translucency !== null) styles.set(list.at(-1)!, style);
   }
+  // hidden: what INVISIBILITY lists, and what a style it lists is on
+  const hidden = new Set(byType((t) => t === 'INVISIBILITY').flatMap(([, r]) => refs(r)));
+  for (const id of [...hidden]) if (typeOf(get(id)) === 'STYLED_ITEM') hidden.add(refs(get(id)).at(-1)!);
   const closure = (start: number[]) => {
     const out = new Set(start);
     for (const id of out) for (const next of refs(get(id))) out.add(next);
@@ -182,7 +187,7 @@ export function readStep(text: string): StepNode | null {
       const common = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
       look = [...own].flatMap((id) => styles.get(id) ?? []).find((s) => s.color === common) ?? look;
     }
-    return { key: item, name: strings(get(item))[0] || '', data: `${header}DATA;\n${lines.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`, color: look?.color ?? null, appearance: look?.name ?? null, translucency: look?.translucency ?? null };
+    return { key: item, name: strings(get(item))[0] || '', data: `${header}DATA;\n${lines.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`, color: look?.color ?? null, appearance: look?.name ?? null, translucency: look?.translucency ?? null, hidden: hidden.has(item) };
   };
   const partsCache = new Map<number, StepPart[]>();
   /** The bodies of a product definition; null: one holds what this cannot read. */
@@ -243,7 +248,7 @@ const plainColour = (name: string | null) => !name || /^(colou?r|opaque\(.*\))$/
 
 /**
  * The tree as objects: a group per product where it is used, placed like it, a body per solid (a product used again:
- * linked copies), a material per named appearance (`materials`: those of the document, reused by name and colour).
+ * linked copies; hidden in the file: hidden), a material per named appearance (`materials`: those of the document, reused by name and colour).
  * `body`: a new body in a group. `folded`: the groups below the top one.
  */
 export function stepObjects(root: StepNode, file: string, materials: Material[], body: (features: Feature[], group: string) => Body) {
@@ -279,7 +284,7 @@ export function stepObjects(root: StepNode, file: string, materials: Material[],
       const first = firsts.get(p.key);
       const made = body(first ? [] : [{ id: newId(), type: 'step', source: file, data: p.data }], id);
       const material = materialOf(p);
-      out.bodies.push({ ...made, name: p.name || name, color: p.color ?? made.color, ...(first ? { link: first } : {}), ...(material ? { material } : {}) });
+      out.bodies.push({ ...made, name: p.name || name, color: p.color ?? made.color, ...(first ? { link: first } : {}), ...(material ? { material } : {}), ...(p.hidden ? { visible: false } : {}) });
       if (!first) firsts.set(p.key, out.bodies.at(-1)!.id);
     }
     const names = new Map<string, number>();
