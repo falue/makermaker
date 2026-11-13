@@ -867,6 +867,8 @@ function follow(before: Doc, next: Doc): Doc {
   const still = (v: Vec3 | undefined) => !v || v.every((x) => !(Math.abs(x) > 1e-9));
   const moved = (id: string) => !still(by(id)) && by(id)!.every(Number.isFinite);
   let out = next;
+  const spin = (m: Matrix4) => new Matrix4().extractRotation(m);
+  // `d` in `id`'s group's coordinates; each tool takes it in its own group's (turned otherwise: the same move in the world)
   const drag = (id: string, d: Vec3, seen: Set<string>) => {
     for (const [tool, o] of owner) {
       // a tool drawn on its owner's face goes along with that face already
@@ -874,14 +876,14 @@ function follow(before: Doc, next: Doc): Doc {
       seen.add(tool);
       const i = out.bodies.findIndex((b) => b.id === tool);
       const p = at(out, tool)!;
-      out = setIn(out, ['bodies', String(i), 'position'], out.bodies[i].position.map((x, k) => plus(x, p[k], d[k])));
-      drag(tool, d, seen);
+      const local = new Vector3(...d).applyMatrix4(spin(parentPlace(id))).applyMatrix4(spin(parentPlace(tool)).invert()).toArray() as Vec3;
+      out = setIn(out, ['bodies', String(i), 'position'], out.bodies[i].position.map((x, k) => plus(x, p[k], local[k])));
+      drag(tool, local, seen);
     }
   };
   for (const b of next.bodies) if (moved(b.id)) drag(b.id, by(b.id)!, new Set([b.id]));
   // what goes along moves by as much in the world (a joint's parts would else swing around an axis that left them),
   // each counting it in its own group's (turned) coordinates
-  const spin = (m: Matrix4) => new Matrix4().extractRotation(m);
   const world = (id: string) => new Vector3(...by(id)!).applyMatrix4(spin(parentPlace(id)));
   const shift = (id: string, w: Vector3) => {
     if (!still(by(id))) return; // moved itself

@@ -144,7 +144,7 @@ Answers assumed where a request left a question open.
 - "Edit material…" beside the material list uses the materials icon, the same as the top bar's button.
 - An image's rotate button turns it right away with the pointer, as Rotate does for bodies; the Turn field stays typed from 0 each time, because images store no turn value of their own.
 - A tool body listed in another group than its body: moving that whole group moves the tool alone and so reshapes the cut, and moving a group holding only the body leaves the tool behind. Moving the body itself takes the tool along.
-- A tool body in a group turned differently from its body's: going along with the body is not tested there. Decided (user, 2026-11-13): test it, fix what the test shows.
+- A tool body in a group turned differently from its body's goes along by the same move in the world (tried 2026-11-13 through Python: before, a 90° turned group sent it sideways).
 - Deleting a tool body removes its cut too, also when it is listed elsewhere, since the cut is built from it. Keeping the cut would need a Flatten step (see CAD goals).
 - Dragging a tool body right under its owner, or among that owner's other tool bodies, lists it under the owner again; anywhere else lists it there.
 - Tab goes through on line / on edge / a point along it only before anything is drawn; while drawing Tab keeps its other uses (a size's other field, a line's angle), so the nearest wins there.
@@ -160,7 +160,7 @@ Answers assumed where a request left a question open.
 
 ## Group origins
 - Inside a group's own origin a base plane seen from behind still draws into that plane's sketch (the sketch from behind is a fixed plane, which would not move with the group).
-- A group origin change pins the group's free base-plane sketches as fixed planes: they no longer follow when the group moves later. Decided (user, 2026-11-13): keep them in the group: a fixed plane in the group's own coordinates, so they move and turn with it later.
+- A group origin change keeps the group's free sketches with it: written as a fixed plane in the group's new coordinates (`plane.group`), they move and turn with the group later.
 
 ## Not tried in the app yet (2026-11-13)
 - Delete on picked faces of a fillet or chamfer the view does not tell as its parts: the step that made them goes (`stepAt`); only typechecked; tried in the app (2026-11-13) only on faces the view tells as finish parts ("Del leaves this edge out": works).
