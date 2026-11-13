@@ -6921,6 +6921,18 @@ function newSection() {
   }, false, false, null, true);
 }
 
+/** Custom section `i`'s turn axis in the view: the line set, else the line in its plane it turns around (null: none). */
+function showSectionAxis(i: number | null) {
+  const c = i === null ? undefined : history.current.sections[i];
+  if (!c) return viewer.showAxis(null);
+  const n = new Vector3(...c.normal);
+  const x = new Vector3(0, 0, 1).cross(n);
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
+  const offset = resolve(c.offset, paramLookup(history.current.params), '', new Map());
+  const at = c.axis ? new Vector3(...c.axis.at) : new Vector3(...c.origin).addScaledVector(n, Number.isFinite(offset) ? offset : 0);
+  viewer.showAxis({ at, dir: (c.axis ? new Vector3(...c.axis.dir) : x).normalize(), what: '' }, at, 100);
+}
+
 /** The next click sets what a custom section turns around (shown while hovering); Esc keeps it. */
 function sectionAxis(i: number) {
   toolHint = 'Click what the section turns around · an edge or line, or a circle (its centre) · [Esc] keeps it';
@@ -7459,6 +7471,7 @@ function render() {
     clashTool,
     coatTool,
     sectionAxis,
+    showSectionAxis,
     coatEdit: (body, feature) => coatPanel(body, feature),
     coatHeld: (feature) => (coatHeld?.feature === feature ? coatHeld.thickness : null),
     mirrorTool,

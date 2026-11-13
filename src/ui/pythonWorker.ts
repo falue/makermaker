@@ -1,8 +1,9 @@
 import { loadPyodide } from 'pyodide';
 import { describe, runCommand } from '../api/commands';
+import { Matrix4, Vector3 } from 'three';
 import { contents, ownersOf } from '../doc/groups';
-import { paramLookup, resolve } from '../doc/resolve';
-import type { Doc, Expr } from '../doc/types';
+import { placesOf } from '../doc/origins';
+import type { Doc } from '../doc/types';
 
 /**
  * Python off the page's thread, so an endless loop can be stopped. Commands are pure steps from one document to the
@@ -157,17 +158,6 @@ let answer: { done: (json: string) => void; fail: (err: Error) => void } | null 
 
 const VIEWS: Record<string, V3> = { front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 0, 1], bottom: [0, 0, -1] };
 
-/** Where a body's own origin lies: its position and its groups' (turns aside). */
-function placeOf(doc: Doc, id: string): V3 {
-  const lookup = paramLookup(doc.params);
-  const body = doc.bodies.find((b) => b.id === id)!;
-  const at = (p: [Expr, Expr, Expr]) => resolve(p, lookup, '', new Map()) as unknown as V3;
-  let out = at(body.position);
-  for (let g = doc.groups.find((x) => x.id === body.group); g; g = doc.groups.find((x) => x.id === g!.parent))
-    if (g.origin.kind === 'custom') out = out.map((v, k) => v + at((g!.origin as { position: [Expr, Expr, Expr] }).position)[k]) as V3;
-  return out;
-}
-
 /** The bodies `id` counts as: itself, or what a group holds, without tool bodies. */
 function bodiesIn(doc: Doc, id: string) {
   const owners = ownersOf(doc);
@@ -196,13 +186,15 @@ const bridge = {
     let volume = 0;
     const min: V3 = [Infinity, Infinity, Infinity];
     const max: V3 = [-Infinity, -Infinity, -Infinity];
+    // moved or turned in this run (groups' turns too): each box's corners from where it was built to where it is now
+    const [now, then] = [placesOf(doc).world, placesOf(base).world];
     for (const b of found) {
       const m = measures[b];
-      const [now, then] = [placeOf(doc, b), placeOf(base, b)];
+      const by = (now.get(b) ?? new Matrix4()).clone().multiply((then.get(b) ?? new Matrix4()).clone().invert());
       volume += m.volume;
-      for (const k of [0, 1, 2]) {
-        min[k] = Math.min(min[k], m.min[k] + now[k] - then[k]);
-        max[k] = Math.max(max[k], m.max[k] + now[k] - then[k]);
+      for (let c = 0; c < 8; c++) {
+        const p = new Vector3(...[0, 1, 2].map((k) => ((c >> k) & 1 ? m.max[k] : m.min[k])) as V3).applyMatrix4(by);
+        for (const k of [0, 1, 2]) [min[k], max[k]] = [Math.min(min[k], p.getComponent(k)), Math.max(max[k], p.getComponent(k))];
       }
     }
     return JSON.stringify({ volume, min, max, size: max.map((v, k) => v - min[k]), center: max.map((v, k) => (v + min[k]) / 2) });

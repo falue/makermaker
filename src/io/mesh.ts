@@ -60,7 +60,7 @@ function shared(all: number[], uvs?: number[], weld = 1e-4) {
 
 /**
  * A mesh's picture (its material's texture) as a data URL and the material's name: set by the reader (`userData.picture`),
- * else drawn from the loaded texture (in a browser only); none without a texture.
+ * else drawn from the loaded texture (in a browser only; a JPEG as JPEG); none without a texture.
  */
 function pictureOf(o: THREE.Mesh): { url: string; name: string } | null {
   if (o.userData.picture) return o.userData.picture;
@@ -69,7 +69,9 @@ function pictureOf(o: THREE.Mesh): { url: string; name: string } | null {
   if (!image?.width || typeof document === 'undefined' || !o.geometry.attributes.uv) return null;
   const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
   canvas.getContext('2d')!.drawImage(image, 0, 0);
-  return { url: canvas.toDataURL('image/png'), name: material.name };
+  // a JPEG stays one (as PNG it grows several times); others as PNG
+  const jpeg = material.map!.userData.mimeType === 'image/jpeg';
+  return { url: jpeg ? canvas.toDataURL('image/jpeg', 0.92) : canvas.toDataURL('image/png'), name: material.name };
 }
 
 /** All meshes under `root` as one, in its world, corners shared. */

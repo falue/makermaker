@@ -18,16 +18,16 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## Cut and sections
 - Coming apart: bodies sharing steps by a link stay whole (a piece step would go to every linked copy). A boolean's pieces keep its tool bodies, shared: moving a tool reshapes all of them. If an edit later changes how many pieces there are or their order, a Piece step can point at another piece or none (it then shows an error). The `cad.boolean` and Python cuts do not split.
-- A section's axis shows only while it is being picked; there is no way back to its own line except a new section.
+- A custom section's turn axis shows while it is picked and while the pointer is on its Turn ° row; there is no way back to its own line except a new section.
 - An extra view's Look at a face takes a face clicked in that view, or one Alt-picked in the main view; a click there ignores the main view's section (it may land on a part cut away in the main view).
-- Explode (extra views only): sketches, work planes and images stay where they are; it is not saved with the view; a live render shows the bodies unexploded; with the view's section on, dragging the slider rebuilds that section each step (can be slow with many bodies).
-- An extra view's section has the axis sliders only: no custom (face) sections there, since extra views pick nothing. Its drawer shares the main one's open / closed memory. Its cut outlines take the line width of the view's size when built (not redone on resize).
+- Explode (extra views only): sketches, work planes and images stay where they are (also in its live render); with the view's section on, dragging the slider rebuilds that section each step (can be slow with many bodies).
+- An extra view's section has the axis sliders only: no custom (face) sections there, since extra views pick nothing. The extra views' Section view drawer is remembered open or closed for all of them together.
 
 ## Pattern
 - In a sketch the copies are plain shapes: editing the original later does not change them. Around a line lying in the sketch's plane turns around its start point.
 
 ## Thread
-- A cosmetic thread is not in STEP or STL (it is not geometry). A linked copy's own thread steps still show the old card (its fields do not resize the hole). A face not pulled from a circle (a revolve, a sphere, a STEP or mesh body) is not resized. A circle's Ø written as a formula becomes a plain number when resized.
+- A cosmetic thread is not in STEP or STL (it is not geometry). A linked copy's own thread steps still show the old card (its fields do not resize the hole). A face not pulled from a circle (a revolve, a sphere, a STEP or mesh body) is not resized. A circle's Ø written as a formula keeps it, the change added (`$d + 0.3`).
 
 ## Measuring
 - A drawing tool's snap onto a free-form body edge (a spline, say) is very close but not exact: it uses the circle through the mesh points next to it. Round edges come out exact to the view's number precision.
@@ -52,7 +52,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Fitting pieces together: only the bodies in the panel's list count, and only flat sides along the cut face's rim; a miter (two sides each lying on the other) cuts both back, leaving a gap at the corner. A piece makes room only for laser parts after their own sides are settled (two passes, not repeated). Every body is built three times for it (export time not measured on big files).
 
 ## Unwrap export
-- The key drawing: with many pieces the numbers stack in tall columns beside the views (the whole sample: 92 of them); a face hidden in its view (behind another body, inside a hollow one) gets a dotted circle and line, still pointing at where it lies; the key is black, as the names: laser software has to skip it like them.
+- The key drawing: with many pieces the numbers beside a view go on in more columns further out (from the view's top again), their lines crossing the inner columns; a face hidden in its view (behind another body, inside a hollow one) gets a dotted circle and line, still pointing at where it lies; the key is black, as the names: laser software has to skip it like them.
 - A face stretching more flat than the panel's Max stretch (5 % first, empty: never) is cut into gores: 2, 4, 8 … 32 bands along one surface parameter (u or v), cut exactly along it, each its own piece (gores join nothing, not even each other). The fewest pieces under it win, or near the least stretch reached where more bands hardly help: the mesh's own error stays (the sample disc's rounded rim: 47 % → 7.4 % in 2 bands each; a ball: 16 gores, 2.2 %; the Hasi shell: 9 → 29 pieces, 37 % → 6.3 %). Not yet: seams drawn by hand, relaxing lengths after LSCM (ARAP).
 - Hollow bodies (a closed cavity: a shell besides the outer one, told apart by size) unwrap their inside first (user's choice), Outside / Inside / Both in their row. A body open like a cup has one shell: its inside always comes along.
 - Outlines are polylines from the mesh (0.05 mm off the true edge at most), not arcs; no seam allowance, no glue flaps, no grain direction. Arcs, seam allowance and glue tabs are wanted later (user, 2026-11-13; also for the laser).
@@ -81,15 +81,13 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Seen once by hand (2026-11-08): "Extrude: memory access out of bounds" (a WebAssembly error out of the kernel). Steps to reproduce unknown yet.
 
 ## Combining shapes
-- Deleting a body whose linked copies take over its steps (`unlinkedFrom`) also deletes its tool bodies, so the heirs lose those cuts and joins (seen while building `withOwnTools`, 2026-11-12; not changed).
 - Mirror's own copies of tool bodies tested only through Duplicate in the app (same `withOwnTools`); the Mirror tool itself was not clicked through.
 - Fillets and chamfers on picked edges now run before the next join or cut after them (2026-11-12): older files whose picked finish came before a cut that should have been rounded along keep that cut sharp now (only rules round later cuts). The broken-solid note has not been seen yet on a real file: the one case found (testdata/türkartenleser.mmk, a chamfer after holes) no longer breaks. Each step's check costs a little per build (not timed on big bodies; a body of one step, as an imported STEP part, is not checked).
 - History rows should all open their step's tool (user, 2026-11-07: no editing in the right column but the main L W H / X Y Z fields). Done for Thread, Bulge, Draft and Finger joint; Extrude, Cut / Join, Push, Shell, Coat, Revolve, Loft, Sweep, Mirror, Split, Piece, Sphere and Fillets still show their card below the row: their tools have no edit mode for an existing step yet.
 - Not built yet: a face pulled on a body offers no New body (its Push step joins or cuts by the direction).
 - Not built yet: clicking a face selects only extrusion and boolean steps; Push, revolve and the other steps only from Object history.
 - Not built yet: the laser and SVG / DXF outlines leave fillets out, so a body rounded by fillets cuts with sharp corners (they should take the upright edges' fillets along).
-- A body's shape with corner R from an unlinked sketch (its own shapes) shows that R only in its Extrude card, not in the body's card.
-- The right-click menu offers only Fold, Unfold and Fold all so far (bodies without tool bodies get none).
+- A body's right-click in the list offers Duplicate, Show alone, Hide and Delete besides Fold / Unfold / Break links; in the view a right-click keeps its face menu (Look at this face) and the Fold items.
 - Folded tool bodies count as tool bodies wherever those are told apart (`ownersOf`): Interference, Select all, the exports and the view skip them; `cad.measure` gives every body, tool bodies and folded ones too (as before).
 
 ## View
@@ -102,8 +100,8 @@ Smaller things left open by finished work. Kept up to date with each change; big
 ## Renders
 - The Python `look` command cannot set a material's own render look.
 - A glowing body's light comes from its middle: a long glowing strip lights like a ball. In renders a glowing body casts no shadow (so its light gets out).
-- "See in live render" cuts the live picture to the render's Aspect (dark bars beside it); an Aspect changed while that view is open counts only from the next "See in live render", and the live view's own Live render button shows the whole view.
-- Before its first render, a render's thumbnail is the view cut to its Aspect from the middle: a wider Aspect really shows a little more at the sides.
+- "See in live render" cuts the live picture to the render's Aspect (dark bars beside it); an Aspect changed while it is open re-renders it; the live view's own Live render button shows the whole view.
+- Before its first render, a render's thumbnail is the view in its Aspect: a narrower one cut at the sides, a wider one with empty sides (the render shows more there).
 - The Photo sphere dropdown on each render does not belong there: it should be global, but a photo sphere is a setting of both the 3D view (background) and the renders (background and light). Needs a rethink of where backgrounds and photo spheres live.
 - A render saved from a live view gets its preview as thumbnail; its camera is the live view's at its size on screen.
 
@@ -114,19 +112,19 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - The command box now opens when Space is let go, not when pressed. Space-pan and -orbit only reach a view while the pointer is over its canvas and no field has the focus. The trackpad mode is a setting since browsers cannot tell a trackpad from a mouse wheel; with it on a mouse wheel pans too. Shift + swipe was not tried on a real trackpad (macOS may swap Shift + scrolling to sideways, which would turn orbit up / down into left / right).
 
 ## File menu
-- Open recent shows file names only: two designs of the same name in different folders look alike. Firefox and Safari cannot open files again by themselves, so Open recent stays greyed there. New, Open, Open recent and a dropped design ask first when the design on screen has unsaved changes (Save / Discard them / Cancel). The menu takes no arrow keys. Tested in Chromium with the open picker stubbed (files in the browser's own storage), not with files on disk.
+- Open recent shows file names; two of the same name show when each was last opened or saved (the old list, kept without dates, was dropped once). Firefox and Safari cannot open files again by themselves, so Open recent stays greyed there. New, Open, Open recent and a dropped design ask first when the design on screen has unsaved changes (Save / Discard them / Cancel). The File menu takes ↑ / ↓, → into Open recent and ← back. Tested in Chromium with the open picker stubbed (files in the browser's own storage), not with files on disk.
 
 ## Versions
 - Versions are kept per save, up to 50, autosave one every 5 minutes; a design never saved has none. They have no names; × on a row deletes one (written at once when the file has a handle, else with the next save). A version shown replaces what is on screen, so its tool panels and selection reset.
 
 ## Terminal
 - A script's result arriving while a tool is in the middle of a drag or a drawing is not held back. Not tested what that does to the drag.
-- `cad.measure` knows bodies as built when the run began: a shape changed in the same run is measured as it was. Its boxes ignore a group's turn when something moved in the run. It only gets its numbers if the run's text contains the word measure, so a helper function loaded from elsewhere would not.
+- `cad.measure` knows bodies as built when the run began: a shape changed in the same run is measured as it was. Boxes of something turned in the run are the turned box's box. It only gets its numbers if the run's text contains the word measure, so a helper function loaded from elsewhere would not.
 - `cad.move` on a group without its own origin moves its bodies, not sketches that have no body.
 
 ## Imports
-- Native CAD files (cadmpeg): Hasi.f3z comes in where Fusion's own STEP export puts it (all 320 of its solids within 0.01 mm, the linked Raspberry Pi included, 2026-11-12), with its groups named. It brings 15 solids more than Fusion's export (a 105 × 78 × 165 mm block, bars and pads; not checked whether they are hidden in Fusion), and one tiny Pi part sits 0.5 mm off. Solids without a name in the file (the Pi's, most of Hasi's) take their group's name. Sketches, features and parameters are dropped (STEP has none). Up came out right on Hasi (checked by hand, 2026-11-11; nothing is turned). NX and Creo .prt give no geometry at cadmpeg's level. The worker is not stopped after use (its memory stays). No test runs it (needs a Worker).
-- One colour or one texture per part: several vertex colours become their average, see-through is ignored. Above 200 parts they merge by colour and texture, as bodies each would be too heavy. A texture is kept as the picture only: its tint, a SketchUp texture's own colour change (colorized) and transparency are not. 3MF textures and OBJ materials are not read. A GLB's texture is drawn into a PNG, so a JPEG one grows. A textured material on a body without texture coordinates (not imported) repeats every 12 mm. Big textures make the design file big, as pictures do. An all-white file counts as having no colours. OBJ and STL stay one body.
+- Native CAD files (cadmpeg): Hasi.f3z comes in where Fusion's own STEP export puts it (all 320 of its solids within 0.01 mm, the linked Raspberry Pi included, 2026-11-12), with its groups named. It brings 15 solids more than Fusion's export (a 105 × 78 × 165 mm block, bars and pads; not checked whether they are hidden in Fusion), and one tiny Pi part sits 0.5 mm off. Solids without a name in the file (the Pi's, most of Hasi's) take their group's name. Sketches, features and parameters are dropped (STEP has none). Up came out right on Hasi (checked by hand, 2026-11-11; nothing is turned). NX and Creo .prt give no geometry at cadmpeg's level. Its worker stops once no file waits (started again for the next). No test runs it (needs a Worker).
+- One colour or one texture per part: several vertex colours become their average, see-through is ignored. Above 200 parts they merge by colour and texture, as bodies each would be too heavy. A texture is kept as the picture only: its tint, a SketchUp texture's own colour change (colorized) and transparency are not. 3MF textures and OBJ materials are not read. A GLB's texture is drawn anew: a JPEG one stays JPEG (quality 0.92), others PNG. A textured material on a body without texture coordinates (not imported) repeats every 12 mm. Big textures make the design file big, as pictures do. An all-white file counts as having no colours. OBJ and STL stay one body.
 
 ## Speed
 - Drawing over big STEP assemblies (testdata/LIO test with lights.mmk, about 330 bodies): a pointer move over a dense part still takes about 0.2 s (2026-11-09): the snap points of all body edges are gathered on every move (`snapPoints`, `bodyEdges`), not only those near the pointer.
@@ -161,7 +159,7 @@ Answers assumed where a request left a question open.
 - A joint's sweep shows in see-through orange for the bodies being checked. Interference and clearance are one tool: Clearance 0 is interference. A row's Cut A | Cut B | Ignore control shows on the row the pointer is on, or the part clicked in the view; Ignore lasts while the panel is open.
 
 ## Pull on a body
-- Pull on a body: Cut is offered when the pulled solid shares volume with the body (mesh test, shrunk a hair along the pull). A solid that only touches the body sideways (its wall on the body's wall, drawn beside the face) still counts as overlapping.
+- Pull on a body: Cut is offered when the pulled solid shares volume with the body (mesh test, shrunk a hair along the pull). Shrunk a hair across it too (toward its middle), so one only touching sideways does not count; a strongly concave shape can still touch there.
 
 ## View modes
 - Lines and All lines: a section shows its cut copies shaded, and the extra views beside the main one draw Lines as classic hidden lines (each body hiding the others too).
@@ -169,7 +167,7 @@ Answers assumed where a request left a question open.
 ## Group origins
 - Inside a group's own origin a base plane seen from behind still draws into that plane's sketch (the sketch from behind is a fixed plane, which would not move with the group).
 - A group origin change pins the group's free base-plane sketches as fixed planes: they no longer follow when the group moves later.
-- "Upright to group" off: the view cube still shows the group's sides, so a cube side clicked inside a group whose Z points down may look odd (not tried).
+- "Upright to group" off: the view cube shows the drawing's sides, as the view stands (not tried in the app).
 
 ## Not tried in the app yet (2026-11-13)
 - Delete on picked faces of a fillet or chamfer the view does not tell as its parts: the step that made them goes (`stepAt`); only typechecked, a script cannot pick those faces.
@@ -181,7 +179,7 @@ Answers assumed where a request left a question open.
 ## Found by hand (2026-11-07 / 08, user-observed, not reproduced)
 - The candle's chamfer itself was not timed (no way to build a document in Node yet); what changed is that its 7 linked copies no longer build it again.
 - An example script saved in this browser before 2026-11-09 keeps that copy (also a broken one); only later saves store just what differs.
-- Sketch export: from the list's right-click only, not from the 3D view.
+- Sketch export: the list's right-click and the sketch card's export button, not the 3D view.
 - Closing a polygon inside sketch mode (Line tool, polygon mode, three corners, click the start) leaves sketch mode; it should stay flat and the tool go on (checklist: "Closed inside sketch mode"). Not reproduced (2026-11-08, headless Chrome, sample sketch "Plate outline": it stayed in the sketch, the tool went on); the exact steps are needed.
 - Negative sizes: H turns positive (the body moved) only for a body's own extrude on a base plane, not linked and not reaching back; from a sketch, a face or linked it still grows the other way and shows −40. Scrubbing (no final step on letting go): L / W stop above 0, H goes on below 0 as before; only typed values flip.
 - Command box (Space): app actions only, by choice (user, 2026-11-13: no Python lines, no API commands with arguments, no button); no aliases beyond the names and hints ("split" finds Cut through its hint). Settings → Hotkeys lists it.

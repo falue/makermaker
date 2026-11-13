@@ -92,6 +92,8 @@ export interface UIContext {
   bodyMenu(id: string, x: number, y: number): boolean;
   /** Sketch `id`'s right-click menu at (x, y): Export as SVG / DXF. */
   sketchMenu(id: string, x: number, y: number): void;
+  /** Custom section `i`'s turn axis shown in the view (null: none). */
+  showSectionAxis(i: number | null): void;
   /** Shows `id`'s row in the left column: its tab, its groups open, scrolled to. */
   revealInList(id: string): void;
   /** Deletes step `feature` of `body` (a boolean's: a folded tool body goes with it, a listed one becomes free). */
@@ -895,7 +897,11 @@ function customSections(ctx: UIContext): Node[] {
     const drop = deleteButton('Delete this section', () => ctx.commit({ ...doc, sections: doc.sections.filter((_, k) => k !== i) }));
     const turn = exprField(ctx, `sections.${i}.turn`, 'Turn °', true, { value: c.turn ?? { e: '0', u: doc.units }, set: (x, live) => ctx.setValue(['sections', String(i), 'turn'], x, live), error: ctx.exprErrors.get(`sections.${i}.turn`) });
     const axis = button('Set axis', () => ctx.sectionAxis(i), c.axis ? 'Click: Pick another line for it to turn around' : 'Click: Pick a line for it to turn around (now: a line in its plane)');
-    return h('div', { className: 'custom' }, on, name, exprField(ctx, `sections.${i}.offset`, 'Offset'), flip, drop, h('div', { className: 'turn' }, turn, axis));
+    // hovered or typed in: what it turns around shows in the view
+    const turning = h('div', { className: 'turn' }, turn, axis);
+    const show = (on: boolean) => ctx.showSectionAxis(on ? i : null);
+    Object.assign(turning, { onmouseenter: () => show(true), onmouseleave: () => !turning.contains(document.activeElement) && show(false), onfocusin: () => show(true), onfocusout: () => show(false) });
+    return h('div', { className: 'custom' }, on, name, exprField(ctx, `sections.${i}.offset`, 'Offset'), flip, drop, turning);
   });
 }
 

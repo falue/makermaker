@@ -207,13 +207,20 @@ export function pullOp(p: Pulling, onBody: boolean, depth: number, cuts: boolean
 
 /**
  * Whether a pull from `from` to `to` along `n` shares volume with `body`: `build` makes its solid in the world between
- * two depths, non-indexed, its first triangle on the first depth. Shrunk a hair along `n`, so faces only touching do not count.
+ * two depths, non-indexed, its first triangle on the first depth. Shrunk a hair along `n` and across it (toward its
+ * middle), so faces only touching, at its ends or its sides, do not count.
  */
 export function pullCuts(view: ToolView, body: string, n: V3, [from, to]: [number, number], build: (from: number, to: number) => THREE.BufferGeometry) {
   const eps = Math.min(0.01, (to - from) / 4);
   const geo = build(from + eps, to - eps);
   const p = geo.attributes.position;
   const corner = (i: number) => new THREE.Vector3().fromBufferAttribute(p, i);
+  const axis = v3(n).normalize();
+  const middle = new THREE.Box3().setFromBufferAttribute(p as THREE.BufferAttribute).getCenter(new THREE.Vector3());
+  const across = (i: number) => corner(i).sub(middle).projectOnPlane(axis);
+  let reach = 0;
+  for (let i = 0; i < p.count; i++) reach = Math.max(reach, across(i).length());
+  if (reach > eps) for (let i = 0; i < p.count; i++) p.setXYZ(i, ...corner(i).addScaledVector(across(i), -eps / reach).toArray());
   const inner = corner(0).add(corner(1)).add(corner(2)).divideScalar(3).addScaledVector(v3(n), (to - from) / 2 - eps);
   return view.overlaps(body, geo, inner);
 }

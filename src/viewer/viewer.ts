@@ -5430,7 +5430,8 @@ export class Viewer implements ToolView {
       try {
         const aspect = this.liveAspect(view);
         l.picture.classList.toggle('framed', !!aspect && aspect !== 'view');
-        const image = await this.renderNice(fittedCamera(this.viewCamera(view), aspect), l.background ?? this.backdropColours(), host.light, host.haze, samples, {
+        // exploded as the view shows them (the bodies are taken where they are before its first wait)
+        const image = await this.explodedFor(view, () => this.renderNice(fittedCamera(this.viewCamera(view), aspect), l.background ?? this.backdropColours(), host.light, host.haze, samples, {
           show: (canvas) => (first = canvas),
           progress: (done) => {
             if (!mine()) return;
@@ -5451,7 +5452,7 @@ export class Viewer implements ToolView {
             if (bar) Object.assign(bar, { title: on ? 'Paused while the 3D view moves' : 'Rendering' }).classList.toggle('paused', on);
             return on;
           },
-        });
+        }));
         if (!mine()) return;
         l.image = image;
         l.status.textContent = 'Done';

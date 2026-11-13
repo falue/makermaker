@@ -96,7 +96,8 @@ export function legend(shapes: Shape3D[], anchors: Anchor[]): { cuts: Cut[]; not
   const notes: Label[] = [];
   let left = 0;
   views.forEach(({ lines, x, y }, k) => {
-    const [x0, y0, x1] = boxes[k];
+    const [x0, y0, x1, y1] = boxes[k];
+    const [firstCut, firstNote] = [cuts.length, notes.length];
     // picture plane → sheet: scaled, this view's left edge at `left`, y down
     const at = ([u, v]: P2): P2 => [left + KEY.margin + (u - x0) * scale, -(v - y0) * scale];
     // a line lying along a piece's fold (within the mesh's 0.05 mm) where both its faces look this way: green, as the
@@ -127,13 +128,18 @@ export function legend(shapes: Shape3D[], anchors: Anchor[]): { cuts: Cut[]; not
     };
     const aside = placed.filter((a) => !(clear(a.p) && (number(a.a, a.p), true)));
     const mid = left + KEY.margin + ((x1 - x0) * scale) / 2;
+    // a column reaching below the view goes on in the next one further out, from the view's top
+    const [row, step, top] = [2 * KEY.radius + 1, 2 * KEY.radius + 2, -(y1 - y0) * scale];
+    const more: Record<number, number> = { [-1]: 0, 1: 0 };
     for (const side of [-1, 1]) {
       const column = aside.filter((a) => (a.p[0] < mid ? -1 : 1) === side).sort((a, b) => a.p[1] - b.p[1]);
-      const cx = side < 0 ? left + KEY.margin / 2 - KEY.radius : left + KEY.margin + (x1 - x0) * scale + KEY.margin / 2 + KEY.radius;
+      const base = side < 0 ? left + KEY.margin / 2 - KEY.radius : left + KEY.margin + (x1 - x0) * scale + KEY.margin / 2 + KEY.radius;
       let last = -Infinity;
       for (const a of column) {
-        const cy = Math.max(a.p[1], last + 2 * KEY.radius + 1);
+        let cy = more[side] ? last + row : Math.max(a.p[1], last + row);
+        if (cy > KEY.radius && last > top) [more[side], cy] = [more[side] + 1, top];
         last = cy;
+        const cx = base + side * more[side] * step;
         const away = Math.hypot(a.p[0] - cx, a.p[1] - cy) || 1;
         const edge: P2 = [cx + ((a.p[0] - cx) / away) * KEY.radius, cy + ((a.p[1] - cy) / away) * KEY.radius];
         // dotted where the face is hidden: dashes about KEY.dash long, as far apart, an odd count (from circle to face)
@@ -146,7 +152,11 @@ export function legend(shapes: Shape3D[], anchors: Anchor[]): { cuts: Cut[]; not
       }
     }
     notes.push({ at: [left + KEY.margin, KEY.text * 2.5], text: k ? 'from behind, below' : 'from the front, above', size: KEY.text });
-    left += 2 * KEY.margin + (x1 - x0) * scale + KEY.gap;
+    // room for the columns further out: this view's drawing moved right by those on its left
+    const by = more[-1] * step;
+    for (const c of cuts.slice(firstCut)) (c.pts = c.pts.map(([px, py]): P2 => [px + by, py])), c.circle && (c.circle = { ...c.circle, c: [c.circle.c[0] + by, c.circle.c[1]] });
+    for (const n of notes.slice(firstNote)) n.at = [n.at[0] + by, n.at[1]];
+    left += 2 * KEY.margin + (x1 - x0) * scale + KEY.gap + by + more[1] * step;
   });
   return { cuts, notes };
 }
