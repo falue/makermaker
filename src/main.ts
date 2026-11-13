@@ -834,10 +834,17 @@ function follow(before: Doc, next: Doc): Doc {
   const owner = ownersOf(next);
   if (!owner.size && !next.joints.length) return next;
   const at = (doc: Doc, id: string) => {
-    const b = doc.bodies.find((q) => q.id === id);
-    return b && (resolve(b.position, paramLookup(doc.params), '', new Map()) as Vec3);
+    const g = doc.groups.find((x) => x.id === id);
+    const position = g ? (g.origin.kind === 'custom' ? g.origin.position : undefined) : doc.bodies.find((q) => q.id === id)?.position;
+    return position && (resolve(position, paramLookup(doc.params), '', new Map()) as Vec3);
   };
-  const by = (id: string) => {
+  // a group: by its own origin, else by its bodies when all of them moved as one
+  const by = (id: string): Vec3 | undefined => {
+    const g = next.groups.find((x) => x.id === id);
+    if (g && g.origin.kind !== 'custom') {
+      const all = contents(next, [id]).filter((x) => next.bodies.some((b) => b.id === x)).map(by);
+      return all.length && all.every((d) => d && d.every((v, k) => Math.abs(v - all[0]![k]) < 1e-9)) ? all[0] : undefined;
+    }
     const [p, q] = [at(before, id), at(next, id)];
     return p && q && (q.map((v, k) => v - p[k]) as Vec3);
   };

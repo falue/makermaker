@@ -244,6 +244,15 @@ function originLines(size = 30, px = 3) {
   return lines;
 }
 
+/** Keeps pointer `e` on `el` until it is let go; one already let go (a press that ended meanwhile) has nothing to keep. */
+function capture(el: Element, e: PointerEvent) {
+  try {
+    el.setPointerCapture(e.pointerId);
+  } catch {
+    // InvalidStateError: that pointer is up already
+  }
+}
+
 /** The thick lines in `group` drawn for a canvas `w` × `h` px (their width is in px). */
 function linesFor(group: THREE.Object3D, w: number, h: number) {
   group.traverse((o) => o instanceof LineSegments2 && (o.material as LineMaterial).resolution.set(w, h));
@@ -776,7 +785,7 @@ export class Viewer implements ToolView {
         const side = e.button === 0 ? this.planeSide(e) : -1;
         if (side >= 0) {
           this.planeDrag = { side, rect: [...this.workPlanes.find((p) => p.id === this.planeEdit!.id)!.rect] };
-          canvas.setPointerCapture(e.pointerId);
+          capture(canvas, e);
           return e.stopPropagation();
         }
         // a double right-click near an edge: its tangent chain (a right-drag still turns the view)
@@ -798,7 +807,7 @@ export class Viewer implements ToolView {
         }
         if (this.tool?.down(e)) {
           this.toolPress = true;
-          canvas.setPointerCapture(e.pointerId);
+          capture(canvas, e);
           e.stopPropagation();
         } else this.down(e);
       },
@@ -1238,7 +1247,7 @@ export class Viewer implements ToolView {
     const n = new THREE.Vector3(...im.frame.n);
     const fixed = o.clone().addScaledVector(fx, (-u * im.width) / 2).addScaledVector(fy, (-v * im.width * ratio) / 2);
     const canvas = this.renderer.domElement;
-    canvas.setPointerCapture(down.pointerId);
+    capture(canvas, down);
     this.controls.enabled = false;
     const placed = (e: PointerEvent) => {
       const p = this.pointOnPlane(e, fixed, n) ?? fixed;
@@ -5540,7 +5549,7 @@ export class Viewer implements ToolView {
   /** Drags border number `i`: its views change size as it goes; saved when let go. */
   private dragViewBorder(down: PointerEvent, el: HTMLElement, i: number) {
     down.preventDefault();
-    el.setPointerCapture(down.pointerId);
+    capture(el, down);
     el.classList.add('dragged');
     const box = this.el.parentElement!.getBoundingClientRect();
     const border = borders(this.views.length + 1, this.viewLayout)[i] as ViewBorder;
@@ -5852,14 +5861,14 @@ export class Viewer implements ToolView {
     this.edit = { sketch: grab.sketch, start: grab.shape, handle: h, q0, a0: angleAt(grab.shape, q0), typed: [], axis: h.kind === 'resize' && !h.sx ? 1 : 0, last: null, next: null };
     this.downOnPart = true;
     this.controls.enabled = false;
-    this.renderer.domElement.setPointerCapture(e.pointerId);
+    capture(this.renderer.domElement, e);
     return true;
   }
 
   private startDrag(e: PointerEvent, ray: THREE.Ray, start: THREE.Vector3, o: Pick<Drag, 'axes' | 'plane' | 'only' | 'apply' | 'end'>) {
     this.controls.enabled = false;
     this.drag = { ...o, start, t0: [0, 1, 2].map((k) => along(ray, start, this.axisDir(k))), axis: null, typed: undefined, last: null, moved: false, by: new THREE.Vector3() };
-    this.renderer.domElement.setPointerCapture(e.pointerId);
+    capture(this.renderer.domElement, e);
   }
 
   private move(e: PointerEvent) {
@@ -6151,7 +6160,7 @@ export class Viewer implements ToolView {
       if (!turning) {
         if (Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 4) return;
         turning = true;
-        cube.setPointerCapture(e.pointerId);
+        capture(cube, e);
         Promise.resolve(cube.requestPointerLock()).catch(() => {}); // without the lock it still turns, up to the screen edge
         this.leaveSideView(eye);
       }
