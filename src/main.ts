@@ -4914,6 +4914,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   let typed = false; // a typed angle: the pointer no longer turns it
   let mode: 'turn' | 'axis' | 'aim' = 'axis';
   let ended = false;
+  if (!frame) viewer.tagEntangled(selected); // from the start, also while the axis is picked
   const apply = (a: number) => {
     angle = a;
     input.value = fmt(a);
@@ -4962,7 +4963,6 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   /** Turning: waits for the click that keeps it (a drag turns the view; a click on its point takes the next axis); Esc puts it back. */
   const turnPick = () => {
     mode = 'turn';
-    if (!frame) viewer.tagEntangled(selected);
     lightAxis();
     if (!typed) angles.arm(false);
     turnHint();
