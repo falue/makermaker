@@ -3173,11 +3173,16 @@ function threadPanel(body: string, id: string, fresh = false) {
   let system = size.system;
   let modeled = fresh ? threadModeled : feature.modeled;
   const circle = circleOf(body, { at: start, dir, r: feature.r });
-  /** `next` with the hole or shaft fitting a thread `d` by `pitch` (mm; see `boreFor`): its circle resized, the thread's radius with it. */
+  /**
+   * `next` with the hole or shaft fitting a thread `d` by `pitch` (mm; see `boreFor`): its circle resized (a formula
+   * kept, the change added to it), the thread's radius with it.
+   */
+  const was = circle && (getIn(doc0, circle) as Expr);
   const fitted = (next: Doc, d: number, pitch: number) => {
     const r = boreFor(d, pitch, feature.inside, modeled) / 2;
-    if (!circle || !(r > 0)) return next;
-    return setIn(setIn(next, circle, len(2 * r)), [...path, 'r'], r);
+    if (!circle || !was || !(r > 0)) return next;
+    const mm = evalLength(was, paramLookup(doc0.params));
+    return setIn(setIn(next, circle, lengthBy(was, mm, 2 * r - mm, doc0.units)), [...path, 'r'], r);
   };
   const write = ([d, p, l]: string[]) => {
     const f = getIn(history.current, path) as ThreadFeature;
@@ -5876,7 +5881,9 @@ function remove() {
   const owner = ownersOf(doc);
   const groups = new Set(selected.filter((id) => doc.groups.some((g) => g.id === id)).flatMap((id) => [...within(doc, id)]));
   const gone = new Set([...selected, ...contents(doc, selected)]);
-  for (const id of gone) for (const [tool, o] of owner) if (o === id) gone.add(tool);
+  // a linked copy staying takes over the owner's steps, and so its tool bodies: those stay
+  const heir = (id: string) => doc.bodies.some((b) => b.link === id && !gone.has(b.id));
+  for (const id of gone) if (!heir(id)) for (const [tool, o] of owner) if (o === id) gone.add(tool);
   const kept = unlinkedFrom(doc, gone); // linked copies of what goes take over its steps
   const left = kept.bodies.filter((b) => !gone.has(b.id)).map((b) => ({ ...b, features: b.features.filter((f) => (f.type !== 'boolean' && f.type !== 'fingers') || !gone.has(f.body)) }));
   // bodies pulled from a sketch that goes keep its shapes, so they still build
@@ -5963,8 +5970,11 @@ function foldAll(owner: string) {
   if (kept.length) fail(`Not folded: ${kept.join(', ')}`);
 }
 
-/** The right-click menu of body `id` (in the list or the view): Fold for a tool body, Unfold and Fold all for its body; none: nothing to offer. */
-function bodyMenu(id: string, x: number, y: number): boolean {
+/**
+ * The right-click menu of body `id` (in the list or the view): Fold for a tool body, Unfold and Fold all for its body,
+ * Break links; `usual` (the list's): Duplicate, Show alone, Hide and Delete too. False: nothing to offer.
+ */
+function bodyMenu(id: string, x: number, y: number, usual = false): boolean {
   const doc = history.current;
   const owners = ownersOf(doc);
   const owner = owners.get(id);
@@ -5975,6 +5985,17 @@ function bodyMenu(id: string, x: number, y: number): boolean {
     ...(tools.some((t) => !t.folded) ? [{ label: 'Fold all tool bodies', title: 'Fold every tool body of this one into its step', run: () => foldAll(id) }] : []),
     ...(doc.bodies.some((b) => b.link === id) ? [{ label: 'Break links', title: 'Its linked copies get their own steps; they go with it into a new group of its name', run: () => breakLinks(id) }] : []),
   ];
+  // the list's: the usual actions too, on it (with the rest of the selection when it is selected); the view has its face menu
+  const on = (act: () => void) => () => {
+    if (!selected.includes(id)) (selected = [id]), showSelection();
+    act();
+  };
+  if (usual) items.push(
+    { label: 'Duplicate', title: 'Copy it in place: the move fields open to type where the copy goes', run: on(duplicate) },
+    { label: isolated?.body === id ? 'Show all again' : 'Show alone', title: isolated?.body === id ? 'Show what was shown before' : 'Hide all else', run: () => isolate(id) },
+    { label: 'Hide', title: 'Hide it (the eye in the list shows it again)', run: on(toggleVisible) },
+    { label: 'Delete', title: 'Delete it (Undo brings it back)', run: on(remove) },
+  );
   if (!items.length) return false;
   contextMenu(x, y, items);
   return true;
@@ -7511,7 +7532,7 @@ function render() {
     selectStep: (body, feature) => (selectStep(feature ? { body, feature } : null), render()),
     foldTool,
     foldAll,
-    bodyMenu,
+    bodyMenu: (id, x, y) => bodyMenu(id, x, y, true),
     sketchMenu,
     revealInList,
     removeStep: (body, feature) => removeStep({ body, feature }),
@@ -7970,6 +7991,7 @@ viewer.liveHost = {
   },
   queueBusy: () => [...jobs.values()].some((j) => j.state === 'rendering'),
   save: saveLive,
+  aspect: (shot) => history.current.renders.find((r) => r.id === shot)?.aspect ?? '16:9',
 };
 
 /** Render nice: a new render of the view, queued. */

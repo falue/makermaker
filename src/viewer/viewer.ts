@@ -244,6 +244,11 @@ function originLines(size = 30, px = 3) {
   return lines;
 }
 
+/** The thick lines in `group` drawn for a canvas `w` × `h` px (their width is in px). */
+function linesFor(group: THREE.Object3D, w: number, h: number) {
+  group.traverse((o) => o instanceof LineSegments2 && (o.material as LineMaterial).resolution.set(w, h));
+}
+
 /** A normals material (for the AO pass) that keeps `m`'s clipping, side and stencil. */
 function normalsLike(m: THREE.Material) {
   const n = new THREE.MeshNormalMaterial({ clippingPlanes: m.clippingPlanes, side: m.side });
@@ -3502,6 +3507,7 @@ export class Viewer implements ToolView {
     (this.axes.material as LineMaterial).resolution.set(w, h);
     for (const m of [this.lineEdges, this.allEdges]) m.resolution.set(w, h);
     for (const l of this.measureLegs) l.line.material.resolution.set(w, h);
+    linesFor(this.sectionView, w, h);
     this.updateFrustums(w / h);
     this.render();
   }
@@ -5147,7 +5153,7 @@ export class Viewer implements ToolView {
   explodeRoot: ExplodeNode | null = null;
 
   /** The light live renders take, and what they need from the app: whether the render queue is busy, keeping a picture. */
-  liveHost: { light: Light; haze: { haze: number; fog: number }; queueBusy(): boolean; save(camera: CameraState, background: Backdrop, image: Blob, shot?: string): string } | null = null;
+  liveHost: { light: Light; haze: { haze: number; fog: number }; queueBusy(): boolean; save(camera: CameraState, background: Backdrop, image: Blob, shot?: string): string; aspect(shot: string): string } | null = null;
   /** The live render view touched last: the only one that renders (the others keep their picture). */
   private liveView: Viewer['views'][number] | null = null;
   /** When the main camera moved last: live renders wait while it moves. */
@@ -5368,7 +5374,13 @@ export class Viewer implements ToolView {
       const { map, opacity } = o.material as THREE.MeshBasicMaterial;
       return [[map?.uuid, opacity, (o.geometry as THREE.PlaneGeometry).parameters, o.matrix.elements]];
     });
-    return JSON.stringify([bodies, images, this.liveHost?.light, this.liveHost?.haze, view.live?.background ?? this.backdropColours()]);
+    return JSON.stringify([bodies, images, this.liveHost?.light, this.liveHost?.haze, view.live?.background ?? this.backdropColours(), this.liveAspect(view)]);
+  }
+
+  /** The Aspect a live view's picture is cut to: its render's, as it is now (none: the whole view). */
+  private liveAspect(view: Viewer['views'][number]) {
+    const l = view.live;
+    return l?.aspect && l.shot && this.liveHost ? this.liveHost.aspect(l.shot) : l?.aspect;
   }
 
   /** Whether a live render is under way (the render queue waits for it). */
@@ -5390,7 +5402,6 @@ export class Viewer implements ToolView {
     view.controls.update();
     view.setLive(true);
     Object.assign(view.live!, { background, shot, aspect });
-    view.live!.picture.classList.toggle('framed', !!aspect && aspect !== 'view');
     this.liveView = view;
     this.restartLive(view);
   }
@@ -5417,7 +5428,9 @@ export class Viewer implements ToolView {
       // the tracer's picture shows with its first pass: until then what was there stays (the 3D view while turned, else the last render)
       let first: HTMLCanvasElement | null = null;
       try {
-        const image = await this.renderNice(fittedCamera(this.viewCamera(view), l.aspect), l.background ?? this.backdropColours(), host.light, host.haze, samples, {
+        const aspect = this.liveAspect(view);
+        l.picture.classList.toggle('framed', !!aspect && aspect !== 'view');
+        const image = await this.renderNice(fittedCamera(this.viewCamera(view), aspect), l.background ?? this.backdropColours(), host.light, host.haze, samples, {
           show: (canvas) => (first = canvas),
           progress: (done) => {
             if (!mine()) return;
@@ -5569,7 +5582,7 @@ export class Viewer implements ToolView {
     const canvas = view.renderer.domElement;
     const [w, h] = [canvas.parentElement!.clientWidth, canvas.parentElement!.clientHeight - (view.el.querySelector('.view-bar') as HTMLElement).offsetHeight];
     if (!w || !h) return;
-    if (canvas.width !== Math.round(w * view.renderer.getPixelRatio()) || canvas.height !== Math.round(h * view.renderer.getPixelRatio())) view.renderer.setSize(w, h);
+    if (canvas.width !== Math.round(w * view.renderer.getPixelRatio()) || canvas.height !== Math.round(h * view.renderer.getPixelRatio())) view.renderer.setSize(w, h), linesFor(view.section.group, w, h);
     const aspect = w / h;
     Object.assign(view.ortho, { left: (-view.height / 2) * aspect, right: (view.height / 2) * aspect, top: view.height / 2, bottom: -view.height / 2 });
     view.ortho.updateProjectionMatrix();

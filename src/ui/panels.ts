@@ -801,6 +801,25 @@ function closeMenus() {
 }
 // a click anywhere else closes them
 addEventListener('pointerdown', (e) => (flyout || alignOpen || fileOpen) && !(e.target as Element).closest?.('.flyout-at') && closeMenus(), true);
+// the File menu by keys: ↑ / ↓ through its rows, → into Open recent, ← back out (Enter: the browser clicks the row)
+addEventListener(
+  'keydown',
+  (e) => {
+    const menu = fileOpen && document.querySelector('.menu.down');
+    if (!menu || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const at = document.activeElement as HTMLElement | null;
+    const sub = at?.closest('.menu-sub > .flyout');
+    const rows = (list: Element) => [...list.querySelectorAll<HTMLButtonElement>(':scope > .menu-item, :scope > .menu-sub > .menu-item')].filter((b) => !b.disabled);
+    if (e.key === 'ArrowRight') return void (at?.parentElement?.classList.contains('menu-sub') && at.parentElement.querySelector<HTMLElement>('.flyout .menu-item')?.focus());
+    if (e.key === 'ArrowLeft') return void (sub && sub.parentElement!.querySelector<HTMLElement>(':scope > .menu-item')?.focus());
+    const list = rows(sub ?? menu);
+    const i = list.indexOf(at as HTMLButtonElement);
+    list[(i + (e.key === 'ArrowDown' ? 1 : i < 0 ? 0 : -1) + list.length) % list.length]?.focus();
+  },
+  true,
+);
 /** The align menu of the toolbar is open. */
 let alignOpen = false;
 
@@ -1225,10 +1244,12 @@ function rendersPanel(ctx: UIContext): Node[] {
     const job = renders.jobs.get(shot.id);
     const picture = job?.canvas ?? h('img', { src: job?.url ?? shot.results[0]?.preview ?? shot.thumbnail, alt: 'Render' });
     picture.style.background = backdropCss(shot.background);
-    // not rendered yet: the thumbnail (the view's shape) cut to its Aspect from the middle
+    // not rendered yet: the thumbnail (the view's shape) in its Aspect, its height as the render's (the height of view
+    // stays): a narrower one cut at the sides, a wider one with empty sides (the render shows more there)
     if (!job && !shot.results.length && shot.aspect !== 'view') {
       const [a, b] = (shot.aspect ?? '16:9').split(':').map(Number);
-      Object.assign(picture.style, { aspectRatio: `${a} / ${b}`, objectFit: 'cover', [a / b > 16 / 9 ? 'width' : 'height']: '100%' });
+      const [w, hgt] = shot.camera.size;
+      Object.assign(picture.style, { aspectRatio: `${a} / ${b}`, objectFit: a / b > w / hgt ? 'contain' : 'cover', [a / b > 16 / 9 ? 'width' : 'height']: '100%' });
     }
     // rendered more than once: the older results below, newest first
     const older = shot.results.slice(job?.canvas ? 0 : 1).map((r) => h('img', { src: r.preview, title: `${r.nice ? 'Rendered' : 'Snapshot'} ${new Date(r.at).toLocaleString()}` }));

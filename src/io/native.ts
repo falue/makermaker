@@ -5,9 +5,14 @@ type Loss = { severity: 'warning' | 'error'; message: string };
 
 let worker: Worker | undefined;
 let queue: Promise<unknown> = Promise.resolve();
+let waiting = 0;
 
-/** A native CAD file as STEP text, with what did not come across; one at a time, in its own worker (loaded on first use). */
+/**
+ * A native CAD file as STEP text, with what did not come across; one at a time, in its own worker (loaded on first use,
+ * stopped when none waits, so its memory goes).
+ */
 export function nativeToStep(f: File): Promise<{ step: string; losses: Loss[] }> {
+  waiting++;
   const run = queue.then(
     () =>
       new Promise<{ step: string; losses: Loss[] }>((done, fail) => {
@@ -17,6 +22,10 @@ export function nativeToStep(f: File): Promise<{ step: string; losses: Loss[] }>
         worker.postMessage(f);
       }),
   );
-  queue = run.catch(() => {});
+  queue = run.catch(() => {}).finally(() => {
+    if (--waiting) return;
+    worker?.terminate();
+    worker = undefined;
+  });
   return run;
 }
