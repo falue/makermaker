@@ -124,6 +124,8 @@ export interface ToolView {
   /** Where the camera looks (world, unit). */
   looking(): THREE.Vector3;
   toScreen(p: THREE.Vector3): [number, number];
+  /** `toScreen` for many at once while the camera stays: points, and lines' segments ([ax, ay, bx, by] each, then their box [x0, y0, x1, y1]). */
+  screen(): { point(p: THREE.Vector3): [number, number]; segs(segs: Segment[]): Float64Array };
   /** Screen pixels per mm at `at`. */
   pixelsPerMm(at: THREE.Vector3): number;
   /** In a flat view along `n`, turns back to the last angled view. */
@@ -361,6 +363,19 @@ type SnapPoint = { at: UV; what: string; line?: Segment[]; corner?: THREE.Vector
 export const sideKey = (a: THREE.Vector3, b: THREE.Vector3) => [a, b].map((v) => v.toArray().map((x) => x.toFixed(3)).join(',')).sort().join('|');
 /** The key of a body edge for A / Shift A: straight as a side, a curved one by its start and middle (a closed one starts and ends alike). */
 export const edgeKey = (segs: Segment[]) => (segs.length === 1 ? sideKey(segs[0][0], segs[0][1]) : `curve:edge:${sideKey(segs[0][0], segs[segs.length >> 1][0])}`);
+/** Pixel distance from (`mx`, `my`) to the screen segment from (ax, ay) to (bx, by), and where along it (0..1) it is nearest. */
+function pixelDist(mx: number, my: number, ax: number, ay: number, bx: number, by: number) {
+  const len2 = (bx - ax) ** 2 + (by - ay) ** 2;
+  const k = len2 ? Math.max(0, Math.min(1, ((mx - ax) * (bx - ax) + (my - ay) * (by - ay)) / len2)) : 0;
+  return { d: Math.hypot(mx - ax - k * (bx - ax), my - ay - k * (by - ay)), k };
+}
+/** Segment `i` of a line on screen (see `ToolView.screen`): its distance from (`mx`, `my`) as `pixelDist` gives it. */
+const segDist = (mx: number, my: number, s: Float64Array, i: number) => pixelDist(mx, my, s[4 * i], s[4 * i + 1], s[4 * i + 2], s[4 * i + 3]);
+/** Whether (`mx`, `my`) lies farther than `px` outside a line's screen box (see `ToolView.screen`): none of its segments comes that close. */
+const farFrom = (mx: number, my: number, s: Float64Array, px: number) => {
+  const n = s.length - 4;
+  return mx < s[n] - px || mx > s[n + 2] + px || my < s[n + 1] - px || my > s[n + 3] + px;
+};
 /** `i/n` in lowest terms. */
 function fraction(i: number, n: number) {
   const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
@@ -1195,7 +1210,7 @@ export class SketchTool implements Tool {
     // off the plane: beyond it projected; else only the points just asked for with A, projected
     const add = (v: THREE.Vector3, o: Omit<SnapPoint, 'at'>) => {
       if (inPlane(t.frame, v) || (o.key && o.key === this.showing)) pts.push({ at: uvOf(t.frame, v), ...o });
-      else if (v.clone().sub(v3(t.frame.o)).dot(n) * side > 1e-3) beneath.push({ at: uvOf(t.frame, v), ...o, what: `${o.what} below` });
+      else if (offset(v, t.frame.o, t.frame.n) * side > 1e-3) beneath.push({ at: uvOf(t.frame, v), ...o, what: `${o.what} below` });
     };
     for (const { at, ...o } of linePoints(lines)) add(at, o);
     for (const c of this.view.corners(this.nearBodies())) add(c, { what: 'corner', corner: c });
@@ -1242,6 +1257,7 @@ export class SketchTool implements Tool {
     const r = this.view.el.getBoundingClientRect();
     const [mx, my] = [e.clientX - r.left, e.clientY - r.top];
     const ray = this.view.ray(e);
+    const screen = this.view.screen();
     // a circle's top along w: its middle and radius out, in its plane (null: w stands square to it)
     const topOf = (c: THREE.Vector3, n: THREE.Vector3, r: number, w: THREE.Vector3) => {
       const out = w.clone().projectOnPlane(n);
@@ -1258,9 +1274,11 @@ export class SketchTool implements Tool {
       } else if (!l.shape && !l.guide && l.segs.length > 1) {
         // a curved body edge: on the kernel's circle or path, where its points' outermost one lies near it (else that point: an end);
         // only one passing near the pointer (its tops lie on it, within the mesh's sag): finding them looks through all edges
+        const s = screen.segs(l.segs);
+        if (farFrom(mx, my, s, 2 * px + 1)) continue; // quick looks first
         const box = new THREE.Box3().setFromPoints(l.segs.map(([a]) => a).concat([l.segs[l.segs.length - 1][1]]));
-        if (!ray.intersectsBox(box.expandByScalar((2 * px) / this.view.pixelsPerMm(l.segs[0][0])))) continue; // a quick look first
-        if (!l.segs.some(([a, b]) => this.screenDist(mx, my, a, b).d <= 2 * px)) continue;
+        if (!ray.intersectsBox(box.expandByScalar((2 * px) / this.view.pixelsPerMm(l.segs[0][0])))) continue;
+        if (!l.segs.some((_, i) => segDist(mx, my, s, i).d <= 2 * px)) continue;
         const pts = [l.segs[0][0], ...l.segs.map((g) => g[1])];
         const key = [t.frame.x, t.frame.y, pts[0].toArray(), pts[pts.length - 1].toArray(), pts.length].join();
         let got = this.roundTops.get(key);
@@ -1327,11 +1345,7 @@ export class SketchTool implements Tool {
 
   /** Pixel distance from the pointer (`mx`, `my`, in the view) to a segment on screen, and where along it (0..1) it is nearest. */
   private screenDist(mx: number, my: number, a: THREE.Vector3, b: THREE.Vector3) {
-    const [ax, ay] = this.view.toScreen(a);
-    const [bx, by] = this.view.toScreen(b);
-    const len2 = (bx - ax) ** 2 + (by - ay) ** 2;
-    const k = len2 ? Math.max(0, Math.min(1, ((mx - ax) * (bx - ax) + (my - ay) * (by - ay)) / len2)) : 0;
-    return { d: Math.hypot(mx - ax - k * (bx - ax), my - ay - k * (by - ay)), k };
+    return pixelDist(mx, my, ...this.view.toScreen(a), ...this.view.toScreen(b));
   }
 
   /** The crossing of two of the lines near the pointer closest to it within `px` (plane coordinates, with both lines' indices), if any. */
@@ -1461,25 +1475,25 @@ export class SketchTool implements Tool {
     let near: SnapPoint | undefined;
     let nearest = px;
     const points = this.snapPoints(t, lines);
-    const distance = (q: SnapPoint) => {
-      const [x, y] = this.view.toScreen(v3(toWorld(t.frame, ...q.at)));
+    const [at, screen] = [new THREE.Vector3(), this.view.screen()];
+    const ds = points.map((q) => {
+      const [x, y] = screen.point(at.set(...toWorld(t.frame, ...q.at)));
       return Math.hypot(mx - x, my - y);
-    };
-    for (const q of points) {
-      const d = distance(q);
-      if (d < nearest) [near, nearest] = [q, d];
-    }
+    });
+    for (const [i, q] of points.entries()) if (ds[i] < nearest) [near, nearest] = [q, ds[i]];
     type Near = { at: THREE.Vector3; line: Segment[]; what: string; key?: string; seg?: Segment; on: Segment; i: number; guide?: (typeof SketchTool.guides)[number]; d: number };
     const under = new Map<number, Near>();
     const close: { line: number; a: UV; b: UV }[] = [];
     // along lines and at their crossings only in the plane drawn on: a line off it would snap to its projection, away from the pointer
     let off: { seg: Segment; d: number } | null = null; // the nearest straight line off the plane: hovered, it gives a guide (projected)
-    for (const [line, { segs, what, shape, guide, curves }] of lines.entries())
+    for (const [line, { segs, what, shape, guide, curves }] of lines.entries()) {
+      const s = screen.segs(segs);
+      if (farFrom(mx, my, s, linePx + 1)) continue;
       for (const [i, [a, b]] of segs.entries()) {
+        const { d, k } = segDist(mx, my, s, i);
+        if (d >= linePx) continue;
         const flat = inPlane(t.frame, a) && inPlane(t.frame, b);
         if (!flat && (guide || shape?.p.kind === 'circle' || (!shape && segs.length > 1))) continue;
-        const { d, k } = this.screenDist(mx, my, a, b);
-        if (d >= linePx) continue;
         if (!flat) {
           if (!off || d < off.d) off = { seg: [a, b], d };
           continue;
@@ -1489,11 +1503,12 @@ export class SketchTool implements Tool {
         const key = guide ? undefined : shape?.p.kind === 'circle' ? `circle:${shape.p.id}` : (curves?.[i] ?? (shape ? sideKey(a, b) : edgeKey(segs)));
         if (!under.has(line) || d < under.get(line)!.d) under.set(line, { at: a.clone().lerp(b, k), line: segs, what, key, seg: key && straightKey(key) ? [a, b] : undefined, on: [a, b], i, guide, d });
       }
+    }
     // the line just split with A stays the line while the pointer is on it: a point that went must not hand it to what lies near
     const still = this.splitAt && Math.hypot(e.clientX - this.splitAt[0], e.clientY - this.splitAt[1]) < 3;
     if (!still) this.splitAt = null;
     const splitting = !!still && !!this.showing && [...under.values()].some((u) => u.key === this.showing);
-    if (splitting) near = points.filter((q) => q.key === this.showing && distance(q) < px).sort((u, v) => distance(u) - distance(v))[0];
+    if (splitting) near = points.map((q, i) => ({ q, d: ds[i] })).filter(({ q, d }) => q.key === this.showing && d < px).sort((u, v) => u.d - v.d)[0]?.q;
     // a helper line on a real one is not there: only beyond it
     const real = [...under.entries()].filter(([, u]) => !u.guide).sort(([, u], [, v]) => +(v.key === this.showing) - +(u.key === this.showing) || u.d - v.d);
     const lying = (g: NonNullable<Near['guide']>, [a, b]: Segment) => g.dir.clone().cross(b.clone().sub(a).normalize()).length() < 1e-4 && a.clone().sub(g.at).cross(g.dir).length() < 1e-3;
@@ -2480,6 +2495,9 @@ export function snapLines(sketches: ViewSketch[], edges: Segment[][]): SnapLine[
   return [...sketches.flatMap((sketch) => sketch.shapes.map((p) => ({ segs: outlineSegs(p, sketch.frame), curves: curveKeys(p, sketch.frame), what: 'on line', shape: { p, sketch } }))), ...edges.map((segs) => ({ segs, what: 'on edge' }))];
 }
 
+/** Per body edge (its segments): its key for A / Shift A and, for its split `m`, its points from `linePoints` (shared: not to be changed). */
+const edgePoints = new WeakMap<Segment[], { key: string; m?: number; pts: (Omit<SnapPoint, 'at'> & { at: THREE.Vector3 })[] }>();
+
 /**
  * The points on `lines` (world), each with what it is and the outline it belongs to (lit while snapped): centres,
  * corners (line ends), points along sides (the middle, or as many as set with A) and around circles (quadrants, or
@@ -2506,8 +2524,17 @@ export function linePoints(lines: SnapLine[]): (Omit<SnapPoint, 'at'> & { at: TH
   for (const { segs, shape, guide } of lines) {
     if (guide) continue;
     if (!shape) {
-      if (segs.length === 1) divide(segs[0]);
-      else if (SketchTool.divisions.has(edgeKey(segs))) along(segs, edgeKey(segs), SketchTool.divisions.get(edgeKey(segs))!);
+      // a body edge's: kept with its key while its split stays
+      const kept = edgePoints.get(segs);
+      const key = kept?.key ?? edgeKey(segs);
+      const m = SketchTool.divisions.get(key);
+      if (kept && kept.m === m) pts.push(...kept.pts);
+      else {
+        const from = pts.length;
+        if (segs.length === 1) divide(segs[0]);
+        else if (m !== undefined) along(segs, key, m);
+        edgePoints.set(segs, { key, m, pts: pts.slice(from) });
+      }
       continue;
     }
     const { p, sketch } = shape;
@@ -2614,7 +2641,9 @@ function crossed(ls: SnapLine[], near: UV, f: Frame): UV | null {
 }
 
 /** Whether a point (world) lies in the frame's plane. */
-const inPlane = (f: Frame, v: THREE.Vector3, tol = 1e-3) => Math.abs(v.clone().sub(v3(f.o)).dot(v3(f.n))) < tol;
+/** (`v` - `o`) · `d`, without making vectors. */
+const offset = (v: THREE.Vector3, o: V3, d: V3) => (v.x - o[0]) * d[0] + (v.y - o[1]) * d[1] + (v.z - o[2]) * d[2];
+const inPlane = (f: Frame, v: THREE.Vector3, tol = 1e-3) => Math.abs(offset(v, f.o, f.n)) < tol;
 
 /** Where the ray meets the frame's plane (null: parallel or behind). */
 export function planeHit(ray: THREE.Ray, f: Frame) {
@@ -2622,8 +2651,7 @@ export function planeHit(ray: THREE.Ray, f: Frame) {
 }
 
 export function uvOf(f: Frame, p: THREE.Vector3): UV {
-  const d = p.clone().sub(v3(f.o));
-  return [d.dot(v3(f.x)), d.dot(v3(f.y))];
+  return [offset(p, f.o, f.x), offset(p, f.o, f.y)];
 }
 
 export function shape2d(p: DrawnProfile): THREE.Shape {
