@@ -3405,6 +3405,7 @@ section > h4 .segmented button {
   pointer-events: none;
 }
 #stage .view .live > * {
+  position: static; /* not the view's own canvas, at its bottom */
   display: block;
   max-width: 100%;
   max-height: 100%;

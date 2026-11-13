@@ -2933,19 +2933,26 @@ export class Viewer implements ToolView {
   }
 
   /** A path traced picture (`samples` passes) from a saved camera: shown bodies only, cutters and overlays left out. */
-  async renderNice(camera: CameraState, background: Backdrop, light: Light, haze: { haze: number; fog: number }, samples: number, watch: RenderWatch) {
+  async renderNice(camera: CameraState, background: Backdrop, light: Light, haze: { haze: number; fog: number }, samples: number, watch: RenderWatch, rowOf = 8) {
     const meshes: THREE.Mesh[] = [...this.bodies].flatMap(([id, g]) => {
       const solid = g.children[0] as THREE.Mesh | undefined;
       if (!solid || this.hidden.has(id) || this.cutters.has(id)) return [];
       const look = this.looks.get(id) ?? toLook(plainLook('#d8c3a0'));
       const m = new THREE.Mesh(solid.geometry, renderMaterial(look));
-      // a glowing one lights what is around from its middle, as in the 3D view
+      // a glowing one lights what is around: from lamps in a row along its length (one per length as long as it is
+      // wide, at most `rowOf`), its light shared among them: a long strip lights as one, not as a ball from its middle
       const lit = look.render ?? look;
       if (lit.glowStrength > 0) {
-        const { center, radius } = sphereOf(solid.geometry);
-        const lamp = glowLight(lit, radius);
-        lamp.position.copy(center);
-        m.add(lamp);
+        const { radius } = sphereOf(solid.geometry);
+        const box = new THREE.Box3().setFromBufferAttribute(solid.geometry.attributes.position as THREE.BufferAttribute);
+        const size = box.getSize(new THREE.Vector3()).toArray();
+        const [long, wide] = [0, 1, 2].sort((a, b) => size[b] - size[a]);
+        const n = THREE.MathUtils.clamp(Math.round(size[long] / Math.max(size[wide], 1e-6)), 1, rowOf);
+        for (let i = 0; i < n; i++) {
+          const lamp = glowLight(lit, radius / n);
+          lamp.position.copy(box.getCenter(new THREE.Vector3())).setComponent(long, box.min.getComponent(long) + ((i + 0.5) / n) * size[long]);
+          m.add(lamp);
+        }
       }
       m.applyMatrix4(g.matrixWorld);
       return [m];
@@ -5457,6 +5464,8 @@ export class Viewer implements ToolView {
     clearTimeout(l.timer);
     const gen = ++l.gen;
     Object.assign(l, { image: undefined, stale: false, key: this.liveKey(view) });
+    const framed = this.liveAspect(view);
+    l.picture.classList.toggle('framed', !!framed && framed !== 'view'); // also while it waits
     l.save.hidden = true;
     l.status.textContent = 'Waiting';
     l.timer = window.setTimeout(async () => {
@@ -5473,7 +5482,6 @@ export class Viewer implements ToolView {
       let first: HTMLCanvasElement | null = null;
       try {
         const aspect = this.liveAspect(view);
-        l.picture.classList.toggle('framed', !!aspect && aspect !== 'view');
         // exploded as the view shows them (the bodies are taken where they are before its first wait)
         const image = await this.explodedFor(view, () => this.renderNice(fittedCamera(this.viewCamera(view), aspect), l.background ?? this.backdropColours(), host.light, host.haze, samples, {
           show: (canvas) => (first = canvas),
