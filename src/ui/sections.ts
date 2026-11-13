@@ -89,7 +89,7 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
   }
   const more = Object.assign(document.createElement('button'), { textContent: '+ Section', title: 'A section parallel to a face you click: slanted planes too', onclick: add });
   if (add) panel.append(Object.assign(document.createElement('div'), { id: 'custom-sections' }), more);
-  host.append(drawer('Section view', 'left', panel, true));
+  host.append(drawer('Section view', 'left', panel, true, add ? 'Section view' : 'Section view, extra views')); // the extra views (no + Section) remember theirs apart
   return {
     /** While a face is being picked the button says what to do. */
     picking(on: boolean) {

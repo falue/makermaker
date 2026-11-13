@@ -5183,7 +5183,7 @@ export class Viewer implements ToolView {
     const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -50000, 50000);
     const persp = new THREE.PerspectiveCamera(35, 1, 1, 50000);
     for (const c of [ortho, persp]) c.up.set(0, 0, 1);
-    const view: Viewer['views'][number] = { el, renderer, ortho, persp, camera: ortho, controls: new OrbitControls(ortho as THREE.Camera, renderer.domElement), height: 400, kind, look, setOrtho: (on) => pick(on), live: null, setLive: (on) => live(on), section, size: renderer.domElement, cube: document.createElement('div'), cubeWrap: document.createElement('div'), autoOrtho: false, flat: false, angledView: null, explode: { amount: [0, 0, 0], axis: 2, depth: 1 } };
+    const view: Viewer['views'][number] = { el, renderer, ortho, persp, camera: ortho, controls: new OrbitControls(ortho as THREE.Camera, renderer.domElement), height: 400, kind, look, setOrtho: (on) => pick(on), live: null, setLive: (on) => live(on), section, size: renderer.domElement, cube: document.createElement('div'), cubeWrap: document.createElement('div'), autoOrtho: false, flat: false, angledView: null, explode: saved?.explode ? structuredClone(saved.explode) : { amount: [0, 0, 0], axis: 2, depth: 1 } };
     // a 3D view's own view cube, as the main view's
     const cubeWrap = this.viewCube(view);
     cubeWrap.hidden = kind !== '3d';
@@ -5527,7 +5527,7 @@ export class Viewer implements ToolView {
       layout: this.viewLayout,
       views: this.views.map((v): SavedView => {
         const cam = v.camera as THREE.OrthographicCamera | THREE.PerspectiveCamera;
-        return { kind: v.kind, look: v.look && { n: v.look.n.toArray(), at: v.look.at.toArray() }, ortho: cam === v.ortho, position: cam.position.toArray(), target: v.controls.target.toArray(), height: v.height, zoom: v.ortho.zoom, ...(v.live ? { live: true } : {}), ...(v.section.boxes.length ? { section: { sections: Object.fromEntries(Object.entries(v.section.sections).map(([a, ends]) => [a, ends.map((e) => (Number.isFinite(e) ? e : null))])) as Record<Axis, [number | null, number | null]>, inverted: v.section.inverted } } : {}) };
+        return { kind: v.kind, look: v.look && { n: v.look.n.toArray(), at: v.look.at.toArray() }, ortho: cam === v.ortho, position: cam.position.toArray(), target: v.controls.target.toArray(), height: v.height, zoom: v.ortho.zoom, ...(v.live ? { live: true } : {}), ...(v.section.boxes.length ? { section: { sections: Object.fromEntries(Object.entries(v.section.sections).map(([a, ends]) => [a, ends.map((e) => (Number.isFinite(e) ? e : null))])) as Record<Axis, [number | null, number | null]>, inverted: v.section.inverted } } : {}), ...(v.explode.amount.some(Boolean) ? { explode: v.explode } : {}) };
       }),
     };
   }
@@ -6053,7 +6053,7 @@ export class Viewer implements ToolView {
     const turnBy = (x: number, y: number) => {
       const target = eye.controls.target;
       // in the cube's frame: inside a turned group, turned as the group
-      const back = this.frameTurn.clone().invert();
+      const back = this.upTurn().clone().invert();
       const s = new THREE.Spherical().setFromVector3(eye.camera.position.clone().sub(target).applyQuaternion(back).applyQuaternion(toCube));
       // over a pole it goes on upside down (up flipped) instead of stopping there; phi < 0: that side
       const flip = eye.camera.up.clone().applyQuaternion(back).z < 0;
@@ -6063,7 +6063,7 @@ export class Viewer implements ToolView {
       if (phi < 0 !== flip) s.theta += Math.PI;
       s.phi = Math.abs(phi);
       this.upright(phi > 0, eye);
-      const offset = new THREE.Vector3().setFromSpherical(s).applyQuaternion(toCube.clone().invert()).applyQuaternion(this.frameTurn);
+      const offset = new THREE.Vector3().setFromSpherical(s).applyQuaternion(toCube.clone().invert()).applyQuaternion(this.upTurn());
       eye.camera.position.copy(target).add(offset);
       eye.controls.update();
     };
@@ -6142,9 +6142,9 @@ export class Viewer implements ToolView {
     return cubeWrap;
   }
 
-  /** Turns `cube` as `camera` looks (cube frame mirrored into CSS's y-down frame; inside a turned group: as turned from it). */
+  /** Turns `cube` as `camera` looks (cube frame mirrored into CSS's y-down frame; inside a turned group standing upright to it: as turned from it). */
   private turnCube(cube: HTMLElement, camera: THREE.Camera) {
-    const e = new THREE.Matrix4().makeRotationFromQuaternion(toCube.clone().multiply(this.frameTurn.clone().invert()).multiply(camera.quaternion)).invert().elements;
+    const e = new THREE.Matrix4().makeRotationFromQuaternion(toCube.clone().multiply(this.upTurn().clone().invert()).multiply(camera.quaternion)).invert().elements;
     cube.style.transform = `matrix3d(${e[0]},${-e[1]},${e[2]},0,${-e[4]},${e[5]},${-e[6]},0,${e[8]},${-e[9]},${e[10]},0,0,0,0,1)`;
   }
 
@@ -6167,7 +6167,7 @@ export class Viewer implements ToolView {
         const face = Object.assign(document.createElement('div'), {
           className: 'face',
           textContent: label,
-          onclick: () => look(fromCube(dir).applyQuaternion(this.frameTurn), true),
+          onclick: () => look(fromCube(dir).applyQuaternion(this.upTurn()), true),
           style: `transform: ${transform}; filter: brightness(${light})`,
         });
         // corner spots look from that cube corner, 45° between the sides; hovering lights the spots of that corner on all three faces
@@ -6190,7 +6190,7 @@ export class Viewer implements ToolView {
               className: `corner ${at}`,
               onclick: (e: MouseEvent) => {
                 e.stopPropagation();
-                look(fromCube(corner).applyQuaternion(this.frameTurn), false);
+                look(fromCube(corner).applyQuaternion(this.upTurn()), false);
               },
               onpointerenter: () => lit(true),
               onpointerleave: () => lit(false),
@@ -6245,12 +6245,12 @@ export class Viewer implements ToolView {
   private turn(side: 'up' | 'down' | 'left' | 'right', eye = this.main) {
     const [x, y] = { up: [0, 1], down: [0, -1], left: [-1, 0], right: [1, 0] }[side];
     // the axis nearest that screen direction, inside a turned group its axes
-    const back = this.frameTurn.clone().invert();
+    const back = this.upTurn().clone().invert();
     const v = new THREE.Vector3(x, y, 0).applyQuaternion(eye.camera.quaternion).applyQuaternion(back);
     const i = [v.x, v.y, v.z].reduce((best, c, k, all) => (Math.abs(c) > Math.abs(all[best]) ? k : best), 0);
     const own = new THREE.Vector3().setComponent(i, Math.sign(v.getComponent(i)));
     if (own.z) own.addScaledVector(eye.camera.position.clone().sub(eye.controls.target).normalize().applyQuaternion(back), 1e-3); // off the pole, towards the old view
-    this.viewFrom(own.applyQuaternion(this.frameTurn), true, 600, undefined, undefined, eye);
+    this.viewFrom(own.applyQuaternion(this.upTurn()), true, 600, undefined, undefined, eye);
   }
 
   /** The user rotated away from a cube side: hide the arrows, back to perspective if the cube switched to orthographic. */
@@ -6309,7 +6309,7 @@ export class Viewer implements ToolView {
     else {
       eye.flat = true;
       // the cube's turn arrows only for one of its 6 sides
-      const own = dir.clone().applyQuaternion(this.frameTurn.clone().invert()); // a side of the cube, turned as the frame
+      const own = dir.clone().applyQuaternion(this.upTurn().clone().invert()); // a side of the cube, turned as the frame
       eye.cubeWrap.classList.toggle('aligned', Math.max(...own.toArray().map(Math.abs)) / own.length() > 0.999);
     }
     if (side && eye.camera !== eye.ortho) {

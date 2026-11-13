@@ -7628,7 +7628,7 @@ function render() {
     open: () => run(openDesign),
     save: () => run(save),
     saveAs: () => run(() => save(true)),
-    recent: canUseFolders() ? recentFiles().map((h) => ({ name: h.name, open: () => run(() => openHandle(h)) })) : null,
+    recent: canUseFolders() ? recentFiles().map((r) => ({ name: r.handle.name, at: r.at, open: () => run(() => openHandle(r.handle)) })) : null,
     clearRecent: () => void clearRecent().then(render),
     undo: () => undo(),
     redo: () => undo(true),

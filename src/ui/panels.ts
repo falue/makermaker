@@ -279,7 +279,7 @@ export interface UIContext {
   save(): void;
   saveAs(): void;
   /** Designs opened or saved lately, newest first; null: this browser cannot open them again. */
-  recent: { name: string; open(): void }[] | null;
+  recent: { name: string; at: number; open(): void }[] | null;
   clearRecent(): void;
   undo(): void;
   redo(): void;
@@ -621,7 +621,12 @@ function fileMenu(ctx: UIContext) {
 /** Open recent's rows: a design each (its name as text: file names may hold anything), then Clear recent files. */
 function recentRows(ctx: UIContext) {
   return [
-    ...(ctx.recent ?? []).map((f) => h('button', { className: 'menu-item', title: 'Open this recent design', onclick: () => (closeMenus(), f.open()) }, h('span', {}, f.name))),
+    // two of the same name (other folders): when each was last opened or saved tells them apart
+    ...(ctx.recent ?? []).map((f, _, all) => {
+      const when = new Date(f.at).toLocaleString();
+      const twin = all.some((o) => o !== f && o.name === f.name);
+      return h('button', { className: 'menu-item', title: `Open this recent design (last opened or saved ${when})`, onclick: () => (closeMenus(), f.open()) }, h('span', {}, f.name), ...(twin ? [h('small', { className: 'hint' }, ` ${when}`)] : []));
+    }),
     ...(ctx.recent?.length ? [h('hr'), h('button', { className: 'menu-item', title: 'Clear recent files: the list starts empty (the files stay)', onclick: () => (closeMenus(), ctx.clearRecent()) }, h('span', {}, 'Clear recent files'))] : []),
   ];
 }
@@ -1581,7 +1586,11 @@ function dimensions(ctx: UIContext, steps: Body, k: number): HTMLElement | null 
   if (f?.type === 'sphere') return row(exprField(ctx, `${at}.d`, 'Ø'));
   const shape = mainShape(ctx, steps, k);
   if (!shape || shape.p.kind === 'line') return null;
-  return row(...sizeFields(ctx, shape.path, shape.p), sizeHover(ctx, exprField(ctx, `${at}.depth`, 'H'), at, 'depth'));
+  const sizes = row(...sizeFields(ctx, shape.path, shape.p), sizeHover(ctx, exprField(ctx, `${at}.depth`, 'H'), at, 'depth'));
+  // its shape's corners rounded or chamfered: their R too, as in its card
+  const p = shape.p;
+  const rounded = p.kind !== 'circle' && (!!p.rs || (ctx.lengthOf(p.r ?? { e: '0', u: ctx.doc.units }) ?? 0) !== 0);
+  return rounded ? h('div', {}, sizes, ...cornerFields(ctx, shape.path, p)) : sizes;
 }
 
 /** Its fillets and chamfers: a card with a wide button that adds one, then one row each. */
@@ -1779,6 +1788,10 @@ function sketchPanel(ctx: UIContext, k: number): Node[] {
   ];
   // all of them, sub-groups open as folded; the selected ones with their fields
   const shapes = level(null, 0);
+  const exporting: HTMLButtonElement = tool('export', 'Click: Export its shapes as SVG or DXF, 1:1 in mm', () => {
+    const r = exporting.getBoundingClientRect();
+    ctx.sketchMenu(s.id, r.left, r.bottom);
+  });
   return [
     h(
       'div',
@@ -1798,6 +1811,7 @@ function sketchPanel(ctx: UIContext, k: number): Node[] {
       ...(ctx.sketching === s.id ? [] : [h('button', { onclick: () => ctx.editSketch(s.id), title: 'Draw more shapes into this sketch' }, 'Draw')]),
       tool('look', 'Look straight at the sketch', () => ctx.lookAt(s.id)),
       tool('extrude', 'Extrude (E): the selected shapes, or all', ctx.extrude),
+      exporting,
     ),
     ...(ctx.shapes.length > 1 ? [alignRow(ctx)] : []),
     h('h3', {}, ctx.shapes.length ? `Shapes (${ctx.shapes.length} of ${s.shapes.length} selected)` : `Shapes (${s.shapes.length})`),
