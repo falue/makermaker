@@ -46,7 +46,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## Laser export
 - Seen from the face: a round face that turns away from the view part way counts only its seen part for cylinders and spheres; a torus or spline face doing that is left out (where no other face covers it the outline can come out a little small). Green lines come only where flat faces of the body as modelled meet, not at fillets or chamfers.
-- The sheet is rows of boxes, not nested tightly, and has no size limit (a laser bed's).
+- The sheet is rows of boxes, not nested tightly, with no size limit (user, 2026-11-13: no laser bed size).
 - Wanted later (user, 2026-11-13), here and in the Unwrap export: true arcs in the outlines (not mesh polylines), a seam allowance, glue tabs.
 - Fitting pieces together: only the bodies in the panel's list count, and only flat sides along the cut face's rim; a miter (two sides each lying on the other) cuts both back, leaving a gap at the corner. A piece makes room only for laser parts after their own sides are settled (two passes, not repeated). Every body is built three times for it (export time not measured on big files).
 
@@ -99,7 +99,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - A glowing body lights the 3D view from its middle (a long strip like a ball); renders light from a row of lamps along its length (up to 8). In renders a glowing body casts no shadow (so its light gets out).
 - "See in live render" cuts the live picture to the render's Aspect (dark bars beside it); an Aspect changed while it is open re-renders it; the live view's own Live render button shows the whole view.
 - Before its first render, a render's thumbnail is the view in its Aspect: a narrower one cut at the sides, a wider one with empty sides (the render shows more there).
-- The Photo sphere dropdown on each render does not belong there: it should be global, but a photo sphere is a setting of both the 3D view (background) and the renders (background and light). Needs a rethink of where backgrounds and photo spheres live.
+- The Photo sphere dropdown on each render does not belong there. Decided (user, 2026-11-13): the background and photo sphere are one setting per design (its 3D view and renders); changing it also makes it the default for new designs, while designs made before keep their own.
 - A render saved from a live view gets its preview as thumbnail; its camera is the live view's at its size on screen.
 
 ## Copy and paste between tabs
@@ -136,7 +136,6 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Many linked copies (2026-11-12, testdata "1000 linked candles.mmk"): the view draws each copy on its own (1000 draw calls; orbiting not measured); an InstancedMesh per linked group would cut that.
 - A single big body is the floor of opening (LIO's biggest: 3.5 s to read and mesh, whatever the worker count). replicad ships a multi-threaded OpenCascade build (`replicad-opencascadejs/multi`) that could split one body's work over cores; it needs cross-origin isolation (COOP/COEP headers on the dev server and wherever it is hosted), and whether reading STEP and meshing gain from it is untested.
 
-## Tests
 
 ## Assumed, change if wrong
 Answers assumed where a request left a question open.
@@ -172,10 +171,10 @@ Answers assumed where a request left a question open.
 - An example script saved in this browser before 2026-11-09 keeps that copy (also a broken one); only later saves store just what differs.
 - Sketch export: the list's right-click and the sketch card's export button, not the 3D view.
 - Closing a polygon inside sketch mode (Line tool, polygon mode, three corners, click the start) leaves sketch mode; it should stay flat and the tool go on (checklist: "Closed inside sketch mode"). Not reproduced (2026-11-08, headless Chrome, sample sketch "Plate outline": it stayed in the sketch, the tool went on); the exact steps are needed.
-- Negative sizes: H turns positive (the body moved) only for a body's own extrude on a base plane, not linked and not reaching back; from a sketch, a face or linked it still grows the other way and shows −40. Scrubbing (no final step on letting go): L / W stop above 0, H goes on below 0 as before; only typed values flip.
+- Negative sizes: H turns positive (the body moved) only for a body's own extrude on a base plane, not linked and not reaching back; from a sketch, a face or linked it still grows the other way and shows −40. Scrubbing (no final step on letting go): L / W stop above 0, H goes on below 0 as before; only typed values flip. Decided (user, 2026-11-13): flip everywhere: H always shows positive and the extrude's direction flips instead, also from a sketch, a face or a linked copy.
 - Command box (Space): app actions only, by choice (user, 2026-11-13: no Python lines, no API commands with arguments, no button); no aliases beyond the names and hints ("split" finds Cut through its hint). Settings → Hotkeys lists it.
 
 ## Bug reports
-- Only the dev server saves reports into the project; online (a built app) a report downloads as a ZIP for the user to send. Next for online use: an endpoint that takes the same JSON (a small serverless function storing into a bucket or opening a GitHub issue with the files), and asking before sending the design (it may be private).
+- Only the dev server saves reports into the project; online (a built app) a report downloads as a ZIP for the user to send. Online reports are a future goal (user, 2026-11-13): then as GitHub issues (comment, screenshots and the design attached), asking before the design is sent.
 - The first picture is the 3D view only (no panels); the whole tab needs the browser's share prompt (+ Screenshot). A picture of the page without a prompt would need a library (html2canvas: a new dependency, not approved).
 - Typed text shows only as a field's value when it changes; keys typed into a field do not, except Enter, Esc, Tab and shortcuts.
