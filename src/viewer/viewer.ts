@@ -27,7 +27,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DEFAULT_LIGHT, lightDirections, plainLook, toLook, type Look } from '../doc/materials';
 import { applyLook, boxUv, glowLight, needsUv, pictureLoaded, renderMaterial, sphereOf } from './look';
 import { loadImage, photoPass, photoTexture } from './photo';
-import { cameraFrom, fittedCamera, pathTraced, type RenderWatch } from './render';
+import { cameraFrom, fittedCamera, pathTraced, tracedScene, type RenderWatch, type TracedScene } from './render';
 import type { Exact, ExactEdge } from '../kernel/exact';
 import { farthestOnPath, nearestOnPath, type EdgePath } from '../kernel/paths';
 import { turnedBox } from './turnedBox';
@@ -152,9 +152,10 @@ type SavedView = Views['views'][number];
 /**
  * An extra view rendering live (path traced): the picture's place over the view and its bar's status and Save; `gen`
  * counts restarts (an older run stops), `stale`: something changed while another view rendered; `image`: done;
- * `shot`: the render Save adds to; `background`: its own (a render's), else the view's.
+ * `shot`: the render Save adds to; `background`: its own (a render's), else the view's; `traced`: the tracer's scene,
+ * reused while its `key` (see `liveKey`) holds.
  */
-type LiveRender = { gen: number; timer: number; stale: boolean; key?: string; running?: boolean; picture: HTMLElement; status: HTMLElement; save: HTMLButtonElement; image?: Blob; shot?: string; background?: Backdrop; aspect?: string };
+type LiveRender = { gen: number; timer: number; stale: boolean; key?: string; running?: boolean; traced?: { key: string; scene: TracedScene }; picture: HTMLElement; status: HTMLElement; save: HTMLButtonElement; image?: Blob; shot?: string; background?: Backdrop; aspect?: string };
 
 export interface PickedFace {
   point: THREE.Vector3;
@@ -2935,7 +2936,23 @@ export class Viewer implements ToolView {
   }
 
   /** A path traced picture (`samples` passes) from a saved camera: shown bodies only, cutters and overlays left out. */
-  async renderNice(camera: CameraState, background: Backdrop, light: Light, haze: { haze: number; fog: number }, samples: number, watch: RenderWatch, rowOf = 8) {
+  async renderNice(camera: CameraState, background: Backdrop, light: Light, haze: { haze: number; fog: number }, samples: number, watch: RenderWatch) {
+    const traced = await this.tracedModel(background, light, haze);
+    try {
+      return await this.traceFrom(traced, camera, samples, watch);
+    } finally {
+      traced.dispose();
+    }
+  }
+
+  /** A path traced picture of `traced` (`samples` passes) from a saved camera. */
+  private traceFrom(traced: TracedScene, camera: CameraState, samples: number, watch: RenderWatch) {
+    const cam = cameraFrom(camera);
+    return pathTraced(traced, cam, ...camera.size, Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), groundShift(cam, new THREE.Vector3(...camera.target)), samples, watch);
+  }
+
+  /** The model as the path tracer takes it (see `tracedScene`): shown bodies only, cutters and overlays left out. */
+  private async tracedModel(background: Backdrop, light: Light, haze: { haze: number; fog: number }, rowOf = 8) {
     const meshes: THREE.Mesh[] = [...this.bodies].flatMap(([id, g]) => {
       const solid = g.children[0] as THREE.Mesh | undefined;
       if (!solid || this.hidden.has(id) || this.cutters.has(id)) return [];
@@ -2969,8 +2986,7 @@ export class Viewer implements ToolView {
     }
     const url = background.photo && this.photos.get(background.photo.id);
     const photo = url ? { image: await loadImage(url), turn: background.photo!.turn } : null;
-    const cam = cameraFrom(camera);
-    return pathTraced(meshes, cam, ...camera.size, background, light, haze, photo, Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), groundShift(cam, new THREE.Vector3(...camera.target)), samples, watch);
+    return tracedScene(meshes, background, light, haze, photo);
   }
 
   /** The camera's tilt and half field of view (ortho: as the perspective camera would see it), for the sky. */
@@ -5294,6 +5310,7 @@ export class Viewer implements ToolView {
       el.querySelector<HTMLElement>('.drawer')!.hidden = on; // its section sliders: only for the 3D view
       if (!on) {
         view.live?.picture.remove();
+        view.live?.traced?.scene.dispose();
         view.live = null;
         if (this.liveView === view) this.liveView = null;
         status.textContent = 'read only';
@@ -5321,7 +5338,6 @@ export class Viewer implements ToolView {
       Object.assign(status, { textContent: 'read only', title: 'Editing happens in the main view: ⇄ brings this view there' }),
       save,
       closeButton('Close this view', () => {
-        live(false);
         this.views = this.views.filter((v) => v !== view);
         this.dropView(view);
         this.placeViews();
@@ -5386,8 +5402,9 @@ export class Viewer implements ToolView {
     return view;
   }
 
-  /** An extra view gone: its controls, renderer, section and element. */
+  /** An extra view gone: its live render, controls, renderer, section and element. */
   private dropView(view: Viewer['views'][number]) {
+    view.setLive(false);
     view.controls.dispose();
     view.renderer.dispose();
     view.el.remove();
@@ -5483,9 +5500,17 @@ export class Viewer implements ToolView {
       // the tracer's picture shows with its first pass: until then what was there stays (the 3D view while turned, else the last render)
       let first: HTMLCanvasElement | null = null;
       try {
-        const aspect = this.liveAspect(view);
+        // the tracer's scene (its BVH) is built again only when the model changed, not for the camera or picture size;
         // exploded as the view shows them (the bodies are taken where they are before its first wait)
-        const image = await this.explodedFor(view, () => this.renderNice(fittedCamera(this.viewCamera(view), aspect), l.background ?? this.backdropColours(), host.light, host.haze, samples, {
+        const key = this.liveKey(view);
+        if (l.traced?.key !== key) {
+          l.traced?.scene.dispose();
+          l.traced = undefined;
+          const scene = await this.explodedFor(view, () => this.tracedModel(l.background ?? this.backdropColours(), host.light, host.haze));
+          if (!mine()) return scene.dispose();
+          l.traced = { key, scene };
+        }
+        const image = await this.traceFrom(l.traced.scene, fittedCamera(this.viewCamera(view), this.liveAspect(view)), samples, {
           show: (canvas) => (first = canvas),
           progress: (done) => {
             if (!mine()) return;
@@ -5506,7 +5531,7 @@ export class Viewer implements ToolView {
             if (bar) Object.assign(bar, { title: on ? 'Paused while the 3D view moves' : 'Rendering' }).classList.toggle('paused', on);
             return on;
           },
-        }));
+        });
         if (!mine()) return;
         l.image = image;
         l.status.textContent = 'Done';
