@@ -1640,13 +1640,17 @@ function finish(shape: Shape3D | null, s: Of<'finish'>, circles: Circle[], finis
     return lo;
   };
   // OpenCascade can hand back a broken solid instead of failing: sound only if valid and within the body's box (a
-  // fillet or chamfer only takes from corners or fills them, never reaches beyond)
-  const sound = (out: Shape3D) => {
-    if (!valid(out)) return false;
+  // fillet or chamfer only takes from corners or fills them, never reaches beyond). Face by face, as the whole tight box
+  // would tell: faces left as they were pass, others by their quick box, the tight one only where that reaches out (a
+  // spline face's quick box can reach far out, its tight one takes long)
+  let before: Map<number, BRepFace[]> | undefined;
+  const kept = (f: BRepFace) => (before ??= shape.faces.reduce((m, g) => m.set(g.hashCode, [...(m.get(g.hashCode) ?? []), g]), new Map<number, BRepFace[]>())).get(f.hashCode)?.some((g) => g.isSame(f));
+  const inside = (f: BRepFace, tight: boolean) => {
     const [lo, hi] = bounds();
-    const [a, b] = out.boundingBox.bounds;
+    const [a, b] = tight ? f.boundingBox.bounds : quickBox(f);
     return [0, 1, 2].every((k) => a[k] > lo[k] - 1e-3 && b[k] < hi[k] + 1e-3);
   };
+  const sound = (out: Shape3D) => valid(out) && out.faces.every((f) => kept(f) || inside(f, false) || inside(f, true));
   const tried = (make: () => Shape3D) => {
     try {
       const out = make();
@@ -1718,6 +1722,19 @@ function finish(shape: Shape3D | null, s: Of<'finish'>, circles: Circle[], finis
     finished(picked.map(() => s.size));
     throw new FeatureError(s.id, `${s.mode} on ${count} edges failed (size too large?${s.baked || typeof s.edges === 'object' ? '' : ' Bake it to leave edges of later cuts sharp'})`, common || undefined);
   }
+}
+
+/** A shape's quick box: from its curves' and surfaces' control points, never smaller than its tight one. */
+function quickBox(shape: { wrapped: TopoDS_Shape }): [V3, V3] {
+  const oc = getOC();
+  const box = new oc.Bnd_Box();
+  oc.BRepBndLib.Add(shape.wrapped, box, false);
+  const [lo, hi] = [box.CornerMin(), box.CornerMax()];
+  const out: [V3, V3] = [[lo.X(), lo.Y(), lo.Z()], [hi.X(), hi.Y(), hi.Z()]];
+  lo.delete();
+  hi.delete();
+  box.delete();
+  return out;
 }
 
 /** How many edges a finish too big for some is still sized edge by edge (each one tried alone first). */
