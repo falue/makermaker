@@ -553,6 +553,8 @@ export class Viewer implements ToolView {
   readonly corner = Object.assign(document.createElement('div'), { className: 'view-corner' });
   /** Switches while they apply: the sketch's cut, a tool's (3D line). */
   readonly toggles = Object.assign(document.createElement('div'), { className: 'view-toggles' });
+  /** Inside a group of a turned origin: on, the view stands upright to it (its Z up); off, the drawing's Z stays up (this session). */
+  private turnBox = Object.assign(document.createElement('label'), { className: 'check', hidden: true, title: "On: the view stands upright to the group's origin (its Z up) · Off: the drawing's Z stays up", innerHTML: '<input type="checkbox" checked> Upright to group' });
   private cutBox = Object.assign(document.createElement('label'), { className: 'check', hidden: true, title: 'On: the bodies cut at the sketch plane, what lies in front of it hidden · Off: all of them', innerHTML: '<input type="checkbox" checked> Section at sketch' });
   /** The origin: three thick lines (AxesHelper's colours), drawn over everything. */
   private axes = originLines();
@@ -719,7 +721,9 @@ export class Viewer implements ToolView {
     const canvas = this.renderer.domElement;
     el.append(canvas, this.viewCube(), this.cameraControls(), this.corner, this.moveLabel);
     this.corner.append(this.crumbs, this.toggles);
-    this.toggles.append(this.cutBox);
+    this.toggles.append(this.cutBox, this.turnBox);
+    const upright = this.turnBox.querySelector('input')!;
+    upright.onchange = () => (upright.blur(), this.tiltUp());
 
     this.setLight(DEFAULT_LIGHT);
     this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark);
@@ -1053,22 +1057,45 @@ export class Viewer implements ToolView {
   }
 
   private originPreviews: LineSegments2[] = [];
+  /** The frames the origin previews show now, and the latest turn toward new ones (a newer one stops it). */
+  private originShown: THREE.Matrix4[] = [];
+  private originRun = 0;
 
   /**
    * Origin axes at `m` (world frames; 60 px long on screen) while origins are picked or aligned; null or none: none.
+   * `ms`: each turns from where it is shown to its new frame that long (eased).
    */
-  previewOrigin(m: THREE.Matrix4 | THREE.Matrix4[] | null) {
+  previewOrigin(m: THREE.Matrix4 | THREE.Matrix4[] | null, ms = 0) {
     const list = !m ? [] : Array.isArray(m) ? m : [m];
     for (const o of this.originPreviews.splice(list.length)) o.removeFromParent(), o.geometry.dispose(), (o.material as LineMaterial).dispose();
-    list.forEach((frame, i) => {
-      const o = (this.originPreviews[i] ??= Object.assign(originLines(30, 3), { matrixAutoUpdate: false }));
-      (o.material as LineMaterial).resolution.set(this.el.clientWidth, this.el.clientHeight);
-      const k = 60 / this.pixelsPerMm(new THREE.Vector3().setFromMatrixPosition(frame)) / 30;
-      o.matrix.copy(frame).scale(new THREE.Vector3(k, k, k));
-      o.matrixWorldNeedsUpdate = true;
-      if (!o.parent) this.scene.add(o);
+    const from = this.originShown.map((f) => {
+      const [p, q] = [new THREE.Vector3(), new THREE.Quaternion()];
+      f.decompose(p, q, new THREE.Vector3());
+      return { p, q };
     });
-    this.render();
+    const [t0, run] = [performance.now(), ++this.originRun];
+    const step = (now: number) => {
+      if (run !== this.originRun) return;
+      const t = ms ? Math.min(1, (now - t0) / ms) : 1;
+      const e = t * t * (3 - 2 * t);
+      this.originShown = list.map((to, i) => {
+        if (!from[i] || t >= 1) return to.clone();
+        const [p, q] = [new THREE.Vector3(), new THREE.Quaternion()];
+        to.decompose(p, q, new THREE.Vector3());
+        return new THREE.Matrix4().compose(from[i].p.clone().lerp(p, e), from[i].q.clone().slerp(q, e), new THREE.Vector3(1, 1, 1));
+      });
+      this.originShown.forEach((frame, i) => {
+        const o = (this.originPreviews[i] ??= Object.assign(originLines(30, 3), { matrixAutoUpdate: false }));
+        (o.material as LineMaterial).resolution.set(this.el.clientWidth, this.el.clientHeight);
+        const k = 60 / this.pixelsPerMm(new THREE.Vector3().setFromMatrixPosition(frame)) / 30;
+        o.matrix.copy(frame).scale(new THREE.Vector3(k, k, k));
+        o.matrixWorldNeedsUpdate = true;
+        if (!o.parent) this.scene.add(o);
+      });
+      this.render();
+      if (t < 1) requestAnimationFrame(step);
+    };
+    step(t0);
   }
 
   /** A body hit as a face pick: its point and the normal into the face (world), on the true surface where the kernel has it. */
@@ -3602,6 +3629,7 @@ export class Viewer implements ToolView {
     if (f.equals(this.groupFrame)) return;
     this.groupFrame.copy(f);
     f.decompose(new THREE.Vector3(), this.frameTurn, new THREE.Vector3());
+    this.turnBox.hidden = Math.abs(this.frameTurn.w) > 1 - 1e-9;
     Object.assign(this.grid, { matrixAutoUpdate: false, matrixWorldNeedsUpdate: true }).matrix.copy(f); // the axes: `sizeAxes`
     this.gridLook.key = '';
     // the view stands upright to it (its Z up on screen), orbiting around its Z: turning there smoothly
@@ -6208,7 +6236,12 @@ export class Viewer implements ToolView {
    * dragged over a pole. The orbit controls keep the up they were made with, so theirs is set too.
    */
   private upright(on = true, eye = this.main) {
-    this.setUp(new THREE.Vector3(0, 0, on ? 1 : -1).applyQuaternion(this.frameTurn), eye);
+    this.setUp(new THREE.Vector3(0, 0, on ? 1 : -1).applyQuaternion(this.upTurn()), eye);
+  }
+
+  /** The turn the view stands upright to: the group's origin's, unless its switch is off. */
+  private upTurn() {
+    return this.turnBox.querySelector('input')!.checked ? this.frameTurn : new THREE.Quaternion();
   }
 
   private setUp(up: THREE.Vector3, eye = this.main) {
@@ -6221,7 +6254,7 @@ export class Viewer implements ToolView {
   /** The cameras' up glides to the frame's Z (`ms` long, eased), the view rolling along with it. */
   private tiltUp(ms = 500) {
     const from = this.camera.up.clone().normalize();
-    const turn = new THREE.Quaternion().setFromUnitVectors(from, new THREE.Vector3(0, 0, 1).applyQuaternion(this.frameTurn));
+    const turn = new THREE.Quaternion().setFromUnitVectors(from, new THREE.Vector3(0, 0, 1).applyQuaternion(this.upTurn()));
     const t0 = performance.now();
     const run = ++this.tilting;
     const step = (now: number) => {

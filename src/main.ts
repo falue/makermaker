@@ -6119,7 +6119,7 @@ function alignOriginsPanel(ids: string[]) {
   const draw = () => {
     // one set of axes per group: as they will be, unchanged ones as they point now (a Z pointing down points down)
     const changes = frames();
-    viewer.previewOrigin(groups.map((id) => changes.get(id) ?? groupPlace(id)));
+    viewer.previewOrigin(groups.map((id) => changes.get(id) ?? groupPlace(id)), 200);
     const n = changes.size;
     const toggles = Object.assign(document.createElement('span'), { className: 'segmented' });
     toggles.append(
