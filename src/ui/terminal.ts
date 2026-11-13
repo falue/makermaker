@@ -9,8 +9,8 @@ import { canUseFolders, cleanName, listScripts, recallFiles, recallFolder, remem
 export interface TerminalApi {
   doc(): Doc;
   selection(): string[];
-  /** A run's outcome, taken unless the design changed since `start` (then false). */
-  apply(start: Doc, outcome: { doc?: Doc; selection?: string[]; moves: number }): boolean;
+  /** A run's outcome, taken unless the design changed since `start` (then false); held while a drag is under way. */
+  apply(start: Doc, outcome: { doc?: Doc; selection?: string[]; moves: number }): Promise<boolean>;
   /** Interference and clearance for `cad.check`, when all is built. */
   check(args: CheckArgs): Promise<unknown[]>;
   /** Ends a check under way. */
@@ -201,7 +201,7 @@ export function pythonTerminal(parent: HTMLElement, tabs: HTMLElement, api: Term
       let start = api.doc();
       onCheck = async (m) => {
         try {
-          if (m.doc && !api.apply(start, { doc: m.doc, moves: 0 })) throw new Error('check: the design changed while this ran');
+          if (m.doc && !(await api.apply(start, { doc: m.doc, moves: 0 }))) throw new Error('check: the design changed while this ran');
           start = sent = api.doc();
           const hits = await api.check(m.args);
           tell({ kind: 'checked', hits, doc: start, ...(m.wantMeasures ? { measures: await api.measures() } : {}) });
@@ -219,7 +219,7 @@ export function pythonTerminal(parent: HTMLElement, tabs: HTMLElement, api: Term
         lastFailure = m.failed;
         let taken = true;
         if (m.failedAfterChange) print('Nothing was changed: it failed before its end.', 'terminal-note');
-        else if (m.state !== 'error' && (m.doc || m.selection || m.moves)) taken = api.apply(start, m);
+        else if (m.state !== 'error' && (m.doc || m.selection || m.moves)) taken = await api.apply(start, m);
         if (!taken) print('The design changed while this ran: nothing was changed. Run it again.', 'terminal-note');
         else if (m.snapshots) {
           print(`Taking ${m.snapshots.length} snapshot${m.snapshots.length > 1 ? 's' : ''}…`, 'terminal-note');

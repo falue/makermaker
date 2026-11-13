@@ -488,6 +488,14 @@ const renderSoon = () => (renderFrame ||= requestAnimationFrame(() => ((renderFr
 
 kernel.setTolerance(settings.meshDetail);
 
+/** Whether a mouse button or finger is down (a drag may be under way), and what waits for it to come up. */
+let pressing = false;
+const onLetGo: (() => void)[] = [];
+addEventListener('pointerdown', () => (pressing = true), true);
+for (const up of ['pointerup', 'pointercancel'] as const) addEventListener(up, () => ((pressing = false), onLetGo.splice(0).forEach((f) => f())), true);
+/** Resolves once no button is down: a script's result lands after a drag, not in the middle of it. */
+const letGo = () => new Promise<void>((done) => (pressing ? onLetGo.push(done) : done()));
+
 /** The Shell tool's Wall panel, while open: shows whether the wall fits after each build. */
 let wallCheck: (() => void) | null = null;
 
@@ -8928,7 +8936,8 @@ const terminal = pythonTerminal(
   {
     doc: () => history.current,
     selection: cad.selection,
-    apply(start, { doc, selection, moves }) {
+    async apply(start, { doc, selection, moves }) {
+      await letGo();
       if (history.current !== start) return false;
       if (doc) commit(shared(start, doc));
       for (let k = 0; k < Math.abs(moves); k++) undo(moves > 0);
