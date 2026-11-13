@@ -41,18 +41,15 @@ export interface RenderWatch {
 }
 
 /**
- * A path traced picture of `meshes` (placed in the world) as `camera` sees it, `width` × `height` px, lit by `light`
- * (a photo sphere replaces its ambient colours), `samples` passes: traced on a transparent background, then laid over
- * `background` (the gradient around the horizon, `tanHalf`: tangent of half the view angle it assumes, `shift`: see
- * `groundShift`; or the photo as
- * `photoPass` shows it); a solid background gets a floor of its colour that catches the shadows. The path tracer
- * loads on first use.
+ * `meshes` (placed in the world) set up for the path tracer, its BVH built: lit by `light` (a photo sphere replaces its
+ * ambient colours), traced on a transparent background that `pathTraced` lays over `background` (the gradient around
+ * the horizon, or the photo); a solid background gets a floor of its colour that catches the shadows. Renders from any
+ * camera, at any size, reuse it; `dispose` when done. The path tracer loads on first use.
  */
-export async function pathTraced(meshes: THREE.Mesh[], camera: THREE.Camera, width: number, height: number, background: Backdrop, light: Light, { haze = 0, fog = 0 }: { haze?: number; fog?: number }, photo: { image: HTMLImageElement; turn: number } | null, tanHalf: number, shift: number, samples: number, watch: RenderWatch, slowMs = 120) {
+export async function tracedScene(meshes: THREE.Mesh[], background: Backdrop, light: Light, { haze = 0, fog = 0 }: { haze?: number; fog?: number }, photo: { image: HTMLImageElement; turn: number } | null) {
   if (!meshes.length) throw new Error('Nothing to render: no body is shown');
   const { WebGLPathTracer, GradientEquirectTexture, FogVolumeMaterial } = await import('three-gpu-pathtracer');
   const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true, alpha: true });
-  renderer.setSize(width, height, false);
   renderer.toneMapping = THREE.NeutralToneMapping; // keeps the background colour close to what was picked
   const scene = new THREE.Scene();
   // the sky is y-up, the model z-up: everything turns a quarter around x
@@ -77,18 +74,11 @@ export async function pathTraced(meshes: THREE.Mesh[], camera: THREE.Camera, wid
   scene.background = null; // transparent: the background is laid under it at the end
   scene.environment = sky;
   scene.environmentIntensity = light.ambient / Math.PI; // three's ambient light of that strength
-  const toCamera = camera.getWorldDirection(new THREE.Vector3()).negate().toArray();
-  const aim = lightDirections(light, toCamera);
-  // a light at 0 stays out: the tracer picks one light per sample, one giving nothing only adds grain
+  // a light at 0 stays out: the tracer picks one light per sample, one giving nothing only adds grain; aimed per render
   const sun = new THREE.DirectionalLight(light.sunColor, light.sun);
-  sun.position.set(...aim.sun);
   if (light.sun > 0) model.add(sun);
-  if (light.cameraOn && light.cameraLight > 0) {
-    const lamp = new THREE.DirectionalLight(0xffffff, light.cameraLight);
-    lamp.position.set(...aim.camera);
-    model.add(lamp);
-  }
-  const hazeColour = hazeColourOf(light.ambientColor);
+  const lamp = new THREE.DirectionalLight(0xffffff, light.cameraLight);
+  if (light.cameraOn && light.cameraLight > 0) model.add(lamp);
   // the real fog: a box of it around everything, at 1 about 2/3 of the light gone across the model's size
   const size = box.getSize(new THREE.Vector3()).length();
   const fogMaterial = fog > 0 ? new FogVolumeMaterial({ color: 'white', density: fog / size }) : null; // white: see `fogBounces`
@@ -98,6 +88,41 @@ export async function pathTraced(meshes: THREE.Mesh[], camera: THREE.Camera, wid
     fogBox.position.copy(box.getCenter(new THREE.Vector3()));
     model.add(fogBox);
   }
+  const tracer = new WebGLPathTracer(renderer);
+  Object.assign(tracer, { renderDelay: 0, fadeDuration: 0, minSamples: 0, bounces: fogBounces(fog, tracer.bounces) });
+  tracer.setScene(scene, new THREE.PerspectiveCamera()); // the camera: each render's own
+  return {
+    renderer, scene, turn, box, sun, lamp, fogBox, tracer, background, light, haze, photo,
+    dispose() {
+      tracer.dispose();
+      sky.dispose();
+      floor.geometry.dispose();
+      fogBox?.geometry.dispose();
+      fogMaterial?.dispose();
+      (floor.material as THREE.Material).dispose();
+      for (const m of meshes) (m.material as THREE.Material).dispose(); // their geometry belongs to the viewer
+      renderer.dispose();
+      renderer.forceContextLoss(); // browsers keep only a few contexts: the viewer's must not be the one dropped
+    },
+  };
+}
+
+/** A scene set up for the path tracer, see `tracedScene`. */
+export type TracedScene = Awaited<ReturnType<typeof tracedScene>>;
+
+/**
+ * A path traced picture of `traced` as `camera` sees it, `width` × `height` px, `samples` passes, laid over its
+ * background (`tanHalf`: tangent of half the view angle the gradient assumes, `shift`: see `groundShift`; or the photo
+ * as `photoPass` shows it). One render of a scene at a time: a cancelled one touches it no more.
+ */
+export async function pathTraced(traced: TracedScene, camera: THREE.Camera, width: number, height: number, tanHalf: number, shift: number, samples: number, watch: RenderWatch, slowMs = 120) {
+  const { renderer, scene, turn, box, sun, lamp, fogBox, tracer, background, light, haze, photo } = traced;
+  renderer.setSize(width, height, false);
+  const aim = lightDirections(light, camera.getWorldDirection(new THREE.Vector3()).negate().toArray());
+  sun.position.set(...aim.sun);
+  lamp.position.set(...aim.camera);
+  scene.updateMatrixWorld();
+  tracer.updateLights();
   const view = camera.clone();
   if (view instanceof THREE.OrthographicCamera) {
     // the viewer's ortho camera sees behind itself (negative near); the tracer starts rays at the camera: step back
@@ -109,62 +134,49 @@ export async function pathTraced(meshes: THREE.Mesh[], camera: THREE.Camera, wid
   }
   view.applyMatrix4(turn);
   view.updateMatrixWorld();
-  const tracer = new WebGLPathTracer(renderer);
-  Object.assign(tracer, { renderDelay: 0, fadeDuration: 0, minSamples: 0, bounces: fogBounces(fog, tracer.bounces) });
-  tracer.setScene(scene, view);
+  tracer.setCamera(view);
   // what is shown: a copy after each whole pass (the tracer's canvas fills tile by tile)
   const shown = Object.assign(document.createElement('canvas'), { width, height });
   const shownG = shown.getContext('2d')!;
   watch.show(shown);
-  try {
-    // a rough picture first: a few passes at ¼ and ½ size, then `samples` at full size
-    for (const [scale, tiles, passes] of [[0.25, 1, 2], [0.5, 2, 4], [1, 3, samples]]) {
-      tracer.renderScale = scale;
-      tracer.tiles.set(tiles, tiles);
-      tracer.reset();
-      while (tracer.samples < passes) {
-        if (watch.cancelled()) throw new Error('Rendering cancelled');
-        if (watch.paused?.()) {
-          await new Promise((next) => setTimeout(next, 100));
-          continue;
-        }
-        tracer.renderSample();
-        if (Number.isInteger(tracer.samples)) {
-          shownG.clearRect(0, 0, width, height);
-          shownG.drawImage(renderer.domElement, 0, 0);
-        }
-        watch.progress(scale < 1 ? 0 : Math.min(1, tracer.samples / samples));
-        await new Promise((next) => (watch.slow() ? setTimeout(next, slowMs) : requestAnimationFrame(next)));
+  // a rough picture first: a few passes at ¼ and ½ size, then `samples` at full size
+  for (const [scale, tiles, passes] of [[0.25, 1, 2], [0.5, 2, 4], [1, 3, samples]]) {
+    tracer.renderScale = scale;
+    tracer.tiles.set(tiles, tiles);
+    tracer.reset();
+    while (tracer.samples < passes) {
+      if (watch.cancelled()) throw new Error('Rendering cancelled');
+      if (watch.paused?.()) {
+        await new Promise((next) => setTimeout(next, 100));
+        continue;
       }
+      tracer.renderSample();
+      if (Number.isInteger(tracer.samples)) {
+        shownG.clearRect(0, 0, width, height);
+        shownG.drawImage(renderer.domElement, 0, 0);
+      }
+      watch.progress(scale < 1 ? 0 : Math.min(1, tracer.samples / samples));
+      await new Promise((next) => (watch.slow() ? setTimeout(next, slowMs) : requestAnimationFrame(next)));
     }
-    if (watch.cancelled()) throw new Error('Rendering cancelled');
-    const out = Object.assign(document.createElement('canvas'), { width, height });
-    const g = out.getContext('2d')!;
-    const look = camera.getWorldDirection(new THREE.Vector3());
-    if (photo) g.drawImage(photoPicture(photo, camera, width, height), 0, 0);
-    else drawSky(g, width, height, Math.asin(THREE.MathUtils.clamp(look.z, -1, 1)), tanHalf, background, shift);
-    g.drawImage(renderer.domElement, 0, 0);
-    if (fogBox) fogBox.visible = false;
-    if (haze > 0) {
-      // the model in the first third of what is hazed
-      const eye = new THREE.Vector3().setFromMatrixPosition(view.matrixWorld);
-      const middle = box.getCenter(new THREE.Vector3()).applyAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-      const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
-      const distance = eye.distanceTo(middle);
-      addHaze(g, depthPicture(renderer, scene, view as THREE.PerspectiveCamera | THREE.OrthographicCamera, Math.max(0, distance - radius), distance + radius * 3, width, height), hazeColour, haze);
-    }
-    return await new Promise<Blob>((done, fail) => out.toBlob((b) => (b ? done(b) : fail(new Error('the picture could not be made'))), 'image/png'));
-  } finally {
-    tracer.dispose();
-    sky.dispose();
-    floor.geometry.dispose();
-    fogBox?.geometry.dispose();
-    fogMaterial?.dispose();
-    (floor.material as THREE.Material).dispose();
-    for (const m of meshes) (m.material as THREE.Material).dispose(); // their geometry belongs to the viewer
-    renderer.dispose();
-    renderer.forceContextLoss(); // browsers keep only a few contexts: the viewer's must not be the one dropped
   }
+  if (watch.cancelled()) throw new Error('Rendering cancelled');
+  const out = Object.assign(document.createElement('canvas'), { width, height });
+  const g = out.getContext('2d')!;
+  const look = camera.getWorldDirection(new THREE.Vector3());
+  if (photo) g.drawImage(photoPicture(photo, camera, width, height), 0, 0);
+  else drawSky(g, width, height, Math.asin(THREE.MathUtils.clamp(look.z, -1, 1)), tanHalf, background, shift);
+  g.drawImage(renderer.domElement, 0, 0);
+  if (haze > 0) {
+    // the model in the first third of what is hazed, the fog box left out
+    if (fogBox) fogBox.visible = false;
+    const eye = new THREE.Vector3().setFromMatrixPosition(view.matrixWorld);
+    const middle = box.getCenter(new THREE.Vector3()).applyAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+    const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
+    const distance = eye.distanceTo(middle);
+    addHaze(g, depthPicture(renderer, scene, view as THREE.PerspectiveCamera | THREE.OrthographicCamera, Math.max(0, distance - radius), distance + radius * 3, width, height), hazeColourOf(light.ambientColor), haze);
+    if (fogBox) fogBox.visible = true;
+  }
+  return await new Promise<Blob>((done, fail) => out.toBlob((b) => (b ? done(b) : fail(new Error('the picture could not be made'))), 'image/png'));
 }
 
 /** The photo sphere as `camera` sees it, on a renderer of its own (the tracer's canvas holds the picture). */
