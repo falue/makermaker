@@ -7119,21 +7119,46 @@ function versionsPanel() {
   let pushed = false;
   const pluralOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const row = (v: Version | null, when: string, what: string, title: string) => {
-    const b = Object.assign(document.createElement('button'), { className: 'version', title, onclick: () => show(v, b) });
-    b.append(Object.assign(document.createElement('b'), { textContent: when }), Object.assign(document.createElement('small'), { textContent: what }));
+    const b = Object.assign(document.createElement('button'), { className: 'version', title: v ? `${title} · double-click: Name it` : title, onclick: () => show(v, b) });
+    const head = Object.assign(document.createElement('b'), { textContent: v?.name ? `${v.name} · ${when}` : when });
+    b.append(head, Object.assign(document.createElement('small'), { textContent: what }));
     if (!v) return b;
+    // its name typed in place, kept on Enter or leaving the field (empty: none), Esc keeps the old one
+    b.ondblclick = () => {
+      const field = Object.assign(document.createElement('input'), { value: v.name ?? '', placeholder: 'Name', spellcheck: false });
+      head.replaceChildren(field);
+      field.focus();
+      const done = (keep: boolean) => {
+        if (!field.isConnected) return;
+        if (keep) named(v, field.value.trim());
+        head.textContent = v.name ? `${v.name} · ${when}` : when;
+      };
+      field.onkeydown = (e) => {
+        e.stopPropagation(); // not the panel's Enter / Esc
+        if (e.key === 'Enter' || e.key === 'Escape') done(e.key === 'Enter');
+      };
+      field.onblur = () => done(true);
+    };
     const drop = deleteButton('Click: Delete this version', () => remove(v, line));
     const line = Object.assign(document.createElement('div'), { className: 'version-row' });
     line.append(b, drop);
     return line;
   };
-  // gone from the file at once when it can be written in place, else with the next save
+  // written at once when the file can be written in place, else with the next save
+  const writeVersions = (versions: Version[]) => {
+    file = { ...file, versions };
+    if (file.handle) void run(() => saveFile(pack(withViews(file.saved), versions), file.name, file.handle!));
+  };
   const remove = (v: Version, line: HTMLElement) => {
     if (shown === v) show(null, now);
     line.remove();
-    file = { ...file, versions: file.versions.filter((x) => x !== v) };
-    const { versions, handle } = file;
-    if (handle) void run(() => saveFile(pack(withViews(file.saved), versions), file.name, handle));
+    writeVersions(file.versions.filter((x) => x !== v));
+  };
+  const named = (v: Version, name: string) => {
+    if ((v.name ?? '') === name) return;
+    if (name) v.name = name;
+    else delete v.name;
+    writeVersions([...file.versions]);
   };
   const show = (v: Version | null, el: HTMLElement) => {
     if (v === shown) return;
@@ -7160,7 +7185,7 @@ function versionsPanel() {
   box.append(head, note, list, keep);
   document.body.append(box);
   const keys = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || (!pressed(e, 'cancel') && !(pressed(e, 'confirm') && shown))) return;
+    if (e.defaultPrevented || e.target instanceof HTMLInputElement || (!pressed(e, 'cancel') && !(pressed(e, 'confirm') && shown))) return; // a name being typed: its own Enter / Esc
     e.stopImmediatePropagation();
     e.preventDefault();
     close(pressed(e, 'confirm'));
