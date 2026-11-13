@@ -771,8 +771,11 @@ function update() {
   render();
 }
 
-function commit(next: Doc) {
-  history.push(follow(history.current, next));
+/** `next` as the design now, one undo step (`join`: into the last one). */
+function commit(next: Doc, join = false) {
+  const settled = follow(history.current, next);
+  if (join) history.replace(settled);
+  else history.push(settled);
   update();
   clashAgain?.();
 }
@@ -8961,10 +8964,10 @@ const terminal = pythonTerminal(
   {
     doc: () => history.current,
     selection: cad.selection,
-    async apply(start, { doc, selection, moves }) {
+    async apply(start, { doc, selection, moves }, join) {
       await letGo();
       if (history.current !== start) return false;
-      if (doc) commit(shared(start, doc));
+      if (doc) commit(shared(start, doc), join);
       for (let k = 0; k < Math.abs(moves); k++) undo(moves > 0);
       if (selection) cad.select(selection);
       render();

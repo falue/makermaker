@@ -5284,7 +5284,9 @@ export class Viewer implements ToolView {
     section.bounds = sliders.bounds;
     // Explode under the section sliders: its label switches the axis (each keeps its amount), depth, reset, a slider for the axis shown
     const ex = view.explode;
-    const redraw = () => (section.boxes.length ? rebuild() : this.renderView(view));
+    // with its section on, rebuilt once a frame however many slider steps came meanwhile
+    let frame = 0;
+    const redraw = () => (frame ||= requestAnimationFrame(() => ((frame = 0), section.boxes.length ? rebuild() : this.renderView(view))));
     const axisLabel = Object.assign(document.createElement('button'), { className: 'explode-axis' });
     const depth = Object.assign(document.createElement('button'), { className: 'icon' });
     const amount = Object.assign(document.createElement('input'), { type: 'range', min: '0', max: '1000' });

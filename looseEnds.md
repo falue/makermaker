@@ -20,7 +20,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Coming apart: bodies sharing steps by a link stay whole (a piece step would go to every linked copy). A boolean's pieces keep its tool bodies, shared: moving a tool reshapes all of them. If an edit later changes how many pieces there are or their order, a Piece step can point at another piece or none (it then shows an error). The `cad.boolean` and Python cuts do not split.
 - A custom section's turn axis shows while it is picked and while the pointer is on its Turn ° row; there is no way back to its own line except a new section.
 - An extra view's Look at a face takes a face clicked in that view, or one Alt-picked in the main view; a click there ignores the main view's section (it may land on a part cut away in the main view).
-- Explode (extra views only): sketches, work planes and images stay where they are (also in its live render); with the view's section on, dragging the slider rebuilds that section each step (can be slow with many bodies).
+- Explode (extra views only): sketches, work planes and images stay where they are (also in its live render); with the view's section on, dragging the slider rebuilds that section once a frame (one rebuild is still slow with many bodies).
 - An extra view's section has the axis sliders only: no custom (face) sections there, since extra views pick nothing. The extra views' Section view drawer is remembered open or closed for all of them together.
 
 ## Pattern
@@ -39,10 +39,9 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Deleting a body that makes a linked cut removes the cut. A and B cutting each other is refused with the usual build error.
 - Large documents on Everything can take a while, and the worker builds nothing meanwhile (Stop ends it between two tests; one long boolean or a slow grow still has to finish first). Not measured on big files.
 - Assumed for the sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. No Python command of its own yet: `cad.sphere` takes a centre and diameter.
-- `await cad.check` keeps what the run did so far as its own undo step, because solids have to be built for it: a script with checks can be more than one undo step.
 
 ## Finger joint
-- Bodies that are not boxes and meet only along an edge (no shared face) are refused; boxes meeting so still work. "The thinner one" behind a shared face is measured to the body's farthest corner, so an L-shaped body can count as thicker than it is there. Decided (user, 2026-11-13): measure to the nearest parallel back face behind the shared face.
+- Bodies that are not boxes and meet only along an edge (no shared face) are refused; boxes meeting so still work. "The thinner one" behind a shared face is measured to its nearest flat back face over that face (by boxes), else to its farthest point.
 - One Fingers count for all joints of a batch gives short joints the same number of tiny fingers (Finger length avoids it).
 
 ## Laser export
@@ -81,7 +80,6 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Seen once by hand (2026-11-08): "Extrude: memory access out of bounds" (a WebAssembly error out of the kernel). Steps to reproduce unknown yet.
 
 ## Combining shapes
-- Mirror's own copies of tool bodies tested only through Duplicate in the app (same `withOwnTools`); the Mirror tool itself was not clicked through.
 - Fillets and chamfers on picked edges now run before the next join or cut after them (2026-11-12): older files whose picked finish came before a cut that should have been rounded along keep that cut sharp now (only rules round later cuts). The broken-solid note has not been seen yet on a real file: the one case found (testdata/türkartenleser.mmk, a chamfer after holes) no longer breaks. Each step's check costs a little per build (not timed on big bodies; a body of one step, as an imported STEP part, is not checked).
 - History rows should all open their step's tool (user, 2026-11-07: no editing in the right column but the main L W H / X Y Z fields). Done for Thread, Bulge, Draft and Finger joint; Extrude, Cut / Join, Push, Shell, Coat, Revolve, Loft, Sweep, Mirror, Split, Piece, Sphere and Fillets still show their card below the row: their tools have no edit mode for an existing step yet.
 - Not built yet: a face pulled on a body offers no New body (its Push step joins or cuts by the direction).
@@ -98,7 +96,6 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Field of view as a setting (user, 2026-11-13; pushed back): the 3D view and renders each their own, a snap tick at today's 35° (about a 38 mm lens on full frame), ideally set as a focal length on a sensor size (a small built-in list of sensors, or a public database such as Lensfun or openMVG's sensor list: a new dependency, to research first).
 
 ## Renders
-- The Python `look` command cannot set a material's own render look.
 - A glowing body's light comes from its middle: a long glowing strip lights like a ball. In renders a glowing body casts no shadow (so its light gets out).
 - "See in live render" cuts the live picture to the render's Aspect (dark bars beside it); an Aspect changed while it is open re-renders it; the live view's own Live render button shows the whole view.
 - Before its first render, a render's thumbnail is the view in its Aspect: a narrower one cut at the sides, a wider one with empty sides (the render shows more there).
@@ -106,7 +103,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - A render saved from a live view gets its preview as thumbnail; its camera is the live view's at its size on screen.
 
 ## Copy and paste between tabs
-- Kept simple: what a pasted body points to and that was not copied stays behind, so its step shows an error: a Join / Cut's tool body, a sketch an extrusion follows (or a body face a sketch lies on), parameters ($ply) the other document lacks. Joints stay behind. Units are not converted (mm either way, the fields show the other unit). Copied in an older version of the app: refused. Decided (user, 2026-11-13): joints come along when their parent and moving parts are all pasted, their axis moving with the copies.
+- Kept simple: what a pasted body points to and that was not copied stays behind, so its step shows an error: a Join / Cut's tool body, a sketch an extrusion follows (or a body face a sketch lies on), parameters ($ply) the other document lacks. Joints come along when their parent and moving parts are all pasted (also Duplicate). Units are not converted (mm either way, the fields show the other unit). Copied in an older version of the app: refused.
 
 ## Moving the view without a button
 - The command box now opens when Space is let go, not when pressed. Space-pan and -orbit only reach a view while the pointer is over its canvas and no field has the focus. The trackpad mode is a setting since browsers cannot tell a trackpad from a mouse wheel; with it on a mouse wheel pans too. Shift + swipe was not tried on a real trackpad (macOS may swap Shift + scrolling to sideways, which would turn orbit up / down into left / right).
@@ -115,12 +112,12 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Open recent shows file names; two of the same name show when each was last opened or saved (the old list, kept without dates, was dropped once). Firefox and Safari cannot open files again by themselves, so Open recent stays greyed there. New, Open, Open recent and a dropped design ask first when the design on screen has unsaved changes (Save / Discard them / Cancel). The File menu takes ↑ / ↓, → into Open recent and ← back. Tested in Chromium with the open picker stubbed (files in the browser's own storage), not with files on disk.
 
 ## Versions
-- Versions are kept per save, up to 50, autosave one every 5 minutes; a design never saved has none. They have no names; × on a row deletes one (written at once when the file has a handle, else with the next save). A version shown replaces what is on screen, so its tool panels and selection reset.
+- Versions are kept per save, up to 50, autosave one every 5 minutes; a design never saved has none. A double-click names one (Enter keeps it, empty: none; in the file's versions.json); × on a row deletes one (written at once when the file has a handle, else with the next save). A version shown replaces what is on screen, so its tool panels and selection reset.
 
 ## Terminal
-- A script's result arriving while a tool is in the middle of a drag or a drawing is not held back. Not tested what that does to the drag. Decided (user, 2026-11-13): hold the result until the drag ends, then apply it as its own undo step.
+- A script's result waits while a mouse button or finger is down (a drag), then lands; a drawing tool between clicks (no button down) is not held off.
 - `cad.measure` knows bodies as built when the run began: a shape changed in the same run is measured as it was. Boxes of something turned in the run are the turned box's box. It only gets its numbers if the run's text contains the word measure, so a helper function loaded from elsewhere would not.
-- `cad.move` on a group without its own origin moves its bodies, not sketches that have no body. Decided (user, 2026-11-13): move them along (the commands get the sketch frames they need).
+- `cad.move` on a group without its own origin moves its bodies and its sketches on base or fixed planes no body is made from; a sketch on a work plane stays.
 
 ## Imports
 - Native CAD files (cadmpeg): Hasi.f3z comes in where Fusion's own STEP export puts it (all 320 of its solids within 0.01 mm, the linked Raspberry Pi included, 2026-11-12), with its groups named. It brings 15 solids more than Fusion's export (a 105 × 78 × 165 mm block, bars and pads; not checked whether they are hidden in Fusion), and one tiny Pi part sits 0.5 mm off. Solids without a name in the file (the Pi's, most of Hasi's) take their group's name. Sketches, features and parameters are dropped (STEP has none). Up came out right on Hasi (checked by hand, 2026-11-11; nothing is turned). NX and Creo .prt give no geometry at cadmpeg's level. Its worker stops once no file waits (started again for the next). No test runs it (needs a Worker).
@@ -167,14 +164,11 @@ Answers assumed where a request left a question open.
 ## Group origins
 - Inside a group's own origin a base plane seen from behind still draws into that plane's sketch (the sketch from behind is a fixed plane, which would not move with the group).
 - A group origin change pins the group's free base-plane sketches as fixed planes: they no longer follow when the group moves later.
-- "Upright to group" off: the view cube shows the drawing's sides, as the view stands (not tried in the app).
 
 ## Not tried in the app yet (2026-11-13)
 - Delete on picked faces of a fillet or chamfer the view does not tell as its parts: the step that made them goes (`stepAt`); only typechecked, a script cannot pick those faces.
-- Open with a file to import: the browser's file picker cannot be driven by the test scripts.
+- Align origins' 200 ms turn, T and D into a sphere's Ø (three planes), the live render cut to the Aspect. (Tried 2026-11-13 in headless Chrome: Upright to group with its cube, the switches in the command box, the entangle icon in Rotate, Unwrap of Cut block, the Mirror tool on Cut block, Open with a STEP file.)
 - Live render view: Save showing with the first picture and saving the canvas so far (the render queue's Save now was tried).
-- Unwrap: nets laid square to their straight edges (a quarter of the outline or more one way, else the smallest box) and the key's folds green only where both faces show: tested in Node only.
-- Align origins' 200 ms turn, the "Upright to group" switch, the entangle icon in Rotate, T and D into a sphere's Ø (three planes), the view's switches in the command box, the live render cut to the Aspect.
 
 ## Found by hand (2026-11-07 / 08, user-observed, not reproduced)
 - The candle's chamfer itself was not timed (no way to build a document in Node yet); what changed is that its 7 linked copies no longer build it again.
