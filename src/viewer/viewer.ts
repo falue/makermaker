@@ -751,6 +751,8 @@ export class Viewer implements ToolView {
     // not jump there, the camera only turns around it; each step of the controls is turned around that point
     let orbit: { pivot: THREE.Vector3; target: THREE.Vector3; turn: THREE.Quaternion } | null = null;
     this.controls.addEventListener('start', () => {
+      // upside down after the view cube went over a pole: the view's own orbit glides upright first (it turns as expected then)
+      if (this.camera.up.clone().applyQuaternion(this.upTurn().clone().invert()).z < 0) this.tiltUp();
       const pivot = this.middleOf(this.selection, this.activeSketch, this.selectedShapes) ?? this.middleOf([...this.bodies.keys()], null, [], true);
       orbit = pivot ? { pivot, target: this.controls.target.clone(), turn: this.camera.quaternion.clone() } : null;
     });

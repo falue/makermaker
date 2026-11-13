@@ -796,7 +796,7 @@ export function commands(): Command[] {
   // the view's switches while they show (Section at sketch, Upright to group, 3D line)
   for (const label of document.querySelectorAll<HTMLLabelElement>('.view-toggles > label:not([hidden])')) {
     const box = label.querySelector('input');
-    if (box) out.set(`switch ${label.textContent}`, { name: label.textContent!.trim(), hint: `${box.checked ? 'Switch off' : 'Switch on'} · ${label.title}`, run: () => box.click() });
+    if (box) out.set(`switch ${label.textContent}`, { name: label.textContent!.trim(), hint: `${box.checked ? 'Switch off' : 'Switch on'} · ${label.title || label.dataset.tip}` /* a hovered title went to data-tip */, run: () => box.click() });
   }
   return [...out.values()];
 }

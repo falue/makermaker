@@ -8344,14 +8344,19 @@ function importMesh(name: string, parts: MeshPart[], unit: Unit = 'mm', known = 
     }
     return parent;
   };
-  // a texture: a material of the file with its picture, one per picture
+  // a texture: a material of the file with its picture, one per picture (see-through as its first part)
   const looks = new Map<string, Material>();
   for (const p of parts)
-    if (p.picture && !looks.has(p.picture.url)) looks.set(p.picture.url, { ...plainLook('#ffffff'), id: newId(), name: p.picture.name || `${title} texture ${looks.size + 1}`, image: p.picture.url });
+    if (p.picture && !looks.has(p.picture.url)) looks.set(p.picture.url, { ...plainLook('#ffffff'), id: newId(), name: p.picture.name || `${title} texture ${looks.size + 1}`, image: p.picture.url, ...(p.translucency ? { translucency: p.translucency } : {}) });
+  // see-through without a texture: a material of the file per colour and how see-through, as a STEP file's
+  const clear = (p: MeshPart) => `${p.color} ${p.translucency}`;
+  for (const p of parts)
+    if (!p.picture && p.translucency && !looks.has(clear(p))) looks.set(clear(p), { ...plainLook(p.color ?? '#d8c3a0'), id: newId(), name: `See-through ${p.color ?? ''}`.trim(), translucency: p.translucency });
   const bodies = parts.map((p, k) => {
     const mesh: Feature = { id: newId(), type: 'mesh', source: name, vertices: toBase64(p.vertices), triangles: toBase64(p.triangles), ...(p.uvs ? { uvs: toBase64(p.uvs) } : {}), scale: ex(fmt(UNITS[unit])) };
     const body = newBody(doc.bodies.length + k, [mesh], placeOf(p));
-    return { ...body, name: group ? p.name || `Part ${k + 1}` : title, ...(p.color ? { color: p.color } : {}), ...(p.picture ? { material: looks.get(p.picture.url)!.id } : {}) };
+    const look = p.picture ? looks.get(p.picture.url) : p.translucency ? looks.get(clear(p)) : undefined;
+    return { ...body, name: group ? p.name || `Part ${k + 1}` : title, ...(p.color ? { color: p.color } : {}), ...(look ? { material: look.id } : {}) };
   });
   [selected, shapeSel] = [group ? [group.id] : [bodies[0].id], []];
   commit({ ...doc, groups: group ? [...doc.groups, group, ...subs.values()] : doc.groups, bodies: [...doc.bodies, ...bodies], materials: [...doc.materials, ...looks.values()] });

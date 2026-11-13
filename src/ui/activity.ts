@@ -46,7 +46,7 @@ export function watchActivity() {
     (e) => {
       const f = e.target;
       if (!(f instanceof HTMLInputElement || f instanceof HTMLSelectElement || f instanceof HTMLTextAreaElement)) return;
-      const label = f.closest('label, .field, .cell, .row')?.querySelector('span, b, label')?.textContent?.trim() || f.title || ('placeholder' in f ? f.placeholder : '') || f.name;
+      const label = f.closest('label, .field, .cell, .row')?.querySelector('span, b, label')?.textContent?.trim() || f.title || f.dataset.tip || ('placeholder' in f ? f.placeholder : '') || f.name;
       noteActivity('field', `${label ? `${label}: ` : ''}${f instanceof HTMLInputElement && f.type === 'checkbox' ? f.checked : f.value}`);
     },
     true,

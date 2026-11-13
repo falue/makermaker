@@ -67,6 +67,15 @@ describe('GLB', () => {
     );
     expect(parts.map((p) => [p.name, p.color])).toEqual([['Arm', '#ff0000'], ['Leg', '#0000ff']]);
   });
+  it('keeps how see-through a blended material is', async () => {
+    const [part] = await parseGlb(
+      glb({
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+        materials: [{ alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorFactor: [0, 1, 0, 0.25] } }],
+      }),
+    );
+    expect(part.translucency).toBe(0.75);
+  });
 });
 
 describe('SketchUp import', () => {

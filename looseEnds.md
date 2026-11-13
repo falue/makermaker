@@ -18,7 +18,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## Cut and sections
 - Coming apart: bodies sharing steps by a link stay whole (a piece step would go to every linked copy). A boolean's pieces keep its tool bodies, shared: moving a tool reshapes all of them. If an edit later changes how many pieces there are or their order, a Piece step can point at another piece or none (it then shows an error). The `cad.boolean` and Python cuts do not split.
-- A custom section's turn axis shows while it is picked and while the pointer is on its Turn ° row; there is no way back to its own line except a new section.
+- A custom section's turn axis shows while it is picked and while the pointer is on its Turn ° row; × beside Set axis turns it around its own line again.
 - An extra view's Look at a face takes a face clicked in that view, or one Alt-picked in the main view; a click there ignores the main view's section (it may land on a part cut away in the main view).
 - Explode (extra views only): sketches, work planes and images stay where they are (also in its live render); with the view's section on, dragging the slider rebuilds that section once a frame (one rebuild is still slow with many bodies).
 - An extra view's section has the axis sliders only: no custom (face) sections there, since extra views pick nothing. The extra views' Section view drawer is remembered open or closed for all of them together.
@@ -38,7 +38,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - "From 30°" comes from steps (hinges 3°, sliders 1 mm, at most 60: a revolve's whole turn 6°), so the start can be up to a step late. The sweep: flat faces sliding are exact; curved bodies and hinges also stand at each step (3°, 1 mm, at most 60), so a wall thinner than a step could slip past a curved part only if that part is thinner than a step too, and a cut along a joint has ridges of hundredths of a mm. A long slider (over 60 mm) has bigger steps. Big curved files: not timed.
 - Deleting a body that makes a linked cut removes the cut. A and B cutting each other is refused with the usual build error.
 - Large documents on Everything can take a while, and the worker builds nothing meanwhile (Stop ends it between two tests; one long boolean or a slow grow still has to finish first). Not measured on big files.
-- Assumed for the sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. `cad.sphere_through` takes 2, 3 or 4 points (not three planes).
+- Assumed for the sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. `cad.sphere_through` takes 2, 3 or 4 points, `cad.sphere_planes` three planes and a Ø.
 
 ## Finger joint
 - Bodies that are not boxes and meet only along an edge (no shared face) are refused; boxes meeting so still work. "The thinner one" behind a shared face is measured to its nearest flat back face over that face (by boxes), else to its farthest point.
@@ -67,7 +67,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - A concave round is cut back over its whole length along its axis: one whose ends are cut at an angle can lose a sliver beside them before growing.
 - Excluding a flat face removes what grew out of it over the face's own box and a margin; where another part of the body rises right beside that face, its coat there can get cut too.
 - Only flat faces can be excluded. Meshes cannot be coated.
-- Attach: a group as one of its objects moving by itself does not take the others along (a body does). The anchor only shows where it is: Rotate still asks for its point. Joint swap (⇅ in a joint's panel) keeps the motion between the two, so the whole assembly can shift when the joint is not at 0.
+- Attach: a group as one of its objects moving by itself takes the others along (by its own origin, else when all its bodies moved as one). The anchor only shows where it is: Rotate still asks for its point. Joint swap (⇅ in a joint's panel) keeps the motion between the two, so the whole assembly can shift when the joint is not at 0.
 
 ## Curves
 - Sketch areas closed by lines come from OpenCascade's splitter on the true curves, fuzzy within 1e-3 mm: a line ending up to 1e-3 mm short of a curve still closes its area. Picked areas are joined as solids, not flat.
@@ -91,19 +91,19 @@ Smaller things left open by finished work. Kept up to date with each change; big
 ## View
 - Size labels (drawing, pulling, pushing a face) move off the view's own controls (view cube, breadcrumb, buttons) the shortest way that still fits; where none fits they stay under it. The turn label (∠) and the move label at the pointer do the same; the move fields sit at the top, beside the view cube.
 - The file name in the top bar cannot show the file's full path on hover: browsers give only the name (File System Access), a desktop wrapper could.
-- After the view cube was dragged over the top or bottom, the camera stays upside down until a cube side, a corner or Home: orbiting the view itself meanwhile feels the other way round sideways, and the view's own orbit still stops at the poles.
+- After the view cube was dragged over the top or bottom, the camera stays upside down until a cube side, a corner, Home or orbiting the view itself (it glides upright first; not tried in the app); the view's own orbit still stops at the poles.
 - Dragging a body or sketch shapes opens the move fields at the first step; an image's open only on letting go (its fields have no gizmo for the drag to write).
 - Field of view as a setting (user, 2026-11-13; pushed back): the 3D view and renders each their own, a snap tick at today's 35° (about a 38 mm lens on full frame), ideally set as a focal length on a sensor size (a small built-in list of sensors, or a public database such as Lensfun or openMVG's sensor list: a new dependency, to research first).
 
 ## Renders
-- A glowing body's light comes from its middle: a long glowing strip lights like a ball. In renders a glowing body casts no shadow (so its light gets out).
+- A glowing body lights the 3D view from its middle (a long strip like a ball); renders light from a row of lamps along its length (up to 8). In renders a glowing body casts no shadow (so its light gets out).
 - "See in live render" cuts the live picture to the render's Aspect (dark bars beside it); an Aspect changed while it is open re-renders it; the live view's own Live render button shows the whole view.
 - Before its first render, a render's thumbnail is the view in its Aspect: a narrower one cut at the sides, a wider one with empty sides (the render shows more there).
 - The Photo sphere dropdown on each render does not belong there: it should be global, but a photo sphere is a setting of both the 3D view (background) and the renders (background and light). Needs a rethink of where backgrounds and photo spheres live.
 - A render saved from a live view gets its preview as thumbnail; its camera is the live view's at its size on screen.
 
 ## Copy and paste between tabs
-- Kept simple: what a pasted body points to and that was not copied stays behind, so its step shows an error: a Join / Cut's tool body, a sketch an extrusion follows (or a body face a sketch lies on), parameters ($ply) the other document lacks. Joints come along when their parent and moving parts are all pasted (also Duplicate). Units are not converted (mm either way, the fields show the other unit). Copied in an older version of the app: refused.
+- Pasted in another tab: its tool bodies, the sketches it is pulled from and the parameters it uses come along; what else it points to stays behind and its step shows an error (a sketch's body face it lies on). Joints come along when their parent and moving parts are all pasted (also Duplicate). Units are not converted (mm either way, the fields show the other unit). Copied in an older version of the app: refused.
 
 ## Moving the view without a button
 - The command box now opens when Space is let go, not when pressed. Space-pan and -orbit only reach a view while the pointer is over its canvas and no field has the focus. The trackpad mode is a setting since browsers cannot tell a trackpad from a mouse wheel; with it on a mouse wheel pans too. Shift + swipe was not tried on a real trackpad (macOS may swap Shift + scrolling to sideways, which would turn orbit up / down into left / right).
@@ -121,7 +121,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 
 ## Imports
 - Native CAD files (cadmpeg): Hasi.f3z comes in where Fusion's own STEP export puts it (all 320 of its solids within 0.01 mm, the linked Raspberry Pi included, 2026-11-12), with its groups named. It brings 15 solids more than Fusion's export (a 105 × 78 × 165 mm block, bars and pads; not checked whether they are hidden in Fusion), and one tiny Pi part sits 0.5 mm off. Solids without a name in the file (the Pi's, most of Hasi's) take their group's name. Sketches, features and parameters are dropped (STEP has none). Up came out right on Hasi (checked by hand, 2026-11-11; nothing is turned). NX and Creo .prt give no geometry at cadmpeg's level. Its worker stops once no file waits (started again for the next). No test runs it (needs a Worker).
-- One colour or one texture per part: several vertex colours become their average, see-through is ignored. Above 200 parts they merge by colour and texture, as bodies each would be too heavy. A texture is kept as the picture only: its tint, a SketchUp texture's own colour change (colorized) and transparency are not. 3MF textures and OBJ materials are not read. A GLB's texture is drawn anew: a JPEG one stays JPEG (quality 0.92), others PNG. A textured material on a body without texture coordinates (not imported) repeats every 12 mm. Big textures make the design file big, as pictures do. An all-white file counts as having no colours. OBJ and STL stay one body.
+- One colour or one texture per part: several vertex colours become their average, see-through (a GLB's blended alpha) becomes a See-through material of the file. Above 200 parts they merge by colour and texture, as bodies each would be too heavy. A texture is kept as the picture only: its tint, a SketchUp texture's own colour change (colorized) and transparency are not. 3MF textures and OBJ materials are not read. A GLB's texture is drawn anew: a JPEG one stays JPEG (quality 0.92), others PNG. A textured material on a body without texture coordinates (not imported) repeats every 12 mm. Big textures make the design file big, as pictures do. An all-white file counts as having no colours. OBJ and STL stay one body.
 
 ## Speed
 - Drawing over big STEP assemblies (testdata/LIO test with lights.mmk, about 330 bodies; 2026-11-13, headless Chrome 1600×1000, the rectangle tool, pointermove handlers timed): body edges and corners now come only from bodies near the pointer (`bodiesNear`). Away from the model a move went from ~80 ms (median) to ~16 ms; over the model, where most bodies' boxes overlap, from ~80 ms to ~22 ms (p90 ~165 → ~95 ms). The first look at curved edges' tops (`roundSeg`) no longer searches each path piece (`farthestOnPath` takes the cubic's top directly): the slowest single move over the model went from ~0.66–0.7 s to ~0.19 s, the same snaps (2026-11-13). What is left there (~90–130 ms, also on later passes) is the per-move work in the dense middle: `snapPoints`/`linePoints` and `roundSeg`'s screen distances to every curved edge segment the ray passes near. Most of what is left away from the model is the tool hint: every `hint()` call in main.ts re-renders the whole UI (`render()`: the object list), even when the text did not change.
@@ -132,12 +132,11 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - A live render view keeps the GPU busy for its whole render (~80 s on LIO at 468×810); it pauses while the main camera moves, but other extra views still turn at 15-30 fps meanwhile.
 - Every live render restart builds the tracer's BVH on the main thread (~0.95 s on LIO, the UI frozen meanwhile), even when only its camera turned: a kept tracer would skip it (camera) or refit it (moved body); three-mesh-bvh's worker could build it off the main thread.
 - Geometry workers (2026-11-12): exact numbers of a big STEP body are slow, ~4 ms per face or edge (LIO's biggest, 411 faces and 1413 edges: 7.8 s); they pause between faces and edges, but its tight box (`AddOptimal`, ~2 s there) is one step that cannot, so a file opened or a drag right after LIO waits up to that long in that worker. Storing STEP bodies' meshes and exact numbers in the file would skip reading, meshing and these on opening.
-- Export, print check and areas run in the first worker: STEP files the other workers read, it reads again (once, ~3 s for LIO's) and then keeps twice in memory. The print check and STL export could go by worker instead.
+- Exports, the print check, the laser preview, the key and unwrap run in the worker that built most of their bodies: the others' STEP files it reads again. Areas still run in the first worker.
 - Many linked copies (2026-11-12, testdata "1000 linked candles.mmk"): the view draws each copy on its own (1000 draw calls; orbiting not measured); an InstancedMesh per linked group would cut that.
 - A single big body is the floor of opening (LIO's biggest: 3.5 s to read and mesh, whatever the worker count). replicad ships a multi-threaded OpenCascade build (`replicad-opencascadejs/multi`) that could split one body's work over cores; it needs cross-origin isolation (COOP/COEP headers on the dev server and wherever it is hosted), and whether reading STEP and meshing gain from it is untested.
 
 ## Tests
-- `setPointerCapture` threw InvalidStateError in Playwright pulls, cause unknown; not seen by hand.
 
 ## Assumed, change if wrong
 Answers assumed where a request left a question open.
@@ -165,8 +164,8 @@ Answers assumed where a request left a question open.
 - A group origin change pins the group's free base-plane sketches as fixed planes: they no longer follow when the group moves later.
 
 ## Not tried in the app yet (2026-11-13)
-- Delete on picked faces of a fillet or chamfer the view does not tell as its parts: the step that made them goes (`stepAt`); only typechecked, a script cannot pick those faces.
-- Align origins' 200 ms turn, T and D into a sphere's Ø (three planes), the live render cut to the Aspect. (Tried 2026-11-13 in headless Chrome: Upright to group with its cube, the switches in the command box, the entangle icon in Rotate, Unwrap of Cut block, the Mirror tool on Cut block, Open with a STEP file, a live render view's Save after its first picture.)
+- Delete on picked faces of a fillet or chamfer the view does not tell as its parts: the step that made them goes (`stepAt`); only typechecked; tried in the app (2026-11-13) only on faces the view tells as finish parts ("Del leaves this edge out": works).
+- T and D into a sphere's Ø (three planes). (Tried 2026-11-13 in headless Chrome: Upright to group with its cube, the switches in the command box, the entangle icon in Rotate, Unwrap of Cut block, the Mirror tool on Cut block, Open with a STEP file, a live render view's Save, Align origins' turn, the live render cut to a 1:1 Aspect.)
 
 ## Found by hand (2026-11-07 / 08, user-observed, not reproduced)
 - The candle's chamfer itself was not timed (no way to build a document in Node yet); what changed is that its 7 linked copies no longer build it again.

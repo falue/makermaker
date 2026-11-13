@@ -87,7 +87,7 @@ function merged(root: THREE.Object3D, kind: string) {
  * A part of an imported file: its name and colour (#rrggbb) as the file has them (none: '', null), its triangles, and
  * the groups (sub-assemblies) it lies in, outermost first (`id` tells two of the same name apart).
  */
-export type MeshPart = { name: string; color: string | null; vertices: Float32Array; triangles: Uint32Array; in?: { id: string; name: string }[]; uvs?: Float32Array; picture?: { url: string; name: string } | null };
+export type MeshPart = { name: string; color: string | null; vertices: Float32Array; triangles: Uint32Array; in?: { id: string; name: string }[]; uvs?: Float32Array; picture?: { url: string; name: string } | null; /** 0–1: how see-through its material is (none: solid) */ translucency?: number };
 
 /** A mesh's colour: its vertices' on average, else its material's; a texture alone tells none. */
 function colorOf(o: THREE.Mesh) {
@@ -107,7 +107,7 @@ function colorOf(o: THREE.Mesh) {
  */
 function partsOf(root: THREE.Object3D, kind: string, weld = 1e-4, most = 200): (Omit<MeshPart, 'vertices' | 'triangles'> & { g: THREE.BufferGeometry })[] {
   root.updateMatrixWorld(true);
-  const found: { name: string; color: string | null; all: number[]; in: { id: string; name: string }[]; uvs?: number[]; picture: { url: string; name: string } | null }[] = [];
+  const found: { name: string; color: string | null; all: number[]; in: { id: string; name: string }[]; uvs?: number[]; picture: { url: string; name: string } | null; translucency?: number }[] = [];
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const all: number[] = [];
@@ -119,7 +119,9 @@ function partsOf(root: THREE.Object3D, kind: string, weld = 1e-4, most = 200): (
     for (let p: THREE.Object3D | null = o; p && p !== root && !name; p = p.parent) name = p.name;
     const chain: { id: string; name: string }[] = [];
     for (let p = o.parent; p && p !== root; p = p.parent) chain.unshift({ id: p.uuid, name: p.name });
-    if (all.length) found.push({ name, color: picture ? null : colorOf(o), all, in: chain, uvs, picture });
+    // a see-through material (a GLB's alpha blend, say): how much light passes
+    const clear = material?.transparent && material.opacity < 1 ? { translucency: +(1 - material.opacity).toFixed(3) } : {};
+    if (all.length) found.push({ name, color: picture ? null : colorOf(o), all, in: chain, uvs, picture, ...clear });
   });
   if (!found.length) throw new Error(`no triangles in this ${kind} file`);
   if (found.every((f) => f.color === '#ffffff')) found.forEach((f) => (f.color = null));
@@ -127,7 +129,7 @@ function partsOf(root: THREE.Object3D, kind: string, weld = 1e-4, most = 200): (
   if (found.length > most) {
     const byLook = new Map<string, (typeof found)[number]>();
     for (const f of found) {
-      const key = `${f.color} ${f.picture?.url}`;
+      const key = `${f.color} ${f.picture?.url} ${f.translucency}`;
       const in_ = byLook.get(key);
       if (in_) for (const [to, from] of [[in_.all, f.all], [in_.uvs, f.uvs]]) for (const x of from ?? []) to!.push(x);
       else byLook.set(key, { ...f, name: '', in: [], all: [...f.all], uvs: f.uvs && [...f.uvs] });
