@@ -1899,10 +1899,11 @@ export class Viewer implements ToolView {
       return Math.hypot(mx - x, my - y);
     };
     const near = (p: THREE.Vector3) => dist(p) < px;
+    const only = this.bodiesNear(mx, my, px);
     const points: Aim[] = [
-      ...this.corners().map((at) => ({ at, what: this.balls.some((b) => b.center.equals(at)) ? 'centre' : 'corner' })),
+      ...this.corners(only).map((at) => ({ at, what: this.balls.some((b) => b.center.equals(at)) ? 'centre' : 'corner' })),
       ...this.edgeCentres().map((at) => ({ at, what: 'centre' })),
-      ...linePoints(snapLines(this.sketches, this.edges())).map(({ at, what, key }) => ({ at, what, key })),
+      ...linePoints(snapLines(this.sketches, this.edges(only))).map(({ at, what, key }) => ({ at, what, key })),
     ];
     const point = points.reduce<[Aim | null, number]>((best, p) => (dist(p.at) < best[1] ? [p, dist(p.at)] : best), [null, px])[0];
     const edge = this.edgeAt(e);
@@ -3758,9 +3759,34 @@ export class Viewer implements ToolView {
     return hits;
   }
 
-  /** Body edges in the world, each as its segments. */
-  edges() {
-    return this.bodyEdges().map((e) => e.segs);
+  /** Body edges in the world, each as its segments (`only`: just these bodies', see `bodyEdges`). */
+  edges(only?: Set<string>) {
+    return this.bodyEdges(only).map((e) => e.segs);
+  }
+
+  /**
+   * The shown bodies whose box comes within `px` of screen point (mx, my), as seen and, with plane `f`, cast onto it
+   * along its normal (where snaps beyond a sketch plane show); one partly behind the camera always.
+   */
+  bodiesNear(mx: number, my: number, px: number, f?: Frame) {
+    const near = new Set<string>();
+    const toClip = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    const [w, h, box, p, v] = [this.el.clientWidth, this.el.clientHeight, new THREE.Box3(), new THREE.Vector3(), new THREE.Vector4()];
+    const [o, n] = f ? [new THREE.Vector3(...f.o), new THREE.Vector3(...f.n)] : [];
+    for (const [id, g] of this.bodies) {
+      if (this.hidden.has(id) || box.setFromObject(g).isEmpty()) continue;
+      let [x0, y0, x1, y1, behind] = [Infinity, Infinity, -Infinity, -Infinity, false];
+      for (let k = 0; k < (n ? 16 : 8) && !behind; k++) {
+        p.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z);
+        if (k & 8) p.addScaledVector(n!, n!.dot(o!) - n!.dot(p));
+        v.set(p.x, p.y, p.z, 1).applyMatrix4(toClip);
+        behind = v.w <= 0;
+        const [x, y] = [((v.x / v.w + 1) / 2) * w, ((1 - v.y / v.w) / 2) * h];
+        [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      }
+      if (behind || (mx > x0 - px && mx < x1 + px && my > y0 - px && my < y1 + px)) near.add(id);
+    }
+    return near;
   }
 
   /**
@@ -4226,10 +4252,11 @@ export class Viewer implements ToolView {
     this.render();
   }
 
-  corners() {
+  /** Body corners (`only`: just these bodies'), sphere centres and the section's corners and crossings (world). */
+  corners(only?: Set<string>) {
     const out: THREE.Vector3[] = [];
     for (const [id, g] of this.bodies)
-      for (const c of this.hidden.has(id) ? [] : g.children) {
+      for (const c of this.hidden.has(id) || (only && !only.has(id)) ? [] : g.children) {
         const xyz = c.userData.corners as Float32Array | undefined;
         for (let i = 0; xyz && i < xyz.length; i += 3) out.push(new THREE.Vector3(xyz[i], xyz[i + 1], xyz[i + 2]).applyMatrix4(g.matrix));
       }

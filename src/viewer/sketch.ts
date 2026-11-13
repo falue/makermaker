@@ -135,12 +135,14 @@ export interface ToolView {
   markFace(hit?: THREE.Intersection): void;
   /** Lights a work plane (null: none). */
   lightPlane(id: string | null): void;
-  /** Body corners in the world, to snap to. */
-  corners(): THREE.Vector3[];
+  /** Body corners in the world, to snap to (`only`: just these bodies'). */
+  corners(only?: Set<string>): THREE.Vector3[];
   /** Centres of round body edges in the world, to snap to. */
   edgeCentres(): THREE.Vector3[];
-  /** Body edges in the world (each as segments), to snap to. */
-  edges(): [THREE.Vector3, THREE.Vector3][][];
+  /** Body edges in the world (each as segments), to snap to (`only`: just these bodies'). */
+  edges(only?: Set<string>): [THREE.Vector3, THREE.Vector3][][];
+  /** The shown bodies whose box, as seen (and cast onto plane `f`), comes within `px` of screen point (mx, my). */
+  bodiesNear(mx: number, my: number, px: number, f?: Frame): Set<string>;
   /** Spheres in the world. */
   spheres(): { center: THREE.Vector3; r: number }[];
   /** Whether `solid` (world; `inner`: a point inside it) and body `id` share volume. */
@@ -1169,12 +1171,20 @@ export class SketchTool implements Tool {
       else if (v.clone().sub(v3(t.frame.o)).dot(n) * side > 1e-3) beneath.push({ at: uvOf(t.frame, v), ...o, what: `${o.what} below` });
     };
     for (const { at, ...o } of linePoints(lines)) add(at, o);
-    for (const c of this.view.corners()) add(c, { what: 'corner', corner: c });
+    for (const c of this.view.corners(this.nearBodies())) add(c, { what: 'corner', corner: c });
     for (const c of this.view.edgeCentres()) add(c, { what: 'centre' }); // a hole's or shaft's: its rim in the plane
     // the line being drawn: its own points, its start closes it
     const ph = this.phase;
     if (ph.kind === 'polygon') ph.pts.slice(0, -1).forEach((at, i) => pts.push({ at, what: !i && this.canClose(ph) ? 'start: a click closes it' : 'point of this line' }));
     return [...pts, ...beneath];
+  }
+
+  /** The bodies whose snaps can come within 20 px (`tangentTo`'s reach) of the pointer last pointed with; all before one. */
+  private nearBodies() {
+    if (!this.lastPoint) return undefined;
+    const [e, t] = this.lastPoint;
+    const r = this.view.el.getBoundingClientRect();
+    return this.view.bodiesNear(e.clientX - r.left, e.clientY - r.top, 20, t.frame);
   }
 
   /**
@@ -1186,7 +1196,7 @@ export class SketchTool implements Tool {
     const ph = this.phase;
     const own = ph.kind === 'polygon' ? ph.pts.slice(1).map((b, i) => drawnSide(ph.pts[i], b, ph.curves[i] ?? null, ph.target.frame)) : [];
     return [
-      ...snapLines(this.view.sketches, this.view.edges()),
+      ...snapLines(this.view.sketches, this.view.edges(this.nearBodies())),
       ...own,
       ...SketchTool.guides.map((guide) => ({ segs: [guideSeg(guide)], what: 'on guide', guide })),
       ...(bisect ? [{ segs: [guideSeg(bisect)], what: BISECTOR, guide: bisect }] : []),
