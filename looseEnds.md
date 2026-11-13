@@ -38,7 +38,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - "From 30°" comes from steps (hinges 3°, sliders 1 mm, at most 60: a revolve's whole turn 6°), so the start can be up to a step late. The sweep: flat faces sliding are exact; curved bodies and hinges also stand at each step (3°, 1 mm, at most 60), so a wall thinner than a step could slip past a curved part only if that part is thinner than a step too, and a cut along a joint has ridges of hundredths of a mm. A long slider (over 60 mm) has bigger steps. Big curved files: not timed.
 - Deleting a body that makes a linked cut removes the cut. A and B cutting each other is refused with the usual build error.
 - Large documents on Everything can take a while, and the worker builds nothing meanwhile (Stop ends it between two tests; one long boolean or a slow grow still has to finish first). Not measured on big files.
-- Assumed for the sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. No Python command of its own yet: `cad.sphere` takes a centre and diameter.
+- Assumed for the sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. `cad.sphere_through` takes 2, 3 or 4 points (not three planes).
 
 ## Finger joint
 - Bodies that are not boxes and meet only along an edge (no shared face) are refused; boxes meeting so still work. "The thinner one" behind a shared face is measured to its nearest flat back face over that face (by boxes), else to its farthest point.
@@ -89,7 +89,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Folded tool bodies count as tool bodies wherever those are told apart (`ownersOf`): Interference, Select all, the exports and the view skip them; `cad.measure` gives every body, tool bodies and folded ones too (as before).
 
 ## View
-- Size labels (drawing, pulling, pushing a face) move off the view's own controls (view cube, breadcrumb, buttons) the shortest way that still fits; where none fits they stay under it. Other floating notes (the move fields, the turn label) do not avoid them yet.
+- Size labels (drawing, pulling, pushing a face) move off the view's own controls (view cube, breadcrumb, buttons) the shortest way that still fits; where none fits they stay under it. The turn label (∠) and the move label at the pointer do the same; the move fields sit at the top, beside the view cube.
 - The file name in the top bar cannot show the file's full path on hover: browsers give only the name (File System Access), a desktop wrapper could.
 - After the view cube was dragged over the top or bottom, the camera stays upside down until a cube side, a corner or Home: orbiting the view itself meanwhile feels the other way round sideways, and the view's own orbit still stops at the poles.
 - Dragging a body or sketch shapes opens the move fields at the first step; an image's open only on letting go (its fields have no gizmo for the drag to write).
@@ -167,8 +167,7 @@ Answers assumed where a request left a question open.
 
 ## Not tried in the app yet (2026-11-13)
 - Delete on picked faces of a fillet or chamfer the view does not tell as its parts: the step that made them goes (`stepAt`); only typechecked, a script cannot pick those faces.
-- Align origins' 200 ms turn, T and D into a sphere's Ø (three planes), the live render cut to the Aspect. (Tried 2026-11-13 in headless Chrome: Upright to group with its cube, the switches in the command box, the entangle icon in Rotate, Unwrap of Cut block, the Mirror tool on Cut block, Open with a STEP file.)
-- Live render view: Save showing with the first picture and saving the canvas so far (the render queue's Save now was tried).
+- Align origins' 200 ms turn, T and D into a sphere's Ø (three planes), the live render cut to the Aspect. (Tried 2026-11-13 in headless Chrome: Upright to group with its cube, the switches in the command box, the entangle icon in Rotate, Unwrap of Cut block, the Mirror tool on Cut block, Open with a STEP file, a live render view's Save after its first picture.)
 
 ## Found by hand (2026-11-07 / 08, user-observed, not reproduced)
 - The candle's chamfer itself was not timed (no way to build a document in Node yet); what changed is that its 7 linked copies no longer build it again.

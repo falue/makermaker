@@ -37,16 +37,17 @@ def _command(name, doc, params):
         if len(args) > len(names):
             raise TypeError(f'{name}: takes {", ".join(names) or "nothing"}')
         return json.loads(_bridge.run(name, json.dumps({**dict(zip(names, args)), **kw})))
-    run.__name__ = name
-    run.__qualname__ = 'cad.' + name
+    run.__name__ = name.replace('-', '_')
+    run.__qualname__ = 'cad.' + run.__name__
     lines = [f"  {p['name']}{' (optional)' if p.get('optional') else ''}: {p['doc']}" for p in params]
     run.__doc__ = doc + ('\\n\\n' + '\\n'.join(lines) if lines else '')
     return run
 
 _list = json.loads(_bridge.commands())
+# Python names: set-origin is cad.set_origin
 for _c in _list:
-    setattr(cad, _c['name'], _command(_c['name'], _c['doc'], _c['params']))
-cad.commands = lambda: [_c['name'] for _c in _list]
+    setattr(cad, _c['name'].replace('-', '_'), _command(_c['name'], _c['doc'], _c['params']))
+cad.commands = lambda: [_c['name'].replace('-', '_') for _c in _list]
 cad.select = lambda *ids: _bridge.select(json.dumps(ids))
 cad.selection = lambda: json.loads(_bridge.selection())
 def _measure(id):

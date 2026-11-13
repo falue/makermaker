@@ -2118,7 +2118,7 @@ export class Viewer implements ToolView {
       }
       const [x, y] = this.toScreen(along(t.angle / 2, 1.8 * arcPx * mm));
       this.tickLabel.textContent = `∠ ${+t.angle.toFixed(2)}°`;
-      keepInside(this.tickLabel, x, y);
+      keepInside(this.tickLabel, x, y, true, undefined, 4, this.overlays());
     }
     this.render();
   }
@@ -5883,7 +5883,7 @@ export class Viewer implements ToolView {
   private label(text: string, at: THREE.Vector3, sizes = false) {
     const [x, y] = this.toScreen(at);
     Object.assign(this.moveLabel, { hidden: false, innerHTML: sizes ? sizeHtml(caretHtml(text), true) : axisHtml(caretHtml(text)) });
-    keepInside(this.moveLabel, x + 60, y + 40);
+    keepInside(this.moveLabel, x + 60, y + 40, true, undefined, 4, this.overlays());
   }
 
   /** Resizes (incase-style: Alt from the middle, Shift proportional, Ctrl precise, typed sizes) or turns (1°; Shift 15°, Ctrl 0.1°) the shape. */

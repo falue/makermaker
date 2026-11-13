@@ -1,6 +1,7 @@
 import { assignMaterial, changeLook, findMaterial } from '../doc/materials';
 import { listedAfter, ownersOf, sourceSketch } from '../doc/groups';
 import { BASE } from '../doc/frames';
+import { ballAcross, ballOnFour, ballOnThree } from '../viewer/shapes';
 import { attach, jointsWithout } from '../doc/joints';
 import { Matrix4, Vector3 } from 'three';
 import { alignedFrames, alignOrigins, originTo, placesOf, turnOf } from '../doc/origins';
@@ -143,6 +144,17 @@ export const COMMANDS: Record<string, Command> = {
     doc: 'A new ball body centred on its origin.',
     params: [{ name: 'diameter', type: 'number', doc: 'mm' }, at3, named],
     run: (doc, a) => addBody(doc, [{ id: newId(), type: 'sphere', x: ex(0), y: ex(0), z: ex(0), d: len(a.diameter) }], a.at, a.name, 'Ball'),
+  },
+  'sphere-through': {
+    doc: 'A new ball body through points (world): two across it, the smallest through three, or the one through four; its origin at its centre.',
+    params: [{ name: 'points', type: 'points3', doc: '2, 3 or 4 points [[x, y, z], …] mm' }, named],
+    run: (doc, a) => {
+      const p = (a.points as [number, number, number][]).map((q) => new Vector3(...q));
+      const ball = p.length === 2 ? ballAcross(p[0], p[1]) : p.length === 3 ? ballOnThree(p[0], p[1], p[2]) : p.length === 4 ? ballOnFour(p[0], p[1], p[2], p[3]) : undefined;
+      if (ball === undefined) throw new Error('sphere-through: 2, 3 or 4 points');
+      if (!ball) throw new Error('sphere-through: the points lie on one line (three) or one plane (four): no ball through them');
+      return addBody(doc, [{ id: newId(), type: 'sphere', x: ex(0), y: ex(0), z: ex(0), d: len(ball.d) }], ball.center.toArray(), a.name, 'Ball');
+    },
   },
   sketch: {
     doc: 'A new, empty sketch on a base plane (xy: the ground, xz: the front, yz: the side), moved `offset` along its normal.',

@@ -200,3 +200,17 @@ describe('look', () => {
     expect(rendered.render).toEqual({ color: '#aa8855', bump: 0.5, reflection: 0.8, translucency: 0, glow: '#ffffff', glowStrength: 0 });
   });
 });
+
+describe('sphere-through', () => {
+  it('makes the ball through two, three or four points, at its centre', () => {
+    const ball = (points: number[][]) => {
+      const { doc, result } = runCommand(empty(), 'sphere-through', { points });
+      const b = doc.bodies.find((x) => x.id === result)!;
+      return [b.position.map((p) => +p.e), +(b.features[0] as { d: { e: string } }).d.e];
+    };
+    expect(ball([[0, 0, 0], [10, 0, 0]])).toEqual([[5, 0, 0], 10]);
+    expect(ball([[-5, 0, 0], [5, 0, 0], [0, 5, 0]])).toEqual([[0, 0, 0], 10]);
+    expect(ball([[5, 0, 0], [-5, 0, 0], [0, 5, 0], [0, 0, 5]])).toEqual([[0, 0, 0], 10]);
+    expect(() => ball([[0, 0, 0], [1, 0, 0], [2, 0, 0]])).toThrow(/one line/);
+  });
+});

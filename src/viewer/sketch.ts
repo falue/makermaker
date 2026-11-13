@@ -2274,7 +2274,7 @@ export class SketchTool implements Tool {
       ...[1.6, 2.4, 3.4].flatMap((k) => [0.5, 0.9, 1.4].flatMap((d) => [at(a0 - s * d, k * ARC_PX), at(a1 + s * d, k * ARC_PX)])),
     ];
     const [px, py] = spots.find(fits) ?? spots[0];
-    keepInside(el, px, py);
+    keepInside(el, px, py, true, undefined, 4, this.view.overlays());
   }
 
   /** Translucent extrusion of the shapes; shapes inside an odd number of others are holes. */
