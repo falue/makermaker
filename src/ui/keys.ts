@@ -201,8 +201,9 @@ export const toggles = (e: MouseEvent) => role(e, 'add') || mod(e);
 export const picksFace = (e: MouseEvent) => role(e, 'parts');
 const NAMES: Record<string, string> = { escape: 'Esc', enter: '↵', tab: 'Tab', backspace: '⌫', delete: 'Del', arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓', ' ': 'Space' };
 
-/** A key combination as shown to people: ⇧⌘Z on a Mac, Ctrl+Shift+Z elsewhere. */
-export function comboText(c: Combo) {
+/** A key combination as shown to people: ⇧⌘Z on a Mac, Ctrl+Shift+Z elsewhere; none (all its keys dropped in Settings): "no key". */
+export function comboText(c: Combo | undefined) {
+  if (!c) return 'no key';
   const key = NAMES[c.key] ?? c.key.toUpperCase();
   return MAC ? `${c.alt ? '⌥' : ''}${c.shift ? '⇧' : ''}${c.mod ? '⌘' : ''}${key}` : [c.mod && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', key].filter(Boolean).join('+');
 }

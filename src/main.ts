@@ -53,7 +53,7 @@ import { sectionControls } from './ui/sections';
 import { explodeTree } from './viewer/explode';
 import { loadSettings, openSettings } from './ui/settings';
 import { pythonTerminal } from './ui/terminal';
-import { MAC, pressed, role, roleKeyName, type Action, comboText, keyOf, keysOf } from './ui/keys';
+import { MAC, pressed, role, roleKeyName, send, type Action, comboText, keyOf, keysOf } from './ui/keys';
 import { openCommandBox } from './ui/commandBox';
 import { caret, installCompletion } from './ui/complete';
 import { installTooltips } from './ui/tooltip';
@@ -8739,11 +8739,7 @@ let hintShown = '';
 const hintPanel = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel hint-only' });
 // its ×: the Cancel key (Esc unless set otherwise), sent from the page itself: every tool ends as on that key
 hintPanel.append(
-  closeButton('Close: as Esc, the tool ends', () => {
-    const c = keysOf('cancel')[0];
-    const key = c.key === 'escape' ? 'Escape' : c.key;
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: !!c.mod, altKey: !!c.alt, shiftKey: !!c.shift, bubbles: true, cancelable: true }));
-  }),
+  closeButton('Close: as Esc, the tool ends', () => send('cancel')),
 );
 
 const noteHtml = (t: string) => axisHtml(t).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>');
@@ -8999,7 +8995,7 @@ addEventListener('keydown', (e) => {
 
 // the command box's key let go: the box opens, unless the pointer moved the view meanwhile
 addEventListener('keyup', (e) => {
-  if (!viewer.navHeld || keyOf(e) !== keysOf('commandBox')[0].key) return;
+  if (!viewer.navHeld || keyOf(e) !== keysOf('commandBox')[0]?.key) return;
   e.preventDefault();
   if (!viewer.holdNav(false)) openCommandBox(commands());
 });
