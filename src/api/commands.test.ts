@@ -188,3 +188,15 @@ describe('attach', () => {
   });
 });
 
+
+describe('look', () => {
+  it('changes a material, or with render only its look in renders (starting as the 3D view\'s)', () => {
+    const mat = { id: 'm', name: 'Oak', color: '#aa8855', bump: 0.5, reflection: 0, translucency: 0, glow: '#ffffff', glowStrength: 0 };
+    const doc = { ...empty(), bodies: [{ id: 'a', group: null, features: [], material: 'm' }], materials: [mat] } as unknown as Doc;
+    const view = runCommand(doc, 'look', { ids: ['a'], reflection: 0.4 }).doc.materials[0];
+    expect([view.reflection, view.render]).toEqual([0.4, undefined]);
+    const rendered = runCommand(doc, 'look', { ids: ['a'], reflection: 0.8, render: true }).doc.materials[0];
+    expect(rendered.reflection).toBe(0);
+    expect(rendered.render).toEqual({ color: '#aa8855', bump: 0.5, reflection: 0.8, translucency: 0, glow: '#ffffff', glowStrength: 0 });
+  });
+});

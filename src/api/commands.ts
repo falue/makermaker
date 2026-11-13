@@ -6,7 +6,7 @@ import { Matrix4, Vector3 } from 'three';
 import { alignedFrames, alignOrigins, originTo, placesOf, turnOf } from '../doc/origins';
 import { ex, newId, unturned } from '../doc/sample';
 import { UNITS } from '../doc/expr';
-import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, MaterialLook, Profile, Sketch, Unit } from '../doc/types';
+import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Profile, Sketch, Unit } from '../doc/types';
 
 /**
  * The CAD command API: every modelling command as a pure step from one document to the next, described well enough
@@ -412,7 +412,7 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   look: {
-    doc: 'Changes the look of bodies or groups: a material of the file they share changes, everywhere it is used; else they get a new one of the file. Each value 0 to 1; colours #rrggbb. Returns the material.',
+    doc: 'Changes the look of bodies or groups: a material of the file they share changes, everywhere it is used; else they get a new one of the file. Each value 0 to 1; colours #rrggbb. render: the values go into its own look in renders (the 3D view keeps its look). Returns the material.',
     params: [
       { name: 'ids', type: 'ids', doc: 'the bodies and groups' },
       { name: 'color', type: 'string', doc: '#rrggbb', optional: true },
@@ -423,10 +423,15 @@ export const COMMANDS: Record<string, Command> = {
       { name: 'glowStrength', type: 'number', doc: 'off 0', optional: true },
       { name: 'glowReach', type: 'number', doc: 'how far its glow lights what is around, mm (fading out on the way)', optional: true },
       { name: 'overlay', type: 'enum', values: ['metric', 'imperial'], doc: 'a measuring grid', optional: true },
+      { name: 'render', type: 'boolean', doc: 'true: change its look in renders only (it starts as the 3D view\'s look)', optional: true },
     ],
-    run: (doc, { ids, ...patch }) => {
-      const next = changeLook(doc, ids as string[], patch as Partial<MaterialLook>, newId());
-      return { doc: next, result: next.bodies.find((b) => (ids as string[]).includes(b.id))?.material };
+    run: (doc, { ids, render, ...patch }) => {
+      let next = changeLook(doc, ids as string[], render ? {} : (patch as Partial<MaterialLook>), newId());
+      const id = [...next.bodies, ...next.groups].find((x) => (ids as string[]).includes(x.id))?.material;
+      // its render look starts as its look in the 3D view
+      const viewLook = ({ id: _id, name: _name, image: _image, render: _render, ...look }: Material) => look;
+      if (render) next = { ...next, materials: next.materials.map((m) => (m.id === id ? { ...m, render: { ...(m.render ?? viewLook(m)), ...(patch as Partial<MaterialLook>) } } : m)) };
+      return { doc: next, result: id };
     },
   },
   parameter: {
