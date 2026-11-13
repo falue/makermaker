@@ -5430,7 +5430,7 @@ export class Viewer implements ToolView {
 
   /** Something a render shows changed: the live render view touched last starts again (soon while a body is dragged), the others when touched. */
   liveChanged() {
-    for (const v of this.views) if (v.live && this.liveKey(v) !== v.live.key) v === this.liveView ? this.restartLive(v, this.drag ? 75 : 400) : (v.live.stale = true);
+    for (const v of this.views) if (v.live && this.liveKey(v) + this.liveAspect(v) !== v.live.key) v === this.liveView ? this.restartLive(v, this.drag ? 75 : 400) : (v.live.stale = true);
   }
 
   /** What a live view's picture is made of besides its camera: it renders again only when this changes. */
@@ -5444,7 +5444,7 @@ export class Viewer implements ToolView {
       const { map, opacity } = o.material as THREE.MeshBasicMaterial;
       return [[map?.uuid, opacity, (o.geometry as THREE.PlaneGeometry).parameters, o.matrix.elements]];
     });
-    return JSON.stringify([bodies, images, this.liveHost?.light, this.liveHost?.haze, view.live?.background ?? this.backdropColours(), this.liveAspect(view)]);
+    return JSON.stringify([bodies, images, this.liveHost?.light, this.liveHost?.haze, view.live?.background ?? this.backdropColours()]);
   }
 
   /** The Aspect a live view's picture is cut to: its render's, as it is now (none: the whole view). */
@@ -5482,7 +5482,7 @@ export class Viewer implements ToolView {
     if (!l) return;
     clearTimeout(l.timer);
     const gen = ++l.gen;
-    Object.assign(l, { image: undefined, stale: false, key: this.liveKey(view) });
+    Object.assign(l, { image: undefined, stale: false, key: this.liveKey(view) + this.liveAspect(view) }); // its Aspect restarts it, the scene stays
     const framed = this.liveAspect(view);
     l.picture.classList.toggle('framed', !!framed && framed !== 'view'); // also while it waits
     l.save.hidden = true;
