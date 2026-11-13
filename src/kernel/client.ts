@@ -5,10 +5,12 @@ import type { ClashAsk, ClashResult } from './clash';
 import type { Exact } from './exact';
 import type { MeasureAnswer, MeasureAsk } from './measure';
 import type { Anchor } from './legend';
+import type { Cut } from '../io/cutfile';
 import type { Side } from './unwrap';
 import type { BodyResult, ExportBody, ExportFile, ExportFormat, Piece, PrintCheck, Request, Response, Unwrapped } from './worker';
 import { stepsKey } from './key';
 
+type V3 = [number, number, number];
 type BuildPart = Extract<Request, { kind: 'build' }>['bodies'][number];
 /** A geometry worker, the bodies it builds now, and its results so far (a linked copy takes its source's). */
 type Shard = { worker: Worker; building: Set<string>; built: Map<string, BodyResult> };
@@ -100,6 +102,12 @@ export class Kernel {
   async areas(shapes: Resolved<Profile>[]): Promise<AreaMesh[]> {
     const answer = await this.ask(this.shards[0], { kind: 'areas', id: this.nextAsk++, shapes });
     return answer.kind === 'areas' ? answer.areas : [];
+  }
+
+  /** The outline and holes of a body's flat face (see `faceOutline`; body-local); none: no flat face there. */
+  async outline(body: string, features: BuildFeature[], at: V3, n: V3, frame: { o: V3; x: V3; y: V3 }): Promise<Cut[]> {
+    const answer = await this.ask(this.home([body]), { kind: 'outline', id: this.nextAsk++, features, at, n, frame });
+    return answer.kind === 'outline' ? answer.loops : [];
   }
 
   /** The worker that built most of the bodies `ids` (the first: none of them): STEP files it read, it need not read again. */

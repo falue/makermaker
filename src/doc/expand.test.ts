@@ -28,7 +28,7 @@ describe('toBuild', () => {
   });
 
   it('turns a flipped extrusion into a depth the other way', () => {
-    const built = toBuild({ ...linked, flip: true } as Resolved<Feature>, 'b', new Map([['s', sketch(false)]]), () => undefined);
+    const built = toBuild({ ...linked, flip: true as const }, 'b', new Map([['s', sketch(false)]]), () => undefined);
     expect(typeof built === 'object' && built?.type === 'extrude' && [built.depth, 'flip' in built]).toEqual([-3, false]);
   });
 });

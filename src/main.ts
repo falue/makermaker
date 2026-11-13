@@ -7037,6 +7037,36 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
   return (d, mm) => setIn(d, path, rewrite(list[j], old, pushed(old, hit.edge, mm * hit.rate)));
 }
 
+/**
+ * Flat faces pulled into new bodies, `depth` out of them (`back` behind): each its outline and holes as a new sketch on
+ * it (as if drawn there), pulled; one undo step, the bodies selected. A face with no outline found is left out.
+ */
+async function facesAsBodies(faces: FaceItem[], depth: number, back: number) {
+  const doc0 = history.current;
+  let doc = doc0;
+  const made: string[] = [];
+  for (const face of faces) {
+    const t = placeOn({ body: face.body, point: face.point, normal: face.n.clone().negate() } as PickedFace, true);
+    const steps = built.get(face.body);
+    if (!t || !steps) continue;
+    const pl = bodyPlace(face.body);
+    const frame = { o: unplaced(pl, t.frame.o), x: unplaced(pl, t.frame.x, true), y: unplaced(pl, t.frame.y, true) };
+    const loops = await kernel.outline(face.body, steps, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true), frame);
+    if (!loops.length) continue;
+    const shapes = loops.map((l): Profile => (l.circle ? { id: newId(), kind: 'circle', x: len(l.circle.c[0]), y: len(l.circle.c[1]), d: len(2 * l.circle.r) } : { id: newId(), kind: 'polygon', pts: roundPts(l.pts), ...(l.curves.some(Boolean) ? { curves: roundCurves(l.curves) } : {}), r: len(0), rot: ex('0') }));
+    const sketch = { ...sketchAt({ ...t, sketch: null }, doc.sketches.length), shapes };
+    // its plane may face into the body (a face behind an extrusion's plane): the pull still goes out of the face
+    const way = new Vector3(...t.frame.n).dot(face.n) < 0 ? -1 : 1;
+    const out = withSketched({ ...doc, sketches: [...doc.sketches, sketch] }, { target: { ...t, sketch: sketch.id }, shapes: shapes.map((q) => q.id), areas: [{ in: [shapes[0].id], out: shapes.slice(1).map((q) => q.id) }], depth: way * depth, back, op: 'new' });
+    doc = out.doc;
+    made.push(...(out.made ?? []));
+  }
+  if (history.current !== doc0) return; // changed meanwhile
+  if (!made.length) return fail('No outline found on that face');
+  [selected, shapeSel] = [made, []];
+  commit(doc);
+}
+
 /** Areas of the shown sketches by id, kept while their shapes stay the same. */
 const areaCache = new Map<string, { key: string; areas: AreaMesh[] }>();
 
@@ -7090,6 +7120,7 @@ async function startExtrude(start: { faces?: FaceItem[]; sketch?: string; shapes
       resize: (f) => (stopTool(), dragFinish(f.body, f.finish!, f.point)),
       done(r) {
         if (!r) return stopTool(), render();
+        if (r.op === 'new' && r.faces.length && !r.groups.length) return void facesAsBodies(r.faces, r.depth, r.back).then(() => startExtrude());
         let doc = r.faces.length ? pulledFaces(r.faces, r.depth) : history.current;
         undoLive(); // the faces' live step: replaced by the whole pull
         const made: string[] = [];

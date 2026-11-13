@@ -7,7 +7,7 @@ import type { Profile } from '../doc/types';
 import { placed, type Place } from '../doc/frames';
 import { cutFiles, type Cut, type Label } from '../io/cutfile';
 import { legend, type Anchor } from './legend';
-import { laserPart, withKerf } from './laser';
+import { faceOutline, laserPart, withKerf } from './laser';
 import { unwrap, type Side, type UnwrapPiece } from './unwrap';
 import { clashes, type ClashAsk, type ClashResult } from './clash';
 import { answer, Solid, type MeasureAnswer, type MeasureAsk } from './measure';
@@ -40,6 +40,7 @@ export type Request =
   | { kind: 'laser'; id: number; bodies: ExportBody[]; around?: Pick<ExportBody, 'features' | 'place'>[] }
   | { kind: 'legend'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; anchors: (Anchor & { body: number })[] }
   | { kind: 'measure'; id: number; asks: MeasureAsk[] }
+  | { kind: 'outline'; id: number; features: BuildFeature[]; at: V3; n: V3; frame: { o: V3; x: V3; y: V3 } }
   | { kind: 'clash'; id: number; ask: ClashAsk; extra: Shared[] }
   | { kind: 'share'; id: number; bodies: string[] }
   | { kind: 'stopClash' }
@@ -56,6 +57,7 @@ export type Response =
   | { kind: 'laser'; id: number; pieces: Piece[]; failed: string[] }
   | { kind: 'legend'; id: number; piece: Piece | null }
   | { kind: 'measure'; id: number; answers: MeasureAnswer[] }
+  | { kind: 'outline'; id: number; loops: Cut[] }
   | { kind: 'clash'; id: number; result: ClashResult }
   | { kind: 'share'; id: number; solids: Shared[] }
   | { kind: 'exact'; results: { id: string; exact: Exact | null }[] };
@@ -260,6 +262,16 @@ async function handle(data: Job) {
       }
     });
     return postMessage({ kind: 'check', id: data.id, results } satisfies Response);
+  }
+  if (data.kind === 'outline') {
+    await loadImports(data.features);
+    let loops: Cut[] = [];
+    try {
+      loops = faceOutline(data.features, data.at, data.n, data.frame);
+    } catch {
+      // no flat face there: no outline
+    }
+    return postMessage({ kind: 'outline', id: data.id, loops } satisfies Response);
   }
   if (data.kind === 'laser') {
     for (const b of [...data.bodies, ...(data.around ?? [])]) await loadImports(b.features);
