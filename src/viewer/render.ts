@@ -49,14 +49,14 @@ export interface RenderWatch {
 }
 
 /**
- * `meshes` (placed in the world) set up for the path tracer, its BVH built: lit by `light` (a photo sphere replaces its
+ * `meshes` (placed in the world) set up for the path tracer, its BVH built (in a worker): lit by `light` (a photo sphere replaces its
  * ambient colours), traced on a transparent background that `pathTraced` lays over `background` (the gradient around
  * the horizon, or the photo); a solid background gets a floor of its colour that catches the shadows. Renders from any
  * camera, at any size, reuse it; `dispose` when done. The path tracer loads on first use.
  */
 export async function tracedScene(meshes: THREE.Mesh[], background: Backdrop, light: Light, { haze = 0, fog = 0 }: { haze?: number; fog?: number }, photo: { image: HTMLImageElement; turn: number } | null) {
   if (!meshes.length) throw new Error('Nothing to render: no body is shown');
-  const { WebGLPathTracer, GradientEquirectTexture, FogVolumeMaterial } = await import('three-gpu-pathtracer');
+  const [{ WebGLPathTracer, GradientEquirectTexture, FogVolumeMaterial }, { GenerateMeshBVHWorker }] = await Promise.all([import('three-gpu-pathtracer'), import('three-mesh-bvh/worker')]);
   const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true, alpha: true });
   renderer.toneMapping = THREE.NeutralToneMapping; // keeps the background colour close to what was picked
   const scene = new THREE.Scene();
@@ -98,7 +98,14 @@ export async function tracedScene(meshes: THREE.Mesh[], background: Backdrop, li
   }
   const tracer = new WebGLPathTracer(renderer);
   Object.assign(tracer, { renderDelay: 0, fadeDuration: 0, minSamples: 0, bounces: fogBounces(fog, tracer.bounces) });
-  tracer.setScene(scene, new THREE.PerspectiveCamera()); // the camera: each render's own
+  // the BVH is built in a worker, the main thread stays free meanwhile; the worker is needed only for that
+  const bvhWorker = new GenerateMeshBVHWorker();
+  tracer.setBVHWorker(bvhWorker);
+  try {
+    await tracer.setSceneAsync(scene, new THREE.PerspectiveCamera()); // the camera: each render's own
+  } finally {
+    bvhWorker.dispose();
+  }
   return {
     renderer, scene, turn, box, sun, lamp, fogBox, tracer, background, light, haze, photo,
     dispose() {
