@@ -3934,7 +3934,7 @@ function clashTool() {
 
 /** Coat: the bodies (selected, or one clicked next) each get a coat, 1 mm at first, shown at once; its panel has the rest. */
 function coatTool() {
-  // an Alt-picked face's body (that face left out, if flat), else every selected body (a group's: its bodies); shared steps once
+  // an Alt-picked face's body (that face left out), else every selected body (a group's: its bodies); shared steps once
   const face = viewer.pickedFaceItems()[0];
   const doc = history.current;
   const owners = [...new Set((face ? [face.body] : contents(doc, selected)).map((id) => stepsOf(doc, id)))].filter((i) => i >= 0);
@@ -3943,16 +3943,15 @@ function coatTool() {
     toolHint = 'Coat: click a body · [Esc] Abort';
     return render();
   }
-  const flat = face && (face.mesh.userData.exact as Exact | null | undefined)?.faces[face.index]?.kind === 'plane';
   const pl = face && bodyPlace(face.body);
-  const exclude = flat ? [{ at: unplaced(pl!, face.point.toArray()), n: unplaced(pl!, face.n.toArray(), true) }] : [];
+  const exclude = face ? [{ at: unplaced(pl!, face.point.toArray()), n: unplaced(pl!, face.n.toArray(), true) }] : [];
   if (face) viewer.dropPicked();
   const coats = owners.map((i, k) => ({ body: doc.bodies[i].id, feature: newId(), exclude: k ? [] : exclude }));
   commit(coats.reduce((d, c, k) => setIn(d, ['bodies', String(owners[k]), 'features'], [...d.bodies[owners[k]].features, { id: c.feature, type: 'coat' as const, thickness: len(1), corners: 'sharp' as const, exclude: c.exclude }]), doc));
   coatPanel(coats[0].body, coats[0].feature, true, coats.slice(1));
 }
 
-/** A coat's floating panel, live, one undo step: thickness, corners, the flat faces it leaves where they are. Esc: as before. `also`: more bodies' coats taking the same thickness and corners (then no faces or new body). */
+/** A coat's floating panel, live, one undo step: thickness, corners, the faces it leaves where they are. Esc: as before. `also`: more bodies' coats taking the same thickness and corners (then no faces or new body). */
 function coatPanel(body: string, feature: string, isNew = false, also: { body: string; feature: string }[] = []) {
   /** The body it coats when it is a new body of its own, made here (reopened later: none). */
   let source: string | null = null;
@@ -4027,7 +4026,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
   // while picking: no coat to see past (thickness 0 meanwhile; its card shows the real one), the real faces to click, nothing else changes until it ends
   let picking = false;
   const faceCount = (n: number) => `Select faces to exclude (${n})`;
-  const facesButton = panelButton(faceCount(start.f.exclude.length), 'Click: Show the body without its coat, then click flat faces that stay where they are (again: back)', () => (picking ? viewer.cancelFacePick() : void pickFaces()));
+  const facesButton = panelButton(faceCount(start.f.exclude.length), 'Click: Show the body without its coat, then click faces that stay where they are (again: back)', () => (picking ? viewer.cancelFacePick() : void pickFaces()));
   const pickFaces = async () => {
     const c = now();
     if (!c) return;
@@ -4044,7 +4043,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
     chosen = chosen.map((e) => ({ ...e, item: viewer.faceItemAt(body, e.at, e.n) }));
     const next = () => {
       viewer.markFaces(chosen.flatMap((e) => e.item ?? []));
-      toolHint = 'Coat: click flat faces to exclude: they stay where they are · again: back · [Esc] shows the coat again';
+      toolHint = 'Coat: click faces to exclude: they stay where they are · again: back · [Esc] shows the coat again';
       render();
       viewer.pickFace((face) => {
         if (!face) {
@@ -4052,7 +4051,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
           coatHeld = null;
           viewer.markFaces([]);
           facesButton.textContent = faceCount(chosen.length);
-          facesButton.title = 'Click: Show the body without its coat, then click flat faces that stay where they are (again: back)';
+          facesButton.title = 'Click: Show the body without its coat, then click faces that stay where they are (again: back)';
           toolHint = hint;
           set({ thickness: { e: panel.inputs[0].value || '0', u: history.current.units }, exclude: chosen.map(({ at, n }) => ({ at, n })) });
           return render();
@@ -4062,7 +4061,8 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
           const at = unplaced(pl, face.point.toArray());
           const n = unplaced(pl, face.normal.clone().negate().toArray(), true);
           const v = (q: Vec3) => new Vector3(...q);
-          const same = (e: { at: Vec3; n: Vec3 }) => v(e.n).dot(v(n)) > 0.999 && Math.abs(v(at).sub(v(e.at)).dot(v(n))) <= 1e-3;
+          // the same face (a curved one: its normal differs from click to click), else the same plane
+          const same = (e: { at: Vec3; n: Vec3; item: FaceItem | null }) => (e.item && face.item ? e.item.mesh === face.item.mesh && e.item.index === face.item.index : v(e.n).dot(v(n)) > 0.999 && Math.abs(v(at).sub(v(e.at)).dot(v(n))) <= 1e-3);
           chosen = chosen.some(same) ? chosen.filter((e) => !same(e)) : [...chosen, { at, n, item: face.item ?? null }];
           facesButton.textContent = `Done with faces (${chosen.length})`;
         }

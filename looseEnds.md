@@ -66,7 +66,7 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Growing fills holes and cuts back concave rounds smaller than the thickness only where they are plain cylinders: torus corners, spheres and spline rounds smaller than it can still make it fail. The montage block in testdata/türkartenleser 4.mmk (the case reported 2026-11-12) was not tried again in the app: it builds only there.
 - A concave round is cut back over its whole length along its axis: one whose ends are cut at an angle can lose a sliver beside them before growing.
 - Excluding a flat face removes what grew out of it over the face's own box and a margin; where another part of the body rises right beside that face, its coat there can get cut too.
-- Only flat faces can be excluded. Meshes cannot be coated. Decided (user, 2026-11-13): curved faces can be excluded too; meshes stay uncoated.
+- Curved faces can be excluded too (2026-11-14): what grew out of one is cut away over its surface's parameter box a margin wider (`grownOver`: the surface patch thickened outward), so on a strongly trimmed spline face (a parameter box much bigger than the face) more of the neighbours' coat goes. Tested on a cylinder's side only. Meshes cannot be coated (and stay so).
 - Attach: a group as one of its objects moving by itself takes the others along (by its own origin, else when all its bodies moved as one). The anchor only shows where it is: Rotate still asks for its point. Joint swap (⇅ in a joint's panel) keeps the motion between the two, so the whole assembly can shift when the joint is not at 0. Rotate around the anchor: the user wants to try it first, ask again later.
 
 ## Curves
