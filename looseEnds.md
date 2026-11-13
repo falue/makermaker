@@ -176,3 +176,8 @@ Answers assumed where a request left a question open.
 - Closing a polygon inside sketch mode (Line tool, polygon mode, three corners, click the start) leaves sketch mode; it should stay flat and the tool go on (checklist: "Closed inside sketch mode"). Not reproduced (2026-11-08, headless Chrome, sample sketch "Plate outline": it stayed in the sketch, the tool went on); the exact steps are needed.
 - Negative sizes: H turns positive (the body moved) only for a body's own extrude on a base plane, not linked and not reaching back; from a sketch, a face or linked it still grows the other way and shows −40. Scrubbing (no final step on letting go): L / W stop above 0, H goes on below 0 as before; only typed values flip.
 - Command box (Space): app actions only, by choice (user, 2026-11-13: no Python lines, no API commands with arguments, no button); no aliases beyond the names and hints ("split" finds Cut through its hint). Settings → Hotkeys lists it.
+
+## Bug reports
+- Only the dev server saves reports into the project; online (a built app) a report downloads as a ZIP for the user to send. Next for online use: an endpoint that takes the same JSON (a small serverless function storing into a bucket or opening a GitHub issue with the files), and asking before sending the design (it may be private).
+- The first picture is the 3D view only (no panels); the whole tab needs the browser's share prompt (+ Screenshot). A picture of the page without a prompt would need a library (html2canvas: a new dependency, not approved).
+- Typed text shows only as a field's value when it changes; keys typed into a field do not, except Enter, Esc, Tab and shortcuts.

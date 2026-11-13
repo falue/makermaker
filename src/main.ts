@@ -12,6 +12,8 @@ import { boreFor, fitting, THREADS } from './doc/threads';
 import { EXACT_BOXED, EXACT_MOST } from './kernel/limits';
 import { closeButton, deleteButton, icon } from './ui/icons';
 import { contextMenu, type MenuItem } from './ui/menu';
+import { noteActivity, watchActivity } from './ui/activity';
+import { bugReport } from './ui/bugReport';
 import { axisHtml, sizeHtml } from './ui/axes';
 import { jointed, jointsWithout, turning } from './doc/joints';
 import { workFrame } from './doc/workplane';
@@ -496,6 +498,43 @@ for (const up of ['pointerup', 'pointercancel'] as const) addEventListener(up, (
 /** Resolves once no button is down: a script's result lands after a drag, not in the middle of it. */
 const letGo = () => new Promise<void>((done) => (pressing ? onLetGo.push(done) : done()));
 
+watchActivity();
+
+/**
+ * Report a bug (top bar): the dialog takes a comment and screenshots; the report holds the app's state now (what is
+ * selected and named, the tool and its note, errors, the camera), the design and the last 50 things done.
+ */
+async function reportBug() {
+  const doc = history.current;
+  const names = new Map([...doc.bodies, ...doc.sketches, ...doc.groups].map((o) => [o.id, o.name]));
+  const where = await bugReport({
+    view: () => viewer.snapshot(),
+    design: () => pack(withViews(doc), []),
+    state: () => ({
+      app: document.getElementById('version')?.textContent,
+      at: new Date().toString(),
+      browser: navigator.userAgent,
+      window: [innerWidth, innerHeight, devicePixelRatio],
+      file: file.name,
+      dirty: history.current !== file.saved,
+      units: doc.units,
+      counts: { bodies: doc.bodies.length, sketches: doc.sketches.length, groups: doc.groups.length, joints: doc.joints.length, undoSteps: history.steps },
+      selected: selected.map((id) => `${names.get(id) ?? '?'} (${id})`),
+      shapesSelected: shapeSel,
+      sketching: sketching && names.get(sketching),
+      tool: toolHint,
+      pointerNote,
+      status: status && { text: status, error: statusError },
+      buildErrors: [...kernelErrors, ...linkErrors].map(([id, e]) => `${names.get(id) ?? id}: step ${e.featureId}: ${e.error}`),
+      brokenSteps: [...brokenSteps].map(([id, step]) => `${names.get(id) ?? id}: step ${step}`),
+      valueErrors: [...exprErrors].map(([path, e]) => `${path}: ${e}`),
+      camera: viewer.cameraState(),
+      settings,
+    }),
+  });
+  if (where) notify(`Bug report saved: ${where}`);
+}
+
 /** The Shell tool's Wall panel, while open: shows whether the wall fits after each build. */
 let wallCheck: (() => void) | null = null;
 
@@ -773,9 +812,16 @@ function update() {
 
 /** `next` as the design now, one undo step (`join`: into the last one). */
 function commit(next: Doc, join = false) {
-  const settled = follow(history.current, next);
+  const before = history.current;
+  const settled = follow(before, next);
   if (join) history.replace(settled);
   else history.push(settled);
+  // what changed, by the objects that are new or other now (unchanged ones stay the same objects)
+  const [was, now] = [[...before.bodies, ...before.sketches, ...before.groups], [...settled.bodies, ...settled.sketches, ...settled.groups]];
+  const [same, ids] = [new Set<object>(was), new Set(now.map((o) => o.id))];
+  const changed = now.filter((o) => !same.has(o)).map((o) => o.name);
+  const gone = was.filter((o) => !ids.has(o.id)).map((o) => o.name);
+  noteActivity('step', `${join ? 'into the last undo step' : `undo step ${history.steps}`}: ${[changed.length && `changed ${changed.join(', ')}`, gone.length && `gone ${gone.join(', ')}`].filter(Boolean).join(' · ') || 'other settings'}`);
   update();
   clashAgain?.();
 }
@@ -1177,6 +1223,8 @@ function selectedGroup(doc: Doc) {
 
 /** The selection to the view: inside a group its grid, origin and view cube follow that group's origin. */
 function selectInView(doc: Doc) {
+  const named = [...doc.bodies, ...doc.sketches, ...doc.groups, ...doc.planes, ...doc.images].filter((o) => selected.includes(o.id)).map((o) => ('name' in o && o.name) || o.id);
+  noteActivity('select', named.length ? named.join(', ') : 'nothing');
   viewer.select(contents(doc, selected), groupKept(doc));
   const g = selectedGroup(doc);
   // a group itself selected too: grid, origin axes and view cube follow its origin
@@ -7673,6 +7721,7 @@ function render() {
     renderImage: () => run(snapshot),
     openSettings: () => settingsDialog(),
     terminal: { toggle: () => terminal.toggle(), open: terminal.isOpen() },
+    reportBug: () => void reportBug(),
     openRenderLight: () => settingsDialog('light-render'),
     photos: allPhotos,
     duplicate: () => (shapeSel.length ? duplicateShapes() : selected.length ? duplicate() : pickFor('duplicate', duplicate)),
@@ -8653,6 +8702,7 @@ function download(blob: Blob, name: string) {
 
 /** A note in the top bar (`error`: something was refused or failed, shown in red; `action`: what a click on it does). */
 function notify(message: string, error = false, action: (() => void) | null = null) {
+  noteActivity(error ? 'error' : 'note', message);
   status = message;
   statusError = error;
   statusGood = false;
@@ -8710,6 +8760,7 @@ function showHint(text: string) {
   if (!text) return hintRow.remove(), hintPanel.remove();
   const changed = text !== hintShown;
   if (changed) {
+    noteActivity('tool', text);
     hintRow.innerHTML = `<b>${noteHtml(head)}</b>`;
     hintShown = text;
   }

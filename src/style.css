@@ -3289,6 +3289,50 @@ section > h4 .segmented button {
   gap: 8px;
   margin-top: 14px;
 }
+/* a bug report (see bugReport.ts): its comment, its screenshots in a row (× leaves one out), Screenshot and Send */
+.bug-report .head {
+  display: flex;
+  align-items: center;
+}
+.bug-report textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.bug-report .shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.bug-report .shot {
+  position: relative;
+}
+.bug-report .shot img {
+  display: block;
+  height: 90px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.bug-report .shot button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  background: var(--panel);
+}
+.bug-report .answers {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
 .settings.versions .box {
   width: min(760px, 94vw);
 }
