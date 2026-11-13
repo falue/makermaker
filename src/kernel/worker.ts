@@ -21,6 +21,7 @@ import { stepsKey } from './key';
  * its biggest; `kerf` allowed for); step and 3mf: one file with every body as a named part, placed in the world.
  * check: for 3D printing, whether each body is closed, manifold and sound, and its size.
  * share: solids of this worker's bodies as text, for a clash check in another worker (its `extra`).
+ * later: bodies whose meshes the client had cached: their solids are built once asked for (see `solidOf`).
  */
 export type ExportFile = { name: string; data: ArrayBuffer };
 export type ExportFormat = 'stl' | '3mf' | 'svg' | 'dxf' | 'step';
@@ -33,6 +34,7 @@ type V3 = [number, number, number];
 type Shared = { ids: string[]; brep: string };
 export type Request =
   | { kind: 'build'; bodies: { id: string; features: BuildFeature[] }[]; tolerance: number }
+  | { kind: 'later'; bodies: { id: string; features: BuildFeature[] }[] }
   | { kind: 'areas'; id: number; shapes: Resolved<Profile>[] }
   | { kind: 'export'; format: ExportFormat; id: number; bodies: ExportBody[]; around?: Pick<ExportBody, 'features' | 'place'>[]; apart?: boolean }
   | { kind: 'check'; id: number; bodies: ExportBody[] }
@@ -171,6 +173,29 @@ function keepSolid(id: string, solid?: Solid) {
 /** Each body's solid before its last steps (see `BaseCache`). */
 const bases = new Map<string, BaseCache>();
 
+/** Bodies whose solids are built only once asked for (`later`), by id. */
+const deferred = new Map<string, BuildFeature[]>();
+/** Body `id`'s solid, built first if it was left for later; none if it has none (or cannot be built). */
+async function solidOf(id: string): Promise<Solid | undefined> {
+  const features = deferred.get(id);
+  if (features) {
+    await loadImports(features);
+    if (deferred.get(id) === features) {
+      deferred.delete(id);
+      const finishing: Finishing = { bases: [], edges: [] };
+      try {
+        if (!bases.has(id)) bases.set(id, {});
+        keepSolid(id, new Solid(buildBody(features, finishing, bases.get(id))));
+      } catch {
+        // as a failed build: no solid
+      } finally {
+        for (const b of finishing.bases) b.delete();
+      }
+    }
+  }
+  return solids.get(id);
+}
+
 /** Builds running, and when the last one ended: exact numbers wait till builds rest (see `exactsWait`). */
 let building = 0;
 let built = 0;
@@ -195,8 +220,13 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
 };
 
 async function handle(data: Job) {
+  if (data.kind === 'later') {
+    for (const { id, features } of data.bodies) keepSolid(id), deferred.set(id, features);
+    return;
+  }
   if (data.kind === 'forget') {
     for (const id of data.bodies) {
+      deferred.delete(id);
       keepSolid(id);
       const base = bases.get(id);
       if (base) dropBase(base);
@@ -205,6 +235,7 @@ async function handle(data: Job) {
     return;
   }
   if (data.kind === 'clash') {
+    for (const { id } of data.ask.bodies) await solidOf(id);
     [checking, stopCheck] = [true, false];
     const extra = data.extra.map(({ ids, brep }) => [ids, new Solid(deserializeShape(brep) as Shape3D)] as const);
     const result = await clashes(new Map([...solids, ...extra.flatMap(([ids, solid]) => ids.map((id) => [id, solid] as const))]), data.ask, () => stopCheck);
@@ -217,12 +248,13 @@ async function handle(data: Job) {
   if (data.kind === 'share') {
     const by = new Map<Solid, string[]>();
     for (const id of data.bodies) {
-      const solid = solids.get(id);
+      const solid = await solidOf(id);
       if (solid) by.set(solid, [...(by.get(solid) ?? []), id]);
     }
     return postMessage({ kind: 'share', id: data.id, solids: [...by].map(([solid, ids]) => ({ ids, brep: solid.shape.serialize() })) } satisfies Response);
   }
   if (data.kind === 'measure') {
+    for (const ask of data.asks) await solidOf(ask.body);
     const answers = data.asks.map((ask) => {
       const solid = solids.get(ask.body);
       try {
@@ -390,6 +422,7 @@ async function handle(data: Job) {
   type Due = { solid: Solid; later: NonNullable<BodyMesh['later']>; to: { id: string; solid: Solid }[] };
   const due: Due[] = [];
   const dueOf = new Map<string, Due>();
+  for (const b of data.bodies) deferred.delete(b.id);
   for (const [i, b] of data.bodies.entries()) {
     await loadImports(b.features);
     const key = keys[i];

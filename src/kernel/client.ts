@@ -8,6 +8,7 @@ import type { Anchor } from './legend';
 import type { Side } from './unwrap';
 import type { BodyResult, ExportBody, ExportFile, ExportFormat, Piece, PrintCheck, Request, Response, Unwrapped } from './worker';
 import { stepsKey } from './key';
+import { cacheKey, type Cached } from './meshCache';
 
 type BuildPart = Extract<Request, { kind: 'build' }>['bodies'][number];
 /** A geometry worker, the bodies it builds now, and its results so far (a linked copy takes its source's). */
@@ -42,6 +43,16 @@ export class Kernel {
   /** Clash checks asked for, and the last one stopped. */
   private clashRun = 0;
   private clashStop = 0;
+  /** Meshes of bodies with STEP files by `cacheKey` (opened with the file or built), only those of bodies there now; `exact` set once it came. */
+  private cache = new Map<string, Cached>();
+  /** By body with STEP files: its key now, the key of the build under way, and of its last mesh (its exact numbers' to come). */
+  private keyNow = new Map<string, string>();
+  private keySent = new Map<string, string>();
+  private keyBuilt = new Map<string, string>();
+  /** Cached meshes not handed out yet, and bodies shown from the cache since their last build (exact numbers of an older build of theirs are stale). */
+  private ready: BodyResult[] = [];
+  private fromCache = new Set<string>();
+  private nextShard = 0;
   private onResults: (results: BodyResult[], done: boolean) => void;
   private onExact: (results: { id: string; exact: Exact | null }[]) => void;
 
@@ -51,7 +62,14 @@ export class Kernel {
    */
   constructor(onResults: (results: BodyResult[], done: boolean) => void, onExact: (results: { id: string; exact: Exact | null }[]) => void) {
     this.onResults = onResults;
-    this.onExact = onExact;
+    this.onExact = (all) => {
+      const results = all.filter((r) => !this.fromCache.has(r.id));
+      for (const { id, exact } of results) {
+        const kept = this.cache.get(this.keyBuilt.get(id) ?? '');
+        if (kept && kept.mesh.exact === undefined) kept.mesh = { ...kept.mesh, exact, later: undefined };
+      }
+      onExact(results);
+    };
     while (this.shards.length < this.least) this.spawn();
   }
 
@@ -67,6 +85,12 @@ export class Kernel {
       const results = data.results.map((r) => {
         const full = 'twin' in r ? { ...shard.built.get(r.twin)!, id: r.id } : r;
         shard.built.set(r.id, full);
+        const key = this.keySent.get(r.id);
+        this.keySent.delete(r.id);
+        if (key && 'mesh' in full && this.keyNow.get(r.id) === key) {
+          this.keyBuilt.set(r.id, key);
+          if (!this.cache.has(key)) this.cache.set(key, { key, mesh: full.mesh });
+        }
         return full;
       });
       if (data.done) {
@@ -82,7 +106,20 @@ export class Kernel {
   }
 
   private busy() {
-    return this.waiting.size > 0 || this.shards.some((s) => s.building.size);
+    return this.waiting.size > 0 || this.ready.length > 0 || this.shards.some((s) => s.building.size);
+  }
+
+  /** Meshes from a design file, used while their key matches (see `cacheKey`). */
+  useCache(meshes: Cached[]) {
+    for (const m of meshes) this.cache.set(m.key, m);
+  }
+
+  /** The meshes of bodies with STEP files there now, with their exact numbers: for the design file. */
+  cached(): Cached[] {
+    return [...new Set(this.keyNow.values())].flatMap((k) => {
+      const kept = this.cache.get(k);
+      return kept && kept.mesh.exact !== undefined ? [kept] : [];
+    });
   }
 
   /** When all that was sent is built. */
@@ -195,20 +232,50 @@ export class Kernel {
     const gone = new Map<Shard, string[]>();
     for (const id of this.sent.keys()) {
       if (ids.has(id)) continue;
-      this.sent.delete(id);
+      for (const m of [this.sent, this.keySent, this.keyBuilt, this.fromCache]) m.delete(id);
       const s = this.owner.get(id);
       if (s) gone.set(s, [...(gone.get(s) ?? []), id]);
       this.owner.delete(id);
     }
     for (const [s, list] of gone) s.worker.postMessage({ kind: 'forget', bodies: list } satisfies Request);
     for (const id of this.waiting.keys()) if (!ids.has(id)) this.waiting.delete(id);
+    this.keyNow.clear();
+    const hits: BuildPart[] = [];
     for (const p of bodies) {
       const key = stepsKey(p.features);
+      // with STEP files: its mesh may be cached
+      const cached = cacheKey(p.features, key, this.tolerance);
+      if (cached) this.keyNow.set(p.id, cached);
       if (this.sent.get(p.id) === key) continue;
       this.sent.set(p.id, key);
-      this.waiting.set(p.id, p);
+      // a cached mesh (not while an older build of it is under way: it would come after); its solid is built when asked for
+      const mesh = cached ? this.cache.get(cached)?.mesh : undefined;
+      if (mesh?.exact !== undefined && !this.shards.some((s) => s.building.has(p.id))) {
+        this.waiting.delete(p.id);
+        hits.push(p);
+        if (!this.ready.length) queueMicrotask(() => this.handOut());
+        this.ready.push({ id: p.id, mesh });
+        this.fromCache.add(p.id);
+      } else this.waiting.set(p.id, p);
     }
+    const now = new Set(this.keyNow.values());
+    for (const k of this.cache.keys()) if (!now.has(k)) this.cache.delete(k);
+    // each to a worker, in turn (one that kept it: there)
+    const later = new Map<Shard, BuildPart[]>();
+    for (const p of hits) {
+      const s = this.owner.get(p.id) ?? this.shards[this.nextShard++ % this.shards.length];
+      this.owner.set(p.id, s);
+      later.set(s, [...(later.get(s) ?? []), p]);
+    }
+    for (const [s, parts] of later) s.worker.postMessage({ kind: 'later', bodies: parts } satisfies Request);
     this.pump();
+  }
+
+  private handOut() {
+    const results = this.ready.splice(0);
+    const done = !this.busy();
+    this.onResults(results, done);
+    if (done) this.idlers.splice(0).forEach((go) => go());
   }
 
   /**
@@ -242,6 +309,9 @@ export class Kernel {
       if (!parts.length) continue;
       const moved = new Map<Shard, string[]>();
       for (const { id } of parts) {
+        const key = this.keyNow.get(id);
+        if (key) this.keySent.set(id, key);
+        this.fromCache.delete(id);
         const old = this.owner.get(id);
         if (old && old !== shard) moved.set(old, [...(moved.get(old) ?? []), id]);
         this.owner.set(id, shard);

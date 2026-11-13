@@ -1,5 +1,6 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import type { Doc } from '../doc/types';
+import { decodeCached, encodeCached, type Cached } from '../kernel/meshCache';
 
 export const EXTENSION = '.mmk';
 
@@ -18,10 +19,11 @@ export function migrate(raw: unknown): Doc {
 }
 
 /**
- * ZIP with document.json, one history snapshot per save (their names in versions.json), and blobs/: long texts (imported files, pictures), each stored
- * once however many versions hold it; `{ $blob: name }` stands in for them. `longFrom`: how long is long, in characters.
+ * ZIP with document.json, one history snapshot per save (their names in versions.json), blobs/: long texts (imported files, pictures), each stored
+ * once however many versions hold it; `{ $blob: name }` stands in for them; meshes/: STEP bodies' meshes (see `Cached`), so opening need not read
+ * their files again. `longFrom`: how long is long, in characters.
  */
-export function pack(doc: Doc, versions: Version[], longFrom = 1024): Uint8Array {
+export function pack(doc: Doc, versions: Version[], meshes: Cached[] = [], longFrom = 1024): Uint8Array {
   const blobs = new Map<string, string>();
   const json = (d: Doc, indent?: number) =>
     JSON.stringify(
@@ -33,15 +35,16 @@ export function pack(doc: Doc, versions: Version[], longFrom = 1024): Uint8Array
       },
       indent,
     );
-  const files: Record<string, Uint8Array> = { 'document.json': strToU8(json(doc, 2)) };
+  const files: Zippable = { 'document.json': strToU8(json(doc, 2)) };
   for (const v of versions) files[`history/${v.savedAt}.json`] = strToU8(json(v.doc));
   const names = Object.fromEntries(versions.flatMap((v) => (v.name ? [[v.savedAt, v.name]] : [])));
   if (Object.keys(names).length) files['versions.json'] = strToU8(JSON.stringify(names));
   for (const [text, name] of blobs) files[`blobs/${name}`] = strToU8(text);
+  meshes.forEach((m, i) => (files[`meshes/${i}`] = [encodeCached(m), { level: 1 }]));
   return zipSync(files);
 }
 
-export function unpack(bytes: Uint8Array): { doc: Doc; versions: Version[] } {
+export function unpack(bytes: Uint8Array): { doc: Doc; versions: Version[]; meshes: Cached[] } {
   let files: ReturnType<typeof unzipSync>;
   try {
     files = unzipSync(bytes);
@@ -68,7 +71,10 @@ export function unpack(bytes: Uint8Array): { doc: Doc; versions: Version[] } {
       const savedAt = k.slice('history/'.length, -'.json'.length);
       return { savedAt, doc: read(k), ...(names[savedAt] ? { name: names[savedAt] } : {}) };
     });
-  return { doc: read('document.json'), versions };
+  const meshes = Object.keys(files)
+    .filter((k) => k.startsWith('meshes/'))
+    .map((k) => decodeCached(files[k]));
+  return { doc: read('document.json'), versions, meshes };
 }
 
 /** When a version was saved. */

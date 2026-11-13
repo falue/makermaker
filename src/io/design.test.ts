@@ -2,6 +2,8 @@ import { unzipSync, zipSync, strToU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { sampleDoc } from '../doc/sample';
 import { addVersion, pack, unpack } from './design';
+import { cacheKey } from '../kernel/meshCache';
+import type { BodyMesh } from '../kernel/build';
 
 describe('design file', () => {
   it('round-trips the document and its history', () => {
@@ -56,6 +58,28 @@ describe('design file', () => {
 
   it('rejects unknown schemas', () => {
     expect(() => unpack(pack({ ...sampleDoc(), schema: 9 as 32 }, []))).toThrow('schema');
+  });
+
+  it('keeps cached meshes, typed arrays and all', () => {
+    const mesh = {
+      vertices: new Float32Array([0, 1.5, 2]), normals: new Float32Array([0, 0, 1]), indices: new Uint32Array([0, 0, 0]), edges: new Float32Array(0),
+      faces: new Uint32Array([0, 3]), corners: new Float64Array([Math.PI]), edgeGroups: new Uint32Array(0), finishEdges: new Uint8Array([1, 0, 1]),
+      finishFaces: new Int32Array([-1]), finishes: [], lostEdges: {}, capped: {}, pieces: 2,
+      exact: { faces: [{ kind: 'plane', at: [0, 0, 0], n: [0, 0, 1] }], edges: [], volume: 1 / 3, area: 2, box: null },
+    } satisfies BodyMesh;
+    const back = unpack(pack(sampleDoc(), [], [{ key: 'k', mesh }])).meshes;
+    expect(back).toEqual([{ key: 'k', mesh }]);
+    expect(back[0].mesh.corners).toBeInstanceOf(Float64Array);
+  });
+
+  it('keys a cached mesh by the STEP file and the mesh tolerance', () => {
+    const step = (data: string) => [{ id: 'f', type: 'step' as const, source: 'x.step', data }];
+    const key = cacheKey(step('a'), 's', 0.05);
+    expect(key).toBe(cacheKey(step('a'), 's', 0.05));
+    expect(key).not.toBe(cacheKey(step('b'), 's', 0.05));
+    expect(key).not.toBe(cacheKey(step('a'), 's', 0.1));
+    expect(key).not.toBe(cacheKey(step('a'), 't', 0.05));
+    expect(cacheKey([], 's', 0.05)).toBeNull();
   });
 
 });
