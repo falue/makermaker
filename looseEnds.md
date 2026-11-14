@@ -17,7 +17,6 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - Coming apart: bodies sharing steps by a link stay whole. A boolean's pieces share its tool bodies: moving a tool reshapes all of them. If an edit changes how many pieces there are or their order, a Piece step can point at another piece or none (it shows an error). `cad.boolean` and Python cuts do not split.
 
 ## Rotate and the angle control
-- Only Rotate ignores Enter / Esc typed into a text area (a dialog's, the terminal's); the other tools listening to keys window-wide (the plain angle panel and about a dozen more `addEventListener('keydown', keys, { capture: true })` in main.ts) still take them from it.
 - Reminder for the user (2026-11-14): sweeps and lofts now move by their own position and turn; in hugelshofen spiegelschrank.mmk "spout" had both changed while it stayed on its sketches, so it now sits off by them: set its Position and Rotation to 0 (or move it where it belongs).
 
 ## Pattern

@@ -2395,6 +2395,7 @@ function cutPanel(bodies: string[], cutters: Map<string, SplitFeature['cutter']>
     cutTool(missed ? `Not crossed, left as ${missed === 1 ? 'it was' : 'they were'}: ${missed === 1 ? 'one body' : `${missed} bodies`} · ` : '');
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return; // the view's Esc ending a pick
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -2770,6 +2771,7 @@ function valuePanel(fields: { label: string; value: string; reach?: (p: Vector3)
     finish(ok);
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return; // the view's Esc ending a pick
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -4017,7 +4019,7 @@ function offsetTool() {
   const shellId = newId();
   commit(setIn(doc0, ['bodies', String(i), 'features'], [...doc0.bodies[i].features, { id: shellId, type: 'shell' as const, thickness: len(2), open }]));
   let ended = false;
-  const keys = (e: KeyboardEvent) => pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), walls());
+  const keys = (e: KeyboardEvent) => !editingText() && pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), walls());
   const stop = () => ((ended = true), removeEventListener('keydown', keys, { capture: true }), viewer.cancelFacePick());
   const next = () => {
     toolHint = `Shell: click the faces to leave open · ${open.length} so far; none: closed, hollow inside · [Enter] then the wall thickness · [Esc] Abort`;
@@ -4259,6 +4261,7 @@ function clashTool() {
     light(k);
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (!pressed(e, 'cancel')) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -4746,6 +4749,7 @@ function measureTool(use?: (mm: number) => void, done?: () => void) {
   const refreshParts = () => box.isConnected && (edges.length || faces.length) && (showParts(), place());
   // Esc ends this only, not what waits for it; so does its own key, outside a field
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (!pressed(e, 'cancel') && (!pressed(e, 'measureValue') || e.target instanceof HTMLInputElement)) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -5270,7 +5274,7 @@ function loftTool() {
       next();
     }, false, 'inside');
   };
-  const keys = (e: KeyboardEvent) => pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), finish(picked.length > 1));
+  const keys = (e: KeyboardEvent) => !editingText() && pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), finish(picked.length > 1));
   addEventListener('keydown', keys, { capture: true });
   if (picked.length > 1) return show(), finish(true); // all selected first: done at once
   next();
@@ -5998,6 +6002,7 @@ function jointPanel(id: string, fresh: boolean, reach = 50) {
     render();
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented) return; // the view's Esc ending a pick
     if (!pressed(e, 'confirm') && !pressed(e, 'cancel')) return;
     e.stopImmediatePropagation();
@@ -6073,6 +6078,7 @@ function attachPanel(id: string) {
     render();
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -6618,6 +6624,7 @@ function alignOriginsPanel(ids: string[]) {
     commit(runCommand(history.current, 'align-origins', { ids, axes: axes.map((k) => 'xyz'[k]).join(''), ...(to ? { at: to.at, turn: [to.turn.rx, to.turn.ry, to.turn.rz] } : {}) }).doc);
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -7703,6 +7710,7 @@ function versionsPanel() {
   box.append(head, note, list, keep);
   document.body.append(box);
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || e.target instanceof HTMLInputElement || (!pressed(e, 'cancel') && !(pressed(e, 'confirm') && shown))) return; // a name being typed: its own Enter / Esc
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -8300,6 +8308,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     void run(() => exportBodies(exportChoice.laser, chosen, (b) => ({ face: faces.get(b.id), kerf })));
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -8835,7 +8844,7 @@ function meshUnits(bodies: string[], size: Vec3, unit: Unit, known: boolean) {
     if (mm && mm > 0 && size[k] > 0) scaleTo(mm / size[k], k);
   }));
   const close = () => (box.remove(), removeEventListener('keydown', keys, { capture: true }));
-  const keys = (e: KeyboardEvent) => (pressed(e, 'confirm') || pressed(e, 'cancel')) && (e.stopImmediatePropagation(), e.preventDefault(), close());
+  const keys = (e: KeyboardEvent) => !editingText() && (pressed(e, 'confirm') || pressed(e, 'cancel')) && (e.stopImmediatePropagation(), e.preventDefault(), close());
   /** Scales the body by `s` (mm per file unit); the sizes show, but not in the field typed into (`typed`). */
   const scaleTo = (s: number, typed?: number) => {
     const doc = history.current;
@@ -9070,6 +9079,7 @@ function calibrate(id: string) {
   };
   // Enter: this step is done, the picture stays as it is
   const skip = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (!pressed(e, 'confirm')) return;
     e.stopImmediatePropagation();
     e.preventDefault();
