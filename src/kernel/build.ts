@@ -883,9 +883,13 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
   const before = Math.abs(measureVolume(shape)); // an inside-out solid (a loft picked backwards) counts negative
   // a sound result as big as the body: the walls fill it
   let full = false;
+  const [lo, hi] = shape.boundingBox.bounds;
   const smaller = (out: Shape3D | null) => {
     const v = out ? Math.abs(measureVolume(out)) : 0;
-    if (v > 1e-9 && v < before - 1e-6) return out;
+    const [a, b] = out ? out.boundingBox.bounds : [[], []];
+    // the walls stay within the body's box (OpenCascade can hand back a sound but wrong solid)
+    const within = [0, 1, 2].every((k) => a[k] > lo[k] - 1e-3 && b[k] < hi[k] + 1e-3);
+    if (v > 1e-9 && v < before - 1e-6 && within) return out;
     full ||= v > 1e-9;
     out?.delete();
     return null;
@@ -1077,7 +1081,15 @@ function shrunk(shape: Shape3D, t: number, round: boolean): Shape3D | null {
   }
   for (const s of [outer, ...hollows]) s.delete();
   // all faces against all with sharp grooves hung OpenCascade (a 3 mm plate with countersunk holes): not tried
-  const inner = (s: Shape3D) => offset(s, -t, false, round) ?? offset(s, -t, false, !round) ?? offset(s, -t, true, true);
+  // inside the body's box less `t` every way, as an inside must be (OpenCascade can hand back a sound but wrong one)
+  const [lo, hi] = shape.boundingBox.bounds;
+  const fits = (out: Shape3D | null) => {
+    const [a, b] = out ? out.boundingBox.bounds : [[], []];
+    if (out && [0, 1, 2].every((k) => a[k] > lo[k] + t - 1e-3 && b[k] < hi[k] - t + 1e-3)) return out;
+    out?.delete();
+    return null;
+  };
+  const inner = (s: Shape3D) => fits(offset(s, -t, false, round)) ?? fits(offset(s, -t, false, !round)) ?? fits(offset(s, -t, true, true));
   const out = inner(shape);
   if (out) return out;
   const square = withoutSmallHollows(shape, t, true);
