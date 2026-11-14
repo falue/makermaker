@@ -660,7 +660,7 @@ function topbar(ctx: UIContext): Node[] {
     tool('export', TIPS.export, ctx.exportStep),
     tool('versions', TIPS.versions, ctx.versions),
     tool('terminal', 'Python terminal and scripts: model by typing, cad.box(80, 60, 40)', ctx.terminal.toggle, ctx.terminal.open),
-    tool('bug', 'Report a bug: your comment, screenshots, the design and the last things done, saved for fixing', ctx.reportBug),
+    tool('bug', `Report a bug (${comboText(keysOf('reportBug')[0])}): your comment, screenshots, the design and the last things done, saved for fixing`, ctx.reportBug),
     tool('undo', 'Undo (⌘Z)', ctx.undo),
     tool('redo', 'Redo (⇧⌘Z)', ctx.redo),
     h('span', { className: 'title' }, ctx.title + (ctx.dirty ? ' •' : '')),

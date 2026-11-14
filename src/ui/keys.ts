@@ -32,6 +32,7 @@ export const KEYS = {
   save: { chapter: 'File', name: 'Save', order: 10, default: [{ key: 's', mod: true, shift: false }], hint: 'Save the design (a new version in the file)' },
   saveAs: { chapter: 'File', name: 'Save as', order: 10.5, default: [{ key: 's', mod: true, shift: true }], hint: 'Save the design into a new file' },
   open: { chapter: 'File', name: 'Open', order: 11, default: [{ key: 'o', mod: true }], hint: 'Open a design, or a file to import into a new design' },
+  reportBug: { chapter: 'File', name: 'Report a bug', order: 12, default: [{ key: 'b', mod: true }], hint: 'Your comment, screenshots, the design and the last things done, saved for fixing' },
   commandBox: { chapter: 'Edit', name: 'Command box', order: 19, default: [{ key: ' ' }], hint: 'Tapped: type a command by its name (typos allowed), Enter runs it. Held: moving the mouse pans the view, with Shift orbits it' },
   undo: { chapter: 'Edit', name: 'Undo', order: 20, default: [{ key: 'z', mod: true, shift: false }], hint: 'Undo the last step' },
   redo: { chapter: 'Edit', name: 'Redo', order: 21, default: [{ key: 'z', mod: true, shift: true }, { key: 'y', mod: true }], hint: 'Redo the step undone' },

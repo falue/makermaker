@@ -9264,6 +9264,7 @@ addEventListener('keydown', (e) => {
   if (pressed(e, 'save')) run(save);
   else if (pressed(e, 'saveAs')) run(() => save(true));
   else if (pressed(e, 'open')) run(openDesign);
+  else if (pressed(e, 'reportBug')) e.preventDefault(), document.querySelector('.bug-report') || void reportBug();
   else if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
   else if (pressed(e, 'commandBox')) e.repeat || viewer.holdNav(true); // opens when let go (`keyup` below)
   else if (pressed(e, 'newDoc')) run(newDesign);
