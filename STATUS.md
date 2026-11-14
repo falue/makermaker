@@ -292,6 +292,7 @@ Known and decided against; not loose ends.
 - Kept so by the user (each with its date in git history): an extra view's Look at a face uses a face clicked there or Alt-picked in the main view, ignoring the main view's section; extra views' sections have axis sliders only (they pick nothing); Explode with a section on rebuilds it each frame, slow with many bodies but live; the view's own orbit stops at the poles (only the view cube goes over the top); the unwrap key is black like the names; one light per glowing body in the 3D view (renders: up to 8 lamps; no shadow from a glowing body); the laser sheet is rows of boxes, no nesting, no bed size; the command box holds app actions only, no aliases.
 - No fitting in the laser export (user, 2026-11-14): every board is cut exactly as modelled; where a slanted side's straight cut pushes into another board (a miter) the overlap stays, to fix by hand. Test pieces: Miter board A and B in the ZOO.
 - Hollow bodies unwrap their inside first (user's choice), Outside / Inside / Both in their row.
+- Deleting a body that makes a linked cut removes the cut (user, 2026-11-14).
 - No InstancedMesh for linked copies: 1000 linked candles orbit at 60 fps drawn one by one (2026-11-14).
 
 ## Tried and dropped
@@ -303,6 +304,7 @@ What was tried and did not work, so it is not tried blindly again.
 - Interference: a direct distance test between solids was slower than the boolean on LIO (up to 67 s a pair) and misses a body nested in a compound; clipping both bodies to their shared box first gave mixed results.
 - Meshing face by face to keep memory small: neighbouring faces' edges do not always meet (cracks).
 - Laser outlines of tori and splines by exact edge projection: GeomProjLib is not in this OpenCascade build.
+- Interference, 2026-11-14: cutting both bodies down to their boxes' overlap before the boolean (exact in theory) changed LIO answers (an overlap of 6 mm³ came out as none); booleans that leave their inputs alone (`SetNonDestructive`) changed one LIO overlap's volume (6.048 → 5.922 mm³); OpenCascade's OBB option and leaving out `SimplifyResult` saved nothing on the slow LIO pairs (the latter also changes volumes).
 
 ## Speed, measured
 
@@ -316,13 +318,6 @@ Numbers behind changes already made; headless Chrome unless said.
 - Unwrap net joining (Node, 2026-11-13): 774 faces 3.0 → 0.11 s, 306 faces 0.33 → 0.03 s.
 - 1000 linked candles orbit at 60 fps (16.7 ms median, 2026-11-14).
 - Stored meshes compact: LIO's file 15.2 → 8.6 MB (2026-11-14).
-
-## Tried and dropped
-
-- Interference, 2026-11-14: cutting both bodies down to their boxes' overlap before the boolean (exact in theory) changed LIO answers (an overlap of 6 mm³ came out as none); booleans that leave their inputs alone (`SetNonDestructive`) changed one LIO overlap's volume (6.048 → 5.922 mm³); OpenCascade's OBB option and leaving out `SimplifyResult` saved nothing on the slow LIO pairs (the latter also changes volumes).
-
-## Speed, measured
-
 - Interference, Everything on testdata/LIO test with lights.mmk (355 STEP bodies, 10-core Mac shared with other jobs at load 10–13, headless Chrome, from the scope set to the note's answer), 2026-11-14. Clearance 0: one worker 59 s each check → 6 workers 17–21 s first check, 0.3–0.5 s again, the same 90 rows every run. Clearance 0.5 mm: over 15 min (did not finish) → 153–173 s first, 0.4–0.5 s again (776 rows; 775 once, see looseEnds). Clearance 2 mm (before: not timed, slower than 0.5 mm) → 339–359 s first, 0.6 s again (1706–1710 rows). Above 0 the floor is single slow grows (one LIO body fails after about 100 s) and distances of big STEP bodies (up to 70 s); a grow that fails after 3 min on a faces-only body is now skipped.
 
 ## CAD goals

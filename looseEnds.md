@@ -30,11 +30,10 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - A body that cannot grow by the clearance has no zone in the view, and on a joint's way only its overlaps count (no clearance there); the panel names it and each of its rows says "checked without clearance".
 - "From 30°": the first step that hits (hinges 3°, at most 60: a revolve's whole turn 6°; sliders 1 mm however long), then searched between it and the step before (halving) down to 0.1° / 0.1 mm; a part thin enough to pass wholly between two steps and gone again is not searched for (no start shown: "on its way"). The sweep: flat faces sliding are exact; curved bodies and hinges also stand at each step (3°, at most 60; 1 mm), so a wall thinner than a step could slip past a curved part only if that part is thinner than a step too, and a cut along a joint has ridges of hundredths of a mm. A long slider takes as many steps as it has mm (each a test against every body near its way). Big curved files: not timed.
 - A pair whose boolean OpenCascade fails at (seen on LIO: a USB plug against a 784-face shell body) counts as nothing found; the panel says how many pairs could not be checked.
-- Deleting a body that makes a linked cut removes the cut (kept so, user 2026-11-14). A and B cutting each other is refused with the usual build error.
+- A and B cutting each other is refused with the usual build error.
 - Speed on testdata/LIO test with lights.mmk (355 STEP bodies, Everything): the first check at clearance 0 waits for its longest boolean (one touching pair, 11 s alone); above 0 for the slowest single grow or distance (LIO: a grow that fails after about 100 s, a distance of two big STEP bodies about 70 s).
 - Above clearance 0, whether a few borderline STEP bodies can grow (LIO at 0.5 mm: Body164, Body255, Body266; at 2 mm 1706–1710 rows) differs from one check to the next (OpenCascade's offset; why is not traced: growing from a fresh copy of the solid and booleans that leave their inputs alone did not change it). Their rows then say "checked without clearance" or not; at clearance 0 the rows stay the same (seen over many runs).
 - Up to 6 checking workers each keep every body's solid while the design is open (LIO: the page's process about 2.5 GB during a check, all workers together); they are not ended when the panel closes.
-- Assumed for the sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. `cad.sphere_through` takes 2, 3 or 4 points, `cad.sphere_planes` three planes and a Ø.
 
 ## Finger joint
 - Bodies that are not boxes and meet only along an edge (no shared face) are refused. "The thinner one" behind a shared face is measured to its nearest flat back face over that face (by boxes), else to its farthest point.
@@ -110,6 +109,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## Assumed, change if wrong
 Answers assumed where a request left a question open.
 
+- Sphere's ways: three points give the smallest ball (three alone do not fix one), four the exact one. "Three planes and a centre or diameter": after the third plane, the pointer sets where its centre lies (snaps count) or a typed Ø sets the size. A sphere is plain numbers afterwards: it does not follow the points or planes. `cad.sphere_through` takes 2, 3 or 4 points, `cad.sphere_planes` three planes and a Ø.
 - Dialogs and panels close with one icon (`closeButton` in src/ui/icons.ts): Settings, Materials, Renders. × buttons on list rows and cards delete things and stay as they are.
 - "Edit material…" beside the material list uses the materials icon, the same as the top bar's button.
 - An image's rotate button turns it right away with the pointer, as Rotate does for bodies; the Turn field stays typed from 0 each time, because images store no turn value of their own.
