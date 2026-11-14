@@ -1,18 +1,16 @@
 import { displayText, fmt, inName, isPlain, negated, UNITS } from '../doc/expr';
-import { fitting, THREADS } from '../doc/threads';
 import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
-import { ex, newFinish } from '../doc/sample';
+import { newFinish } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
 import { shapesIn } from '../doc/shapegroups';
-import { backdropCss, twoColours } from '../viewer/sky';
+import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
-import type { Body, BooleanOp, Doc, Expr, Feature, Group, Joint, Material, PhotoSphere, Profile, RenderTo, Unit } from '../doc/types';
+import type { Body, BooleanOp, Doc, Expr, Feature, Group, Joint, Material, Profile, RenderTo, Unit } from '../doc/types';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
 import type { ToolKind } from '../viewer/sketch';
 import type { CappedEdge } from '../kernel/build';
 import { axisHtml, sizeHtml } from './axes';
-import { BUILT_IN_PHOTOS } from './photospheres';
 import { closeButton, deleteButton, icon, tool, type IconName } from './icons';
 import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
 import type { Command } from './commandBox';
@@ -32,6 +30,8 @@ export interface UIContext {
   /** Gives a finish's held edges steps of their own (see main's `splitCapped`). */
   splitCapped(body: string, feature: string): void;
   terminal: { toggle(): void; open: boolean };
+  /** Report a bug: the dialog, then the report saved. */
+  reportBug(): void;
   title: string;
   dirty: boolean;
   status: string;
@@ -92,6 +92,8 @@ export interface UIContext {
   bodyMenu(id: string, x: number, y: number): boolean;
   /** Sketch `id`'s right-click menu at (x, y): Export as SVG / DXF. */
   sketchMenu(id: string, x: number, y: number): void;
+  /** Custom section `i`'s turn axis shown in the view (null: none). */
+  showSectionAxis(i: number | null): void;
   /** Shows `id`'s row in the left column: its tab, its groups open, scrolled to. */
   revealInList(id: string): void;
   /** Deletes step `feature` of `body` (a boolean's: a folded tool body goes with it, a listed one becomes free). */
@@ -124,10 +126,6 @@ export interface UIContext {
   sectionAxis(i: number): void;
   /** Coat: a body (selected, or clicked next) made thicker all round. */
   coatTool(): void;
-  /** A coat's floating panel. */
-  coatEdit(body: string, feature: string): void;
-  /** A coat whose faces are being picked: its real thickness (stored as 0 meanwhile), else null. */
-  coatHeld(feature: string): Expr | null;
   mirrorTool(): void;
   patternTool(): void;
   threadTool(): void;
@@ -148,8 +146,6 @@ export interface UIContext {
   calibrate(id: string): void;
   /** A work plane hovered in the list: orange in the view for the moment (null: none). */
   lightPlane(id: string | null): void;
-  /** Opens a bulge's panel (`body` holds it). */
-  editBulge(body: string, feature: string): void;
   /** A finger joint's panel (either body's step). */
   editFingers(body: string, feature: string): void;
   /** Opens a work plane's panel. */
@@ -186,9 +182,8 @@ export interface UIContext {
   bulgeTool(): void;
   /** Draft: a flat face turned about its hinge (see main's draftTool). */
   draftTool(): void;
-  editDraft(body: string, feature: string): void;
-  /** Opens a thread's panel. */
-  editThread(body: string, feature: string): void;
+  /** Opens a step's floating panel (its tool's), `body` the one shown (a linked copy: not its source). */
+  editStep(body: string, feature: string): void;
   /** Whether a group is selected (the group tool then ungroups). */
   groupSelected: boolean;
   /** Moves objects before or after another one (into its group), or into a group. */
@@ -237,8 +232,6 @@ export interface UIContext {
   openSettings(): void;
   /** Settings at the light of renders. */
   openRenderLight(): void;
-  /** The photo spheres of this document and of this browser. */
-  photos(): PhotoSphere[];
   /** Nice renders: the panel (open: it replaces the right column), this session's jobs, and what can be done. */
   renders: {
     open: boolean;
@@ -279,7 +272,7 @@ export interface UIContext {
   save(): void;
   saveAs(): void;
   /** Designs opened or saved lately, newest first; null: this browser cannot open them again. */
-  recent: { name: string; open(): void }[] | null;
+  recent: { name: string; at: number; open(): void }[] | null;
   clearRecent(): void;
   undo(): void;
   redo(): void;
@@ -360,6 +353,8 @@ function listItem(id: string, className: string, pick: (how: Pick) => void, ...c
     className,
     onclick: (e) => {
       const how = role(e, 'add') ? 'range' : role(e, 'addOne');
+      // its name clicked to rename it (see `nameOf`): it stays selected, its field shows
+      if (!how && renaming === id) return renderUI(latest!);
       // a plain click on a search result: the search goes, the row shows in the whole list
       const found = !how && !!filters[leftTab];
       if (found) filters[leftTab] = '';
@@ -406,6 +401,8 @@ addEventListener('pointercancel', release, { capture: true });
 /** The right-click menu list rows open (a body's; set with each render). */
 let menuOf: UIContext['bodyMenu'] | null = null;
 let revealOf: UIContext['revealInList'] | null = null;
+/** What the left list was last built from (null: rebuilt at the next render). */
+let leftBuilt: { doc: Doc; key: string } | null = null;
 
 export function renderUI(ctx: UIContext) {
   if (holding) return void (waiting = ctx);
@@ -421,10 +418,19 @@ export function renderUI(ctx: UIContext) {
   $('toolbar').replaceChildren(...toolbar(ctx));
   $('editbar').replaceChildren(...editbar(ctx));
   $('custom-sections').replaceChildren(...customSections(ctx));
-  // each list scrolls on its own: where it was stays across the rebuild
-  const scrolled = new Map([...$('left').querySelectorAll<HTMLElement>('.list-body')].map((b) => [b.dataset.list, b.scrollTop]));
-  $('left').replaceChildren(...left(ctx));
-  for (const b of $('left').querySelectorAll<HTMLElement>('.list-body')) b.scrollTop = scrolled.get(b.dataset.list) ?? 0;
+  // the left list is rebuilt only when what it shows changed (a big assembly lists hundreds of rows): a new selection
+  // alone is marked on its rows; Parameters and a name being edited always rebuild
+  const key = leftTab === 'params' || renaming ? null : JSON.stringify([leftTab, filters[leftTab], [...ctx.folded], ctx.hideAll, ctx.isolated, ctx.sketching, ctx.grouped && [...ctx.grouped], [...ctx.solid]]);
+  if (key === null || ctx.doc !== leftBuilt?.doc || key !== leftBuilt.key) {
+    // each list scrolls on its own: where it was stays across the rebuild
+    const scrolled = new Map([...$('left').querySelectorAll<HTMLElement>('.list-body')].map((b) => [b.dataset.list, b.scrollTop]));
+    $('left').replaceChildren(...left(ctx));
+    for (const b of $('left').querySelectorAll<HTMLElement>('.list-body')) b.scrollTop = scrolled.get(b.dataset.list) ?? 0;
+    leftBuilt = key === null ? null : { doc: ctx.doc, key };
+  } else {
+    const on = new Set(ctx.selected);
+    for (const el of $('left').querySelectorAll<HTMLElement>('.item[data-id]')) el.classList.toggle('selected', on.has(el.dataset.id!) || el.dataset.id === ctx.sketching);
+  }
   paintPair();
   $('right').replaceChildren(...right(ctx));
   // the footer: the hints for what is selected (`base`: a running tool's own keys stand there meanwhile, see main's showHint)
@@ -621,7 +627,12 @@ function fileMenu(ctx: UIContext) {
 /** Open recent's rows: a design each (its name as text: file names may hold anything), then Clear recent files. */
 function recentRows(ctx: UIContext) {
   return [
-    ...(ctx.recent ?? []).map((f) => h('button', { className: 'menu-item', title: 'Open this recent design', onclick: () => (closeMenus(), f.open()) }, h('span', {}, f.name))),
+    // two of the same name (other folders): when each was last opened or saved tells them apart
+    ...(ctx.recent ?? []).map((f, _, all) => {
+      const when = new Date(f.at).toLocaleString();
+      const twin = all.some((o) => o !== f && o.name === f.name);
+      return h('button', { className: 'menu-item', title: `Open this recent design (last opened or saved ${when})`, onclick: () => (closeMenus(), f.open()) }, h('span', {}, f.name), ...(twin ? [h('small', { className: 'hint' }, ` ${when}`)] : []));
+    }),
     ...(ctx.recent?.length ? [h('hr'), h('button', { className: 'menu-item', title: 'Clear recent files: the list starts empty (the files stay)', onclick: () => (closeMenus(), ctx.clearRecent()) }, h('span', {}, 'Clear recent files'))] : []),
   ];
 }
@@ -649,6 +660,7 @@ function topbar(ctx: UIContext): Node[] {
     tool('export', TIPS.export, ctx.exportStep),
     tool('versions', TIPS.versions, ctx.versions),
     tool('terminal', 'Python terminal and scripts: model by typing, cad.box(80, 60, 40)', ctx.terminal.toggle, ctx.terminal.open),
+    tool('bug', `Report a bug (${comboText(keysOf('reportBug')[0])}): your comment, screenshots, the design and the last things done, saved for fixing`, ctx.reportBug),
     tool('undo', 'Undo (⌘Z)', ctx.undo),
     tool('redo', 'Redo (⇧⌘Z)', ctx.redo),
     h('span', { className: 'title' }, ctx.title + (ctx.dirty ? ' •' : '')),
@@ -733,7 +745,7 @@ function editbar(ctx: UIContext): Node[] {
     tool('offset', 'Offset / Shell: selected sketch shapes get outlines a distance outside (or inside); a body (selected, or clicked next) is hollowed to walls, the faces clicked left open', ctx.offsetTool),
     tool('coat', 'Coat: a body (selected, or clicked next) made thicker all round, like paint', ctx.coatTool),
     tool('clash', 'Interference and clearance: where bodies overlap or come too close, also as their joints move', ctx.clashTool),
-    tool('pattern', 'Pattern: copies of the selected bodies in a grid (counts, gap or overall size, a turn per copy) or around an axis (count, angle)', ctx.patternTool),
+    tool('pattern', 'Pattern: copies of the selected bodies in a grid (counts, gap or overall size, a turn per copy) or around an axis (count, angle); in a sketch: of its shapes, the copies following them (shapes of one pattern selected: change it)', ctx.patternTool),
     tool('mirror', 'Mirror: selected bodies (or the ones clicked next, Enter) across a face clicked next (empty space: the base plane facing you): mirrored copies', ctx.mirrorTool),
     tool('thread', 'Thread: a round face of a hole or a shaft (Alt-picked, or clicked next): a thread cut into it (Modelled), or a pilot hole at tap-drill size with the thread only drawn (Pilot; a shaft: Plain), its size by the face\'s Ø first; the hole or shaft is resized to fit it', ctx.threadTool),
     h('hr'),
@@ -783,6 +795,15 @@ export function commands(): Command[] {
     if (NOT_COMMANDS.has(a) || k.chapter === 'While a tool runs' || k.chapter === 'Drawing aids' || names.has(k.name)) continue;
     out.set(a, { name: k.name, hint: k.hint, keys: keys(k.name), run: () => send(a) });
   }
+  // the view's switches while they show (Section at sketch, Upright to group, 3D line)
+  for (const label of document.querySelectorAll<HTMLLabelElement>('.view-toggles > label:not([hidden])')) {
+    const box = label.querySelector('input');
+    if (box) out.set(`switch ${label.textContent}`, { name: label.textContent!.trim(), hint: `${box.checked ? 'Switch off' : 'Switch on'} · ${label.title || label.dataset.tip}` /* a hovered title went to data-tip */, run: () => box.click() });
+  }
+  // choices of a select named for it (the main view's visual style)
+  for (const select of document.querySelectorAll<HTMLSelectElement>('select[data-command]'))
+    for (const o of select.options)
+      if (!o.selected) out.set(`choice ${select.dataset.command} ${o.value}`, { name: o.text, hint: `${select.dataset.command} · ${o.title}`, run: () => ((select.value = o.value), select.dispatchEvent(new Event('change'))) });
   return [...out.values()];
 }
 
@@ -796,6 +817,25 @@ function closeMenus() {
 }
 // a click anywhere else closes them
 addEventListener('pointerdown', (e) => (flyout || alignOpen || fileOpen) && !(e.target as Element).closest?.('.flyout-at') && closeMenus(), true);
+// the File menu by keys: ↑ / ↓ through its rows, → into Open recent, ← back out (Enter: the browser clicks the row)
+addEventListener(
+  'keydown',
+  (e) => {
+    const menu = fileOpen && document.querySelector('.menu.down');
+    if (!menu || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const at = document.activeElement as HTMLElement | null;
+    const sub = at?.closest('.menu-sub > .flyout');
+    const rows = (list: Element) => [...list.querySelectorAll<HTMLButtonElement>(':scope > .menu-item, :scope > .menu-sub > .menu-item')].filter((b) => !b.disabled);
+    if (e.key === 'ArrowRight') return void (at?.parentElement?.classList.contains('menu-sub') && at.parentElement.querySelector<HTMLElement>('.flyout .menu-item')?.focus());
+    if (e.key === 'ArrowLeft') return void (sub && sub.parentElement!.querySelector<HTMLElement>(':scope > .menu-item')?.focus());
+    const list = rows(sub ?? menu);
+    const i = list.indexOf(at as HTMLButtonElement);
+    list[(i + (e.key === 'ArrowDown' ? 1 : i < 0 ? 0 : -1) + list.length) % list.length]?.focus();
+  },
+  true,
+);
 /** The align menu of the toolbar is open. */
 let alignOpen = false;
 
@@ -866,7 +906,12 @@ function customSections(ctx: UIContext): Node[] {
     const drop = deleteButton('Delete this section', () => ctx.commit({ ...doc, sections: doc.sections.filter((_, k) => k !== i) }));
     const turn = exprField(ctx, `sections.${i}.turn`, 'Turn °', true, { value: c.turn ?? { e: '0', u: doc.units }, set: (x, live) => ctx.setValue(['sections', String(i), 'turn'], x, live), error: ctx.exprErrors.get(`sections.${i}.turn`) });
     const axis = button('Set axis', () => ctx.sectionAxis(i), c.axis ? 'Click: Pick another line for it to turn around' : 'Click: Pick a line for it to turn around (now: a line in its plane)');
-    return h('div', { className: 'custom' }, on, name, exprField(ctx, `sections.${i}.offset`, 'Offset'), flip, drop, h('div', { className: 'turn' }, turn, axis));
+    const ownLine = c.axis ? [closeButton('Click: Turn around its own line in its plane again', () => set(i, { axis: null }))] : [];
+    // hovered or typed in: what it turns around shows in the view
+    const turning = h('div', { className: 'turn' }, turn, axis, ...ownLine);
+    const show = (on: boolean) => ctx.showSectionAxis(on ? i : null);
+    Object.assign(turning, { onmouseenter: () => show(true), onmouseleave: () => !turning.contains(document.activeElement) && show(false), onfocusin: () => show(true), onfocusout: () => show(false) });
+    return h('div', { className: 'custom' }, on, name, exprField(ctx, `sections.${i}.offset`, 'Offset'), flip, drop, turning);
   });
 }
 
@@ -918,7 +963,8 @@ function left(ctx: UIContext): Node[] {
     h('button', { className: 'icon', title: `${on ? 'Hide' : 'Show'} (Shift-click another eye: the same for all rows between)`, innerHTML: icon(on ? 'eye' : 'eyeOff'), onclick: (e) => eyeClick(list, id, !on, e, setShown) });
   // rows can be dragged (with the rest of the selection): the upper or lower half of a row puts them before or after
   // it (in its group), the middle of a group row into the group, the header to the end of the top level
-  const dragged = (id: string) => (ctx.selected.includes(id) ? ctx.selected : [id]);
+  // (the selection as now: rows stay while only the selection changes, see renderUI)
+  const dragged = (id: string) => (latest!.selected.includes(id) ? latest!.selected : [id]);
   const row = (id: string, depth: number, group: boolean, ...cells: HTMLElement[]) => {
     const el = h('div', { className: `listed${dimmed(id)}`, draggable: renaming !== id }, ...cells);
     // hovered: it (a group: its contents; a body: its linked copies too) outlined orange in the view, and in the list and view
@@ -972,12 +1018,12 @@ function left(ctx: UIContext): Node[] {
    * saves it, Esc keeps it); `at`: where the name is stored.
    */
   const nameOf = (id: string, name: string, at: string[]) => {
-    const only = ctx.selected.length === 1 && ctx.selected[0] === id;
+    const only = () => latest!.selected.length === 1 && latest!.selected[0] === id;
     if (renaming !== id)
-      return h('span', { className: 'name', textContent: name, onclick: (e) => only && !toggles(e) && (renaming = id) });
+      return h('span', { className: 'name', textContent: name, onclick: (e) => only() && !toggles(e) && (renaming = id) });
     const el = input(`list.${id}`, name, (text) => ((renaming = null), ctx.commit(setIn(doc, at, text))));
     el.className = 'rename';
-    el.addEventListener('blur', () => !rendering && renaming === id && ((renaming = null), renderUI(ctx)));
+    el.addEventListener('blur', () => !rendering && renaming === id && ((renaming = null), renderUI(latest!)));
     return el;
   };
   const sketchIcon = () => h('span', { className: 'kind', innerHTML: icon('sketch') });
@@ -1156,7 +1202,7 @@ function left(ctx: UIContext): Node[] {
     { className: 'tabs' },
     // a handle: its icon and count (the name on hover), room for more tabs
     ...LEFT_TABS.map(([t, label, kind]) => {
-      const b = h('button', { className: t === leftTab ? 'on' : '', title: `${label} (${counts[t]}) · click: show them`, onclick: () => t !== leftTab && (showTab(t), renderUI(ctx)) }, h('span', { className: 'kind', innerHTML: icon(kind) }), h('small', {}, String(counts[t])));
+      const b = h('button', { className: t === leftTab ? 'on' : '', title: `${label} (${counts[t]}) · click: show them`, onclick: () => t !== leftTab && (showTab(t), renderUI(latest!)) }, h('span', { className: 'kind', innerHTML: icon(kind) }), h('small', {}, String(counts[t])));
       b.dataset.tab = t;
       return b;
     }),
@@ -1164,10 +1210,10 @@ function left(ctx: UIContext): Node[] {
   // over the list: a filter (typing narrows it at once; Esc clears it) and, for objects and sketches, the eye that hides them all
   const find = h('input', { className: 'filter', value: filters[leftTab], placeholder: `Filter ${LEFT_TABS.find(([t]) => t === leftTab)![1].toLowerCase()}`, spellcheck: false });
   find.dataset.path = `filter.${leftTab}`;
-  find.oninput = () => ((filters[leftTab] = find.value), (find.dataset.dirty = '1'), renderUI(ctx));
+  find.oninput = () => ((filters[leftTab] = find.value), (find.dataset.dirty = '1'), renderUI(latest!));
   find.onkeydown = (e) => {
     // (no value returned: false from an on-handler would cancel the key)
-    if (pressed(e, 'cancel') && find.value) e.stopPropagation(), (filters[leftTab] = ''), renderUI(ctx);
+    if (pressed(e, 'cancel') && find.value) e.stopPropagation(), (filters[leftTab] = ''), renderUI(latest!);
   };
   const hides = leftTab === 'objects' ? 'objects' : leftTab === 'aids' ? 'sketches' : null;
   const all = hides ? [h('button', { className: 'icon', innerHTML: icon(ctx.hideAll[hides] ? 'eyeOff' : 'eye'), title: ctx.hideAll[hides] ? 'Show them again as they were' : `Hide all ${hides} for now (each eye stays as it is)`, onclick: () => ctx.toggleHideAll(hides) })] : [];
@@ -1220,10 +1266,12 @@ function rendersPanel(ctx: UIContext): Node[] {
     const job = renders.jobs.get(shot.id);
     const picture = job?.canvas ?? h('img', { src: job?.url ?? shot.results[0]?.preview ?? shot.thumbnail, alt: 'Render' });
     picture.style.background = backdropCss(shot.background);
-    // not rendered yet: the thumbnail (the view's shape) cut to its Aspect from the middle
+    // not rendered yet: the thumbnail (the view's shape) in its Aspect, its height as the render's (the height of view
+    // stays): a narrower one cut at the sides, a wider one with empty sides (the render shows more there)
     if (!job && !shot.results.length && shot.aspect !== 'view') {
       const [a, b] = (shot.aspect ?? '16:9').split(':').map(Number);
-      Object.assign(picture.style, { aspectRatio: `${a} / ${b}`, objectFit: 'cover', [a / b > 16 / 9 ? 'width' : 'height']: '100%' });
+      const [w, hgt] = shot.camera.size;
+      Object.assign(picture.style, { aspectRatio: `${a} / ${b}`, objectFit: a / b > w / hgt ? 'contain' : 'cover', [a / b > 16 / 9 ? 'width' : 'height']: '100%' });
     }
     // rendered more than once: the older results below, newest first
     const older = shot.results.slice(job?.canvas ? 0 : 1).map((r) => h('img', { src: r.preview, title: `${r.nice ? 'Rendered' : 'Snapshot'} ${new Date(r.at).toLocaleString()}` }));
@@ -1257,26 +1305,6 @@ function rendersPanel(ctx: UIContext): Node[] {
       button('Versions', () => renders.versions(shot.id), 'All its pictures, newest first (with a render folder: every one saved there, full size)'),
     ];
     const remove = Object.assign(deleteButton('Delete this render', () => ctx.commit({ ...doc, renders: doc.renders.filter((r) => r !== shot) })), { className: 'icon danger remove' });
-    // its photo sphere, for the next render of this view
-    const spheres = [...BUILT_IN_PHOTOS, ...ctx.photos()];
-    const photos = [
-      h('div', { className: 'row' }, h('span', {}, 'Photo'), select(shot.background.photo?.id ?? '', { '': 'None', ...Object.fromEntries(spheres.map((p) => [p.id, p.name])) }, (id) => {
-        const { photo: _, ...rest } = shot.background;
-        ctx.commit(setIn(doc, ['renders', String(i), 'background'], id ? { ...rest, photo: { id, turn: shot.background.photo?.turn ?? 0 } } : rest));
-      })),
-      ...(shot.background.photo ? [h('div', { className: 'row light' }, h('span', {}, 'Turn'), turnSlider(ctx, i, shot.background.photo.turn))] : []),
-    ];
-    // its background, for the next render of this view: picking a colour makes it two colours (the ends of its stops)
-    const stops = shot.background.stops;
-    const ends = { top: stops[0].color, bottom: stops[stops.length - 1].color };
-    const colour = (key: 'top' | 'bottom', title: string) => {
-      const el = h('input', { type: 'color', value: ends[key], title, className: 'color' });
-      el.onchange = () => {
-        const next = { ...ends, [key]: el.value };
-        ctx.commit(setIn(doc, ['renders', String(i), 'background'], twoColours(next.top, next.bottom)));
-      };
-      return el;
-    };
     return h(
       'section',
       { className: 'render' },
@@ -1286,8 +1314,7 @@ function rendersPanel(ctx: UIContext): Node[] {
       h('div', { className: 'listed' }, h('strong', {}, state), remove),
       h('div', { className: 'hint', title: `Made ${new Date(shot.at).toLocaleString()}` }, how),
       h('div', { className: 'row' }, h('span', {}, 'Aspect'), aspect),
-      h('div', { className: 'row', title: 'Background of the next render of this view: above and below the horizon (the same twice: solid)' }, h('span', {}, 'Background'), h('span', { className: 'backdrop-pick' }, colour('top', 'Above the horizon'), colour('bottom', 'Below'))),
-      ...photos,
+      h('div', { className: 'row' }, h('span', {}, 'Background'), button('Edit…', ctx.openSettings, "The design's background and photo sphere, for its 3D view and every render: Settings")),
       h('div', { className: 'row' }, h('span', {}, 'Light'), button('Edit…', ctx.openRenderLight, 'The light every render of this file takes: Settings, Light, Rendering')),
       h('div', { className: 'actions' }, ...main),
       h('div', { className: 'actions' }, ...more),
@@ -1297,7 +1324,7 @@ function rendersPanel(ctx: UIContext): Node[] {
     h('div', { className: 'head' }, h('h3', {}, 'Renders'), closeButton('Close the renders', renders.toggle)),
     h('button', { className: 'primary wide', onclick: renders.shoot, title: 'Render the view as it is now; renders queue up' }, 'Render this view'),
     ...renderFolderRow(renders),
-    h('p', { className: 'hint' }, 'Each render keeps its camera and background (new ones take the background of the settings), its light comes from Settings, Light, Rendering: Render again renders the same view with the model as it is now and saves itself (Save to: Downloads, or a folder keeping every version). Snapshots land here too. Full pictures stay until the page reloads; small copies are saved in the file.'),
+    h('p', { className: 'hint' }, 'Each render keeps its camera; its background is the design’s (Settings), its light comes from Settings, Light, Rendering: Render again renders the same view with the model as it is now and saves itself (Save to: Downloads, or a folder keeping every version). Snapshots land here too. Full pictures stay until the page reloads; small copies are saved in the file.'),
     ...shots,
   ];
 }
@@ -1324,15 +1351,6 @@ function renderFolderRow(renders: UIContext['renders']) {
   list.title = `Where finished renders are saved: Downloads (Render again and snapshots), or a folder that keeps every version of every render${to ? ` (now ${to.name})` : ''}. Next to the document and ./renderings ask once for the document's folder`;
   if (lost) list.classList.add('invalid');
   return [h('div', { className: 'row' }, h('span', { className: 'hint' }, 'Save to'), list)];
-}
-
-/** How far a render's photo sphere is turned, degrees. */
-function turnSlider(ctx: UIContext, i: number, turn: number) {
-  let live = false;
-  const el = h('input', { type: 'range', min: '-180', max: '180', step: '1', value: String(turn), title: 'Turn the photo around, degrees' });
-  el.oninput = () => (ctx.setValue(['renders', String(i), 'background', 'photo', 'turn'], +el.value, live), (live = true));
-  el.onchange = () => (live = false);
-  return el;
 }
 
 /**
@@ -1369,7 +1387,7 @@ function imagePanel(ctx: UIContext, i: number): Node[] {
   const colour = h('input', { type: 'color', value: im.key ?? '#ffffff', title: 'This colour is shown transparent', className: 'color' });
   colour.onchange = () => ctx.commit(setIn(doc, at('key'), colour.value));
   return [
-    h('div', { className: 'head' }, input(`images.${i}.name`, im.name, (name) => ctx.commit(setIn(doc, at('name'), name))), deleteButton('Delete the image', () => ctx.commit({ ...doc, images: doc.images.filter((x) => x !== im) }))),
+    h('div', { className: 'head' }, input(`images.${i}.name`, im.name, (name) => ctx.commit(setIn(doc, at('name'), name))), deleteButton('Delete the image (sketches on it lose their plane)', () => ctx.commit({ ...doc, images: doc.images.filter((x) => x !== im) }))),
     h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'Width mm'), width), button('Calibrate', () => ctx.calibrate(im.id), 'Click two points on the picture, then type their real distance')),
     h('div', { className: 'row' }, ...[0, 1, 2].map((k) => {
       const el = h('input', { value: String(+im.frame.o[k].toFixed(3)), title: `Its middle along ${'XYZ'[k]}, mm` });
@@ -1378,7 +1396,8 @@ function imagePanel(ctx: UIContext, i: number): Node[] {
     }), tool('rotate', 'Rotate it around its middle', ctx.rotateTool)),
     h('div', { className: 'row' }, h('span', {}, 'Opacity'), slider('opacity', 'How much it hides what lies behind it')),
     h('div', { className: 'row' }, h('span', {}, 'Transparent'), colour, ...(im.key ? [slider('tolerance', 'How far off the colour still turns transparent'), button('×', () => ctx.commit(setIn(doc, at('key'), null)), 'No colour transparent')] : [])),
-    h('p', { className: 'hint' }, 'A picture to draw over, on the plane it was dropped on; a PNG keeps its own transparency. Drag it to move it, a corner to resize it (Alt: from its middle). Calibrate: two points on it and their real distance.'),
+    h('div', { className: 'row' }, button('Draw on it', () => ctx.drawOn(im.id), 'A new sketch on it, opened (drawing tools also draw on it directly)')),
+    h('p', { className: 'hint' }, 'A picture to draw over, on the plane it was dropped on; a PNG keeps its own transparency. Drag it to move it, a corner to resize it (Alt: from its middle). Calibrate: two points on it and their real distance. Its corners, edge middles, edges and centre are snap points; sketches on it follow it (its middle).'),
   ];
 }
 
@@ -1458,21 +1477,23 @@ function selectionPanel(ctx: UIContext): Node[] {
         }),
       ];
   const shape = dimensions(ctx, steps, si);
-  const card = (feature: Feature, j: number) => featureCard(ctx, steps, feature, `bodies.${si}.features.${j}`, setSteps);
+  const first = steps.features[0];
+  // a first step with no Dimensions: a button to its panel
+  const firstRow = first && h('div', { className: 'placing dimensions' }, h('span', {}, 'Dimensions'), button(`${stepName(steps, first)}…`, () => (ctx.selectStep(body.id, first.id), ctx.editStep(body.id, first.id)), 'Click: Edit it in its panel'));
   return [
     h('div', { className: 'head' }, input(`${at}.name`, body.name, (name) => setBody({ ...body, name })), deleteButton('Delete the body (with its cutters)', ctx.remove)),
     ...freeing,
     ...linkedNote(ctx, body),
-    // its first step as Dimensions (else its card)
-    shape ?? card(steps.features[0], 0),
+    // its first step as Dimensions (else a button to its panel)
+    ...[shape ?? firstRow].filter((x): x is HTMLElement => !!x),
     placing(ctx, at),
     ...(failure ? [h('p', { className: 'error', title: COPY_TIP }, `${stepName(steps, steps.features.find((f) => f.id === failure.featureId) ?? steps.features[0])}: ${failure.error}`)] : []),
     ...finishRows(ctx, steps, si, setSteps),
     ...toolsRow(ctx, body),
     ...materialRows(ctx, [body.id], inheritedLabel(ctx, body), colour, false),
-    history(ctx, steps, setSteps, card, body.id),
+    history(ctx, steps, setSteps, body.id),
     // a linked copy's own steps after its source's (a mirror)
-    ...(body.link ? body.features.map((f, j) => featureCard(ctx, body, f, `${at}.features.${j}`, setBody)) : []),
+    ...(body.link && body.features.length ? [history(ctx, body, setBody, body.id, 'Its own steps', false)] : []),
     ...jointCards(ctx, body.id),
   ];
 }
@@ -1496,26 +1517,6 @@ function shapeField(ctx: UIContext, path: string, field: ShapeField, label: stri
   return field === 'w' || field === 'h' || field === 'd' ? sizeHover(ctx, el, path, field) : el;
 }
 
-/** A labelled row as the body's Dimensions, Position and Rotation: its name, then up to three fields. */
-const labelled = (label: string, ...fields: HTMLElement[]) => h('div', { className: 'placing' }, h('span', {}, label), ...fields);
-
-/**
- * A step's shape as the body's own fields: Dimensions (L W or Ø, a regular polygon's sides, then `more`: its H),
- * and with `place` Position (X Y in its plane) and Rotation (its turn).
- */
-function shapeRows(ctx: UIContext, path: string, p: Profile, place: boolean, more: HTMLElement[] = []): HTMLElement[] {
-  const m = ctx.measure(path.split('.'));
-  const u = ctx.doc.units;
-  const mm = (v: number): Expr => ({ e: fmt(v / UNITS[u]), u });
-  const stored = (k: string) => (p as unknown as Record<string, Expr>)[k];
-  const sizes = p.kind === 'ngon' ? [...sizeFields(ctx, path, p), exprField(ctx, `${path}.sides`, 'Sides', true)] : sizeFields(ctx, path, p);
-  return [
-    labelled('Dimensions', ...sizes, ...more),
-    ...(place ? [labelled('Position', shapeField(ctx, path, 'x', 'X', m.centred ? stored('x') : mm(m.x)), shapeField(ctx, path, 'y', 'Y', m.centred ? stored('y') : mm(m.y)))] : []),
-    // degrees: shown as typed, never unit-converted
-    ...(place && 'rot' in p ? [labelled('Rotation', shapeField(ctx, path, 'rot', 'Turn °', stored('rot'), true))] : []),
-  ];
-}
 
 /** A body with tool bodies still listed: how many, and Fold all. */
 function toolsRow(ctx: UIContext, body: Body): Node[] {
@@ -1555,7 +1556,11 @@ function dimensions(ctx: UIContext, steps: Body, k: number): HTMLElement | null 
   if (f?.type === 'sphere') return row(exprField(ctx, `${at}.d`, 'Ø'));
   const shape = mainShape(ctx, steps, k);
   if (!shape || shape.p.kind === 'line') return null;
-  return row(...sizeFields(ctx, shape.path, shape.p), sizeHover(ctx, exprField(ctx, `${at}.depth`, 'H'), at, 'depth'));
+  const sizes = row(...sizeFields(ctx, shape.path, shape.p), sizeHover(ctx, exprField(ctx, `${at}.depth`, 'H'), at, 'depth'));
+  // its shape's corners rounded or chamfered: their R too, as in its card
+  const p = shape.p;
+  const rounded = p.kind !== 'circle' && (!!p.rs || (ctx.lengthOf(p.r ?? { e: '0', u: ctx.doc.units }) ?? 0) !== 0);
+  return rounded ? h('div', {}, sizes, ...cornerFields(ctx, shape.path, p)) : sizes;
 }
 
 /** Its fillets and chamfers: a card with a wide button that adds one, then one row each. */
@@ -1580,16 +1585,17 @@ function finishRows(ctx: UIContext, steps: Body, k: number, setSteps: (b: Body) 
 }
 
 /**
- * A body's steps in order, folded first (open while one is selected): a row selects its step (its faces lit, its
- * card below it); dragged onto another it moves there (the first, the shape, stays first); the bin deletes it; a boolean's
- * row folds its tool body into it or unfolds it.
+ * A body's steps in order, folded first (open while one is selected): a row selects its step (its faces lit) and opens
+ * its floating panel; dragged onto another it moves there (`fixed`: the first, the shape, stays first); the bin deletes
+ * it; a boolean's row folds its tool body into it or unfolds it. `title`: what the list is.
  */
-function history(ctx: UIContext, body: Body, setBody: (b: Body) => void, card: (f: Feature, j: number) => HTMLElement, shown = body.id): HTMLElement {
+function history(ctx: UIContext, body: Body, setBody: (b: Body) => void, shown = body.id, title = 'Object history', fixed = true): HTMLElement {
   const key = `history:${body.id}`; // in `folded`: open
   const open = ctx.folded.has(key) || body.features.some((f) => f.id === ctx.selectedStep);
-  const head = h('button', { className: `history-head${open ? ' open' : ''}`, title: open ? 'Click: Fold its steps away' : 'Click: Show its steps in order', onclick: () => ctx.toggleFold(key), innerHTML: icon('chevron') }, `Object history (${body.features.length} steps)`);
+  const head = h('button', { className: `history-head${open ? ' open' : ''}`, title: open ? 'Click: Fold its steps away' : 'Click: Show its steps in order', onclick: () => ctx.toggleFold(key), innerHTML: icon('chevron') }, `${title} (${body.features.length} steps)`);
   if (!open) return h('section', { className: 'history' }, head);
   let dragged = -1;
+  const movable = (j: number) => !fixed || j > 0;
   const move = (from: number, to: number) => {
     const list = [...body.features];
     list.splice(to, 0, ...list.splice(from, 1));
@@ -1597,29 +1603,14 @@ function history(ctx: UIContext, body: Body, setBody: (b: Body) => void, card: (
   };
   const rows = body.features.map((f, j) => {
     const on = f.id === ctx.selectedStep;
-    // a step with a panel of its own opens it (its faces lit); the others show their fields below
-    const panel = toolOf(ctx, f);
-    const open = () => (ctx.selectStep(shown, f.id), panel!(shown, f.id));
-    const name = h('button', { className: `item${on ? ' on' : ''}`, title: panel ? 'Click: Edit it in its tool' : on ? 'Click: Close it' : 'Click: Select it: its faces lit, its fields below', onclick: () => (panel ? open() : ctx.selectStep(shown, on ? null : f.id)) }, stepName(body, f)); // lit on the body selected (a linked copy: not its source)
+    // lit on the body selected (a linked copy: not its source)
+    const name = h('button', { className: `item${on ? ' on' : ''}`, title: 'Click: Edit it in its panel (its faces lit)', onclick: () => (ctx.selectStep(shown, f.id), ctx.editStep(shown, f.id)) }, stepName(body, f));
     const tool = f.type === 'boolean' ? ctx.doc.bodies.find((b) => b.id === f.body) : undefined;
     const fold = tool ? [button(tool.folded ? 'Unfold' : 'Fold', () => ctx.foldTool(tool.id, !tool.folded), tool.folded ? 'Click: List its tool body again, as an object of its own' : 'Click: Fold its tool body into this step: it leaves the list, nothing is lost')] : [];
-    // the first step is the shape itself: it stays, and stays first
-    const drop = j ? [deleteButton('Click: Delete this step', () => ctx.removeStep(shown, f.id))] : [];
-    const row = h('div', { className: 'history-row', draggable: j > 0, ondragstart: () => (dragged = j), ondragover: (e) => j > 0 && e.preventDefault(), ondrop: () => dragged > 0 && j > 0 && dragged !== j && move(dragged, j) }, name, ...fold, ...drop);
-    if (!on || panel) return row;
-    // open: its card stands in its row, its title the row (click: close it)
-    const shownCard = card(f, j);
-    shownCard.classList.add('history-card');
-    const title = shownCard.querySelector('h4');
-    if (title) Object.assign(title, { title: 'Click: Close it', onclick: (e: MouseEvent) => e.target === title && ctx.selectStep(shown, null) });
-    return shownCard;
+    const drop = movable(j) ? [deleteButton('Click: Delete this step', () => ctx.removeStep(shown, f.id))] : [];
+    return h('div', { className: 'history-row', draggable: movable(j), ondragstart: () => (dragged = j), ondragover: (e) => movable(j) && e.preventDefault(), ondrop: () => dragged >= 0 && movable(dragged) && movable(j) && dragged !== j && move(dragged, j) }, name, ...fold, ...drop);
   });
   return h('section', { className: 'history' }, head, ...rows);
-}
-
-/** The panel a step is edited in (its tool), if it has one. */
-function toolOf(ctx: UIContext, f: Feature): ((body: string, id: string) => void) | null {
-  return f.type === 'thread' ? ctx.editThread : f.type === 'bulge' ? ctx.editBulge : f.type === 'draft' ? ctx.editDraft : f.type === 'fingers' ? ctx.editFingers : null;
 }
 
 /** A linked copy: whose steps it shares (editing them edits all copies), and Unlink. */
@@ -1718,7 +1709,7 @@ function sketchPanel(ctx: UIContext, k: number): Node[] {
   const where =
     p.kind === 'base'
       ? [select(p.axis, { xy: 'Ground (XY)', xz: 'Front (XZ)', yz: 'Right (YZ)' }, (axis) => set({ plane: { ...p, axis } })), exprField(ctx, `${at}.plane.offset`, 'Offset')]
-      : [h('span', { className: 'hint' }, p.kind === 'plane' ? 'On a fixed plane (where a face was)' : p.kind === 'work' ? `On the work plane ${doc.planes.find((w) => w.id === p.plane)?.name ?? '(deleted)'}` : `On a face of ${doc.bodies.find((q) => q.id === p.body)?.name ?? 'a deleted body'}`)];
+      : [h('span', { className: 'hint' }, p.kind === 'plane' ? 'On a fixed plane (where a face was)' : p.kind === 'work' ? `On the work plane ${doc.planes.find((w) => w.id === p.plane)?.name ?? '(deleted)'}` : p.kind === 'image' ? `On the picture ${doc.images.find((im) => im.id === p.image)?.name ?? '(deleted)'}` : `On a face of ${doc.bodies.find((q) => q.id === p.body)?.name ?? 'a deleted body'}`)];
   const kinds = { rect: 'Rectangle', circle: 'Circle', ngon: 'Regular polygon', polygon: 'Polygon', line: 'Line' };
   const shapeRow = (q: (typeof s.shapes)[number], depth: number) => {
     const name = listItem(q.id, `item${ctx.shapes.includes(q.id) ? ' selected' : ''}`, (how) => ctx.pickShape(s.id, q.id, how), kinds[q.kind]);
@@ -1753,6 +1744,10 @@ function sketchPanel(ctx: UIContext, k: number): Node[] {
   ];
   // all of them, sub-groups open as folded; the selected ones with their fields
   const shapes = level(null, 0);
+  const exporting: HTMLButtonElement = tool('export', 'Click: Export its shapes as SVG or DXF, 1:1 in mm', () => {
+    const r = exporting.getBoundingClientRect();
+    ctx.sketchMenu(s.id, r.left, r.bottom);
+  });
   return [
     h(
       'div',
@@ -1772,6 +1767,7 @@ function sketchPanel(ctx: UIContext, k: number): Node[] {
       ...(ctx.sketching === s.id ? [] : [h('button', { onclick: () => ctx.editSketch(s.id), title: 'Draw more shapes into this sketch' }, 'Draw')]),
       tool('look', 'Look straight at the sketch', () => ctx.lookAt(s.id)),
       tool('extrude', 'Extrude (E): the selected shapes, or all', ctx.extrude),
+      exporting,
     ),
     ...(ctx.shapes.length > 1 ? [alignRow(ctx)] : []),
     h('h3', {}, ctx.shapes.length ? `Shapes (${ctx.shapes.length} of ${s.shapes.length} selected)` : `Shapes (${s.shapes.length})`),
@@ -1815,7 +1811,7 @@ function shapeFields(ctx: UIContext, path: string, p: Profile, place = true, rou
     const arc = c && 'mid' in c ? arcOf(p.pts[side], c.mid, p.pts[(side + 1) % p.pts.length]) : null;
     const size = p.sizes?.[side];
     const set = (key: 'l' | 'deg' | 'd', label: string, value: Expr, raw = false) => exprField(ctx, `${path}.@side${side}${key}`, label, raw, { value, set: (x, live) => ctx.setSide(keys, side, key, x, live) });
-    if (arc) return [set('d', `Ø ${side + 1}`, size?.d ?? mm(+(arc.r * 2).toFixed(3)))];
+    if (arc) return [set('d', `Ø ${side + 1}`, size?.d ?? mm(+(arc.r * 2).toFixed(3))), ...(size?.deg ? [set('deg', `∠ ${side + 1}`, size.deg, true)] : [])];
     return [...(size?.l ? [set('l', `L ${side + 1}`, size.l)] : []), ...(size?.deg ? [set('deg', `∠ ${side + 1}`, size.deg, true)] : [])];
   }) : [];
   const arcRows = Array.from({ length: Math.ceil(sideRows.length / 3) }, (_, k) => row(...sideRows.slice(k * 3, k * 3 + 3)));
@@ -1889,19 +1885,6 @@ function placing(ctx: UIContext, at: string) {
   );
 }
 
-/**
- * An extrusion of its own shapes on a base plane with its Back folded in (plain numbers in one unit): H the whole
- * height, the plane moved back as far; else as it is.
- */
-function backInto(f: Extract<Feature, { type: 'extrude' }>): Extract<Feature, { type: 'extrude' }> {
-  const { back, depth, source } = f;
-  if (!back || source.kind !== 'own' || source.plane.kind !== 'base') return f;
-  const off = source.plane.offset;
-  if (![back, depth, off].every((x) => isPlain(x.e) && x.u === depth.u)) return f;
-  const s = Math.sign(Number(depth.e)) || 1;
-  const sum = (a: Expr, by: number): Expr => ({ e: fmt(Number(a.e) + by), u: a.u });
-  return { ...f, back: undefined, depth: sum(depth, s * Number(back.e)), source: { ...source, plane: { ...source.plane, offset: sum(off, -s * Number(back.e)) } } };
-}
 
 /**
  * A fillet's or chamfer's row: its size (below 0 it turns into the other kind), which edges, Bake, remove; then the
@@ -1953,175 +1936,3 @@ function stepName(body: Body, f: Feature): string {
   return f.type[0].toUpperCase() + f.type.slice(1);
 }
 
-function featureCard(ctx: UIContext, body: Body, feature: Feature, at: string, setBody: (p: Body) => void) {
-  const setFeature = (next: Feature) => setBody({ ...body, features: body.features.map((s) => (s === feature ? next : s)) });
-  const remove = deleteButton('Remove', () => setBody({ ...body, features: body.features.filter((s) => s !== feature) }));
-  const f = (key: string, label: string) => exprField(ctx, `${at}.${key}`, label);
-
-  switch (feature.type) {
-    case 'extrude': {
-      const extrudes = body.features.filter((t) => t.type === 'extrude');
-      const name = (t: (typeof extrudes)[number]) => stepName(body, t);
-      const through = h('input', { type: 'checkbox', checked: feature.through });
-      through.onchange = () => setFeature({ ...feature, through: through.checked });
-      // how far it reaches behind its sketch plane (left out: 0)
-      const back = exprField(ctx, `${at}.back`, 'Back', false, { value: feature.back ?? { e: '0', u: ctx.doc.units }, set: (x, live) => ctx.setValue([...at.split('.'), 'back'], x, live), error: ctx.exprErrors.get(`${at}.back`) });
-      back.title = 'How far it also reaches behind its sketch plane (Alt while pulling: as far as the depth)';
-      // a body's own shapes: Back only while it is not 0 (unlinking folds it into H and the plane's offset)
-      const backShown = feature.source.kind === 'sketch' || !isPlain(feature.back?.e ?? '0') || Number(feature.back?.e ?? 0) !== 0;
-      const reach = [
-        ...(feature.through ? [] : [sizeHover(ctx, f('depth', 'H'), at, 'depth'), ...(backShown ? [back] : [])]),
-        ...(feature.mode === 'cut' ? [h('label', { className: 'check' }, through, 'Through')] : []),
-      ];
-      const src = feature.source;
-      if (src.kind === 'sketch') {
-        const sketch = ctx.doc.sketches.find((k) => k.id === src.sketch);
-        const shapes = sketch ? src.shapes.flatMap((id) => sketch.shapes.filter((q) => q.id === id)) : [];
-        // unlinking copies the shapes and the plane into the feature: the sketch no longer changes the body
-        // (only planes a feature can hold: a base plane or this body's own end face)
-        const p = sketch?.plane;
-        const plane = p?.kind === 'base' ? p : p?.kind === 'cap' && p.body === body.id ? ({ kind: 'cap', feature: p.feature } as const) : null;
-        const unlink = () => plane && setFeature(backInto({ ...feature, source: { kind: 'own', plane, profiles: structuredClone(shapes), areas: src.areas } }));
-        const link = sketch
-          ? [
-              h('button', { className: 'item', onclick: () => ctx.select(sketch.id), title: 'Select the sketch' }, `${sketch.name}: ${src.areas ? `${src.areas.length} areas` : `${shapes.length} of ${sketch.shapes.length} shapes`}`),
-              ...(plane ? [tool('unlink', 'Unlink: copy the shapes into this feature, so the sketch no longer changes it', unlink)] : []),
-            ]
-          : [h('span', { className: 'error', title: COPY_TIP }, 'its sketch was deleted')];
-        return h('section', {}, h('h4', {}, name(feature), remove), h('div', { className: 'listed' }, h('span', { className: 'hint' }, 'From'), ...link), h('div', { className: 'row reach' }, ...reach));
-      }
-      // its plane and offset are kept, not shown: where it stands comes from the body's place and the face it was drawn on
-      const setSource = (next: Partial<typeof src>) => setFeature({ ...feature, source: { ...src, ...next } });
-      // as the body's own fields: one shape takes H into its Dimensions, several each their rows, H after them
-      const one = src.profiles.length === 1 && !feature.through;
-      const profiles = src.profiles.map((p, k) => {
-        const drop = deleteButton('Remove this shape', () => setSource({ profiles: src.profiles.filter((q) => q !== p) }));
-        // the only shape, at the origin unturned: the body's Position and Rotation place it
-        const alone = src.profiles.length === 1 && 'x' in p && [p.x, p.y, 'rot' in p ? p.rot : ex(0)].every((v) => isPlain(v.e) && Number(v.e) === 0);
-        return h('div', { className: 'profile' }, ...shapeRows(ctx, `${at}.source.profiles.${k}`, p, !alone, one ? [reach[0]] : []), ...(src.profiles.length > 1 ? [drop] : []));
-      });
-      const rest = one ? reach.slice(1) : reach;
-      return h('section', {}, h('h4', {}, name(feature), remove), ...profiles, ...(rest.length ? [h('div', { className: 'row reach' }, ...rest)] : []));
-    }
-    case 'boolean': {
-      const other = ctx.doc.bodies.find((b) => b.id === feature.body);
-      const op = select(feature.op, { union: 'Join', subtract: 'Cut', intersect: 'Intersect' }, (o) => setFeature({ ...feature, op: o }));
-      const tool = other ? h('button', { className: 'item', onclick: () => ctx.select(other.id), title: 'Select the tool body' }, other.name) : h('span', { className: 'error', title: COPY_TIP }, 'its tool body was deleted');
-      const drop = deleteButton('Remove: the tool body becomes a body of its own', () => ctx.commit(freed(ctx.doc, feature.body)));
-      const grow = feature.grow ? [h('div', { className: 'row' }, f('grow', 'Clearance'))] : [];
-      // folded: its tool body's own fields here (it is not listed to select)
-      const ti = other?.folded ? ctx.doc.bodies.indexOf(other) : -1;
-      if (ti >= 0) return h('section', {}, h('div', { className: 'listed boolean' }, op, h('span', { className: 'hint' }, 'folded'), button('Unfold', () => ctx.foldTool(other!.id, false), 'Click: List its tool body again, as an object of its own')), ...[dimensions(ctx, other!, ti)].filter((x): x is HTMLElement => !!x), placing(ctx, `bodies.${ti}`), ...grow);
-      return h('section', {}, h('div', { className: 'listed boolean' }, op, h('span', { className: 'hint' }, feature.along ? `along ${ctx.doc.joints.find((j) => j.id === feature.along)?.name ?? 'a deleted joint'}, with` : 'with'), tool, drop), ...grow);
-    }
-    case 'mesh': {
-      const triangles = Math.floor((feature.triangles.length * 3) / 4 / 12); // base64 → bytes → 3 uint32 per triangle
-      return h(
-        'section',
-        {},
-        h('h4', {}, 'Mesh', remove),
-        h('p', { className: 'hint' }, `Imported from ${feature.source} · ${triangles} triangles · a mesh: no CAD operations on it yet`),
-        h('div', { className: 'row' }, exprField(ctx, `${at}.scale`, 'Scale', true)),
-      );
-    }
-    case 'step':
-      return h('section', {}, h('h4', {}, 'STEP solid', remove), h('p', { className: 'hint' }, `Imported from ${feature.source}`));
-    case 'split': {
-      // which side stays; a plane's turn and offset, a ball's or cylinder's size, or the shape it cuts along
-      const c = feature.cutter;
-      const side = select(String(feature.side) as '1' | '-1', { '1': 'Cut: keep side A', '-1': 'Cut: keep side B' }, (v) => setFeature({ ...feature, side: v === '1' ? 1 : -1 }));
-      const sketch = c.kind === 'shape' ? ctx.doc.sketches.find((k) => k.id === c.sketch) : undefined;
-      const shape = sketch?.shapes.find((q) => c.kind === 'shape' && q.id === c.shape);
-      const what =
-        c.kind === 'plane'
-          ? h('div', { className: 'row' }, f('cutter.offset', 'Offset'), exprField(ctx, `${at}.cutter.turn`, 'Turn °', true))
-          : c.kind === 'sphere' || c.kind === 'cylinder'
-            ? h('div', { className: 'row' }, f('cutter.d', c.kind === 'sphere' ? 'Ball Ø' : 'Cylinder Ø'), f('cutter.offset', 'Offset'))
-            : h('div', { className: 'row' }, h('span', { className: 'hint' }, shape ? `Along ${sketch!.name}: ${shape.kind}` : 'Its cutting shape was deleted'), ...(shape?.kind === 'line' ? [f('cutter.offset', 'Offset')] : []));
-      return h('section', {}, h('h4', {}, side, remove), what);
-    }
-    case 'revolve': {
-      const mode = select(feature.mode, { add: 'Revolve: add', cut: 'Revolve: cut' }, (m) => setFeature({ ...feature, mode: m }));
-      const src = feature.source;
-      const sketch = src.kind === 'sketch' ? ctx.doc.sketches.find((k) => k.id === src.sketch) : undefined;
-      return h('section', {}, h('h4', {}, mode, remove), h('div', { className: 'row' }, f('angle', 'Angle °'), h('span', { className: 'hint' }, sketch ? `From ${sketch.name}` : 'Its sketch was deleted')));
-    }
-    case 'thread': {
-      const kind = select(feature.inside ? 'hole' : 'shaft', { hole: 'Thread: in a hole', shaft: 'Thread: on a shaft' }, (v) => setFeature({ ...feature, inside: v === 'hole' }));
-      // a listed size fills Ø and pitch; Metric / Imperial switches the list
-      const system = THREADS.find((t) => t.name === feature.size)?.system ?? 'metric';
-      const sizes = THREADS.filter((t) => t.system === system);
-      // Custom: its own Ø and pitch, their fields shown only then
-      const custom = !THREADS.some((t) => t.name === feature.size);
-      const size = select(custom ? 'Custom' : feature.size, Object.fromEntries([...sizes.map((t) => [t.name, t.name]), ['Custom', 'Custom']]), (name) => {
-        const t = THREADS.find((x) => x.name === name);
-        setFeature(t ? { ...feature, size: name, d: { e: fmt(t.d / UNITS[ctx.doc.units]), u: ctx.doc.units }, pitch: { e: fmt(t.pitch / UNITS[ctx.doc.units]), u: ctx.doc.units } } : { ...feature, size: 'Custom' });
-      });
-      const units = select(system, { metric: 'Metric', imperial: 'Imperial' }, (v) => {
-        const t = fitting(feature.r * 2, feature.inside, v);
-        setFeature({ ...feature, size: t.name, d: { e: fmt(t.d / UNITS[ctx.doc.units]), u: ctx.doc.units }, pitch: { e: fmt(t.pitch / UNITS[ctx.doc.units]), u: ctx.doc.units } });
-      });
-      const modeled = select(feature.modeled ? 'modeled' : 'drawn', { modeled: 'Modelled', drawn: feature.inside ? 'Pilot' : 'Plain' }, (v) => setFeature({ ...feature, modeled: v === 'modeled' }));
-      return h('section', {}, h('h4', {}, kind, remove), h('div', { className: 'row' }, modeled, units, size), h('div', { className: 'row' }, ...(custom ? [f('d', 'Ø'), f('pitch', 'Pitch')] : []), f('length', 'Length')), h('p', { className: 'hint' }, `On a round face Ø ${fmt(feature.r * 2)} mm · Modelled: cut into the solid; ${feature.inside ? 'Pilot: the tap-drill hole, the thread only drawn' : 'Plain: the shaft, the thread only drawn'}`));
-    }
-    case 'bulge': {
-      const where = feature.on.kind === 'sketch' ? 'sketch shapes' : feature.on.kind === 'round' ? (feature.on.shaft ? 'a round shaft' : 'a round hole') : 'a flat face';
-      return h(
-        'section',
-        {},
-        h('h4', {}, 'Bulge', button('✎', () => ctx.editBulge(body.id, feature.id), 'Edit it in its panel (T: the peak to a point)'), remove),
-        h('div', { className: 'row' }, ...['X', 'Y', 'Z'].map((l, k) => f(`peak.${k}`, l)), exprField(ctx, `${at}.fullness`, 'Fullness', true, undefined, 0.01)),
-        h('p', { className: 'hint' }, `On ${where}: X / Y / Z, its peak from the middle (across the face: its height); Fullness -4 pointy to 4 flat topped`),
-      );
-    }
-    case 'fingers': {
-      const other = ctx.doc.bodies.find((b) => b.id === feature.body);
-      const lead = feature.first ? null : other?.features.find((f) => f.type === 'fingers' && f.body === body.id);
-      return h(
-        'section',
-        {},
-        h('h4', {}, 'Finger joint', button('✎', () => ctx.editFingers(body.id, feature.id), 'Edit it in its panel: fingers, finger length, clearance, from a point'), remove),
-        ...(feature.first
-          ? [h('div', { className: 'row' }, exprField(ctx, `${at}.count`, 'Fingers', true), f('width', 'Finger length'), exprField(ctx, `${at}.clearance`, 'Clearance', false, { value: feature.clearance ?? { e: '0', u: ctx.doc.units }, set: (x, live) => ctx.setValue([...at.split('.'), 'clearance'], x, live), error: ctx.exprErrors.get(`${at}.clearance`) }))]
-          : []),
-        h('p', { className: 'hint' }, other ? `With ${other.name}${lead ? ` (fingers set there)` : ''}; a finger length above 0 replaces the count (exact, from the low end or a point: ✎)` : 'Its partner was deleted: it does nothing'),
-      );
-    }
-    case 'draft':
-      return h(
-        'section',
-        {},
-        h('h4', {}, 'Draft', button('✎', () => ctx.editDraft(body.id, feature.id), 'Edit it in its panel (Set axis: its hinge)'), remove),
-        h('div', { className: 'row' }, exprField(ctx, `${at}.angle`, 'Angle °', true), h('span', { className: 'hint' }, 'a flat face turned about its hinge, inward (negative: outward)')),
-      );
-    case 'push':
-      return h('section', {}, h('h4', {}, 'Push / pull', remove), h('div', { className: 'row' }, f('distance', 'Distance'), h('span', { className: 'hint' }, 'a flat face, out (negative: in)')));
-    case 'mirror':
-      return h('section', {}, h('h4', {}, 'Mirror', remove), h('p', { className: 'hint' }, 'Mirrored across the plane it was made with'));
-    case 'piece':
-      return h('section', {}, h('h4', {}, `Piece ${feature.index + 1}`, remove), h('p', { className: 'hint' }, 'It came apart: this body keeps this piece, the others are bodies of their own'));
-    case 'shell':
-      return h('section', {}, h('h4', {}, 'Shell', remove), h('div', { className: 'row' }, f('thickness', 'Wall'), h('span', { className: 'hint' }, feature.open.length ? `${feature.open.length} face${feature.open.length === 1 ? '' : 's'} open` : 'closed, hollow inside')));
-    case 'coat':
-      return h(
-        'section',
-        {},
-        h('h4', {}, 'Coat', remove),
-        h('div', { className: 'row' }, h('span', { className: 'hint' }, `${ctx.coatHeld(feature.id)?.e ?? feature.thickness.e}${ctx.coatHeld(feature.id) ? ' (hidden while faces are picked)' : ''}, ${feature.corners} corners${feature.exclude.length ? `, ${feature.exclude.length} excluded` : ''}${feature.skin ? ', a skin around it' : ''}`), button('✎', () => ctx.coatEdit(body.id, feature.id), 'Change it')),
-      );
-    case 'sweep': {
-      const name = (q: { sketch: string }) => ctx.doc.sketches.find((k) => k.id === q.sketch)?.name ?? '?';
-      return h('section', {}, h('h4', {}, 'Sweep', remove), h('p', { className: 'hint' }, `${name(feature.profile)} along ${name(feature.path)} (linked: editing either changes it)`));
-    }
-    case 'loft': {
-      const ruled = h('input', { type: 'checkbox', checked: feature.ruled });
-      ruled.onchange = () => setFeature({ ...feature, ruled: ruled.checked });
-      const names = feature.sections.map((q) => ctx.doc.sketches.find((k) => k.id === q.sketch)?.name ?? '?');
-      return h('section', {}, h('h4', {}, 'Loft', remove), h('div', { className: 'row' }, h('span', { className: 'hint' }, `Through ${names.join(' → ')}`), h('label', { className: 'check', title: 'Straight between the shapes, else smooth' }, ruled, 'Ruled')));
-    }
-    case 'sphere':
-      return h('section', {}, h('h4', {}, 'Sphere', remove), h('div', { className: 'row' }, f('x', 'X'), f('y', 'Y'), f('z', 'Z'), f('d', 'Ø')));
-    case 'finish':
-      return h('section', { className: `${feature.enabled ? '' : 'disabled'}${feature.baked ? ' baked' : ''}` }, ...finishParts(ctx, body, feature, at, setFeature, remove));
-  }
-}

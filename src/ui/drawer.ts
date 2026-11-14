@@ -1,8 +1,8 @@
 import { icon } from './icons';
 
-/** A drawer at the bottom of the view: only its blue title shows; a click slides `body` up (remembered per browser). */
-export function drawer(title: string, side: 'left' | 'right', body: HTMLElement, open = false) {
-  const key = `makermaker.drawer.${title}`;
+/** A drawer at the bottom of the view: only its blue title shows; a click slides `body` up (remembered per browser, under `memory`). */
+export function drawer(title: string, side: 'left' | 'right', body: HTMLElement, open = false, memory = title) {
+  const key = `makermaker.drawer.${memory}`;
   const el = Object.assign(document.createElement('div'), { className: `drawer ${side}` });
   const tab = Object.assign(document.createElement('button'), { className: 'drawer-tab', innerHTML: `${icon('chevron')}<span>${title}</span>`, title: `Show or hide ${title}` });
   const show = (on: boolean) => {

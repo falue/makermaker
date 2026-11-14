@@ -1,26 +1,27 @@
 import { zipSync, strToU8 } from 'fflate';
 import init from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
-import { deserializeShape, exportSTEP, getOC, setOC, type Shape3D } from 'replicad';
+import { exportSTEP, getOC, setOC, type Shape3D } from 'replicad';
 import type { Resolved } from '../doc/resolve';
 import type { Profile } from '../doc/types';
 import { placed, type Place } from '../doc/frames';
 import { cutFiles, type Cut, type Label } from '../io/cutfile';
 import { legend, type Anchor } from './legend';
-import { laserPart, withKerf } from './laser';
+import { faceOutline, laserPart, withKerf } from './laser';
 import { unwrap, type Side, type UnwrapPiece } from './unwrap';
-import { clashes, type ClashAsk, type ClashResult } from './clash';
 import { answer, Solid, type MeasureAnswer, type MeasureAsk } from './measure';
 import { exactSteps, type Exact } from './exact';
-import { areasOf, buildBody, cosmeticOf, dropBase, loadImports, meshBody, placeShape, unplaceShape, FeatureError, type AreaMesh, type BaseCache, type BuildFeature, type BodyMesh, type Finishing } from './build';
+import { areasOf, buildBody, cosmeticOf, dropBase, loadImports, meshBody, placeShape, FeatureError, type AreaMesh, type BaseCache, type BuildFeature, type BodyMesh, type Finishing } from './build';
 import { solidChecks } from './exact';
 import { stepsKey } from './key';
+import type { SharedSolid } from './clashPool';
 
 /**
  * export: one file per body: stl (binary, placed in the world) or svg / dxf (laser cuts of a flat face: `face`, else
  * its biggest; `kerf` allowed for); step and 3mf: one file with every body as a named part, placed in the world.
  * check: for 3D printing, whether each body is closed, manifold and sound, and its size.
- * share: solids of this worker's bodies as text, for a clash check in another worker (its `extra`).
+ * share: solids of this worker's bodies as text, for the checking workers (see `ClashPool`).
+ * later: bodies whose meshes the client had cached: their solids are built once asked for (see `solidOf`).
  */
 export type ExportFile = { name: string; data: ArrayBuffer };
 export type ExportFormat = 'stl' | '3mf' | 'svg' | 'dxf' | 'step';
@@ -29,20 +30,18 @@ export type ExportBody = { name: string; /** shown on a laser sheet (`name`: for
 export type Unwrapped = { name: string; pieces: UnwrapPiece[]; stretch: number; hollow?: boolean; side?: Side; error?: string };
 export type PrintCheck = { name: string; closed: boolean; manifold: boolean; sound: boolean; size: V3; error?: string };
 type V3 = [number, number, number];
-/** A solid as text, for the bodies `ids` (linked copies share one). */
-type Shared = { ids: string[]; brep: string };
 export type Request =
   | { kind: 'build'; bodies: { id: string; features: BuildFeature[] }[]; tolerance: number }
+  | { kind: 'later'; bodies: { id: string; features: BuildFeature[] }[] }
   | { kind: 'areas'; id: number; shapes: Resolved<Profile>[] }
-  | { kind: 'export'; format: ExportFormat; id: number; bodies: ExportBody[]; around?: Pick<ExportBody, 'features' | 'place'>[]; apart?: boolean }
+  | { kind: 'export'; format: ExportFormat; id: number; bodies: ExportBody[]; apart?: boolean }
   | { kind: 'check'; id: number; bodies: ExportBody[] }
   | { kind: 'unwrap'; id: number; bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[] }
-  | { kind: 'laser'; id: number; bodies: ExportBody[]; around?: Pick<ExportBody, 'features' | 'place'>[] }
+  | { kind: 'laser'; id: number; bodies: ExportBody[] }
   | { kind: 'legend'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; anchors: (Anchor & { body: number })[] }
   | { kind: 'measure'; id: number; asks: MeasureAsk[] }
-  | { kind: 'clash'; id: number; ask: ClashAsk; extra: Shared[] }
+  | { kind: 'outline'; id: number; features: BuildFeature[]; at: V3; n: V3; frame: { o: V3; x: V3; y: V3 } }
   | { kind: 'share'; id: number; bodies: string[] }
-  | { kind: 'stopClash' }
   | { kind: 'forget'; bodies: string[] };
 export type BodyResult = { id: string; mesh: BodyMesh } | { id: string; error: string; featureId: string; max?: number };
 /** `twin`: built as body `twin` of the same build (a linked copy), mesh and all: the client copies its result. */
@@ -58,8 +57,8 @@ export type Response =
   | { kind: 'laser'; id: number; pieces: Piece[]; failed: string[] }
   | { kind: 'legend'; id: number; piece: Piece | null }
   | { kind: 'measure'; id: number; answers: MeasureAnswer[] }
-  | { kind: 'clash'; id: number; result: ClashResult }
-  | { kind: 'share'; id: number; solids: Shared[] }
+  | { kind: 'outline'; id: number; loops: Cut[] }
+  | { kind: 'share'; id: number; solids: SharedSolid[] }
   | { kind: 'exact'; results: { id: string; exact: Exact | null }[] };
 
 const PRINT = { tolerance: 0.01, angularTolerance: 0.1 };
@@ -79,47 +78,35 @@ function keyPiece(shapes: Shape3D[], anchors: Anchor[]): Piece[] {
 
 /**
  * The laser pieces of `bodies`, named (their label), kerf allowed for; more than one numbered, with a key drawing of
- * them and the numbers on their faces (the last piece); the others (and `around`) in the world, for what a straight cut would push
- * into. Those that cannot be made go into `failed`, with why.
+ * them and the numbers on their faces (the last piece); each cut as modelled. Those that cannot be made go into `failed`, with why.
  */
-function laserPieces(bodies: ExportBody[], others: Pick<ExportBody, 'features' | 'place'>[] = [], failed: string[]) {
-  const world = [...bodies, ...others].map(({ features, place }) => {
-    try {
-      return placeShape(buildBody(features), place);
-    } catch {
-      return null;
-    }
-  });
-  // `s` in body i's coordinates (a copy)
-  const into = (s: Shape3D, i: number) => unplaceShape(s.clone(), bodies[i].place);
-  const near = (all: (Shape3D | null)[], i: number) => all.flatMap((s, j) => (s && j !== i ? [into(s, i)] : []));
-  // twice: first each one's own sides, then each makes room for what the others' laser parts still push into it
-  const lasered: (Shape3D | null)[] = [];
+function laserPieces(bodies: ExportBody[], failed: string[]) {
   const pieces: Piece[] = [];
   const anchors: Anchor[] = [];
-  for (const pass of [0, 1])
-    bodies.forEach(({ name, label, features, place, face, kerf }, i) => {
-      const [around, parts] = [near(world, i), pass ? near(lasered, i) : []];
-      try {
-        const { cuts, solid, anchor } = laserPart(features, face, around, parts);
-        if (pass) {
-          const n = pieces.length + 1;
-          pieces.push({ name: label ?? name, cuts: withKerf(cuts, kerf ?? 0) });
-          anchors.push({ n, at: placed(place, anchor.at), dir: placed(place, anchor.dir, true) });
-          solid.delete();
-        }
-        else lasered.push(placeShape(solid, place));
-      } catch (e) {
-        if (pass) failed.push(`${label ?? name} (${e instanceof Error ? e.message : `OpenCascade error ${e}`})`);
-        else lasered.push(null);
-      } finally {
-        for (const s of [...around, ...parts]) s.delete();
-      }
-    });
-  // numbered, with a key drawing, when there is more than one
-  const key = pieces.length > 1 ? keyPiece(world.slice(0, bodies.length).filter((s): s is Shape3D => !!s), anchors) : [];
-  for (const s of [...world, ...lasered]) s?.delete();
-  return { pieces: [...(pieces.length > 1 ? pieces.map((p, i) => ({ ...p, name: `${p.name} ${i + 1}` })) : pieces), ...key] };
+  const made: ExportBody[] = [];
+  for (const body of bodies) {
+    const { name, label, features, place, face, kerf } = body;
+    try {
+      const { cuts, anchor } = laserPart(features, face);
+      pieces.push({ name: label ?? name, cuts: withKerf(cuts, kerf ?? 0) });
+      anchors.push({ n: pieces.length, at: placed(place, anchor.at), dir: placed(place, anchor.dir, true) });
+      made.push(body);
+    } catch (e) {
+      failed.push(`${label ?? name} (${e instanceof Error ? e.message : `OpenCascade error ${e}`})`);
+    }
+  }
+  if (pieces.length < 2) return { pieces };
+  // numbered, with a key drawing of the bodies in the world
+  const world = made.flatMap(({ features, place }) => {
+    try {
+      return [placeShape(buildBody(features), place)];
+    } catch {
+      return [];
+    }
+  });
+  const key = keyPiece(world, anchors);
+  for (const s of world) s.delete();
+  return { pieces: [...pieces.map((p, i) => ({ ...p, name: `${p.name} ${i + 1}` })), ...key] };
 }
 
 /** A placed body's triangles for printing, its points merged where they meet (to 0.01 µm). */
@@ -173,6 +160,29 @@ function keepSolid(id: string, solid?: Solid) {
 /** Each body's solid before its last steps (see `BaseCache`). */
 const bases = new Map<string, BaseCache>();
 
+/** Bodies whose solids are built only once asked for (`later`), by id. */
+const deferred = new Map<string, BuildFeature[]>();
+/** Body `id`'s solid, built first if it was left for later; none if it has none (or cannot be built). */
+async function solidOf(id: string): Promise<Solid | undefined> {
+  const features = deferred.get(id);
+  if (features) {
+    await loadImports(features);
+    if (deferred.get(id) === features) {
+      deferred.delete(id);
+      const finishing: Finishing = { bases: [], edges: [] };
+      try {
+        if (!bases.has(id)) bases.set(id, {});
+        keepSolid(id, new Solid(buildBody(features, finishing, bases.get(id))));
+      } catch {
+        // as a failed build: no solid
+      } finally {
+        for (const b of finishing.bases) b.delete();
+      }
+    }
+  }
+  return solids.get(id);
+}
+
 /** Builds running, and when the last one ended: exact numbers wait till builds rest (see `exactsWait`). */
 let building = 0;
 let built = 0;
@@ -180,25 +190,19 @@ const exactsWait = 150;
 /** Builds still working out exact numbers; the last done marks 'exacts done' (for DevTools and scripts/bench-open.mjs). */
 let exacting = 0;
 
-/** A check runs in turns; only a stop gets in meanwhile (a build would take its solids away). */
-let checking = false;
-let stopCheck = false;
-type Job = Exclude<Request, { kind: 'stopClash' }>;
-const later: Job[] = [];
-const take = (data: Job) => {
-  if (checking) later.push(data);
-  else void handle(data);
-};
-
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   await ready;
-  if (data.kind === 'stopClash') stopCheck = true;
-  else take(data);
+  void handle(data);
 };
 
-async function handle(data: Job) {
+async function handle(data: Request) {
+  if (data.kind === 'later') {
+    for (const { id, features } of data.bodies) keepSolid(id), deferred.set(id, features);
+    return;
+  }
   if (data.kind === 'forget') {
     for (const id of data.bodies) {
+      deferred.delete(id);
       keepSolid(id);
       const base = bases.get(id);
       if (base) dropBase(base);
@@ -206,25 +210,24 @@ async function handle(data: Job) {
     }
     return;
   }
-  if (data.kind === 'clash') {
-    [checking, stopCheck] = [true, false];
-    const extra = data.extra.map(({ ids, brep }) => [ids, new Solid(deserializeShape(brep) as Shape3D)] as const);
-    const result = await clashes(new Map([...solids, ...extra.flatMap(([ids, solid]) => ids.map((id) => [id, solid] as const))]), data.ask, () => stopCheck);
-    for (const [, solid] of extra) solid.delete();
-    checking = false;
-    later.splice(0).forEach(take);
-    const transfer = [...result.hits, ...result.zones, ...result.sweeps].flatMap((m) => [m.vertices.buffer as ArrayBuffer, m.indices.buffer as ArrayBuffer]);
-    return postMessage({ kind: 'clash', id: data.id, result } satisfies Response, { transfer });
-  }
   if (data.kind === 'share') {
     const by = new Map<Solid, string[]>();
     for (const id of data.bodies) {
-      const solid = solids.get(id);
+      const solid = await solidOf(id).catch(() => undefined);
       if (solid) by.set(solid, [...(by.get(solid) ?? []), id]);
     }
-    return postMessage({ kind: 'share', id: data.id, solids: [...by].map(([solid, ids]) => ({ ids, brep: solid.shape.serialize() })) } satisfies Response);
+    // one that cannot be written is left out of the check
+    const solids = [...by].flatMap(([solid, ids]) => {
+      try {
+        return [{ ids, brep: solid.shape.serialize() }];
+      } catch {
+        return [];
+      }
+    });
+    return postMessage({ kind: 'share', id: data.id, solids } satisfies Response);
   }
   if (data.kind === 'measure') {
+    for (const ask of data.asks) await solidOf(ask.body);
     const answers = data.asks.map((ask) => {
       const solid = solids.get(ask.body);
       try {
@@ -263,10 +266,20 @@ async function handle(data: Job) {
     });
     return postMessage({ kind: 'check', id: data.id, results } satisfies Response);
   }
+  if (data.kind === 'outline') {
+    await loadImports(data.features);
+    let loops: Cut[] = [];
+    try {
+      loops = faceOutline(data.features, data.at, data.n, data.frame);
+    } catch {
+      // no flat face there: no outline
+    }
+    return postMessage({ kind: 'outline', id: data.id, loops } satisfies Response);
+  }
   if (data.kind === 'laser') {
-    for (const b of [...data.bodies, ...(data.around ?? [])]) await loadImports(b.features);
+    for (const b of data.bodies) await loadImports(b.features);
     const failed: string[] = [];
-    return postMessage({ kind: 'laser', id: data.id, ...laserPieces(data.bodies, data.around, failed), failed } satisfies Response);
+    return postMessage({ kind: 'laser', id: data.id, ...laserPieces(data.bodies, failed), failed } satisfies Response);
   }
   if (data.kind === 'legend') {
     for (const b of data.bodies) await loadImports(b.features);
@@ -280,7 +293,7 @@ async function handle(data: Job) {
     });
     const anchors = data.anchors.map(({ body, at, dir, folds, ...rest }) => {
       const place = data.bodies[body].place;
-      return { ...rest, at: placed(place, at), dir: placed(place, dir, true), folds: folds?.map((line) => line.map((p) => placed(place, p))) };
+      return { ...rest, at: placed(place, at), dir: placed(place, dir, true), folds: folds?.map((f) => ({ pts: f.pts.map((p) => placed(place, p)), normals: f.normals.map((ns) => ns.map((n) => placed(place, n, true)) as [V3, V3]) })) };
     });
     const piece = keyPiece(shapes, anchors)[0] ?? null;
     for (const s of shapes) s.delete();
@@ -302,7 +315,7 @@ async function handle(data: Job) {
     return postMessage({ kind: 'unwrap', id: data.id, results } satisfies Response);
   }
   if (data.kind === 'export') {
-    for (const b of [...data.bodies, ...(data.around ?? [])]) await loadImports(b.features);
+    for (const b of data.bodies) await loadImports(b.features);
     const files: ExportFile[] = [];
     const failed: string[] = [];
     if (data.format === '3mf') {
@@ -334,7 +347,7 @@ async function handle(data: Job) {
       return postMessage({ kind: 'export', id: data.id, files, failed } satisfies Response, { transfer: files.map((f) => f.data) });
     }
     if (data.format === 'svg' || data.format === 'dxf') {
-      const { pieces } = laserPieces(data.bodies, data.around, failed);
+      const { pieces } = laserPieces(data.bodies, failed);
       for (const f of cutFiles(pieces, data.format, data.apart)) files.push({ name: f.name, data: new TextEncoder().encode(f.text).buffer as ArrayBuffer });
       return postMessage({ kind: 'export', id: data.id, files, failed } satisfies Response, { transfer: files.map((f) => f.data) });
     }
@@ -392,6 +405,7 @@ async function handle(data: Job) {
   type Due = { solid: Solid; later: NonNullable<BodyMesh['later']>; to: { id: string; solid: Solid }[] };
   const due: Due[] = [];
   const dueOf = new Map<string, Due>();
+  for (const b of data.bodies) deferred.delete(b.id);
   for (const [i, b] of data.bodies.entries()) {
     await loadImports(b.features);
     const key = keys[i];
@@ -431,7 +445,10 @@ async function handle(data: Job) {
     let exact: Exact | null | undefined;
     for (let step; exact === undefined; ) {
       while (building || performance.now() - built < exactsWait || performance.now() - paused > 30) await new Promise((next) => setTimeout(next)), (paused = performance.now());
-      if (solids.get(d.to[0].id) !== d.solid) break;
+      if (solids.get(d.to[0].id) !== d.solid) {
+        steps.return(null);
+        break;
+      }
       if ((step = steps.next()).done) exact = step.value;
     }
     if (exact === undefined) continue;

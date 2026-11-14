@@ -338,13 +338,13 @@ function sidesNow(p: P): Seg[] {
   return out;
 }
 
-/** The point of the outline (`segments`) nearest `q`, and how far it is. */
-export function nearestOnOutline(p: P, q: UV): { at: UV; d: number } {
-  let best = { at: q, d: Infinity };
-  for (const g of segments(p)) {
+/** The point of the outline (`segments`) nearest `q`, how far it is, and its side's index in `segments`. */
+export function nearestOnOutline(p: P, q: UV): { at: UV; d: number; i: number } {
+  let best = { at: q, d: Infinity, i: 0 };
+  for (const [i, g] of segments(p).entries()) {
     const at = nearestOn(g, q);
     const d = Math.hypot(q[0] - at[0], q[1] - at[1]);
-    if (d < best.d) best = { at, d };
+    if (d < best.d) best = { at, d, i };
   }
   return best;
 }

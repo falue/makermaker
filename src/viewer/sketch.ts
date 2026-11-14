@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { BASE, extent, toWorld, type Frame, type V3 } from '../doc/frames';
-import { arcOf, area, centre, corners, curved, inside, nesting, ontoArcThrough, cornerCuts, pointAlong, segCrossings, segLength, segments, segPoints, sideDirs, sidesOf, bakeTurn, type DrawnProfile } from '../doc/profiles';
+import { arcOf, area, centre, corners, curved, inside, nesting, nearestOnOutline, ontoArcThrough, cornerCuts, pointAlong, segCrossings, segLength, segments, segPoints, sideDirs, sidesOf, bakeTurn, type DrawnProfile } from '../doc/profiles';
 import type { Resolved } from '../doc/resolve';
 import type { Area, BasePlane, Curve, ShapeGroup, SketchPlacement } from '../doc/types';
 import { marks } from './marks';
-import { ballAcross, ballOnFour, ballOnThree, ballsInCorner, bezierCurve, circleCurve, tangentAlong, tangentFrom, tangentStart, type Ball, type TangentCurve } from './shapes';
+import { ballAcross, ballOnFour, ballOnThree, ballReaching, ballsInCorner, bezierCurve, circleCurve, piecesCurve, tangentAlong, tangentFrom, tangentStart, type Ball, type TangentCurve } from './shapes';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import type { EdgePath } from '../kernel/paths';
 import { comboText, keysOf, MODIFIER_NAMES, MODIFIER_SIGNS, pressed, role, roleKey, roleKeyName, type Action, type ModEvent } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
@@ -86,6 +87,10 @@ export interface ToolView {
   drawFrame: THREE.Matrix4 | null;
   /** The shown work planes (world frames, `half`: half their size in mm): drawing tools draw on them. */
   workPlanes: { id: string; name: string; frame: Frame; rect: [number, number, number, number] }[];
+  /** The shown pictures (world frames, `w` × `h` mm): drawing tools draw on them as on work planes. */
+  images: { id: string; name: string; frame: Frame; w: number; h: number }[];
+  /** The pictures' snaps (see `pictureSnaps`). */
+  imageSnaps: ReturnType<typeof pictureSnaps>;
   overlay: THREE.Group;
   /** The step a drag moves in near `at` (mm), by the zoom and modifiers (Shift ×10 unless `coarse` is false, Ctrl the minimum). */
   step(at: THREE.Vector3, e?: ModEvent, coarse?: boolean): number;
@@ -119,11 +124,15 @@ export interface ToolView {
   bodyCurveTop(at: THREE.Vector3, w: THREE.Vector3, reach: number): THREE.Vector3 | null;
   /** A body edge's top along `w` from its own true curve (see `Viewer.edgeTopAlong`); undefined: not known. */
   edgeTopAlong(segs: Segment[], w: THREE.Vector3): THREE.Vector3 | null | undefined;
+  /** A body edge's world path when it is an ellipse or free curve (see `Viewer.edgePath`); null: not one. */
+  edgePath(segs: Segment[]): EdgePath | null;
   /** Base plane facing the camera most. */
   facing(): BasePlane;
   /** Where the camera looks (world, unit). */
   looking(): THREE.Vector3;
   toScreen(p: THREE.Vector3): [number, number];
+  /** `toScreen` for many at once while the camera stays: points, and lines' segments ([ax, ay, bx, by] each, then their box [x0, y0, x1, y1]). */
+  screen(): { point(p: THREE.Vector3): [number, number]; segs(segs: Segment[]): Float64Array };
   /** Screen pixels per mm at `at`. */
   pixelsPerMm(at: THREE.Vector3): number;
   /** In a flat view along `n`, turns back to the last angled view. */
@@ -135,12 +144,14 @@ export interface ToolView {
   markFace(hit?: THREE.Intersection): void;
   /** Lights a work plane (null: none). */
   lightPlane(id: string | null): void;
-  /** Body corners in the world, to snap to. */
-  corners(): THREE.Vector3[];
+  /** Body corners in the world, to snap to (`only`: just these bodies'). */
+  corners(only?: Set<string>): THREE.Vector3[];
   /** Centres of round body edges in the world, to snap to. */
   edgeCentres(): THREE.Vector3[];
-  /** Body edges in the world (each as segments), to snap to. */
-  edges(): [THREE.Vector3, THREE.Vector3][][];
+  /** Body edges in the world (each as segments), to snap to (`only`: just these bodies'). */
+  edges(only?: Set<string>): [THREE.Vector3, THREE.Vector3][][];
+  /** The shown bodies whose box, as seen (and cast onto plane `f`), comes within `px` of screen point (mx, my). */
+  bodiesNear(mx: number, my: number, px: number, f?: Frame): Set<string>;
   /** Spheres in the world. */
   spheres(): { center: THREE.Vector3; r: number }[];
   /** Whether `solid` (world; `inner`: a point inside it) and body `id` share volume. */
@@ -207,13 +218,20 @@ export function pullOp(p: Pulling, onBody: boolean, depth: number, cuts: boolean
 
 /**
  * Whether a pull from `from` to `to` along `n` shares volume with `body`: `build` makes its solid in the world between
- * two depths, non-indexed, its first triangle on the first depth. Shrunk a hair along `n`, so faces only touching do not count.
+ * two depths, non-indexed, its first triangle on the first depth. Shrunk a hair along `n` and across it (toward its
+ * middle), so faces only touching, at its ends or its sides, do not count.
  */
 export function pullCuts(view: ToolView, body: string, n: V3, [from, to]: [number, number], build: (from: number, to: number) => THREE.BufferGeometry) {
   const eps = Math.min(0.01, (to - from) / 4);
   const geo = build(from + eps, to - eps);
   const p = geo.attributes.position;
   const corner = (i: number) => new THREE.Vector3().fromBufferAttribute(p, i);
+  const axis = v3(n).normalize();
+  const middle = new THREE.Box3().setFromBufferAttribute(p as THREE.BufferAttribute).getCenter(new THREE.Vector3());
+  const across = (i: number) => corner(i).sub(middle).projectOnPlane(axis);
+  let reach = 0;
+  for (let i = 0; i < p.count; i++) reach = Math.max(reach, across(i).length());
+  if (reach > eps) for (let i = 0; i < p.count; i++) p.setXYZ(i, ...corner(i).addScaledVector(across(i), -eps / reach).toArray());
   const inner = corner(0).add(corner(1)).add(corner(2)).divideScalar(3).addScaledVector(v3(n), (to - from) / 2 - eps);
   return view.overlaps(body, geo, inner);
 }
@@ -352,6 +370,19 @@ type SnapPoint = { at: UV; what: string; line?: Segment[]; corner?: THREE.Vector
 export const sideKey = (a: THREE.Vector3, b: THREE.Vector3) => [a, b].map((v) => v.toArray().map((x) => x.toFixed(3)).join(',')).sort().join('|');
 /** The key of a body edge for A / Shift A: straight as a side, a curved one by its start and middle (a closed one starts and ends alike). */
 export const edgeKey = (segs: Segment[]) => (segs.length === 1 ? sideKey(segs[0][0], segs[0][1]) : `curve:edge:${sideKey(segs[0][0], segs[segs.length >> 1][0])}`);
+/** Pixel distance from (`mx`, `my`) to the screen segment from (ax, ay) to (bx, by), and where along it (0..1) it is nearest. */
+function pixelDist(mx: number, my: number, ax: number, ay: number, bx: number, by: number) {
+  const len2 = (bx - ax) ** 2 + (by - ay) ** 2;
+  const k = len2 ? Math.max(0, Math.min(1, ((mx - ax) * (bx - ax) + (my - ay) * (by - ay)) / len2)) : 0;
+  return { d: Math.hypot(mx - ax - k * (bx - ax), my - ay - k * (by - ay)), k };
+}
+/** Segment `i` of a line on screen (see `ToolView.screen`): its distance from (`mx`, `my`) as `pixelDist` gives it. */
+const segDist = (mx: number, my: number, s: Float64Array, i: number) => pixelDist(mx, my, s[4 * i], s[4 * i + 1], s[4 * i + 2], s[4 * i + 3]);
+/** Whether (`mx`, `my`) lies farther than `px` outside a line's screen box (see `ToolView.screen`): none of its segments comes that close. */
+const farFrom = (mx: number, my: number, s: Float64Array, px: number) => {
+  const n = s.length - 4;
+  return mx < s[n] - px || mx > s[n + 2] + px || my < s[n + 1] - px || my > s[n + 3] + px;
+};
 /** `i/n` in lowest terms. */
 function fraction(i: number, n: number) {
   const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
@@ -359,7 +390,7 @@ function fraction(i: number, n: number) {
   return `${i / g}/${n / g}`;
 }
 /** A line the pointer snaps to (world segments; `curves`: per segment the key of the curved side it is part of); sketch outlines keep their shape and sketch, guides themselves. */
-type SnapLine = { segs: Segment[]; curves?: (string | null)[]; what: string; shape?: { p: ViewSketch['shapes'][number]; sketch: ViewSketch }; guide?: { at: THREE.Vector3; dir: THREE.Vector3; fixed: boolean } };
+type SnapLine = { segs: Segment[]; curves?: (string | null)[]; what: string; picture?: true; shape?: { p: ViewSketch['shapes'][number]; sketch: ViewSketch }; guide?: { at: THREE.Vector3; dir: THREE.Vector3; fixed: boolean } };
 /** Guides' colour and reach (mm each way: practically endless). */
 const GUIDE_COLOR = 0xd946ef;
 const guideSeg = (g: { at: THREE.Vector3; dir: THREE.Vector3 }, reach = 1e4): Segment => [g.at.clone().addScaledVector(g.dir, -reach), g.at.clone().addScaledVector(g.dir, reach)];
@@ -515,6 +546,24 @@ export class SketchTool implements Tool {
     if (e.button !== 0) return false;
     this.tangentHeld = role(e, 'tangent');
     const ph = this.phase;
+    if (ph.kind === 'ball' && this.reaching) {
+      // the ball in its planes grows until its surface reaches the point clicked: its Ø goes into the field
+      if (!this.view.pointAt(e)) return true;
+      this.reaching = false;
+      this.aimed = null;
+      void this.view.truePointAt(e).then((p) => {
+        const corner = p && ballsInCorner(ph.planes);
+        const r = corner && ballReaching(corner, p, ph.r < 0 ? -1 : 1);
+        if (this.phase !== ph) return;
+        if (r === null || r === undefined) return this.host.hint('To object: no ball in these planes reaches that point'), this.update();
+        ph.r = r;
+        ph.typed = (ph.typed ?? '') + this.host.lengthText(2 * Math.abs(r));
+        this.update();
+      });
+      this.view.aimAt(null);
+      this.update();
+      return true;
+    }
     if (this.ballMode() && (ph.kind === 'hover' || ph.kind === 'ball')) return void this.ballPress(e), true;
     if (ph.kind === 'hover' && this.mode?.kind === 'plane') {
       const target = this.planeTarget(e);
@@ -613,14 +662,16 @@ export class SketchTool implements Tool {
     this.snapWhat = this.snapKey = null;
     this.snapSeg = this.onGuide = null;
     this.tangentHeld = role(e, 'tangent');
+    if (ph.kind === 'ball' && this.reaching) return this.aim(this.view.aimAt(e)); // aiming: the ball stays as it is
     if (this.ballMode() && (ph.kind === 'hover' || ph.kind === 'ball')) return this.ballMove(e, ph);
     if (ph.kind === 'hover') {
       if (!this.kind && this.mode?.kind !== 'plane') return;
       const target = this.mode?.kind === 'plane' ? this.planeTarget(e) : this.target(e);
       this.view.markFace(target?.body && !target.sketch ? this.view.hit(e) : undefined);
-      this.litPlane(target?.placement.kind === 'work' ? target.placement.plane : null);
-      // over nothing (no face, no sketch's shape): the hint the tool started with
-      const empty = !this.view.hit(e) && !(this.mode?.kind === 'plane' && this.sketchUnder(e));
+      const plane = target?.placement.kind === 'work' ? target.placement.plane : target?.placement.kind === 'image' ? target.placement.image : null;
+      this.litPlane(plane);
+      // over nothing (no face, work plane, picture or sketch's shape): the hint the tool started with
+      const empty = !this.view.hit(e) && !plane && !(this.mode?.kind === 'plane' && this.sketchUnder(e));
       this.host.hint(!target ? 'Only top faces of extrusions take sketches · [Esc] stops' : this.hoverHint(empty ? undefined : target));
       if (target && !this.spaceAt(e, target)) this.point(e, target); // shows a snap dot
       return this.update();
@@ -819,7 +870,7 @@ export class SketchTool implements Tool {
     const end = ' · [Alt] another way · [Esc] ' + (ph ? 'starts over' : 'stops');
     if (this.drawMode()!.id === 'planes') {
       const n = ph?.planes.length ?? 0;
-      return n < 3 ? `${name}: click flat face or plane ${n + 1} of 3${end}` : `${name}: move along, or type its Ø · click or [Enter] makes it${end}`;
+      return n < 3 ? `${name}: click flat face or plane ${n + 1} of 3${end}` : `${name}: move along, or type its Ø ([${comboText(keysOf('toObject')[0])}] to a point, [${comboText(keysOf('measureValue')[0])}] measures it) · click or [Enter] makes it${end}`;
     }
     return `${name}: click point ${(ph?.pts.length ?? 0) + 1} of ${BALL_POINTS[this.drawMode()!.id]} · [A] / [Shift A] split a line${end}`;
   }
@@ -910,9 +961,9 @@ export class SketchTool implements Tool {
     // Cmd / Ctrl + A: the size being typed marked whole (a pull: in `pullKey`)
     if ((ph.kind === 'shape' || ph.kind === 'polygon') && selectTyped(e, ph.typed[ph.axis], () => (ph.typed[ph.axis] = undefined), typing)) return this.update(), true;
     if (ph.kind === 'ball' && selectTyped(e, ph.typed, () => (ph.typed = undefined), typing)) return this.update(), true;
-    // Measure while a size is typed: this tool waits, the value goes in (a line: its length or an arc's diameter)
-    if ((ph.kind === 'shape' && !(this.kind === 'ngon' && ph.axis === 1)) || ph.kind === 'pull' || (ph.kind === 'polygon' && ph.axis === 0)) {
-      if (pressed(e, 'measureValue') && !inName((ph.kind === 'pull' ? (ph.side ? ph.typedBack : ph.typed) : ph.typed[ph.axis]) ?? '')) {
+    // Measure while a size is typed: this tool waits, the value goes in (a line: its length or an arc's diameter; a ball in its planes: its Ø)
+    if ((ph.kind === 'shape' && !(this.kind === 'ngon' && ph.axis === 1)) || ph.kind === 'pull' || (ph.kind === 'polygon' && ph.axis === 0) || (ph.kind === 'ball' && ph.planes.length === 3)) {
+      if (pressed(e, 'measureValue') && !inName((ph.kind === 'pull' ? (ph.side ? ph.typedBack : ph.typed) : ph.kind === 'ball' ? ph.typed : ph.typed[ph.axis]) ?? '')) {
         this.measuring = true;
         this.view.unlockPointer();
         // the depth measured counts from the start: a free pull before goes
@@ -923,6 +974,7 @@ export class SketchTool implements Tool {
             if (this.phase !== ph) return;
             const text = this.host.lengthText(mm);
             if (ph.kind === 'pull') typeInto(ph, text);
+            else if (ph.kind === 'ball') ph.typed = (ph.typed ?? '') + text;
             else {
               const axis = ph.typed[ph.axis] ?? '';
               ph.typed[ph.axis] = axis + text;
@@ -935,7 +987,7 @@ export class SketchTool implements Tool {
       }
     }
     // To object while drawing a shape: the next click's distance goes into the size being typed (not a polygon's sides)
-    if (ph.kind === 'shape' && pressed(e, 'toObject') && !(this.kind === 'ngon' && ph.axis === 1) && !inName(ph.typed[ph.axis] ?? '')) {
+    if (((ph.kind === 'shape' && !(this.kind === 'ngon' && ph.axis === 1) && !inName(ph.typed[ph.axis] ?? '')) || (ph.kind === 'ball' && ph.planes.length === 3 && !inName(ph.typed ?? ''))) && pressed(e, 'toObject')) {
       this.reaching = true;
       this.host.hint('To object: click a corner, edge or face · its distance goes into the size (type on to calculate with it) · [Esc] Abort');
       this.aim(this.view.aimHere());
@@ -1082,15 +1134,23 @@ export class SketchTool implements Tool {
     const onSketch = this.sketchUnder(e, px);
     // a base-plane sketch seen from behind takes no shapes: those go on that plane's sketch facing this way (below)
     if (onSketch && !(onSketch.placement.kind === 'base' && ray.direction.dot(v3(onSketch.frame.n)) > 0)) return this.sketchTarget(onSketch);
-    // a work plane in front of any face: its sketch, or a new one on it
-    for (const w of this.view.workPlanes) {
+    // a work plane or picture in front of any face (the nearest): its sketch, or a new one on it
+    const planes = [
+      ...this.view.workPlanes.map((w) => ({ ...w, placement: { kind: 'work', plane: w.id } as const })),
+      ...this.view.images.map((im) => ({ ...im, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2], placement: { kind: 'image', image: im.id } as const })),
+    ];
+    let front: { w: (typeof planes)[number]; d: number } | null = null;
+    for (const w of planes) {
       const p = planeHit(ray, w.frame);
-      if (!p || (hit && p.distanceTo(ray.origin) > hit.distance + 1e-3)) continue;
+      const d = p?.distanceTo(ray.origin) ?? Infinity;
+      if (!p || (hit && d > hit.distance + 1e-3) || (front && d >= front.d)) continue;
       const [u, v] = uvOf(w.frame, p);
-      if (u < w.rect[0] || u > w.rect[2] || v < w.rect[1] || v > w.rect[3]) continue;
-      const placement = { kind: 'work' as const, plane: w.id };
-      const existing = this.view.sketches.find((s) => s.placement.kind === 'work' && s.placement.plane === w.id);
-      return existing ? this.sketchTarget(existing) : { sketch: null, placement, frame: w.frame, body: null, name: w.name };
+      if (u >= w.rect[0] && u <= w.rect[2] && v >= w.rect[1] && v <= w.rect[3]) front = { w, d };
+    }
+    if (front) {
+      const { placement, frame, name } = front.w;
+      const existing = this.view.sketches.find((s) => JSON.stringify(s.placement) === JSON.stringify(placement));
+      return existing ? this.sketchTarget(existing) : { sketch: null, placement, frame, body: null, name };
     }
     if (hit) {
       // a back face seen through a section cut: the cut face in front of it takes the shapes
@@ -1153,28 +1213,37 @@ export class SketchTool implements Tool {
 
   /**
    * Where the pointer snaps, in the target's plane coordinates, each with what it is and the outline it belongs to (lit
-   * while snapped): the plane origin; centres, corners (line ends), points along sides (the middle, or as many as set
+   * while snapped): the plane origin (a picture's: its centre); centres, corners (line ends), points along sides (the middle, or as many as set
    * with A) and around circles (quadrants, or as set) of the shapes of every visible sketch; the same along straight
-   * body edges; body corners, sphere centres (their edges are looked up when snapped) and round edges' centres. Points in the plane drawn
+   * body edges and picture edges; body corners, sphere centres (their edges are looked up when snapped), round edges' centres, picture corners and centres. Points in the plane drawn
    * on, and projected onto it those seen through it (beyond it from the camera: "below"), after them so one in the plane wins.
    */
   private snapPoints(t: Target, lines: SnapLine[]): SnapPoint[] {
-    const pts: SnapPoint[] = [{ at: [0, 0], what: 'origin' }];
+    const pts: SnapPoint[] = [{ at: [0, 0], what: t.placement.kind === 'image' ? 'picture centre' : 'origin' }];
     const beneath: SnapPoint[] = [];
     const n = v3(t.frame.n);
     const side = Math.sign(this.view.looking().dot(n)); // seen edge-on: nothing beyond
     // off the plane: beyond it projected; else only the points just asked for with A, projected
     const add = (v: THREE.Vector3, o: Omit<SnapPoint, 'at'>) => {
       if (inPlane(t.frame, v) || (o.key && o.key === this.showing)) pts.push({ at: uvOf(t.frame, v), ...o });
-      else if (v.clone().sub(v3(t.frame.o)).dot(n) * side > 1e-3) beneath.push({ at: uvOf(t.frame, v), ...o, what: `${o.what} below` });
+      else if (offset(v, t.frame.o, t.frame.n) * side > 1e-3) beneath.push({ at: uvOf(t.frame, v), ...o, what: `${o.what} below` });
     };
     for (const { at, ...o } of linePoints(lines)) add(at, o);
-    for (const c of this.view.corners()) add(c, { what: 'corner', corner: c });
+    for (const c of this.view.corners(this.nearBodies())) add(c, { what: 'corner', corner: c });
+    for (const { at, what } of this.view.imageSnaps.points) add(at, { what, corner: what === 'picture corner' ? at : undefined });
     for (const c of this.view.edgeCentres()) add(c, { what: 'centre' }); // a hole's or shaft's: its rim in the plane
     // the line being drawn: its own points, its start closes it
     const ph = this.phase;
     if (ph.kind === 'polygon') ph.pts.slice(0, -1).forEach((at, i) => pts.push({ at, what: !i && this.canClose(ph) ? 'start: a click closes it' : 'point of this line' }));
     return [...pts, ...beneath];
+  }
+
+  /** The bodies whose snaps can come within 20 px (`tangentTo`'s reach) of the pointer last pointed with; all before one. */
+  private nearBodies() {
+    if (!this.lastPoint) return undefined;
+    const [e, t] = this.lastPoint;
+    const r = this.view.el.getBoundingClientRect();
+    return this.view.bodiesNear(e.clientX - r.left, e.clientY - r.top, 20, t.frame);
   }
 
   /**
@@ -1186,7 +1255,8 @@ export class SketchTool implements Tool {
     const ph = this.phase;
     const own = ph.kind === 'polygon' ? ph.pts.slice(1).map((b, i) => drawnSide(ph.pts[i], b, ph.curves[i] ?? null, ph.target.frame)) : [];
     return [
-      ...snapLines(this.view.sketches, this.view.edges()),
+      ...snapLines(this.view.sketches, this.view.edges(this.nearBodies())),
+      ...this.view.imageSnaps.lines,
       ...own,
       ...SketchTool.guides.map((guide) => ({ segs: [guideSeg(guide)], what: 'on guide', guide })),
       ...(bisect ? [{ segs: [guideSeg(bisect)], what: BISECTOR, guide: bisect }] : []),
@@ -1205,6 +1275,7 @@ export class SketchTool implements Tool {
     const r = this.view.el.getBoundingClientRect();
     const [mx, my] = [e.clientX - r.left, e.clientY - r.top];
     const ray = this.view.ray(e);
+    const screen = this.view.screen();
     // a circle's top along w: its middle and radius out, in its plane (null: w stands square to it)
     const topOf = (c: THREE.Vector3, n: THREE.Vector3, r: number, w: THREE.Vector3) => {
       const out = w.clone().projectOnPlane(n);
@@ -1221,9 +1292,11 @@ export class SketchTool implements Tool {
       } else if (!l.shape && !l.guide && l.segs.length > 1) {
         // a curved body edge: on the kernel's circle or path, where its points' outermost one lies near it (else that point: an end);
         // only one passing near the pointer (its tops lie on it, within the mesh's sag): finding them looks through all edges
+        const s = screen.segs(l.segs);
+        if (farFrom(mx, my, s, 2 * px + 1)) continue; // quick looks first
         const box = new THREE.Box3().setFromPoints(l.segs.map(([a]) => a).concat([l.segs[l.segs.length - 1][1]]));
-        if (!ray.intersectsBox(box.expandByScalar((2 * px) / this.view.pixelsPerMm(l.segs[0][0])))) continue; // a quick look first
-        if (!l.segs.some(([a, b]) => this.screenDist(mx, my, a, b).d <= 2 * px)) continue;
+        if (!ray.intersectsBox(box.expandByScalar((2 * px) / this.view.pixelsPerMm(l.segs[0][0])))) continue;
+        if (!l.segs.some((_, i) => segDist(mx, my, s, i).d <= 2 * px)) continue;
         const pts = [l.segs[0][0], ...l.segs.map((g) => g[1])];
         const key = [t.frame.x, t.frame.y, pts[0].toArray(), pts[pts.length - 1].toArray(), pts.length].join();
         let got = this.roundTops.get(key);
@@ -1290,11 +1363,7 @@ export class SketchTool implements Tool {
 
   /** Pixel distance from the pointer (`mx`, `my`, in the view) to a segment on screen, and where along it (0..1) it is nearest. */
   private screenDist(mx: number, my: number, a: THREE.Vector3, b: THREE.Vector3) {
-    const [ax, ay] = this.view.toScreen(a);
-    const [bx, by] = this.view.toScreen(b);
-    const len2 = (bx - ax) ** 2 + (by - ay) ** 2;
-    const k = len2 ? Math.max(0, Math.min(1, ((mx - ax) * (bx - ax) + (my - ay) * (by - ay)) / len2)) : 0;
-    return { d: Math.hypot(mx - ax - k * (bx - ax), my - ay - k * (by - ay)), k };
+    return pixelDist(mx, my, ...this.view.toScreen(a), ...this.view.toScreen(b));
   }
 
   /** The crossing of two of the lines near the pointer closest to it within `px` (plane coordinates, with both lines' indices), if any. */
@@ -1402,7 +1471,7 @@ export class SketchTool implements Tool {
         if (d < px && (!near || d < near.d)) near = { i, d };
       }
       if (!near || !inPlane(t.frame, l.segs[near.i][0]) || !inPlane(t.frame, l.segs[near.i][1])) continue;
-      const round = curveOf(l, near.i, t.frame);
+      const round = curveOf(l, near.i, t.frame, (segs) => this.view.edgePath(segs));
       for (const k of round?.curve.from(from) ?? []) {
         const at = round!.curve.at(k);
         const [x, y] = this.view.toScreen(v3(toWorld(t.frame, ...at)));
@@ -1424,25 +1493,25 @@ export class SketchTool implements Tool {
     let near: SnapPoint | undefined;
     let nearest = px;
     const points = this.snapPoints(t, lines);
-    const distance = (q: SnapPoint) => {
-      const [x, y] = this.view.toScreen(v3(toWorld(t.frame, ...q.at)));
+    const [at, screen] = [new THREE.Vector3(), this.view.screen()];
+    const ds = points.map((q) => {
+      const [x, y] = screen.point(at.set(...toWorld(t.frame, ...q.at)));
       return Math.hypot(mx - x, my - y);
-    };
-    for (const q of points) {
-      const d = distance(q);
-      if (d < nearest) [near, nearest] = [q, d];
-    }
+    });
+    for (const [i, q] of points.entries()) if (ds[i] < nearest) [near, nearest] = [q, ds[i]];
     type Near = { at: THREE.Vector3; line: Segment[]; what: string; key?: string; seg?: Segment; on: Segment; i: number; guide?: (typeof SketchTool.guides)[number]; d: number };
     const under = new Map<number, Near>();
     const close: { line: number; a: UV; b: UV }[] = [];
     // along lines and at their crossings only in the plane drawn on: a line off it would snap to its projection, away from the pointer
     let off: { seg: Segment; d: number } | null = null; // the nearest straight line off the plane: hovered, it gives a guide (projected)
-    for (const [line, { segs, what, shape, guide, curves }] of lines.entries())
+    for (const [line, { segs, what, shape, guide, curves }] of lines.entries()) {
+      const s = screen.segs(segs);
+      if (farFrom(mx, my, s, linePx + 1)) continue;
       for (const [i, [a, b]] of segs.entries()) {
+        const { d, k } = segDist(mx, my, s, i);
+        if (d >= linePx) continue;
         const flat = inPlane(t.frame, a) && inPlane(t.frame, b);
         if (!flat && (guide || shape?.p.kind === 'circle' || (!shape && segs.length > 1))) continue;
-        const { d, k } = this.screenDist(mx, my, a, b);
-        if (d >= linePx) continue;
         if (!flat) {
           if (!off || d < off.d) off = { seg: [a, b], d };
           continue;
@@ -1452,11 +1521,12 @@ export class SketchTool implements Tool {
         const key = guide ? undefined : shape?.p.kind === 'circle' ? `circle:${shape.p.id}` : (curves?.[i] ?? (shape ? sideKey(a, b) : edgeKey(segs)));
         if (!under.has(line) || d < under.get(line)!.d) under.set(line, { at: a.clone().lerp(b, k), line: segs, what, key, seg: key && straightKey(key) ? [a, b] : undefined, on: [a, b], i, guide, d });
       }
+    }
     // the line just split with A stays the line while the pointer is on it: a point that went must not hand it to what lies near
     const still = this.splitAt && Math.hypot(e.clientX - this.splitAt[0], e.clientY - this.splitAt[1]) < 3;
     if (!still) this.splitAt = null;
     const splitting = !!still && !!this.showing && [...under.values()].some((u) => u.key === this.showing);
-    if (splitting) near = points.filter((q) => q.key === this.showing && distance(q) < px).sort((u, v) => distance(u) - distance(v))[0];
+    if (splitting) near = points.map((q, i) => ({ q, d: ds[i] })).filter(({ q, d }) => q.key === this.showing && d < px).sort((u, v) => u.d - v.d)[0]?.q;
     // a helper line on a real one is not there: only beyond it
     const real = [...under.entries()].filter(([, u]) => !u.guide).sort(([, u], [, v]) => +(v.key === this.showing) - +(u.key === this.showing) || u.d - v.d);
     const lying = (g: NonNullable<Near['guide']>, [a, b]: Segment) => g.dir.clone().cross(b.clone().sub(a).normalize()).length() < 1e-4 && a.clone().sub(g.at).cross(g.dir).length() < 1e-3;
@@ -1464,7 +1534,7 @@ export class SketchTool implements Tool {
     // a line starting on a curve: with the modifier its tangent goes before all points
     if (this.phase.kind === 'hover' && this.kind === 'line' && this.straightMode()) {
       for (const [line, u] of real) {
-        const round = curveOf(lines[line], u.i, t.frame);
+        const round = curveOf(lines[line], u.i, t.frame, (segs) => this.view.edgePath(segs));
         if (!round) continue;
         this.tangentNear = true;
         if (!this.tangentHeld) break;
@@ -1812,7 +1882,10 @@ export class SketchTool implements Tool {
     if (closes && ph.held?.pull && ph.curves[0] && 'c1' in ph.curves[0]) ph.curves[0] = { ...ph.curves[0], c1: ph.held.pull };
     ph.curves.push(curve);
     const [typedSize, typedAngle] = ph.typed;
-    ph.sides.push(closes || (typedSize === undefined && typedAngle === undefined) ? null : curve ? ('mid' in curve && typedSize !== undefined ? { d: typedSize } : null) : { ...(typedSize !== undefined ? { l: typedSize } : {}), ...(typedAngle !== undefined ? { deg: typedAngle, base: ph.base } : {}) });
+    // an arc on from the line: its sweep (a first arc's bulge takes none)
+    const sweep = typedAngle !== undefined && !ph.arcEnd ? { deg: typedAngle } : null;
+    const arcSize = typedSize !== undefined || sweep ? { ...(typedSize !== undefined ? { d: typedSize } : {}), ...sweep } : null;
+    ph.sides.push(closes || (typedSize === undefined && typedAngle === undefined) ? null : curve ? ('mid' in curve ? arcSize : null) : { ...(typedSize !== undefined ? { l: typedSize } : {}), ...(typedAngle !== undefined ? { deg: typedAngle, base: ph.base } : {}) });
     if (closes) return this.closeLine();
     ph.pts.push(end);
     ph.z.push(ph.curZ);
@@ -2247,7 +2320,7 @@ export class SketchTool implements Tool {
       ...[1.6, 2.4, 3.4].flatMap((k) => [0.5, 0.9, 1.4].flatMap((d) => [at(a0 - s * d, k * ARC_PX), at(a1 + s * d, k * ARC_PX)])),
     ];
     const [px, py] = spots.find(fits) ?? spots[0];
-    keepInside(el, px, py);
+    keepInside(el, px, py, true, undefined, 4, this.view.overlays());
   }
 
   /** Translucent extrusion of the shapes; shapes inside an odd number of others are holes. */
@@ -2332,37 +2405,44 @@ function showMode(toggles: HTMLElement, kind: ToolKind, m: Mode, construction: b
 
 /**
  * The curve of line `l` at its segment `i` (plane coordinates) a line can be tangent to, and what it is called: a
- * sketch's circle, arc or bezier side, a body's round edge (from half a circle on: the whole circle); null: none.
+ * sketch's circle, arc, bezier side or rounded corner, a body's round edge (from half a circle on: the whole circle),
+ * elliptic or free edge (`path`: its world path, see `EdgePath`); null: none.
  */
-function curveOf(l: SnapLine, i: number, f: Frame): { curve: TangentCurve; name: string } | null {
-  const arc = (a: UV, mid: UV, b: UV) => {
+function curveOf(l: SnapLine, i: number, f: Frame, path: (segs: Segment[]) => EdgePath | null): { curve: TangentCurve; name: string } | null {
+  const arc = (a: UV, mid: UV, b: UV, name = 'arc') => {
     const o = arcOf(a, mid, b);
-    return o && { curve: circleCurve(o.c, o.r, o.a0, o.a1), name: 'arc' };
+    return o && { curve: circleCurve(o.c, o.r, o.a0, o.a1), name };
   };
   if (l.guide) return null;
   if (l.shape) {
     const { p, sketch } = l.shape;
     const uv = (q: UV) => uvOf(f, v3(toWorld(sketch.frame, ...q)));
     if (p.kind === 'circle') return { curve: circleCurve(uv([p.x, p.y]), p.d / 2), name: 'circle' };
-    if ((p.kind !== 'polygon' && p.kind !== 'line') || !curved(p)) return null;
-    const q = bakeTurn(p);
-    let side = 0;
-    for (const s of sidesOf(q)) {
-      i -= s.length - 1;
-      if (i < 0) break;
-      side++;
-    }
-    const c = q.curves?.[side];
-    if (!c) return null;
-    const [a, b] = [uv(q.pts[side]), uv(q.pts[(side + 1) % q.pts.length])];
-    return 'c1' in c ? { curve: bezierCurve(a, uv(c.c1), uv(c.c2), b), name: 'curve' } : arc(a, uv(c.mid), b);
+    // the exact side or rounded corner the segment lies on
+    const [a, b] = l.segs[i];
+    const g = segments(p)[nearestOnOutline(p, uvOf(sketch.frame, a.clone().add(b).multiplyScalar(0.5))).i];
+    if (!g.c) return null;
+    if ('c1' in g.c) return { curve: bezierCurve(uv(g.a), uv(g.c.c1), uv(g.c.c2), uv(g.b)), name: 'curve' };
+    const corner = cornerCuts(p).some((c) => c?.centre && Math.hypot(c.pts[0][0] - g.a[0], c.pts[0][1] - g.a[1]) < 1e-9);
+    return arc(uv(g.a), uv(g.c.mid), uv(g.b), corner ? 'rounded corner' : 'arc');
   }
   if (l.segs.length < 4) return null;
   const pts = [...l.segs.map(([a]) => uvOf(f, a)), uvOf(f, l.segs[l.segs.length - 1][1])];
   const fit = arcOf(pts[0], pts[Math.floor(pts.length / 3)], pts[Math.floor((2 * pts.length) / 3)]);
-  if (!fit || !pts.every((q) => Math.abs(Math.hypot(q[0] - fit.c[0], q[1] - fit.c[1]) - fit.r) < 1e-3)) return null;
-  const length = l.segs.reduce((n, [a, b]) => n + a.distanceTo(b), 0);
-  return length > 0.98 * Math.PI * fit.r ? { curve: circleCurve(fit.c, fit.r), name: 'circle' } : arc(pts[0], pts[pts.length >> 1], pts[pts.length - 1]);
+  if (fit && pts.every((q) => Math.abs(Math.hypot(q[0] - fit.c[0], q[1] - fit.c[1]) - fit.r) < 1e-3)) {
+    const length = l.segs.reduce((n, [a, b]) => n + a.distanceTo(b), 0);
+    return length > 0.98 * Math.PI * fit.r ? { curve: circleCurve(fit.c, fit.r), name: 'circle' } : arc(pts[0], pts[pts.length >> 1], pts[pts.length - 1]);
+  }
+  // an elliptic or free edge lying in the plane: its path's cubics (as `hermite` makes them)
+  const e = path(l.segs);
+  if (!e || !e.pts.every((q) => inPlane(f, new THREE.Vector3(...q)))) return null;
+  return { curve: piecesCurve(e.pts.slice(1).map((q, k) => edgePiece(e.pts[k], e.dirs[k], q, e.dirs[k + 1]).map((c) => uvOf(f, new THREE.Vector3(...c))))), name: 'curve' };
+}
+
+/** The bezier `hermite` makes from `p` to `q` leaving along `dp`, arriving along `dq` (unit): its four points. */
+function edgePiece(p: V3, dp: V3, q: V3, dq: V3): V3[] {
+  const s = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) / 3;
+  return [p, p.map((x, j) => x + dp[j] * s) as V3, q.map((x, j) => x - dq[j] * s) as V3, q];
 }
 
 /** The circle through three points (plane coordinates); null: they lie on one line. */
@@ -2443,6 +2523,24 @@ export function snapLines(sketches: ViewSketch[], edges: Segment[][]): SnapLine[
   return [...sketches.flatMap((sketch) => sketch.shapes.map((p) => ({ segs: outlineSegs(p, sketch.frame), curves: curveKeys(p, sketch.frame), what: 'on line', shape: { p, sketch } }))), ...edges.map((segs) => ({ segs, what: 'on edge' }))];
 }
 
+/** Whether a snap's name is a picture's corner, centre, edge middle or edge (not a point inside it). */
+export const pictureSnap = (what?: string | null) => !!what?.includes('picture') && what !== 'on picture';
+
+/** Pictures' snaps (world): their edges as lines to snap along (their middles come from `linePoints`), their corners and centres. */
+export function pictureSnaps(images: { frame: Frame; w: number; h: number }[]) {
+  const lines: SnapLine[] = [];
+  const points: { at: THREE.Vector3; what: string }[] = [];
+  for (const { frame, w, h } of images) {
+    const cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => v3(toWorld(frame, (u * w) / 2, (v * h) / 2)));
+    points.push(...cs.map((at) => ({ at, what: 'picture corner' })), { at: v3(frame.o), what: 'picture centre' });
+    lines.push(...cs.map((a, i): SnapLine => ({ segs: [[a, cs[(i + 1) % 4]]], what: 'on picture edge', picture: true })));
+  }
+  return { lines, points };
+}
+
+/** Per body edge (its segments): its key for A / Shift A and, for its split `m`, its points from `linePoints` (shared: not to be changed). */
+const edgePoints = new WeakMap<Segment[], { key: string; m?: number; pts: (Omit<SnapPoint, 'at'> & { at: THREE.Vector3 })[] }>();
+
 /**
  * The points on `lines` (world), each with what it is and the outline it belongs to (lit while snapped): centres,
  * corners (line ends), points along sides (the middle, or as many as set with A) and around circles (quadrants, or
@@ -2451,11 +2549,11 @@ export function snapLines(sketches: ViewSketch[], edges: Segment[][]): SnapLine[
 export function linePoints(lines: SnapLine[]): (Omit<SnapPoint, 'at'> & { at: THREE.Vector3 })[] {
   const pts: (Omit<SnapPoint, 'at'> & { at: THREE.Vector3 })[] = [];
   // evenly spaced points inside a side, each with the lengths on both sides of it
-  const divide = ([a, b]: Segment) => {
+  const divide = ([a, b]: Segment, picture = false) => {
     const key = sideKey(a, b);
     const m = SketchTool.divisions.get(key) ?? 1;
     const len = a.distanceTo(b);
-    for (let i = 1; i <= m; i++) pts.push({ at: a.clone().lerp(b, i / (m + 1)), what: fraction(i, m + 1), line: [[a, b]], key, parts: [(len * i) / (m + 1), len - (len * i) / (m + 1)] });
+    for (let i = 1; i <= m; i++) pts.push({ at: a.clone().lerp(b, i / (m + 1)), what: picture && m === 1 ? 'picture edge middle' : fraction(i, m + 1), line: [[a, b]], key, parts: [(len * i) / (m + 1), len - (len * i) / (m + 1)] });
   };
   // evenly spaced points along a curved line
   const along = (segs: Segment[], key: string, m: number) => {
@@ -2466,11 +2564,20 @@ export function linePoints(lines: SnapLine[]): (Omit<SnapPoint, 'at'> & { at: TH
       pts.push({ at: seg[1].clone().lerp(seg[0], -left / (seg[0].distanceTo(seg[1]) || 1)), what: fraction(k, m + 1), line: segs, key, parts: [(len * k) / (m + 1), len - (len * k) / (m + 1)] });
     }
   };
-  for (const { segs, shape, guide } of lines) {
+  for (const { segs, shape, guide, picture } of lines) {
     if (guide) continue;
     if (!shape) {
-      if (segs.length === 1) divide(segs[0]);
-      else if (SketchTool.divisions.has(edgeKey(segs))) along(segs, edgeKey(segs), SketchTool.divisions.get(edgeKey(segs))!);
+      // a body edge's: kept with its key while its split stays
+      const kept = edgePoints.get(segs);
+      const key = kept?.key ?? edgeKey(segs);
+      const m = SketchTool.divisions.get(key);
+      if (kept && kept.m === m) pts.push(...kept.pts);
+      else {
+        const from = pts.length;
+        if (segs.length === 1) divide(segs[0], picture);
+        else if (m !== undefined) along(segs, key, m);
+        edgePoints.set(segs, { key, m, pts: pts.slice(from) });
+      }
       continue;
     }
     const { p, sketch } = shape;
@@ -2577,7 +2684,9 @@ function crossed(ls: SnapLine[], near: UV, f: Frame): UV | null {
 }
 
 /** Whether a point (world) lies in the frame's plane. */
-const inPlane = (f: Frame, v: THREE.Vector3, tol = 1e-3) => Math.abs(v.clone().sub(v3(f.o)).dot(v3(f.n))) < tol;
+/** (`v` - `o`) · `d`, without making vectors. */
+const offset = (v: THREE.Vector3, o: V3, d: V3) => (v.x - o[0]) * d[0] + (v.y - o[1]) * d[1] + (v.z - o[2]) * d[2];
+const inPlane = (f: Frame, v: THREE.Vector3, tol = 1e-3) => Math.abs(offset(v, f.o, f.n)) < tol;
 
 /** Where the ray meets the frame's plane (null: parallel or behind). */
 export function planeHit(ray: THREE.Ray, f: Frame) {
@@ -2585,8 +2694,7 @@ export function planeHit(ray: THREE.Ray, f: Frame) {
 }
 
 export function uvOf(f: Frame, p: THREE.Vector3): UV {
-  const d = p.clone().sub(v3(f.o));
-  return [d.dot(v3(f.x)), d.dot(v3(f.y))];
+  return [offset(p, f.o, f.x), offset(p, f.o, f.y)];
 }
 
 export function shape2d(p: DrawnProfile): THREE.Shape {

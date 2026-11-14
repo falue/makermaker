@@ -13,6 +13,7 @@ export function keepInside(el: HTMLElement, x: number, y: number, centred = true
   let [L, T] = [Math.max(l + margin, Math.min(x - dx, r - w - margin)), Math.max(t + margin, Math.min(y - dy, b - h - margin))];
   const at = (parent ?? document.body).getBoundingClientRect();
   for (const o of avoid) {
+    if (o.contains(el)) continue; // itself, or what holds it
     const q = o.getBoundingClientRect();
     const [ql, qt, qr, qb] = [q.left - at.left - margin, q.top - at.top - margin, q.right - at.left + margin, q.bottom - at.top + margin];
     if (!(L < qr && L + w > ql && T < qb && T + h > qt)) continue;

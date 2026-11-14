@@ -18,14 +18,16 @@ export type SketchPlane = { kind: 'base'; axis: BasePlane; offset: Expr } | { ki
  * Where a sketch object lies: a base plane (world); the end face of a body's extrude feature, or the side face made by
  * straight side `edge` of one of its shapes (`flip`: the face looks into the shape, a hole wall; both move with the
  * body and follow the feature); or a fixed plane in the
- * world (any other flat face; x, y in the plane, n = x × y).
+ * world (any other flat face; x, y in the plane, n = x × y); a work plane or a picture (`image`): on it, following it.
  */
 export type SketchPlacement =
   | { kind: 'base'; axis: BasePlane; offset: Expr }
   | { kind: 'cap'; body: string; feature: string }
   | { kind: 'side'; body: string; feature: string; shape: string; edge: number; flip: boolean }
-  | { kind: 'plane'; o: [number, number, number]; x: [number, number, number]; y: [number, number, number]; n: [number, number, number] }
-  | { kind: 'work'; plane: string };
+  /** `group`: o, x, y and n count in that group's frame (moving and turning with it), else in the world. */
+  | { kind: 'plane'; o: [number, number, number]; x: [number, number, number]; y: [number, number, number]; n: [number, number, number]; group?: string }
+  | { kind: 'work'; plane: string }
+  | { kind: 'image'; image: string };
 
 /** How a side bends, in plane coordinates (mm): a bezier curve's two handles, or a round arc through `mid`. */
 export type Curve = { c1: [number, number]; c2: [number, number] } | { mid: [number, number] };
@@ -65,7 +67,17 @@ export interface Sketch {
   shapes: Profile[];
   groups: ShapeGroup[];
   visible: boolean;
+  /** Patterns of its shapes, in the order made: their copies follow the originals. */
+  patterns?: SketchPattern[];
 }
+
+/**
+ * Copies of sketch shapes `of` that follow them (see `patterned`): `copies`, per copy in pattern order, its shapes' ids
+ * as in `of`. Grid: `pcs` along X / Y (negative: the other way), `gap` between copies in mm (`overall`: from the
+ * first's start to the last's end), each copy turned `turn`° more around the originals' middle. Around: `count` with
+ * the originals over `angle`° (360: evenly all round) around plane point `at`; `turn`: the copies turn with it.
+ */
+export type SketchPattern = { id: string; of: string[]; copies: string[][] } & ({ mode: 'grid'; pcs: [number, number]; gap: [number, number]; overall: boolean; turn: number } | { mode: 'around'; count: number; angle: number; at: [number, number]; turn: boolean });
 
 /** Which edges a finish takes: by rule, or picked ones (`pts`: per edge, points along it in body coordinates). */
 /** Picked edges: polylines where they were picked and, per polyline, the normals of the faces that met there: they find the edge again when an edit moves it. */
@@ -133,7 +145,7 @@ export type SweepFeature = { id: string; type: 'sweep'; profile: { sketch: strin
 export type ShellFeature = { id: string; type: 'shell'; thickness: Expr; open: [number, number, number][] };
 /**
  * The body made thicker all round by `thickness`, its corners `sharp` (a box stays a box) or `round` (the same distance
- * everywhere); flat faces `exclude`d stay where they are (a point on or over one, and its outward normal, body-local).
+ * everywhere); faces `exclude`d stay where they are (a point on or over one, and its outward normal, body-local).
  * `skin`: only what it adds is left, hollow where the body was.
  */
 export type CoatFeature = { id: string; type: 'coat'; thickness: Expr; corners: 'sharp' | 'round'; exclude: { at: [number, number, number]; n: [number, number, number] }[]; skin?: boolean };
@@ -190,9 +202,9 @@ export type DraftFeature = { id: string; type: 'draft'; at: [number, number, num
 export type PieceFeature = { id: string; type: 'piece'; index: number };
 
 export type Feature =
-  /** Shapes pushed along the plane normal by `depth` (negative: the other way), or through everything. */
+  /** Shapes pushed along the plane normal by `depth` (`flip`: the other way, so H stays positive; negative: the other way too), or through everything. */
   /** `back`: how far it also reaches behind its sketch plane (none: 0). */
-  | { id: string; type: 'extrude'; source: ExtrudeSource; depth: Expr; back?: Expr; mode: 'add' | 'cut'; through: boolean }
+  | { id: string; type: 'extrude'; source: ExtrudeSource; depth: Expr; flip?: true; back?: Expr; mode: 'add' | 'cut'; through: boolean }
   | SphereFeature
   | BooleanFeature
   | FinishFeature
@@ -474,6 +486,9 @@ export interface Joint {
   speed: Expr;
 }
 
+/** A background of the 3D view and its renders: the theme's grey, two colours meeting sharply at the horizon, a sky preset (`sky`: its index), or a photo sphere (`turn`: degrees). */
+export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
+
 export interface Doc {
   schema: 32;
   units: Unit;
@@ -500,13 +515,15 @@ export interface Doc {
   renderTo?: { kind: RenderTo; name: string };
   /** How it was looked at when saved (written only into the file, see main's `save`). */
   views?: Views;
+  /** Its background (3D view and renders); set when it is first opened, from the background last chosen. */
+  background?: ViewBackground;
 }
 
-/** The main camera, the extra views beside it (each: from where, its camera, its own section: null ends open) and where their borders lie. */
+/** The main camera, the extra views beside it (each: from where, its visual style, its camera, its own section: null ends open, its explode) and where their borders lie. */
 export interface Views {
   camera: CameraState;
   layout: { x: number; rows: Record<number, number[]> };
-  views: { kind: string; look?: { n: [number, number, number]; at: [number, number, number] }; ortho: boolean; position: [number, number, number]; target: [number, number, number]; height: number; zoom: number; live?: boolean; section?: { sections: Record<'x' | 'y' | 'z', [number | null, number | null]>; inverted: Record<'x' | 'y' | 'z', boolean> } }[];
+  views: { kind: string; mode: string; look?: { n: [number, number, number]; at: [number, number, number] }; ortho: boolean; position: [number, number, number]; target: [number, number, number]; height: number; zoom: number; live?: boolean; section?: { sections: Record<'x' | 'y' | 'z', [number | null, number | null]>; inverted: Record<'x' | 'y' | 'z', boolean> }; explode?: { amount: [number, number, number]; axis: number; depth: number } }[];
 }
 
 /** The light of renders (`same`: the 3D view's instead), and their haze: fast by depth (0 to 1), and real fog in the path tracer (0 to 10). */

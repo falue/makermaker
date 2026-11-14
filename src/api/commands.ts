@@ -1,11 +1,15 @@
 import { assignMaterial, changeLook, findMaterial } from '../doc/materials';
-import { listedAfter, ownersOf } from '../doc/groups';
+import { listedAfter, ownersOf, sourceSketch } from '../doc/groups';
+import { BASE } from '../doc/frames';
+import { ballAcross, ballOnFour, ballOnThree, ballsInCorner } from '../viewer/shapes';
 import { attach, jointsWithout } from '../doc/joints';
 import { Matrix4, Vector3 } from 'three';
 import { alignedFrames, alignOrigins, originTo, placesOf, turnOf } from '../doc/origins';
 import { ex, newId, unturned } from '../doc/sample';
 import { UNITS } from '../doc/expr';
-import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, MaterialLook, Profile, Sketch, Unit } from '../doc/types';
+import { paramLookup } from '../doc/resolve';
+import { patterned, patternMoves } from '../doc/sketchPattern';
+import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Profile, Sketch, SketchPattern, SketchPlacement, Unit } from '../doc/types';
 
 /**
  * The CAD command API: every modelling command as a pure step from one document to the next, described well enough
@@ -13,7 +17,7 @@ import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, MaterialLook,
  * `cad` in main); `run` here stays free of the view and the kernel. Lengths are millimetres, angles degrees; a value
  * may also be an expression string (`'2*$ply'`).
  */
-export type Param = { name: string; type: 'number' | 'boolean' | 'string' | 'id' | 'ids' | 'point2' | 'point3' | 'points2' | 'points3' | 'curves' | 'enum'; doc: string; optional?: true; values?: readonly string[] };
+export type Param = { name: string; type: 'number' | 'boolean' | 'string' | 'id' | 'ids' | 'point2' | 'point3' | 'points2' | 'points3' | 'curves' | 'enum' | 'values'; doc: string; optional?: true; values?: readonly string[] };
 export type Args = Record<string, unknown>;
 export type Result = { doc: Doc; result?: unknown };
 export interface Command {
@@ -41,7 +45,8 @@ function check(name: string, c: Command, args: Args) {
       ((p.type === 'string' || p.type === 'id') && typeof v !== 'string') ||
       (p.type === 'ids' && !(Array.isArray(v) && v.every((x) => typeof x === 'string'))) ||
       (p.type === 'enum' && !p.values!.includes(v as string)) ||
-      ((p.type === 'point2' || p.type === 'point3') && !(Array.isArray(v) && v.length === (p.type === 'point2' ? 2 : 3)));
+      ((p.type === 'point2' || p.type === 'point3') && !(Array.isArray(v) && v.length === (p.type === 'point2' ? 2 : 3))) ||
+      (p.type === 'values' && !(v && typeof v === 'object' && !Array.isArray(v)));
     if (bad) throw new Error(`${name}: "${p.name}" should be ${p.type === 'enum' ? `one of ${p.values!.join(', ')}` : `a ${p.type}`}`);
   }
 }
@@ -63,6 +68,12 @@ export function coatAsBody(doc: Doc, i: number, coat: CoatFeature, linked = fals
 export function fingersFor(long: number, thick: number) {
   const n = Math.ceil(long / (5 * thick) - 1e-9);
   return Math.max(3, n % 2 ? n : n + 1);
+}
+
+/** Fingers for a joint `span` long in a batch whose longest joint (`longest`) has `n`: about as long each, keeping n's odd or even, 3 at least, n at most. */
+export function fingersScaled(n: number, span: number, longest: number) {
+  if (!(span < longest)) return n;
+  return Math.min(n, Math.max(3, n - 2 * Math.round((n - (n * span) / longest) / 2)));
 }
 
 /** Group `id`, checked: it must be there. */
@@ -98,6 +109,8 @@ function addShape(doc: Doc, args: Args, shape: Profile): Result {
 }
 
 /** An extrusion of its own on the ground, centred on the body's origin. */
+/** A depth as stored: positive, `flip` when a number below 0 goes the other way. */
+const depthOf = (v: unknown) => (typeof v === 'number' && v < 0 ? { depth: len(-v), flip: true as const } : { depth: len(v) });
 const pulled = (profile: Profile, depth: unknown): Feature => ({ id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'base', axis: 'xy', offset: ex(0) }, profiles: [profile] }, depth: len(depth), mode: 'add', through: false });
 const rect = (x: unknown, y: unknown, w: unknown, h: unknown, r: unknown = 0): Profile => ({ id: newId(), kind: 'rect', x: len(x), y: len(y), w: len(w), h: len(h), r: len(r), rot: ex(0) });
 const circle = (x: unknown, y: unknown, d: unknown): Profile => ({ id: newId(), kind: 'circle', x: len(x), y: len(y), d: len(d) });
@@ -110,7 +123,7 @@ const named: Param = { name: 'name', type: 'string', doc: 'its name in the list'
 
 export const COMMANDS: Record<string, Command> = {
   list: {
-    doc: 'What the design holds: bodies (id, name, group, owner: the body a tool body cuts, folded: folded into that body, position, steps), sketches (id, name, shapes), groups, work planes, images, parameters.',
+    doc: 'What the design holds: bodies (id, name, group, owner: the body a tool body cuts, folded: folded into that body, position, steps), sketches (id, name, shapes, patterns: their originals and copies by id), groups, work planes, images, parameters.',
     params: [],
     run: (doc, _a, owners = ownersOf(doc)) => ({
       doc,
@@ -118,7 +131,7 @@ export const COMMANDS: Record<string, Command> = {
         units: doc.units,
         parameters: Object.fromEntries(Object.entries(doc.params).map(([k, v]) => [k, v.e])),
         bodies: doc.bodies.map((b) => ({ id: b.id, name: b.name, group: b.group, owner: owners.get(b.id) ?? null, ...(b.folded ? { folded: true } : {}), position: b.position.map((p) => p.e), visible: b.visible, steps: b.features.map((f) => f.type) })),
-        sketches: doc.sketches.map((s) => ({ id: s.id, name: s.name, plane: s.plane.kind, shapes: s.shapes.map((q) => ({ id: q.id, kind: q.kind })) })),
+        sketches: doc.sketches.map((s) => ({ id: s.id, name: s.name, plane: s.plane.kind, shapes: s.shapes.map((q) => ({ id: q.id, kind: q.kind })), ...(s.patterns ? { patterns: s.patterns.map((p) => ({ id: p.id, mode: p.mode, of: p.of, copies: p.copies })) } : {}) })),
         groups: doc.groups.map((g) => ({ id: g.id, name: g.name, parent: g.parent })),
         planes: doc.planes.map((w) => ({ id: w.id, name: w.name })),
         images: doc.images.map((im) => ({ id: im.id, name: im.name, width: im.width })),
@@ -143,11 +156,38 @@ export const COMMANDS: Record<string, Command> = {
     params: [{ name: 'diameter', type: 'number', doc: 'mm' }, at3, named],
     run: (doc, a) => addBody(doc, [{ id: newId(), type: 'sphere', x: ex(0), y: ex(0), z: ex(0), d: len(a.diameter) }], a.at, a.name, 'Ball'),
   },
-  sketch: {
-    doc: 'A new, empty sketch on a base plane (xy: the ground, xz: the front, yz: the side), moved `offset` along its normal.',
-    params: [{ name: 'plane', type: 'enum', values: ['xy', 'xz', 'yz'], doc: 'the base plane' }, { name: 'offset', type: 'number', doc: 'mm along its normal', optional: true }, named],
+  'sphere-through': {
+    doc: 'A new ball body through points (world): two across it, the smallest through three, or the one through four; its origin at its centre.',
+    params: [{ name: 'points', type: 'points3', doc: '2, 3 or 4 points [[x, y, z], …] mm' }, named],
     run: (doc, a) => {
-      const s: Sketch = { id: newId(), name: typeof a.name === 'string' ? a.name : `Sketch ${doc.sketches.length + 1}`, group: null, plane: { kind: 'base', axis: a.plane as 'xy' | 'xz' | 'yz', offset: len(a.offset ?? 0) }, shapes: [], groups: [], visible: true };
+      const p = (a.points as [number, number, number][]).map((q) => new Vector3(...q));
+      const ball = p.length === 2 ? ballAcross(p[0], p[1]) : p.length === 3 ? ballOnThree(p[0], p[1], p[2]) : p.length === 4 ? ballOnFour(p[0], p[1], p[2], p[3]) : undefined;
+      if (ball === undefined) throw new Error('sphere-through: 2, 3 or 4 points');
+      if (!ball) throw new Error('sphere-through: the points lie on one line (three) or one plane (four): no ball through them');
+      return addBody(doc, [{ id: newId(), type: 'sphere', x: ex(0), y: ex(0), z: ex(0), d: len(ball.d) }], ball.center.toArray(), a.name, 'Ball');
+    },
+  },
+  'sphere-planes': {
+    doc: 'A new ball body of a diameter touching three planes (world), each a point on it and its normal: the ball lies on the side the normals point to; its origin at its centre.',
+    params: [{ name: 'points', type: 'points3', doc: 'a point on each plane, [[x, y, z], …] mm' }, { name: 'normals', type: 'points3', doc: 'each plane\'s normal, [[x, y, z], …]' }, { name: 'diameter', type: 'number', doc: 'mm' }, named],
+    run: (doc, a) => {
+      const [pts, ns] = [a.points, a.normals] as [number, number, number][][];
+      if (pts.length !== 3 || ns.length !== 3) throw new Error('sphere-planes: three points and three normals');
+      const corner = ballsInCorner(pts.map((p, i) => ({ at: new Vector3(...p), n: new Vector3(...ns[i]).normalize() })));
+      if (!corner) throw new Error('sphere-planes: two of the planes are parallel: no corner for a ball');
+      const d = a.diameter as number;
+      return addBody(doc, [{ id: newId(), type: 'sphere', x: ex(0), y: ex(0), z: ex(0), d: len(d) }], corner.at.clone().addScaledVector(corner.along, d / 2).toArray(), a.name, 'Ball');
+    },
+  },
+  sketch: {
+    doc: 'A new, empty sketch on a base plane (xy: the ground, xz: the front, yz: the side), moved `offset` along its normal; or `on` a work plane or picture, following it.',
+    params: [{ name: 'plane', type: 'enum', values: ['xy', 'xz', 'yz'], doc: 'the base plane', optional: true }, { name: 'offset', type: 'number', doc: 'mm along its normal', optional: true }, { name: 'on', type: 'id', doc: 'a work plane or picture (instead of a base plane)', optional: true }, named],
+    run: (doc, a) => {
+      const on = a.on as string | undefined;
+      if (on && !doc.planes.some((w) => w.id === on) && !doc.images.some((im) => im.id === on)) throw new Error(`sketch: no work plane or picture ${on}`);
+      if (!on && !a.plane) throw new Error('sketch: "plane" or "on" is needed');
+      const plane: SketchPlacement = on ? (doc.images.some((im) => im.id === on) ? { kind: 'image', image: on } : { kind: 'work', plane: on }) : { kind: 'base', axis: a.plane as 'xy' | 'xz' | 'yz', offset: len(a.offset ?? 0) };
+      const s: Sketch = { id: newId(), name: typeof a.name === 'string' ? a.name : `Sketch ${doc.sketches.length + 1}`, group: null, plane, shapes: [], groups: [], visible: true };
       return { doc: { ...doc, sketches: [...doc.sketches, s] }, result: s.id };
     },
   },
@@ -179,27 +219,67 @@ export const COMMANDS: Record<string, Command> = {
       return addShape(doc, a, { id: newId(), kind: 'line', pts: pts2(a.points), ...curvesOf(a.curves), ...(z.some(Boolean) ? { z } : {}) });
     },
   },
+  sketch_pattern: {
+    doc: "Copies of sketch shapes in their sketch, in a grid along its X / Y or around a point in it; the copies follow the originals (editing one changes them). With `pattern`: changes that pattern instead (copies added or removed as the count asks).",
+    params: [
+      { name: 'sketch', type: 'id', doc: 'the sketch' },
+      { name: 'shapes', type: 'ids', doc: 'the shapes to repeat (with `pattern`: its own if left out)', optional: true },
+      { name: 'mode', type: 'enum', values: ['grid', 'around'], doc: 'a grid or around a point' },
+      { name: 'pcs', type: 'point2', doc: 'grid: [along X, along Y] counting the originals, negative: the other way (left out: [3, 1])', optional: true },
+      { name: 'gap', type: 'point2', doc: 'grid: [X, Y] mm between copies (left out: 5)', optional: true },
+      { name: 'overall', type: 'boolean', doc: "grid: `gap` is the whole size from the first copy's start to the last one's end", optional: true },
+      { name: 'turnEach', type: 'number', doc: 'grid: degrees each copy turns more than the one before, around the middle', optional: true },
+      { name: 'count', type: 'number', doc: 'around: how many, counting the originals (left out: 6)', optional: true },
+      { name: 'angle', type: 'number', doc: 'around: degrees from the originals to the last copy; 360: evenly all round (left out)', optional: true },
+      { name: 'at', type: 'point2', doc: 'around: the point turned around, [x, y] mm in the sketch (left out: its origin)', optional: true },
+      { name: 'turnCopies', type: 'boolean', doc: 'around: the copies turn with it (left out: true), else they only move', optional: true },
+      { name: 'pattern', type: 'id', doc: 'an existing pattern of the sketch to change', optional: true },
+    ],
+    run: (doc, a) => {
+      const i = sketchOf(doc, a.sketch);
+      const s = doc.sketches[i];
+      const old = a.pattern === undefined ? undefined : s.patterns?.find((p) => p.id === a.pattern);
+      if (a.pattern !== undefined && !old) throw new Error(`sketch_pattern: no pattern "${String(a.pattern)}" in that sketch`);
+      const of = (a.shapes as string[] | undefined) ?? old?.of ?? [];
+      const originals = of.map((id) => s.shapes.find((q) => q.id === id));
+      if (!of.length || originals.some((q) => !q)) throw new Error('sketch_pattern: "shapes" should be shapes of that sketch');
+      const p2 = (v: unknown, fallback: [number, number]): [number, number] => (Array.isArray(v) ? [num(v[0]), num(v[1])] : fallback);
+      const how = a.mode === 'grid' ? { mode: 'grid' as const, pcs: p2(a.pcs, [3, 1]), gap: p2(a.gap, [5, 5]), overall: !!a.overall, turn: num(a.turnEach) } : { mode: 'around' as const, count: num(a.count, 6), angle: num(a.angle, 360), at: p2(a.at, [0, 0]), turn: a.turnCopies !== false };
+      // its copies' ids: the old ones where there are, those no longer wanted go
+      const copies = patternMoves({ id: '', of, copies: [], ...how }, [0, 0, 0, 0]).map((_, k) => of.map((_, n) => old?.copies[k]?.[n] ?? newId()));
+      const kept = new Set(copies.flat());
+      const gone = new Set(old?.copies.flat().filter((id) => !kept.has(id)));
+      const made = copies.flatMap((c) => c.flatMap((id, n) => (s.shapes.some((q) => q.id === id) ? [] : [{ ...structuredClone(originals[n]!), id }])));
+      const pattern: SketchPattern = { id: old?.id ?? newId(), of, copies, ...how };
+      const patterns = old ? s.patterns!.map((p) => (p.id === old.id ? pattern : p)) : [...(s.patterns ?? []), pattern];
+      const sketch = patterned({ ...s, shapes: [...s.shapes.filter((q) => !gone.has(q.id)), ...made], patterns }, paramLookup(doc.params), doc.units);
+      return { doc: { ...doc, sketches: doc.sketches.map((x, k) => (k === i ? sketch : x)) }, result: pattern.id };
+    },
+  },
   extrude: {
-    doc: "A new body pulled from a sketch's closed shapes (all, or those named) by `depth` (negative: the other way); it stays linked to the sketch.",
+    doc: "A new body pulled from a sketch's closed shapes (all, or those named) by `depth` (negative: the other way, stored positive and flipped); it stays linked to the sketch.",
     params: [{ name: 'sketch', type: 'id', doc: 'the sketch' }, { name: 'depth', type: 'number', doc: 'mm' }, { name: 'shapes', type: 'ids', doc: 'which shapes (all closed ones if left out)', optional: true }, named],
     run: (doc, a) => {
       const s = doc.sketches[sketchOf(doc, a.sketch)];
       const shapes = (a.shapes as string[] | undefined) ?? s.shapes.filter((q) => q.kind !== 'line' && !q.construction).map((q) => q.id);
       if (!shapes.length) throw new Error('extrude: the sketch has no closed shapes');
-      return addBody(doc, [{ id: newId(), type: 'extrude', source: { kind: 'sketch', sketch: s.id, shapes }, depth: len(a.depth), mode: 'add', through: false }], [0, 0, 0], a.name);
+      return addBody(doc, [{ id: newId(), type: 'extrude', source: { kind: 'sketch', sketch: s.id, shapes }, ...depthOf(a.depth), mode: 'add', through: false }], [0, 0, 0], a.name);
     },
   },
   move: {
-    doc: 'Moves bodies and groups by a distance (in their group’s coordinates; a group with all it holds).',
+    doc: 'Moves bodies and groups by a distance (in their group’s coordinates; a group with all it holds, its sketches no body is made from too).',
     params: [{ name: 'ids', type: 'ids', doc: 'the bodies and groups' }, { name: 'by', type: 'point3', doc: '[dx, dy, dz] mm' }],
     run: (doc, a) => {
       const by = xyz(a.by);
-      const [bodies, groups] = [new Set<string>(), new Set<string>()];
+      const [bodies, groups, sketches] = [new Set<string>(), new Set<string>(), new Set<string>()];
+      const made = new Set(doc.bodies.flatMap((b) => b.features.flatMap((f) => sourceSketch(f) ?? [])));
       const take = (id: string) => {
         const g = doc.groups.find((x) => x.id === id);
         if (!g) return void (bodyOf(doc, id), bodies.add(id));
         if (g.origin.kind === 'custom') return void groups.add(id); // what it holds sits in its coordinates
         doc.bodies.filter((x) => x.group === id).forEach((x) => bodies.add(x.id));
+        // its sketches on a base or fixed plane no body is made from (those go with their body)
+        doc.sketches.filter((k) => k.group === id && !made.has(k.id) && (k.plane.kind === 'base' || k.plane.kind === 'plane')).forEach((k) => sketches.add(k.id));
         doc.groups.filter((x) => x.parent === id).forEach((x) => take(x.id));
       };
       (a.ids as string[]).forEach(take);
@@ -209,9 +289,24 @@ export const COMMANDS: Record<string, Command> = {
         return d ? ex(/^[-+]?[\d.]+$/.test(e.e) ? String(+(Number(e.e) + d).toFixed(6)) : `(${e.e})+${d}`, e.u) : e;
       };
       const moved = (at: [Expr, Expr, Expr]) => at.map((e, k) => add(e, by[k])) as [Expr, Expr, Expr];
+      const along = (v: number[]) => v[0] * by[0] + v[1] * by[1] + v[2] * by[2];
+      /** A sketch moved: a base plane's shapes along it and its offset across it; a fixed plane itself. */
+      const sketchMoved = (k: Sketch): Sketch => {
+        const p = k.plane;
+        if (p.kind === 'plane') return { ...k, plane: { ...p, o: p.o.map((v, i) => v + by[i]) as typeof p.o } };
+        if (p.kind !== 'base') return k;
+        const f = BASE[p.axis];
+        const [du, dv] = [along(f.x), along(f.y)];
+        const sh = ([x, y]: [number, number]): [number, number] => [x + du, y + dv];
+        const shapes = k.shapes.map((q): Profile =>
+          'pts' in q ? { ...q, pts: q.pts.map(sh), ...(q.curves ? { curves: q.curves.map((c): Curve | null => (!c ? null : 'c1' in c ? { c1: sh(c.c1), c2: sh(c.c2) } : { mid: sh(c.mid) })) } : {}) } : { ...q, x: add(q.x, du), y: add(q.y, dv) },
+        );
+        return { ...k, shapes, plane: { ...p, offset: add(p.offset, along(f.n)) } };
+      };
       return {
         doc: {
           ...doc,
+          sketches: doc.sketches.map((k) => (sketches.has(k.id) ? sketchMoved(k) : k)),
           bodies: doc.bodies.map((b) => (bodies.has(b.id) ? { ...b, position: moved(b.position) } : b)),
           groups: doc.groups.map((g) => (groups.has(g.id) && g.origin.kind === 'custom' ? { ...g, origin: { ...g.origin, position: moved(g.origin.position) } } : g)),
         },
@@ -300,7 +395,7 @@ export const COMMANDS: Record<string, Command> = {
       const first = doc.bodies[i].features.find((f) => f.type === 'extrude');
       if (!first) throw new Error('hole: the body has no extrusion to start from');
       const through = a.depth === undefined;
-      const cut: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: first.id }, profiles: [circle(a.x, a.y, a.diameter)] }, depth: through ? ex(0) : len(-num(a.depth)), mode: 'cut', through };
+      const cut: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: first.id }, profiles: [circle(a.x, a.y, a.diameter)] }, depth: through ? ex(0) : len(a.depth), ...(through ? {} : { flip: true as const }), mode: 'cut', through };
       return { doc: withBody(doc, i, { ...doc.bodies[i], features: [...doc.bodies[i].features, cut] }), result: cut.id };
     },
   },
@@ -325,6 +420,18 @@ export const COMMANDS: Record<string, Command> = {
         return { doc: made.doc, result: made.id };
       }
       return { doc: withBody(doc, i, { ...doc.bodies[i], features: [...doc.bodies[i].features, f] }), result: f.id };
+    },
+  },
+  step: {
+    doc: "Changes values of an existing step (in whichever body holds it: a linked copy's are its source's). `values` maps a field of the step (dotted for nested ones: 'depth', 'cutter.offset', 'source.profiles.0.d') to its new value: a length or angle as a number or expression string (kept in the field's unit), true / false, or a choice's word ('cut', 'round').",
+    params: [{ name: 'step', type: 'id', doc: 'the step' }, { name: 'values', type: 'values', doc: "{field: value, …}" }],
+    run: (doc, a) => {
+      const i = doc.bodies.findIndex((b) => b.features.some((f) => f.id === a.step));
+      if (i < 0) throw new Error(`no step "${String(a.step)}"`);
+      const j = doc.bodies[i].features.findIndex((f) => f.id === a.step);
+      let f: Feature = doc.bodies[i].features[j];
+      for (const [key, v] of Object.entries(a.values as Args)) f = withValue(f, key.split('.'), v, doc.units);
+      return { doc: withBody(doc, i, { ...doc.bodies[i], features: doc.bodies[i].features.map((x, k) => (k === j ? f : x)) }) };
     },
   },
   group: {
@@ -393,7 +500,7 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   look: {
-    doc: 'Changes the look of bodies or groups: a material of the file they share changes, everywhere it is used; else they get a new one of the file. Each value 0 to 1; colours #rrggbb. Returns the material.',
+    doc: 'Changes the look of bodies or groups: a material of the file they share changes, everywhere it is used; else they get a new one of the file. Each value 0 to 1; colours #rrggbb. render: the values go into its own look in renders (the 3D view keeps its look). Returns the material.',
     params: [
       { name: 'ids', type: 'ids', doc: 'the bodies and groups' },
       { name: 'color', type: 'string', doc: '#rrggbb', optional: true },
@@ -404,10 +511,15 @@ export const COMMANDS: Record<string, Command> = {
       { name: 'glowStrength', type: 'number', doc: 'off 0', optional: true },
       { name: 'glowReach', type: 'number', doc: 'how far its glow lights what is around, mm (fading out on the way)', optional: true },
       { name: 'overlay', type: 'enum', values: ['metric', 'imperial'], doc: 'a measuring grid', optional: true },
+      { name: 'render', type: 'boolean', doc: 'true: change its look in renders only (it starts as the 3D view\'s look)', optional: true },
     ],
-    run: (doc, { ids, ...patch }) => {
-      const next = changeLook(doc, ids as string[], patch as Partial<MaterialLook>, newId());
-      return { doc: next, result: next.bodies.find((b) => (ids as string[]).includes(b.id))?.material };
+    run: (doc, { ids, render, ...patch }) => {
+      let next = changeLook(doc, ids as string[], render ? {} : (patch as Partial<MaterialLook>), newId());
+      const id = [...next.bodies, ...next.groups].find((x) => (ids as string[]).includes(x.id))?.material;
+      // its render look starts as its look in the 3D view
+      const viewLook = ({ id: _id, name: _name, image: _image, render: _render, ...look }: Material) => look;
+      if (render) next = { ...next, materials: next.materials.map((m) => (m.id === id ? { ...m, render: { ...(m.render ?? viewLook(m)), ...(patch as Partial<MaterialLook>) } } : m)) };
+      return { doc: next, result: id };
     },
   },
   parameter: {
@@ -424,6 +536,15 @@ export const COMMANDS: Record<string, Command> = {
     run: (doc, a) => ({ doc: { ...doc, units: a.units as Unit } }),
   },
 };
+
+/** `o` with the field at `path` set to `v`: an expression field (or a missing one) takes numbers and text as an expression in its unit, others take `v` as it is. */
+function withValue<T>(o: T, path: string[], v: unknown, units: Unit): T {
+  const [k, ...rest] = path;
+  const now = (o as Record<string, unknown>)[k];
+  const expr = !rest.length && (now === undefined || (!!now && typeof now === 'object' && 'e' in now)) && (typeof v === 'number' || typeof v === 'string');
+  const next = rest.length ? withValue(now, rest, v, units) : expr ? { e: typeof v === 'number' ? String(+v.toFixed(6)) : v, u: (now as Expr | undefined)?.u ?? units } : v;
+  return (Array.isArray(o) ? o.map((x, n) => (n === +k ? next : x)) : { ...o, [k]: next }) as T;
+}
 
 /** A fillet or chamfer by rule on a body. */
 function finish(doc: Doc, a: Args, mode: 'fillet' | 'chamfer'): Result {

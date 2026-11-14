@@ -138,6 +138,108 @@ export function lscm(pts: Float64Array, tris: Uint32Array): Float64Array {
   return x.map((v) => v * k);
 }
 
+/**
+ * `flat` (from `lscm`) relaxed toward true lengths, as rigid as possible (Liu et al. 2008): per triangle the turn that
+ * fits its flat shape best, then the points that fit those turned triangles best (K·x = b: conjugate gradients from
+ * where they are, point 0 held), for at most `rounds` rounds while each lowers the misfit by over 3 %. Its size is
+ * the one true lengths give (its area within a fraction of a percent of the face's), not scaled. A round that flips a
+ * triangle is dropped; the result is kept only where it stretches less than `flat` (`stretchOf`). `flat` is mirrored
+ * in place to counter-clockwise first, as `facingOut` does.
+ */
+export function relax(pts: Float64Array, tris: Uint32Array, flat: Float64Array, rounds = 8): Float64Array {
+  facingOut(flat, tris);
+  const n = flat.length / 2;
+  const m = tris.length / 3;
+  // per triangle its area and its corners' gradients in its own plane (corners 0, 0 / x1, 0 / x2, y2; no area: 0)
+  const area = new Float64Array(m);
+  const grad = new Float64Array(6 * m);
+  const diag = new Float64Array(n);
+  for (let t = 0; t < m; t++) {
+    const tri = local(pts, tris[3 * t], tris[3 * t + 1], tris[3 * t + 2]);
+    if (!tri) continue;
+    const [x1, x2, y2] = [tri.z[2], tri.z[4], tri.z[5]];
+    area[t] = tri.area;
+    grad.set([-1 / x1, (x2 - x1) / (x1 * y2), 1 / x1, -x2 / (x1 * y2), 0, 1 / y2], 6 * t);
+    for (let j = 0; j < 3; j++) diag[tris[3 * t + j]] += tri.area * (grad[6 * t + 2 * j] ** 2 + grad[6 * t + 2 * j + 1] ** 2);
+  }
+  // K's diagonal inverted, the conjugate gradients' preconditioner (0: a point held or on no triangle)
+  const inv = diag.map((d, i) => (d && i ? 1 / d : 0));
+  // a triangle's flat map from its own plane into J: Σ f_j ⊗ g_j (row-major)
+  const J = new Float64Array(4);
+  const jacobian = (f: Float64Array, t: number) => {
+    J.fill(0);
+    for (let j = 0; j < 3; j++) {
+      const v = 2 * tris[3 * t + j];
+      const gx = grad[6 * t + 2 * j];
+      const gy = grad[6 * t + 2 * j + 1];
+      J[0] += f[v] * gx;
+      J[1] += f[v] * gy;
+      J[2] += f[v + 1] * gx;
+      J[3] += f[v + 1] * gy;
+    }
+  };
+  // per point Σ area · (turn − J(f)) · g_i: b − K·f (rot false: Σ area · J(f) · g_i, K·f); 0 at the held point 0
+  const turns = new Float64Array(4 * m);
+  const apply = (f: Float64Array, out: Float64Array, rot: boolean) => {
+    out.fill(0);
+    for (let t = 0; t < m; t++) {
+      if (!area[t]) continue;
+      jacobian(f, t);
+      if (rot) for (let k = 0; k < 4; k++) J[k] = turns[4 * t + k] - J[k];
+      for (let j = 0; j < 3; j++) {
+        const v = 2 * tris[3 * t + j];
+        const gx = area[t] * grad[6 * t + 2 * j];
+        const gy = area[t] * grad[6 * t + 2 * j + 1];
+        out[v] += J[0] * gx + J[1] * gy;
+        out[v + 1] += J[2] * gx + J[3] * gy;
+      }
+    }
+    out[0] = out[1] = 0;
+  };
+  const flipped = (f: Float64Array) => {
+    for (let t = 0; t < m; t++) if (area[t] && signedArea(f, tris[3 * t], tris[3 * t + 1], tris[3 * t + 2]) <= 0 && signedArea(flat, tris[3 * t], tris[3 * t + 1], tris[3 * t + 2]) > 0) return true;
+    return false;
+  };
+  let x = Float64Array.from(flat);
+  const [r, p, q] = [new Float64Array(2 * n), new Float64Array(2 * n), new Float64Array(2 * n)];
+  let before = Infinity;
+  for (let round = 0; round < rounds; round++) {
+    // local: each triangle's nearest turn (of a 2 × 2 map: the angle of (a + d, c − b)), and the misfit left
+    let misfit = 0;
+    for (let t = 0; t < m; t++) {
+      if (!area[t]) continue;
+      jacobian(x, t);
+      const angle = Math.atan2(J[2] - J[1], J[0] + J[3]);
+      const [c, s] = [Math.cos(angle), Math.sin(angle)];
+      turns.set([c, -s, s, c], 4 * t);
+      misfit += area[t] * ((J[0] - c) ** 2 + (J[1] + s) ** 2 + (J[2] - s) ** 2 + (J[3] - c) ** 2);
+    }
+    if (misfit > before * 0.97) break;
+    before = misfit;
+    // global: K·x = b by preconditioned conjugate gradients from x
+    const next = Float64Array.from(x);
+    apply(next, r, true);
+    for (let k = 0; k < 2 * n; k++) p[k] = r[k] * inv[k >> 1];
+    let gamma = dot2(r, p);
+    const first = gamma;
+    for (let it = 0; it < 500 && gamma > first * 1e-8 && gamma > 1e-30; it++) {
+      apply(p, q, false);
+      const alpha = gamma / (dot2(p, q) || 1);
+      for (let k = 0; k < 2 * n; k++) {
+        next[k] += alpha * p[k];
+        r[k] -= alpha * q[k];
+      }
+      let g = 0;
+      for (let k = 0; k < 2 * n; k++) g += r[k] * r[k] * inv[k >> 1];
+      for (let k = 0; k < 2 * n; k++) p[k] = r[k] * inv[k >> 1] + (g / gamma) * p[k];
+      gamma = g;
+    }
+    if (flipped(next)) break;
+    x = next;
+  }
+  return stretchOf({ pts, tris, flat: x }) < stretchOf({ pts, tris, flat }) ? x : flat;
+}
+
 const dot2 = (a: Float64Array, b: Float64Array) => {
   let s = 0;
   for (let i = 0; i < a.length; i++) s += a[i] * b[i];
@@ -182,18 +284,20 @@ export function stretchOf(face: Pick<FlatFace, 'pts' | 'tris' | 'flat'>) {
   return worst;
 }
 
+/** A triangle side's key, the same either way round (nodes under 2²⁶). */
+const sideKey = (a: number, b: number) => Math.min(a, b) * 2 ** 26 + Math.max(a, b);
+
 /** The triangles `keep` of a mesh in connected parts (triangles sharing a side), each with its own points. */
 function connected(pts: Float64Array, tris: Uint32Array, keep: number[]): Pick<FlatFace, 'pts' | 'tris'>[] {
   // joined by the sides they share (union–find over the kept triangles)
   const up = keep.map((_, i) => i);
   const root = (i: number): number => (up[i] === i ? i : (up[i] = root(up[i])));
-  const by = new Map<string, number>();
+  const by = new Map<number, number>();
   keep.forEach((t, i) => {
     for (let j = 0; j < 3; j++) {
       const [a, b] = [tris[3 * t + j], tris[3 * t + ((j + 1) % 3)]];
-      const key = a < b ? `${a},${b}` : `${b},${a}`;
-      const other = by.get(key);
-      if (other === undefined) by.set(key, i);
+      const other = by.get(sideKey(a, b));
+      if (other === undefined) by.set(sideKey(a, b), i);
       else up[root(other)] = root(i);
     }
   });
@@ -255,7 +359,7 @@ function band(pts: Float64Array, uv: Float64Array, tris: Uint32Array, free: Map<
 
 /**
  * A face curved both ways cut into gores: bands along one of its surface parameters (`uv`, per point), each flattened
- * (`lscm`); 2, 4, 8 … up to `most` of them, until each is under `limit` stretch or doubling hardly helps. Of all tried,
+ * (`lscm`, `relax`); 2, 4, 8 … up to `most` of them, until each is under `limit` stretch or doubling hardly helps. Of all tried,
  * the one with the fewest pieces under `limit`, or within a quarter of the least stretch reached. `free`: points where
  * a parameter (0: u, 1: v) means nothing, by point.
  */
@@ -268,7 +372,7 @@ export function gores(pts: Float64Array, uv: Float64Array, tris: Uint32Array, fr
     for (let count = 2; count <= most; count *= 2) {
       const parts = Array.from({ length: count }, (_, i) => band(pts, uv, tris, free, k, lo + ((hi - lo) * i) / count, lo + ((hi - lo) * (i + 1)) / count))
         .flatMap((q) => connected(q.pts, q.tris, Array.from({ length: q.tris.length / 3 }, (_, t) => t)))
-        .map((q) => ({ ...q, flat: facingOut(lscm(q.pts, q.tris), q.tris) }));
+        .map((q) => ({ ...q, flat: relax(q.pts, q.tris, lscm(q.pts, q.tris)) }));
       const worst = Math.max(...parts.map(stretchOf));
       const before = tries.at(-1);
       tries.push({ parts, worst });
@@ -284,18 +388,17 @@ export function gores(pts: Float64Array, uv: Float64Array, tris: Uint32Array, fr
 
 /** A face's outline: its triangles' sides used once, as directed pairs of nodes (counter-clockwise around it, holes clockwise). */
 function rim(tris: Uint32Array): [number, number][] {
-  const used = new Map<string, number>();
+  const used = new Map<number, number>();
   for (let t = 0; t < tris.length; t += 3)
     for (let j = 0; j < 3; j++) {
       const [a, b] = [tris[t + j], tris[t + ((j + 1) % 3)]];
-      const key = a < b ? `${a},${b}` : `${b},${a}`;
-      used.set(key, (used.get(key) ?? 0) + 1);
+      used.set(sideKey(a, b), (used.get(sideKey(a, b)) ?? 0) + 1);
     }
   const out: [number, number][] = [];
   for (let t = 0; t < tris.length; t += 3)
     for (let j = 0; j < 3; j++) {
       const [a, b] = [tris[t + j], tris[t + ((j + 1) % 3)]];
-      if (used.get(a < b ? `${a},${b}` : `${b},${a}`) === 1) out.push([a, b]);
+      if (used.get(sideKey(a, b)) === 1) out.push([a, b]);
     }
   return out;
 }
@@ -338,6 +441,42 @@ function inside(p: P2, loops: P2[][]) {
   return odd;
 }
 
+type Seg = { face: number; a: number; b: number; p: P2; q: P2; box: Box };
+type Box = [number, number, number, number];
+const boxOf = (ps: P2[]): Box => ps.reduce<Box>((o, p) => [Math.min(o[0], p[0]), Math.min(o[1], p[1]), Math.max(o[2], p[0]), Math.max(o[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+const corners = (bs: Box[]) => bs.flatMap((b): P2[] => [[b[0], b[1]], [b[2], b[3]]]);
+const meet = (a: Box, b: Box) => a[2] >= b[0] && a[0] <= b[2] && a[3] >= b[1] && a[1] <= b[3];
+
+/** Whether a segment of `h` crosses one of `c`: only pairs sharing a cell of a grid over both are tried. */
+function anyCrossing(h: Seg[], c: Seg[]) {
+  if (!h.length || !c.length) return false;
+  const [hb, cb] = [h.map((s) => s.box), c.map((s) => s.box)];
+  const all = boxOf(corners([...hb, ...cb]));
+  const [w, ht, n] = [all[2] - all[0], all[3] - all[1], h.length + c.length];
+  // about one cell per segment
+  const size = Math.max(Math.sqrt((w * ht) / n), w / n, ht / n, 1e-9);
+  const [nx, ny] = [Math.min(1024, Math.floor(w / size) + 1), Math.min(1024, Math.floor(ht / size) + 1)];
+  const cell = (v: number, lo: number, count: number) => Math.min(count - 1, Math.max(0, Math.floor((v - lo) / size)));
+  const span = (b: Box) => [cell(b[0], all[0], nx), cell(b[1], all[1], ny), cell(b[2], all[0], nx), cell(b[3], all[1], ny)];
+  const grid: number[][] = [];
+  cb.forEach((b, k) => {
+    const [x0, y0, x1, y1] = span(b);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) (grid[x * ny + y] ??= []).push(k);
+  });
+  const seen = new Int32Array(c.length).fill(-1);
+  return h.some((s, i) => {
+    const [x0, y0, x1, y1] = span(hb[i]);
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++)
+        for (const k of grid[x * ny + y] ?? []) {
+          if (seen[k] === i) continue;
+          seen[k] = i;
+          if (crossing(s.p, s.q, c[k].p, c[k].q)) return true;
+        }
+    return false;
+  });
+}
+
 /** Directed pairs of nodes chained into loops (pairs that do not close stay open, as they are). */
 function chain(pairs: [number, number][]): number[][] {
   const next = new Map<number, number[]>();
@@ -375,12 +514,29 @@ export function nets(faces: FlatFace[]): Island[] {
       return { a, b, length };
     })
     .sort((x, y) => y.length - x.length);
-  /** An island's outline segments, as placed now (or after `m`), each with its face and nodes. */
-  const segments = (island: Island, m?: number[]) =>
-    island.faces.flatMap(({ face }) => {
-      const mm = m ? then(m, transform[face]) : transform[face];
-      return outlines[face].flatMap((loop) => loop.map((node, k) => ({ face, a: node, b: loop[(k + 1) % loop.length], p: flatAt(face, node, mm), q: flatAt(face, loop[(k + 1) % loop.length], mm) })));
-    });
+  // a point well inside each face: its biggest triangle's middle
+  const biggest = faces.map(({ pts, tris }) => {
+    let [best, most] = [0, local(pts, tris[0], tris[1], tris[2])?.area ?? 0];
+    for (let t = 3; t < tris.length; t += 3) {
+      const area = local(pts, tris[t], tris[t + 1], tris[t + 2])?.area ?? 0;
+      if (area > most) [best, most] = [t, area];
+    }
+    return best;
+  });
+  /** A face's outline placed by `mm`: its loops, their segments (with face and nodes) and box, and its point well inside. */
+  const placeFace = (face: number, mm: number[]) => {
+    const loops = outlines[face].map((loop) => loop.map((n) => flatAt(face, n, mm)));
+    const segs = outlines[face].flatMap((loop, l) =>
+      loop.map((a, k): Seg => {
+        const [p, q] = [loops[l][k], loops[l][(k + 1) % loop.length]];
+        return { face, a, b: loop[(k + 1) % loop.length], p, q, box: [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])] };
+      }),
+    );
+    const ps = [0, 1, 2].map((j) => flatAt(face, faces[face].tris[biggest[face] + j], mm));
+    return { loops, segs, box: boxOf(loops.flat()), mid: [(ps[0][0] + ps[1][0] + ps[2][0]) / 3, (ps[0][1] + ps[1][1] + ps[2][1]) / 3] as P2 };
+  };
+  // each face as placed now, kept up to date as islands join
+  const placed = faces.map((_, f) => placeFace(f, transform[f]));
   for (const { a, b, length } of pairs) {
     const [ia, ib] = [islandOf[a.face], islandOf[b.face]];
     if (ia === ib) continue;
@@ -390,63 +546,78 @@ export function nets(faces: FlatFace[]): Island[] {
     if (from.some((p, k) => Math.hypot(...place(m, p[0], p[1]).map((v, j) => v - to[k][j])) > 0.05 + 0.005 * length)) continue;
     // the hinge's own segments do not count, on either side
     const hinge = new Set([...a.nodes.slice(1).map((n, k) => `${a.face}:${a.nodes[k]}:${n}`), ...b.nodes.slice(1).map((n, k) => `${b.face}:${b.nodes[k]}:${n}`)]);
-    const free = (s: { face: number; a: number; b: number }) => !hinge.has(`${s.face}:${s.a}:${s.b}`) && !hinge.has(`${s.face}:${s.b}:${s.a}`);
-    const [here, coming] = [segments(islands[ia]).filter(free), segments(islands[ib], m).filter(free)];
-    const box = (ss: { p: P2; q: P2 }[]) => ss.reduce((o, s) => [Math.min(o[0], s.p[0], s.q[0]), Math.min(o[1], s.p[1], s.q[1]), Math.max(o[2], s.p[0], s.q[0]), Math.max(o[3], s.p[1], s.q[1])], [Infinity, Infinity, -Infinity, -Infinity]);
-    const [bh, bc] = [box(here), box(coming)];
-    const near = (s: { p: P2; q: P2 }, o: number[]) => Math.max(s.p[0], s.q[0]) >= o[0] && Math.min(s.p[0], s.q[0]) <= o[2] && Math.max(s.p[1], s.q[1]) >= o[1] && Math.min(s.p[1], s.q[1]) <= o[3];
-    const [h, c] = [here.filter((s) => near(s, bc)), coming.filter((s) => near(s, bh))];
-    let overlaps = h.some((s) => c.some((t) => crossing(s.p, s.q, t.p, t.q)));
-    // one wholly inside the other: a point well inside each face of one, in a face of the other
-    const loopsOf = (island: Island, mm?: number[]) => island.faces.map(({ face }) => outlines[face].map((loop) => loop.map((n) => flatAt(face, n, mm ? then(mm, transform[face]) : transform[face]))));
-    const pointIn = (face: number, mm: number[]) => {
-      const { tris, pts } = faces[face];
-      let best = 0;
-      for (let t = 3; t < tris.length; t += 3) if ((local(pts, tris[t], tris[t + 1], tris[t + 2])?.area ?? 0) > (local(pts, tris[best], tris[best + 1], tris[best + 2])?.area ?? 0)) best = t;
-      const ps = [0, 1, 2].map((j) => flatAt(face, tris[best + j], mm));
-      return [(ps[0][0] + ps[1][0] + ps[2][0]) / 3, (ps[0][1] + ps[1][1] + ps[2][1]) / 3] as P2;
-    };
-    if (!overlaps) {
-      const [lh, lc] = [loopsOf(islands[ia]), loopsOf(islands[ib], m)];
-      overlaps = islands[ib].faces.some(({ face }) => lh.some((loops) => inside(pointIn(face, then(m, transform[face])), loops))) || islands[ia].faces.some(({ face }) => lc.some((loops) => inside(pointIn(face, transform[face]), loops)));
-    }
-    if (overlaps) continue;
-    for (const f of islands[ib].faces) (transform[f.face] = then(m, transform[f.face])), (islandOf[f.face] = ia);
+    const free = (s: Seg) => (s.face !== a.face && s.face !== b.face) || (!hinge.has(`${s.face}:${s.a}:${s.b}`) && !hinge.has(`${s.face}:${s.b}:${s.a}`));
+    const here = islands[ia].faces.map(({ face }) => placed[face]);
+    const coming = islands[ib].faces.map(({ face }) => placeFace(face, then(m, transform[face])));
+    const [bh, bc] = [here, coming].map((fs) => boxOf(corners(fs.map((f) => f.box))));
+    // of each, the segments near the other's box
+    const near = (fs: typeof here, o: Box) => fs.filter((f) => meet(f.box, o)).flatMap((f) => f.segs.filter((s) => meet(s.box, o) && free(s)));
+    // one wholly inside the other: a point well inside each face of one, in a face of the other (not right of its box)
+    const within = (p: P2, fs: typeof here) => fs.some((f) => p[1] >= f.box[1] && p[1] <= f.box[3] && p[0] <= f.box[2] + 1e-6 && inside(p, f.loops));
+    if (anyCrossing(near(here, bc), near(coming, bh)) || coming.some((f) => within(f.mid, here)) || here.some((f) => within(f.mid, coming))) continue;
+    islands[ib].faces.forEach(({ face }, k) => ((transform[face] = then(m, transform[face])), (islandOf[face] = ia), (placed[face] = coming[k])));
     islands[ia].faces.push(...islands[ib].faces);
     islands[ia].folds.push(...islands[ib].folds, { a, b });
     islands[ib] = { faces: [], folds: [] };
   }
-  // each net turned to lie in its smallest box, the long way across (a flat face's own axes point any way)
+  // each net turned square to its straight edges, else into its smallest box, the long way across (a flat face's own axes point any way)
   return islands
     .filter((i) => i.faces.length)
     .map((i) => {
-      const turn = upright(i.faces.flatMap(({ face }) => outlines[face].flat().map((n) => flatAt(face, n))));
+      const turn = upright(i.faces.flatMap(({ face }) => outlines[face].map((loop) => loop.map((n) => flatAt(face, n)))));
       return { faces: i.faces.map(({ face }) => ({ face, m: then(turn, transform[face]) })), folds: i.folds };
     });
 }
 
-/** The turn (cos, sin, 0, 0) that sets `pts` in their smallest box (one side along a side of their hull), wider than high. */
-function upright(pts: P2[]): number[] {
+/**
+ * The turn (cos, sin, 0, 0) that sets the outline `loops` square to X and Y where a quarter or more of their length runs
+ * along one direction (or square to it), else in their smallest box (one side along a side of their hull); wider than high.
+ */
+function upright(loops: P2[][]): number[] {
+  const QUARTER = Math.PI / 2;
+  const BINS = 450; // 0.2° each, directions taken modulo a quarter turn
+  const share = new Float64Array(BINS);
+  const segs: [number, number][] = [];
+  let total = 0;
+  for (const loop of loops)
+    loop.forEach((p, k) => {
+      const q = loop[(k + 1) % loop.length];
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l < 1e-9) return;
+      const a = ((Math.atan2(q[1] - p[1], q[0] - p[0]) % QUARTER) + QUARTER) % QUARTER;
+      share[Math.floor((a / QUARTER) * BINS) % BINS] += l;
+      segs.push([a, l]);
+      total += l;
+    });
+  const near = (b: number) => share[(b + BINS - 1) % BINS] + share[b] + share[(b + 1) % BINS];
+  const top = share.reduce((best, _, b) => (near(b) > near(best) ? b : best), 0);
   // the convex hull, counter-clockwise (Andrew's monotone chain)
-  const sorted = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const sorted = loops.flat().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const turn = (o: P2, a: P2, b: P2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const half = (ps: P2[]) => ps.reduce<P2[]>((h, p) => {
     while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop();
     return [...h, p];
   }, []);
   const hull = [...half(sorted).slice(0, -1), ...half([...sorted].reverse()).slice(0, -1)];
+  let angles: number[];
+  if (near(top) >= total / 4) {
+    // the length-weighted mean direction of the segments in those bins
+    const mid = ((top + 0.5) / BINS) * QUARTER;
+    const [sum, weight] = segs.reduce(([s, w], [a, l]) => {
+      const d = ((a - mid + 1.5 * QUARTER) % QUARTER) - QUARTER / 2;
+      return Math.abs(d) <= (1.5 * QUARTER) / BINS ? [s + d * l, w + l] : [s, w];
+    }, [0, 0]);
+    angles = [mid + sum / weight];
+  } else angles = hull.map((p, i) => Math.atan2(hull[(i + 1) % hull.length][1] - p[1], hull[(i + 1) % hull.length][0] - p[0]));
   let best = { area: Infinity, c: 1, s: 0, wide: true };
-  hull.forEach((p, i) => {
-    const q = hull[(i + 1) % hull.length];
-    const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    if (l < 1e-9) return;
-    // turned by minus this side's angle: the side lies along x
-    const [c, s] = [(q[0] - p[0]) / l, -(q[1] - p[1]) / l];
+  for (const a of angles) {
+    // turned by minus this angle: that direction lies along x
+    const [c, s] = [Math.cos(a), -Math.sin(a)];
     const xs = hull.map(([x, y]) => c * x - s * y);
     const ys = hull.map(([x, y]) => s * x + c * y);
     const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
     if (w * h < best.area - 1e-9) best = { area: w * h, c, s, wide: w >= h };
-  });
+  }
   // a quarter turn more when it stands upright
   return best.wide ? [best.c, best.s, 0, 0] : [-best.s, best.c, 0, 0];
 }

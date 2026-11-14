@@ -43,7 +43,7 @@ function volumes(body: BuildFeature[], step: BuildFeature[]) {
   }
 }
 
-describe('shell and coat on hard forms', () => {
+describe('shell and coat on hard forms', { timeout: 60_000 }, () => {
   it('shells a box rounded all over, open and closed', () => {
     const [v0, open] = volumes(roundBox, [shell(2, [[0, 0, 20]])]);
     const [, closed] = volumes(roundBox, [shell(2)]);

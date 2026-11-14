@@ -72,7 +72,7 @@ function cutTest(): Body[] {
   return [{ ...block, features: [...block.features, op(ball, 'subtract'), op(pipe, 'subtract'), op(post, 'union')] }, ball, pipe, post];
 }
 
-/** Test pieces for Interference and clearance: two overlapping, two 0.05 mm apart, an arm on a hinge that hits a post as it turns. */
+/** Test pieces for Interference and clearance: two overlapping (and a pin in a box, a ball in a plate), two 0.05 mm apart, an arm on a hinge that hits a post as it turns. */
 function clashTests(): { bodies: Body[]; joint: Joint } {
   const y = 240;
   const base = solid('Hinge base', '#d0b0b0', [60, y, 0], [rect(16, 16)], 10);
@@ -82,6 +82,11 @@ function clashTests(): { bodies: Body[]; joint: Joint } {
     bodies: [
       solid('Overlap A', '#d0b0b0', [-120, y, 0], [rect(30, 30)], 20),
       solid('Overlap B', '#d09090', [-100, y, 8], [rect(30, 30)], 20),
+      // the line views draw where they cross (`Creases`): a ring around the pin, a circle around the ball
+      solid('Overlap: box', '#c8b8d8', [-120, y + 50, 0], [rect(30, 30)], 20),
+      solid('Overlap: pin in the box', '#a898c8', [-120, y + 50, 10], [circle(0, 0, 12)], 25),
+      solid('Overlap: plate', '#c8b8d8', [-75, y + 50, 0], [rect(30, 30)], 4),
+      { ...solid('Overlap: ball in the plate', '#a898c8', [-75, y + 50, 9], [], 0), features: [{ id: newId(), type: 'sphere', x: ex(0), y: ex(0), z: ex(0), d: ex(20) }] },
       solid('Gap A', '#b0d0b0', [-40, y, 0], [rect(20, 20)], 20),
       solid('Gap B: 0.05 mm away', '#90d090', [-19.95, y, 0], [rect(20, 20)], 20),
       base,
@@ -126,7 +131,7 @@ function attachTest(): { bodies: Body[]; joint: Joint } {
  */
 function stepsTest(): Body {
   const block = solid('Three steps', '#c8c0a8', [230, 0, 0], [rect(50, 40)], 20);
-  const pocket = { id: newId(), type: 'extrude' as const, source: { kind: 'own' as const, plane: { kind: 'cap' as const, feature: block.features[0].id }, profiles: [circle(0, 0, 20)] }, depth: ex(-8), mode: 'cut' as const, through: false };
+  const pocket = { id: newId(), type: 'extrude' as const, source: { kind: 'own' as const, plane: { kind: 'cap' as const, feature: block.features[0].id }, profiles: [circle(0, 0, 20)] }, depth: ex(8), flip: true as const, mode: 'cut' as const, through: false };
   const tab = { id: newId(), type: 'extrude' as const, source: { kind: 'own' as const, plane: { kind: 'base' as const, axis: 'xz' as const, offset: ex(20) }, profiles: [{ ...rect(20, 10), y: ex(10) }] }, depth: ex(10), mode: 'add' as const, through: false };
   return { ...block, features: [...block.features, pocket, tab] };
 }
@@ -159,7 +164,16 @@ function shapeTests(): Sketch[] {
     // a closed line of a straight side, a bezier curve and a round arc (extrude it); a bent line with curves (sweep along it)
     sketch('Curved outline', { kind: 'base', axis: 'xy', offset: ex(0) }, [{ id: newId(), kind: 'polygon', pts: [[-200, 60], [-170, 60], [-170, 90]], curves: [null, { c1: [-160, 70], c2: [-160, 80] }, { mid: [-196, 84] }], r: ex(0), rot: ex(0) }]),
     sketch('Sweep profile', { kind: 'base', axis: 'xy', offset: ex(0) }, [circle(-80, -175, 8)]),
+    patternTest(),
   ];
+}
+
+/** A sketch pattern: a hole of Ø 2 × $ply and three copies 6 apart that follow it (change $ply, or the hole). */
+function patternTest(): Sketch {
+  const hole: Profile = { id: newId(), kind: 'circle', x: ex(-200), y: ex(-120), d: ex('2*$ply') };
+  const copies = [1, 2, 3].map((k): Profile => ({ ...hole, id: newId(), x: ex(-200 + 14 * k) }));
+  const pattern = { id: newId(), of: [hole.id], copies: copies.map((c) => [c.id]), mode: 'grid' as const, pcs: [4, 1] as [number, number], gap: [6, 6] as [number, number], overall: false, turn: 0 };
+  return { id: newId(), name: 'Pattern of holes', group: null, groups: [], plane: { kind: 'base', axis: 'xy', offset: ex(0) }, shapes: [hole, ...copies], visible: true, patterns: [pattern] };
 }
 
 /**
@@ -170,7 +184,7 @@ function shapeTests(): Sketch[] {
 function jointTests(): { bodies: Body[]; groups: Group[]; joints: Joint[] } {
   const hollow = (name: string, color: string, at: [number, number, number], w: number, h: number, depth: number, hole: Profile, holeDepth: number): Body => {
     const b = solid(name, color, at, [rect(w, h)], depth);
-    const cut = { id: newId(), type: 'extrude' as const, source: { kind: 'own' as const, plane: { kind: 'cap' as const, feature: b.features[0].id }, profiles: [hole] }, depth: ex(-holeDepth), mode: 'cut' as const, through: false };
+    const cut = { id: newId(), type: 'extrude' as const, source: { kind: 'own' as const, plane: { kind: 'cap' as const, feature: b.features[0].id }, profiles: [hole] }, depth: ex(holeDepth), flip: true as const, mode: 'cut' as const, through: false };
     return { ...b, features: [...b.features, cut] };
   };
   const box = hollow('Hinge box', '#d6b98c', [-40, 150, 0], 40, 30, 20, rect(36, 26), 16);
@@ -205,14 +219,15 @@ function fingerTests(): Body[] {
  */
 function linkTest(): Body[] {
   const block = solid('Linked original', '#b8cfa1', [-40, 340, 0], [rect(30, 30)], 15);
-  const pocket: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: block.features[0].id }, profiles: [circle(0, 0, 14)] }, depth: ex(-6), mode: 'cut', through: false };
+  const pocket: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: block.features[0].id }, profiles: [circle(0, 0, 14)] }, depth: ex(6), flip: true, mode: 'cut', through: false };
   const original = { ...block, features: [...block.features, pocket] };
   return [original, { ...solid('Linked copy', '#b8cfa1', [0, 340, 0], [], 15), link: original.id, features: [] }];
 }
 
 /**
  * Test pieces for the laser export: two 4 mm boards finger jointed at a corner (as Joint board A and B, joined), and a
- * 6 mm sheet with one side bevelled 30° (a draft: the export shows it from its face, the angle as a blue line).
+ * 6 mm sheet with one side bevelled 30° (a draft: the export shows it from its face, the angle as a blue line), and two
+ * 6 mm boards meeting in a 90° miter (Miter board A and B, each end drafted 45°).
  */
 function laserTests(): Body[] {
   const a = solid('Jointed board A', '#d8c3a5', [80, 322, 0], [rect(60, 4)], 40);
@@ -220,10 +235,16 @@ function laserTests(): Body[] {
   const fingers = (other: string, first: boolean): Feature => ({ id: newId(), type: 'fingers', body: other, count: ex(5), width: ex(0), from: null, first, clearance: ex(0) });
   const sheet = solid('Bevelled sheet', '#c7a26b', [180, 340, 0], [rect(60, 40)], 6);
   const bevel: Feature = { id: newId(), type: 'draft', at: [30, 0, 3], n: [1, 0, 0], axis: { at: [30, -20, 0], dir: [0, 1, 0] }, angle: ex(30) };
+  // two standing boards meeting in a 90° miter: each end drafted 45° about the frame's outer corner, lying on the other
+  const mitreA = solid('Miter board A', '#d9b48a', [260, 330, 0], [rect(60, 6)], 40);
+  const mitreB = solid('Miter board B', '#b9946a', [287, 357, 0], [rect(6, 60)], 40);
+  const mitre = (at: [number, number, number], n: [number, number, number], corner: [number, number, number], angle: number): Feature => ({ id: newId(), type: 'draft', at, n, axis: { at: corner, dir: [0, 0, 1] }, angle: ex(angle) });
   return [
     { ...a, features: [...a.features, fingers(b.id, true)] },
     { ...b, features: [...b.features, fingers(a.id, false)] },
     { ...sheet, features: [...sheet.features, bevel] },
+    { ...mitreA, features: [...mitreA.features, mitre([30, 0, 20], [1, 0, 0], [30, -3, 0], 45)] },
+    { ...mitreB, features: [...mitreB.features, mitre([0, -30, 20], [0, -1, 0], [3, -30, 0], 45)] },
   ];
 }
 
@@ -298,7 +319,7 @@ export function sampleDoc(): Doc {
     position: [ex(110), ex(0), ex(0)],
     features: [
       { id: base, type: 'extrude', source: { kind: 'own', plane: { kind: 'base', axis: 'xy', offset: ex(0) }, profiles: [circle(0, 0, 50)] }, depth: ex('2 * $ply'), mode: 'add', through: false },
-      { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: base }, profiles: [circle(0, 0, 8)] }, depth: ex(-4), mode: 'cut', through: false },
+      { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: base }, profiles: [circle(0, 0, 8)] }, depth: ex(4), flip: true, mode: 'cut', through: false },
       { id: newId(), type: 'finish', mode: 'fillet', size: ex(2), edges: 'top', enabled: true, baked: false, skip: [] },
     ],
   };
@@ -337,6 +358,8 @@ export function sampleDoc(): Doc {
       },
       split.sketch,
       ...shapeTests(),
+      // a sketch on a body's face (Plate's top): goes along with Plate in an extra view's explode
+      { id: newId(), name: 'On the plate’s top', group: null, groups: [], plane: { kind: 'cap', body: plate.id, feature: plate.features[0].id }, shapes: [circle(30, 15, 12)], visible: true },
     ],
     groups: [corner, ...hinged.groups, turned.group],
     sections: [],

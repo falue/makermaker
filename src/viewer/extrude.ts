@@ -98,6 +98,11 @@ export class ExtrudeTool implements Tool {
       this.host.hint(this.pullHint());
       return this.changed();
     }
+    // faces alone: Alt tapped switches between their push (join or cut by the direction) and a new body
+    if (p && this.facesOnly() && e.key === roleKeyName('centre') && p.tap) {
+      [p.tap, p.op] = [false, p.op === 'new' ? undefined : 'new'];
+      return this.changed();
+    }
     if (p && this.onBody() && pullTap(e, p, { depth: this.depths().depth, cuts: this.cuts() })) this.update();
   };
 
@@ -240,7 +245,7 @@ export class ExtrudeTool implements Tool {
       }
       if (this.roundFace() && e.key === roleKeyName('centre')) return (p.tap ||= !e.repeat), true;
       if (this.rounded() && e.key === '-' && !p.typed) return true; // Ø and R are sizes: no minus in front
-      if (!pullKey(e, p, this.onBody())) return false;
+      if (!pullKey(e, p, this.switches())) return false;
       this.host.hint(this.pullHint());
       this.changed();
       return true;
@@ -348,9 +353,10 @@ export class ExtrudeTool implements Tool {
     return { name: this.roundMode ? 'R' : 'Ø', shown: (mm: number) => k * (round.r + s * mm), depth: (size: number) => s * (size / k - round.r) };
   }
 
-  /** The pull changed: the faces follow it in the model. */
+  /** The pull changed: the faces follow it in the model (a new body from them: they stay, it shows as a preview). */
   private changed() {
-    if (this.faces.length) this.x.live(this.faces, this.depths().depth);
+    if (this.faces.length && this.newBody()) this.x.cancel();
+    else if (this.faces.length) this.x.live(this.faces, this.depths().depth);
     this.update();
   }
 
@@ -386,14 +392,30 @@ export class ExtrudeTool implements Tool {
     return (!!depth || !!back) && this.groups.some((g) => g.picked.size && g.target.body && pullCuts(this.view, g.target.body, g.target.frame.n, extent(depth, back), (from, to) => prismOf(g.target.frame, [...g.picked].map((i) => g.areas[i].tris), from, to)));
   }
 
-  /** What the pull does to the body its sketch lies on (see `pullOp`). */
-  private op() {
+  /** Only flat faces picked: their pull joins or cuts by its direction, or makes a new body of their outline. */
+  private facesOnly() {
+    return this.faces.length > 0 && !this.groups.some((g) => g.picked.size) && this.faces.every((f) => !f.round && !f.finish);
+  }
+
+  /** Whether the pull's operation can be switched (Alt tapped). */
+  private switches() {
+    return this.onBody() || this.facesOnly();
+  }
+
+  /** Faces pulled into a new body. */
+  private newBody() {
+    return this.facesOnly() && this.pull?.op === 'new';
+  }
+
+  /** What the pull does to the body its sketch or faces lie on (see `pullOp`). */
+  private op(): PullOp {
+    if (this.facesOnly()) return this.pull!.op === 'new' ? 'new' : this.depths().depth < 0 ? 'cut' : 'join';
     return pullOp(this.pull!, this.onBody(), this.depths().depth, this.cuts());
   }
 
   private pullHint() {
     const round = this.roundFace() ? ` · [${roleKeyName('centre')}] Ø, R or offset` : '';
-    return PULL_HINT + round + (this.onBody() ? OP_HINT : '');
+    return PULL_HINT + round + (this.switches() ? OP_HINT : '');
   }
 
   /** Centre of a sketch's picked areas' corners, on its plane (world). */
@@ -445,6 +467,11 @@ export class ExtrudeTool implements Tool {
       });
       if (g.picked.size && (depth || back)) this.prism(g.target.frame, [...g.picked].map((i) => g.areas[i].tris), extent(depth, back));
     }
+    if (this.newBody() && (depth || back))
+      for (const f of this.faces) {
+        const frame = faceFrame(f);
+        this.prism(frame, [faceTris(f, frame)], extent(depth, back));
+      }
     // pulled faces show in the model itself
     this.view.markFaces(p ? [] : this.faces, hover && 'face' in hover ? hover.face : null);
     // pulling: while aiming what the pointer reaches (what T does is in the size label)
@@ -459,7 +486,7 @@ export class ExtrudeTool implements Tool {
       const shown: [string, string | undefined, number, number, boolean][] = [[round?.name ?? pullName(frame.n), p.typed, round ? Math.abs(round.shown(depth)) : depth, depth, !p.side]];
       if (back || p.side) shown.push(['Back', p.typedBack, back, -(Math.sign(depth) || 1) * back, !!p.side]);
       for (const [name, typed, mm, along, active] of shown) {
-        const op = name !== 'Back' && this.onBody() ? this.op() : undefined; // what it does to the body
+        const op = name !== 'Back' && this.switches() ? this.op() : undefined; // what it does to the body
         const el = sizeLabel(`${name} ${typed === undefined ? mm.toFixed(2) : caret(typed, active)}`, active, active && !this.reaching, op);
         this.labels.append(el);
         keepInside(el, ...this.view.toScreen(at.clone().addScaledVector(n, along)), true, undefined, 4, this.view.overlays());
@@ -467,6 +494,29 @@ export class ExtrudeTool implements Tool {
     }
     this.view.render();
   }
+}
+
+/** A frame on a face: at the point clicked, `n` its outward normal. */
+function faceFrame(f: FaceItem): Frame {
+  const n = f.n.clone().normalize();
+  const x = new THREE.Vector3(0, 0, 1).cross(n);
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
+  x.normalize();
+  return { o: f.point.toArray(), x: x.toArray(), y: n.clone().cross(x).toArray(), n: n.toArray() };
+}
+
+/** A face's triangles in plane coordinates of `frame` (u, v per corner). */
+function faceTris(f: FaceItem, frame: Frame) {
+  const groups = f.mesh.userData.faces as Uint32Array;
+  const index = f.mesh.geometry.index!.array;
+  const pos = f.mesh.geometry.attributes.position;
+  const [o, x, y] = [v3(frame.o), v3(frame.x), v3(frame.y)];
+  const out: number[] = [];
+  for (let i = groups[f.index * 2]; i < groups[f.index * 2] + groups[f.index * 2 + 1]; i++) {
+    const p = new THREE.Vector3().fromBufferAttribute(pos, index[i]).applyMatrix4(f.mesh.matrixWorld).sub(o);
+    out.push(p.dot(x), p.dot(y));
+  }
+  return new Float32Array(out);
 }
 
 /**

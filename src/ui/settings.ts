@@ -2,7 +2,7 @@ import { closeButton, deleteButton, icon } from './icons';
 import { UNITS } from '../doc/expr';
 import { DEFAULT_LIGHT, effectiveLight, STANDARD_MATERIALS, toLook } from '../doc/materials';
 import { MaterialPreview } from '../viewer/preview';
-import type { Light, PhotoSphere, RenderLight, Unit } from '../doc/types';
+import type { Light, PhotoSphere, RenderLight, Unit, ViewBackground } from '../doc/types';
 import { lightRows } from './light';
 import { BUILT_IN_PHOTOS } from './photospheres';
 import { backdropCss, SKIES } from '../viewer/sky';
@@ -20,10 +20,12 @@ export interface Settings {
   guideMs: number;
   /** How long a joint plays from its min to its max at speed 1, in seconds. */
   jointSeconds: number;
-  /** Background of the 3D view and of new renders: the theme's grey, two colours meeting sharply at the horizon, a sky preset (`sky`: its index), or a photo sphere of the open document (`turn`: degrees; another document without it: the grey). */
-  background: { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
+  /** The background last chosen: the one a design opened without its own takes (each design keeps its own, see `Doc.background`). */
+  background: ViewBackground;
   /** The light of the 3D view. */
   light: Light;
+  /** The 3D view without light: faces flat in their colours (renders keep their light). */
+  noLight: boolean;
   /** How far (mm) the 3D view's surfaces may stray from the real ones. */
   meshDetail: number;
   /** How the rest looks while a group's objects are selected, and in a sketch: see-through (`xray`: seeing each other), faded (`dim`: hiding each other) or as it is. */
@@ -32,17 +34,22 @@ export interface Settings {
   speeds: { zoom: number; pan: number; orbit: number };
   /** Two-finger swipes pan (Shift: orbit), pinching zooms; off: the wheel zooms. */
   trackpad: boolean;
+  /** Laser and unwrap exports: a file per piece (and the key), in a ZIP; off: all pieces on one sheet. */
+  filesApart: boolean;
 }
 
 export type Surroundings = 'xray' | 'dim' | 'none';
 
 const KEY = 'makermaker.settings';
-const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false };
+const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false };
 
 export function loadSettings(): Settings {
   const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
   return { ...DEFAULTS, ...saved, background: { ...DEFAULTS.background, ...saved.background }, light: { ...DEFAULTS.light, ...saved.light }, surroundings: { ...DEFAULTS.surroundings, ...saved.surroundings }, speeds: { ...DEFAULTS.speeds, ...saved.speeds } };
 }
+
+/** Keeps the settings in this browser. */
+export const saveSettings = (s: Settings) => localStorage.setItem(KEY, JSON.stringify(s));
 
 /**
  * The settings dialog: changes apply and are saved at once; × or Esc closes it. `doc`: the open document's own
@@ -59,7 +66,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
   let keyQuery = ''; // Hotkeys' search, kept while its chapter redraws
   const set = (next: Settings, redraw = true) => {
     s = next;
-    localStorage.setItem(KEY, JSON.stringify(s));
+    saveSettings(s);
     changed(s);
     showLight();
     if (redraw) draw();
@@ -244,9 +251,13 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
         const head = make('div', { className: 'tabs' }, tab('view', '3D view'), tab('render', 'Rendering'));
         if (lightTab === 'view') {
           const put = (patch: Partial<Light>) => set({ ...s, light: { ...s.light, ...patch } });
+          const off = input({ type: 'checkbox', checked: s.noLight, onchange: () => set({ ...s, noLight: off.checked }) });
+          const none = make('label', { className: 'check', title: 'Faces flat in their colours, unshaded; the line view types draw only lines. Renders keep their light' }, off, 'No light');
+          if (s.noLight) return [head, make('div', { className: 'row' }, none)];
           return [
             head,
             preview(),
+            make('div', { className: 'row' }, none),
             make('div', { className: 'row' }, standard(s.light, put)),
             ...(s.light.standard ? [] : lightRows(s.light, (light, _, layout) => set({ ...s, light }, !!layout))),
           ];
@@ -280,6 +291,20 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
           haze('fog', 'Real fog', 'A fog in the path tracer: light scatters in it, the sun can make beams. For people with time: slower, and grainier', 10, 0.05),
         ];
       },
+    ],
+    [
+      'Export',
+      () => [
+        make('h3', {}, 'Laser and unwrap files'),
+        make('p', { className: 'hint' }, 'How the laser and unwrap exports write their pieces.'),
+        make(
+          'span',
+          { className: 'segmented' },
+          ...([[false, 'One file', 'All pieces on one sheet'], [true, 'One per piece', 'Each piece (and the key) a file of its own, in a ZIP']] as const).map(([v, label, title]) =>
+            make('button', { className: s.filesApart === v ? 'on' : '', textContent: label, title, onclick: () => set({ ...s, filesApart: v }) }),
+          ),
+        ),
+      ],
     ],
     [
       'Hotkeys',

@@ -1,8 +1,9 @@
 import { loadPyodide } from 'pyodide';
 import { describe, runCommand } from '../api/commands';
+import { Matrix4, Vector3 } from 'three';
 import { contents, ownersOf } from '../doc/groups';
-import { paramLookup, resolve } from '../doc/resolve';
-import type { Doc, Expr } from '../doc/types';
+import { placesOf } from '../doc/origins';
+import type { Doc } from '../doc/types';
 
 /**
  * Python off the page's thread, so an endless loop can be stopped. Commands are pure steps from one document to the
@@ -36,16 +37,17 @@ def _command(name, doc, params):
         if len(args) > len(names):
             raise TypeError(f'{name}: takes {", ".join(names) or "nothing"}')
         return json.loads(_bridge.run(name, json.dumps({**dict(zip(names, args)), **kw})))
-    run.__name__ = name
-    run.__qualname__ = 'cad.' + name
+    run.__name__ = name.replace('-', '_')
+    run.__qualname__ = 'cad.' + run.__name__
     lines = [f"  {p['name']}{' (optional)' if p.get('optional') else ''}: {p['doc']}" for p in params]
     run.__doc__ = doc + ('\\n\\n' + '\\n'.join(lines) if lines else '')
     return run
 
 _list = json.loads(_bridge.commands())
+# Python names: set-origin is cad.set_origin
 for _c in _list:
-    setattr(cad, _c['name'], _command(_c['name'], _c['doc'], _c['params']))
-cad.commands = lambda: [_c['name'] for _c in _list]
+    setattr(cad, _c['name'].replace('-', '_'), _command(_c['name'], _c['doc'], _c['params']))
+cad.commands = lambda: [_c['name'].replace('-', '_') for _c in _list]
 cad.select = lambda *ids: _bridge.select(json.dumps(ids))
 cad.selection = lambda: json.loads(_bridge.selection())
 def _measure(id):
@@ -60,7 +62,8 @@ async def _check(ids=None, clearance=0, joints=True):
     """Interference and clearance: await cad.check(clearance=0.1). ids: the bodies or groups to check (none: everything).
     A list of what clashes, each with a, b, a_name, b_name, volume (mm³), closest (mm, with a clearance), and with a joint
     moving: joint, joint_name, value (where it starts). Empty: all clear. Joints count over their whole way. What the run
-    did so far is kept first, as its own undo step, because the real solids get built for the check."""
+    did so far is kept first, as its own undo step, because the real solids get built for the check. Raises when part of
+    the check failed; pairs OpenCascade's boolean fails at are only left out."""
     return json.loads(await _bridge.check(json.dumps({'ids': list(ids) if ids is not None else None, 'clearance': clearance, 'joints': joints})))
 cad.check = _check
 cad.measure = _measure
@@ -157,17 +160,6 @@ let answer: { done: (json: string) => void; fail: (err: Error) => void } | null 
 
 const VIEWS: Record<string, V3> = { front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 0, 1], bottom: [0, 0, -1] };
 
-/** Where a body's own origin lies: its position and its groups' (turns aside). */
-function placeOf(doc: Doc, id: string): V3 {
-  const lookup = paramLookup(doc.params);
-  const body = doc.bodies.find((b) => b.id === id)!;
-  const at = (p: [Expr, Expr, Expr]) => resolve(p, lookup, '', new Map()) as unknown as V3;
-  let out = at(body.position);
-  for (let g = doc.groups.find((x) => x.id === body.group); g; g = doc.groups.find((x) => x.id === g!.parent))
-    if (g.origin.kind === 'custom') out = out.map((v, k) => v + at((g!.origin as { position: [Expr, Expr, Expr] }).position)[k]) as V3;
-  return out;
-}
-
 /** The bodies `id` counts as: itself, or what a group holds, without tool bodies. */
 function bodiesIn(doc: Doc, id: string) {
   const owners = ownersOf(doc);
@@ -196,13 +188,15 @@ const bridge = {
     let volume = 0;
     const min: V3 = [Infinity, Infinity, Infinity];
     const max: V3 = [-Infinity, -Infinity, -Infinity];
+    // moved or turned in this run (groups' turns too): each box's corners from where it was built to where it is now
+    const [now, then] = [placesOf(doc).world, placesOf(base).world];
     for (const b of found) {
       const m = measures[b];
-      const [now, then] = [placeOf(doc, b), placeOf(base, b)];
+      const by = (now.get(b) ?? new Matrix4()).clone().multiply((then.get(b) ?? new Matrix4()).clone().invert());
       volume += m.volume;
-      for (const k of [0, 1, 2]) {
-        min[k] = Math.min(min[k], m.min[k] + now[k] - then[k]);
-        max[k] = Math.max(max[k], m.max[k] + now[k] - then[k]);
+      for (let c = 0; c < 8; c++) {
+        const p = new Vector3(...[0, 1, 2].map((k) => ((c >> k) & 1 ? m.max[k] : m.min[k])) as V3).applyMatrix4(by);
+        for (const k of [0, 1, 2]) [min[k], max[k]] = [Math.min(min[k], p.getComponent(k)), Math.max(max[k], p.getComponent(k))];
       }
     }
     return JSON.stringify({ volume, min, max, size: max.map((v, k) => v - min[k]), center: max.map((v, k) => (v + min[k]) / 2) });

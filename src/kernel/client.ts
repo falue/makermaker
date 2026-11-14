@@ -5,10 +5,14 @@ import type { ClashAsk, ClashResult } from './clash';
 import type { Exact } from './exact';
 import type { MeasureAnswer, MeasureAsk } from './measure';
 import type { Anchor } from './legend';
+import type { Cut } from '../io/cutfile';
 import type { Side } from './unwrap';
 import type { BodyResult, ExportBody, ExportFile, ExportFormat, Piece, PrintCheck, Request, Response, Unwrapped } from './worker';
 import { stepsKey } from './key';
+import { cacheKey, type Cached } from './meshCache';
+import { ClashPool } from './clashPool';
 
+type V3 = [number, number, number];
 type BuildPart = Extract<Request, { kind: 'build' }>['bodies'][number];
 /** A geometry worker, the bodies it builds now, and its results so far (a linked copy takes its source's); `slow`: the shell or coat it works on, since when. */
 type Shard = { worker: Worker; building: Set<string>; built: Map<string, BodyResult>; slow?: { body: string; feature: string; since: number } };
@@ -43,9 +47,19 @@ export class Kernel {
   private nextAsk = 0;
   private tolerance = 0.05;
   private idlers: (() => void)[] = [];
-  /** Clash checks asked for, and the last one stopped. */
-  private clashRun = 0;
-  private clashStop = 0;
+  /** What each body's solid is, for the checking workers: new with every build sent. */
+  private solidKey = new Map<string, string>();
+  private nextSolid = 0;
+  /** Meshes of bodies with STEP files by `cacheKey` (opened with the file or built), only those of bodies there now; `exact` set once it came. */
+  private cache = new Map<string, Cached>();
+  /** By body with STEP files: its key now, the key of the build under way, and of its last mesh (its exact numbers' to come). */
+  private keyNow = new Map<string, string>();
+  private keySent = new Map<string, string>();
+  private keyBuilt = new Map<string, string>();
+  /** Cached meshes not handed out yet, and bodies shown from the cache since their last build (exact numbers of an older build of theirs are stale). */
+  private ready: BodyResult[] = [];
+  private fromCache = new Set<string>();
+  private nextShard = 0;
   private onResults: (results: BodyResult[], done: boolean) => void;
   private onExact: (results: { id: string; exact: Exact | null }[]) => void;
 
@@ -55,7 +69,14 @@ export class Kernel {
    */
   constructor(onResults: (results: BodyResult[], done: boolean) => void, onExact: (results: { id: string; exact: Exact | null }[]) => void) {
     this.onResults = onResults;
-    this.onExact = onExact;
+    this.onExact = (all) => {
+      const results = all.filter((r) => !this.fromCache.has(r.id));
+      for (const { id, exact } of results) {
+        const kept = this.cache.get(this.keyBuilt.get(id) ?? '');
+        if (kept && kept.mesh.exact === undefined) kept.mesh = { ...kept.mesh, exact, later: undefined };
+      }
+      onExact(results);
+    };
     while (this.shards.length < this.least) this.spawn();
     setInterval(() => {
       for (const s of this.shards) if (s.slow && performance.now() - s.slow.since > this.stuckAfter) this.stop(s);
@@ -79,6 +100,7 @@ export class Kernel {
     for (const [id, owner] of this.owner) {
       if (owner !== shard) continue;
       this.owner.delete(id);
+      this.keySent.delete(id);
       const part = this.parts.get(id);
       if (this.sent.get(id) === key) failed.push({ id, error: `stopped after ${this.stuckAfter / 1000} s: OpenCascade found no way through; try another thickness, Round or Sharp`, featureId: feature });
       else if (part) this.waiting.set(id, part);
@@ -102,6 +124,12 @@ export class Kernel {
       const results = data.results.map((r) => {
         const full = 'twin' in r ? { ...shard.built.get(r.twin)!, id: r.id } : r;
         shard.built.set(r.id, full);
+        const key = this.keySent.get(r.id);
+        this.keySent.delete(r.id);
+        if (key && 'mesh' in full && this.keyNow.get(r.id) === key) {
+          this.keyBuilt.set(r.id, key);
+          if (!this.cache.has(key)) this.cache.set(key, { key, mesh: full.mesh });
+        }
         return full;
       });
       if (data.done) {
@@ -117,7 +145,20 @@ export class Kernel {
   }
 
   private busy() {
-    return this.waiting.size > 0 || this.shards.some((s) => s.building.size);
+    return this.waiting.size > 0 || this.ready.length > 0 || this.shards.some((s) => s.building.size);
+  }
+
+  /** Meshes from a design file, used while their key matches (see `cacheKey`). */
+  useCache(meshes: Cached[]) {
+    for (const m of meshes) this.cache.set(m.key, m);
+  }
+
+  /** The meshes of bodies with STEP files there now, with their exact numbers: for the design file. */
+  cached(): Cached[] {
+    return [...new Set(this.keyNow.values())].flatMap((k) => {
+      const kept = this.cache.get(k);
+      return kept && kept.mesh.exact !== undefined ? [kept] : [];
+    });
   }
 
   /** When all that was sent is built. */
@@ -137,37 +178,52 @@ export class Kernel {
     return answer.kind === 'areas' ? answer.areas : [];
   }
 
+  /** The outline and holes of a body's flat face (see `faceOutline`; body-local); none: no flat face there. */
+  async outline(body: string, features: BuildFeature[], at: V3, n: V3, frame: { o: V3; x: V3; y: V3 }): Promise<Cut[]> {
+    const answer = await this.ask(this.home([body]), { kind: 'outline', id: this.nextAsk++, features, at, n, frame });
+    return answer.kind === 'outline' ? answer.loops : [];
+  }
+
+  /** The worker that built most of the bodies `ids` (the first: none of them): STEP files it read, it need not read again. */
+  private home(ids: string[]) {
+    const count = new Map<Shard, number>();
+    for (const id of ids) {
+      const s = this.owner.get(id);
+      if (s) count.set(s, (count.get(s) ?? 0) + 1);
+    }
+    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? this.shards[0];
+  }
+
   /**
    * The files of an export (see the worker's export), and the names of the bodies that could not be made. Exports and
-   * checks build anew, all in the first worker: STEP files the other workers read, it reads again (once). `around`:
-   * bodies a laser cut must stay out of besides `bodies`.
+   * checks build anew, in the worker that built most of the bodies (`ids`, see `home`).
    */
-  async export(format: ExportFormat, bodies: ExportBody[], around: Pick<ExportBody, 'features' | 'place'>[] = [], apart = false): Promise<{ files: ExportFile[]; failed: string[] }> {
-    const answer = await this.ask(this.shards[0], { kind: 'export', format, id: this.nextAsk++, bodies, around, apart });
+  async export(format: ExportFormat, bodies: ExportBody[], apart = false, ids: string[] = []): Promise<{ files: ExportFile[]; failed: string[] }> {
+    const answer = await this.ask(this.home(ids), { kind: 'export', format, id: this.nextAsk++, bodies, apart });
     return answer.kind === 'export' ? answer : { files: [], failed: [] };
   }
 
   /** The laser pieces of `bodies`, as an export would cut them (see the worker's `laserPieces`): for a preview. */
-  async laser(bodies: ExportBody[], around: Pick<ExportBody, 'features' | 'place'>[] = []): Promise<{ pieces: Piece[]; failed: string[] }> {
-    const answer = await this.ask(this.shards[0], { kind: 'laser', id: this.nextAsk++, bodies, around });
+  async laser(bodies: ExportBody[], ids: string[] = []): Promise<{ pieces: Piece[]; failed: string[] }> {
+    const answer = await this.ask(this.home(ids), { kind: 'laser', id: this.nextAsk++, bodies });
     return answer.kind === 'laser' ? answer : { pieces: [], failed: [] };
   }
 
   /** A key drawing of `bodies` with numbers pointing to `anchors` (in their body's coordinates) as a sheet piece; null: none. */
-  async legend(bodies: Pick<ExportBody, 'features' | 'place'>[], anchors: (Anchor & { body: number })[]): Promise<Piece | null> {
-    const answer = await this.ask(this.shards[0], { kind: 'legend', id: this.nextAsk++, bodies, anchors });
+  async legend(bodies: Pick<ExportBody, 'features' | 'place'>[], anchors: (Anchor & { body: number })[], ids: string[] = []): Promise<Piece | null> {
+    const answer = await this.ask(this.home(ids), { kind: 'legend', id: this.nextAsk++, bodies, anchors });
     return answer.kind === 'legend' ? answer.piece : null;
   }
 
   /** Each body unwrapped into flat nets (see the worker's `unwrap`). */
-  async unwrap(bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[]): Promise<Unwrapped[]> {
-    const answer = await this.ask(this.shards[0], { kind: 'unwrap', id: this.nextAsk++, bodies });
+  async unwrap(bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[], ids: string[] = []): Promise<Unwrapped[]> {
+    const answer = await this.ask(this.home(ids), { kind: 'unwrap', id: this.nextAsk++, bodies });
     return answer.kind === 'unwrap' ? answer.results : [];
   }
 
   /** For 3D printing: whether each body is closed, manifold and sound, and its size. */
-  async check(bodies: ExportBody[]): Promise<PrintCheck[]> {
-    const answer = await this.ask(this.shards[0], { kind: 'check', id: this.nextAsk++, bodies });
+  async check(bodies: ExportBody[], ids: string[] = []): Promise<PrintCheck[]> {
+    const answer = await this.ask(this.home(ids), { kind: 'check', id: this.nextAsk++, bodies });
     return answer.kind === 'check' ? answer.results : [];
   }
 
@@ -188,26 +244,31 @@ export class Kernel {
     return out;
   }
 
-  /** Overlaps and clearances of the bodies (see `ClashAsk`): in the worker that keeps most of them, the others' solids copied there. */
-  async clash(ask: ClashAsk): Promise<ClashResult> {
-    const run = ++this.clashRun;
-    const by = new Map<Shard, string[]>();
-    for (const { id } of ask.bodies) {
-      const s = this.owner.get(id);
-      if (s) by.set(s, [...(by.get(s) ?? []), id]);
-    }
-    const home = [...by].sort((a, b) => b[1].length - a[1].length)[0]?.[0] ?? this.shards[0];
-    const copies = await Promise.all([...by].filter(([s]) => s !== home).map(([s, bodies]) => this.ask(s, { kind: 'share', id: this.nextAsk++, bodies })));
-    if (this.clashStop >= run) return { hits: [], zones: [], sweeps: [], failed: [], stopped: true }; // stopped while copying
-    const extra = copies.flatMap((c) => (c.kind === 'share' ? c.solids : []));
-    const answer = await this.ask(home, { kind: 'clash', id: this.nextAsk++, ask, extra });
-    return answer.kind === 'clash' ? answer.result : { hits: [], zones: [], sweeps: [], failed: [] };
+  /** Interference checks, in workers of their own. */
+  private checks = new ClashPool();
+
+  /** Overlaps and clearances of the bodies (see `ClashAsk`): their solids copied to the checking workers once each. */
+  clash(ask: ClashAsk): Promise<ClashResult> {
+    const keys = new Map(ask.bodies.flatMap((b) => (this.owner.has(b.id) ? [[b.id, this.solidKey.get(b.id)!] as const] : [])));
+    return this.checks.check(ask, keys, async (ids) => {
+      const by = new Map<Shard, string[]>();
+      for (const id of ids) {
+        const s = this.owner.get(id);
+        if (s) by.set(s, [...(by.get(s) ?? []), id]);
+      }
+      const copies = await Promise.all([...by].map(([s, bodies]) => this.ask(s, { kind: 'share', id: this.nextAsk++, bodies })));
+      return copies.flatMap((c) => (c.kind === 'share' ? c.solids : []));
+    });
   }
 
-  /** Ends a check under way: it answers with what it found so far. */
-  stopClash() {
-    this.clashStop = this.clashRun;
-    for (const s of this.shards) s.worker.postMessage({ kind: 'stopClash' } satisfies Request);
+  /** Ends a check under way (see `ClashPool.stop`). */
+  stopClash(ms = 1000) {
+    this.checks.stop(ms);
+  }
+
+  /** Ends the checking workers and what they keep (the panel closed: frees their memory). */
+  endClash() {
+    this.checks.end();
   }
 
   private ask(shard: Shard, request: Extract<Request, { id: number }>): Promise<Response> {
@@ -220,22 +281,52 @@ export class Kernel {
     const gone = new Map<Shard, string[]>();
     for (const id of this.sent.keys()) {
       if (ids.has(id)) continue;
-      this.sent.delete(id);
-      this.parts.delete(id);
+      for (const m of [this.sent, this.keySent, this.keyBuilt, this.fromCache, this.solidKey, this.parts]) m.delete(id);
       const s = this.owner.get(id);
       if (s) gone.set(s, [...(gone.get(s) ?? []), id]);
       this.owner.delete(id);
     }
     for (const [s, list] of gone) s.worker.postMessage({ kind: 'forget', bodies: list } satisfies Request);
     for (const id of this.waiting.keys()) if (!ids.has(id)) this.waiting.delete(id);
+    this.keyNow.clear();
+    const hits: BuildPart[] = [];
     for (const p of bodies) {
       const key = stepsKey(p.features);
+      // with STEP files: its mesh may be cached
+      const cached = cacheKey(p.features, key, this.tolerance);
+      if (cached) this.keyNow.set(p.id, cached);
       if (this.sent.get(p.id) === key) continue;
       this.sent.set(p.id, key);
-      this.waiting.set(p.id, p);
       this.parts.set(p.id, p);
+      this.solidKey.set(p.id, String(this.nextSolid++));
+      // a cached mesh (not while an older build of it is under way: it would come after); its solid is built when asked for
+      const mesh = cached ? this.cache.get(cached)?.mesh : undefined;
+      if (mesh?.exact !== undefined && !this.shards.some((s) => s.building.has(p.id))) {
+        this.waiting.delete(p.id);
+        hits.push(p);
+        if (!this.ready.length) queueMicrotask(() => this.handOut());
+        this.ready.push({ id: p.id, mesh });
+        this.fromCache.add(p.id);
+      } else this.waiting.set(p.id, p);
     }
+    const now = new Set(this.keyNow.values());
+    for (const k of this.cache.keys()) if (!now.has(k)) this.cache.delete(k);
+    // each to a worker, in turn (one that kept it: there)
+    const later = new Map<Shard, BuildPart[]>();
+    for (const p of hits) {
+      const s = this.owner.get(p.id) ?? this.shards[this.nextShard++ % this.shards.length];
+      this.owner.set(p.id, s);
+      later.set(s, [...(later.get(s) ?? []), p]);
+    }
+    for (const [s, parts] of later) s.worker.postMessage({ kind: 'later', bodies: parts } satisfies Request);
     this.pump();
+  }
+
+  private handOut() {
+    const results = this.ready.splice(0);
+    const done = !this.busy();
+    this.onResults(results, done);
+    if (done) this.idlers.splice(0).forEach((go) => go());
   }
 
   /**
@@ -269,6 +360,9 @@ export class Kernel {
       if (!parts.length) continue;
       const moved = new Map<Shard, string[]>();
       for (const { id } of parts) {
+        const key = this.keyNow.get(id);
+        if (key) this.keySent.set(id, key);
+        this.fromCache.delete(id);
         const old = this.owner.get(id);
         if (old && old !== shard) moved.set(old, [...(moved.get(old) ?? []), id]);
         this.owner.set(id, shard);

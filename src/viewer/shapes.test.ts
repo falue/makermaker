@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { anchorAt, ballAcross, ballOnFour, ballOnThree, ballsInCorner, placed, sizedTo, bezierCurve, circleCurve, tangentAlong, tangentFrom, turnedTo } from './shapes';
+import { anchorAt, ballAcross, ballOnFour, ballOnThree, ballReaching, ballsInCorner, placed, sizedTo, bezierCurve, circleCurve, piecesCurve, tangentAlong, tangentFrom, turnedTo } from './shapes';
 
 const rect = { kind: 'rect', x: 0, y: 0, w: 40, h: 20, r: 0, rot: 0 } as const;
 
@@ -38,6 +38,13 @@ describe('balls', () => {
     expect(corner.at.toArray()).toEqual([1, 2, 3]);
     expect(corner.along.toArray()).toEqual([1, 1, 1]);
     expect(ballsInCorner([{ at: v(0, 0, 0), n: v(1, 0, 0) }, { at: v(5, 0, 0), n: v(1, 0, 0) }, { at: v(0, 0, 0), n: v(0, 0, 1) }])).toBeNull();
+  });
+  it('three planes: the first ball growing from their corner whose surface reaches a point', () => {
+    const corner = ballsInCorner([{ at: v(0, 0, 0), n: v(1, 0, 0) }, { at: v(0, 0, 0), n: v(0, 1, 0) }, { at: v(0, 0, 0), n: v(0, 0, 1) }])!;
+    const r = ballReaching(corner, v(10, 10, 10), 1)!;
+    expect(r).toBeCloseTo(30 / (3 + Math.sqrt(3)), 9);
+    expect(v(r, r, r).distanceTo(v(10, 10, 10))).toBeCloseTo(r, 9); // on its surface
+    expect(ballReaching(corner, v(10, 10, 10), -1)).toBeNull(); // the planes' other side: never
   });
 });
 
@@ -102,5 +109,29 @@ describe('tangent from a curve', () => {
     expect(off(top, 0.5)).toBeCloseTo(4, 9);
     expect(top[1]).toBeGreaterThan(5);
     expect(tangentAlong(circleCurve([0, 0], 10, Math.PI / 3, (2 * Math.PI) / 3), Math.PI / 2, [0, 10])).toBeNull();
+  });
+
+  it('cubic pieces end to end (an elliptic edge): the tangent touches it, running along it', () => {
+    // an ellipse 30 × 10 in 32 pieces from its exact points and unit directions, as a body edge's path has them
+    const n = 32;
+    const pt = (k: number): [number, number] => [30 * Math.cos((2 * Math.PI * k) / n), 10 * Math.sin((2 * Math.PI * k) / n)];
+    const dir = (k: number): [number, number] => {
+      const [x, y] = [-30 * Math.sin((2 * Math.PI * k) / n), 10 * Math.cos((2 * Math.PI * k) / n)];
+      return [x / Math.hypot(x, y), y / Math.hypot(x, y)];
+    };
+    const pieces = Array.from({ length: n }, (_, k) => {
+      const [p, q, dp, dq] = [pt(k), pt(k + 1), dir(k), dir(k + 1)];
+      const s = Math.hypot(q[0] - p[0], q[1] - p[1]) / 3;
+      return [p, [p[0] + dp[0] * s, p[1] + dp[1] * s], [q[0] - dq[0] * s, q[1] - dq[1] * s], q] as [number, number][];
+    });
+    const e = piecesCurve(pieces);
+    const t = tangentFrom(e, [0, 10], 0.25, [60, 20]);
+    expect((t.at[0] / 30) ** 2 + (t.at[1] / 10) ** 2).toBeCloseTo(1, 4);
+    expect(t.at[1]).toBeGreaterThan(0);
+    // the ellipse's own tangent there runs along (-y a², x b²)
+    const along = Math.atan2(t.at[0] * 100, -t.at[1] * 900);
+    expect(Math.abs(Math.sin(t.dir - along))).toBeLessThan(1e-3);
+    expect(Math.atan2(20 - t.at[1], 60 - t.at[0])).toBeCloseTo(t.dir, 7);
+    expect(e.at(tangentAlong(e, 0, [0, -10])!)[1]).toBeCloseTo(-10, 4); // running along x near the bottom: at it
   });
 });

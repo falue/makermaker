@@ -60,7 +60,9 @@ export function sheetOf(pieces: { name: string; cuts: Cut[]; notes?: Label[] }[]
   const sized = pieces.flatMap((p, from) => {
     if (!p.cuts.length) return [];
     const [x0, y0, x1, y1] = boxOf(p.cuts, p.notes);
-    return [{ ...p, from, x0, y0, w: x1 - x0, h: y1 - y0 + text + 1 }];
+    // as wide as its name at least: names of small pieces side by side do not run into each other
+    const name = labelBox({ at: [0, 0], text: p.name, size: text });
+    return [{ ...p, from, x0, y0, w: Math.max(x1 - x0, name[2]), h: y1 - y0 + text + 1 }];
   });
   const area = sized.reduce((n, p) => n + (p.w + gap) * (p.h + gap), 0);
   const width = Math.max(...sized.map((p) => p.w), Math.sqrt(area));
