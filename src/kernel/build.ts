@@ -918,7 +918,7 @@ export function grownShape(shape: Shape3D, by: number, round: boolean): Shape3D 
 }
 
 /** `slow`: ms the adjacent faces' offset may take before the costlier ways are skipped (they can run for minutes then). */
-function grownSolid(shape: Shape3D, by: number, round: boolean, slow = 2000): Shape3D {
+function grownSolid(shape: Shape3D, by: number, round: boolean, slow = 5000): Shape3D {
   const [outer, ...hollows] = skins(shape);
   try {
     const out = hollows.length ? attempt(() => grownHollow(outer, hollows, by, round)) : null;
@@ -939,7 +939,7 @@ function grownSolid(shape: Shape3D, by: number, round: boolean, slow = 2000): Sh
     const start = performance.now();
     const first = bigger(offset(base, by, false, round));
     if (first) return first;
-    if (performance.now() - start > slow) throw new Error(`it cannot grow by ${by} mm: ${why(base) ?? 'it is too complex to try further'}`);
+    if (performance.now() - start > slow) throw new Error(`it cannot grow by ${by} mm: ${why(base) ?? 'the offset alone took too long to try further ways'}`);
     const out =
       bigger(offset(base, by, true, round)) ??
       // a ball rolled over it: round, or sharp where all its faces meet smoothly (the same then)
