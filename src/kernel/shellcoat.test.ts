@@ -76,6 +76,12 @@ describe('shell and coat on hard forms', () => {
     expect(v).toBeLessThan(solid / 2); // still hollow
   });
 
+  it('shells a hollow body: its walls hollow too', () => {
+    const hollow = [ext([rect(40, 30)], 20), f({ ...shell(4), id: 'h0' })];
+    const [v0, v] = volumes(hollow, [shell(1)]);
+    expect(v).toBeLessThan(v0 * 0.8);
+  });
+
   it('shells a body without a flat face, closed', () => {
     const [v0, v] = volumes(torus, [shell(1)]);
     expect(v).toBeLessThan(v0 / 2);

@@ -1024,6 +1024,25 @@ function skins(solid: Shape3D): Shape3D[] {
  * than `t` squared first (inside it is the same). Null: OpenCascade cannot.
  */
 function shrunk(shape: Shape3D, t: number, round: boolean): Shape3D | null {
+  // hollow inside: its outside shrunk, less each cavity grown as much
+  const [outer, ...hollows] = skins(shape);
+  if (hollows.length) {
+    try {
+      let out = shrunk(outer, t, round);
+      for (const h of hollows) {
+        if (!out) break;
+        const bigger = attempt(() => grownSolid(h, t, round));
+        const next = bigger && combined(out, bigger, 'subtract');
+        bigger?.delete();
+        out.delete();
+        out = next;
+      }
+      return out;
+    } finally {
+      for (const s of [outer, ...hollows]) s.delete();
+    }
+  }
+  for (const s of [outer, ...hollows]) s.delete();
   const inner = (s: Shape3D) => offset(s, -t, false, round) ?? offset(s, -t, true, round) ?? offset(s, -t, false, !round) ?? offset(s, -t, true, !round);
   const out = inner(shape);
   if (out) return out;
