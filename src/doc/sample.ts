@@ -106,7 +106,7 @@ function coatTests(): Body[] {
   return [coated(solid('Coat: cube, sharp', '#9fd0c0', [-60, 110, 0], [rect(5, 5)], 5), 'sharp'), coated(solid('Coat: cube, round', '#9fd0c0', [-40, 110, 0], [rect(5, 5)], 5), 'round'), rounded(solid('Coat me: block with a hole', '#9fd0c0', [0, 110, 0], [rect(30, 20), circle(0, 0, 8)], 10), 3)];
 }
 
-/** Stress pieces for Shell and Coat: three fillets at every corner, 1 mm walls with round inside corners, no flat face. */
+/** Stress pieces for Shell and Coat: three fillets at every corner, 1 mm walls with round inside corners, no flat face, holes meeting in a lens. */
 function shellCoatTests(): Body[] {
   const box = solid('Shell me: box rounded all over', '#c8b4d8', [-60, 480, 0], [rect(40, 30)], 20);
   const fillets = { ...(newFinish('mm') as Extract<Feature, { type: 'finish' }>), size: ex(3), edges: 'all' as const };
@@ -114,7 +114,11 @@ function shellCoatTests(): Body[] {
   const pocket: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'base', axis: 'xy', offset: ex(15) }, profiles: [{ id: newId(), kind: 'rect', x: ex(0), y: ex(0), w: ex(48), h: ex(38), r: ex(3), rot: ex(0) }] }, depth: ex(-13), mode: 'cut', through: false };
   const ring = solid('Shell me: ring', '#c8b4d8', [70, 480, 0], [], 0);
   const turn: Feature = { id: newId(), type: 'revolve', source: { kind: 'own', plane: { kind: 'base', axis: 'xz', offset: ex(0) }, profiles: [circle(20, 5, 10)] }, axis: { at: [0, 0], dir: [0, 1] }, angle: ex(360), mode: 'add' };
-  return [{ ...box, features: [...box.features, fillets] }, { ...tray, features: [...tray.features, pocket] }, { ...ring, features: [turn] }];
+  // its 6 mm holes 0.25 mm apart make one lens-shaped hole: coated 4 mm round each block grows alone (`roundByParts`)
+  const lens = solid('Coat me: two blocks, holes 0.25 mm apart', '#c8b4d8', [140, 480, 0], [rect(40, 30), circle(0, 0, 6)], 10);
+  const half = { ...solid('Lens block, joined', '#c8b4d8', [140.25, 480, 0], [rect(40, 30), circle(0, 0, 6)], 10), visible: false }; // as the boolean tool leaves join tools
+  const join: Feature = { id: newId(), type: 'boolean', op: 'union', body: half.id };
+  return [{ ...box, features: [...box.features, fillets] }, { ...tray, features: [...tray.features, pocket] }, { ...ring, features: [turn] }, { ...lens, features: [...lens.features, join] }, half];
 }
 
 /** Test pieces for Entangle: a cap and its post, moving as one. */
