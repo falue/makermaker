@@ -3171,6 +3171,13 @@ export class Viewer implements ToolView {
     if (this.camera === this.perspective) fitDepth(this.perspective, this.controls.target);
     else fitOrthoDepth(this.orthographic, this.shownBox());
     this.drawContours();
+    // sketch lines and previews drawn over everything (no depth test, so no depth written) go after the see-through
+    // things, by their render order: drawn as opaque they came first, and a picture or glass drawn later covered them
+    for (const g of [this.overlay, this.sketchView])
+      g.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+        if (m && !m.depthTest && !m.transparent) (m.transparent = true), (m.needsUpdate = true);
+      });
     // lines: the bodies' own edges and contours drawn after the rest (`ownLines`)
     const wide = (c: THREE.Object3D) => (c.userData.wide || c.userData.contour !== undefined) && c.visible;
     const own = this.viewMode === 'lines' ? [...this.bodies.values()].filter((g) => g.visible && g.children.some(wide)) : [];
