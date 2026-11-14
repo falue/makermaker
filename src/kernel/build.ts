@@ -795,8 +795,7 @@ function spaceLine(f: Frame, { pts, z }: { pts: [number, number][]; z?: number[]
 function shell(shape: Shape3D | null, s: Of<'shell'>): Shape3D {
   if (!shape) throw new Error('nothing to hollow yet');
   if (!(s.thickness > 0)) throw new Error('the wall thickness must be greater than 0');
-  const open = s.open.length ? new FaceFinder().either(s.open.map((p) => (g: FaceFinder) => g.near(p, ON_FACE))).find(shape) : [];
-  return hollowed(shape, s.thickness, open);
+  return hollowed(shape, s.thickness, s.open);
 }
 
 /** Half the smallest size of `shape`'s tightest box, turned any way: walls that thick (or a cavity shrunk that much) fill it. */
@@ -833,11 +832,27 @@ function isSolid(shape: Shape3D) {
   }
 }
 
+/** A deep copy of `shape`: its own faces, edges and geometry. */
+function copied(shape: Shape3D): Shape3D {
+  const oc = getOC();
+  const trsf = new oc.gp_Trsf();
+  const maker = new oc.BRepBuilderAPI_Transform(shape.wrapped, trsf, true, false);
+  try {
+    return cast(maker.Shape()) as Shape3D;
+  } finally {
+    maker.delete();
+    trsf.delete();
+  }
+}
+
 /** `make` run on each solid of `shape` alone (each the right way out), the results fused. */
 function perSolid(shape: Shape3D, make: (solid: Shape3D) => Shape3D): Shape3D {
   if (!isSolid(shape)) throw new Error('it is not all closed solids (an open surface?)');
-  // an inside-out one (a STEP file's, a loft picked backwards) turned right way out
-  const solids = solidsOf(shape).map((s) => (measureVolume(s) < 0 ? cast(s.wrapped.Reversed()) as Shape3D : s));
+  // a copy: OpenCascade's offsets and fixes change their input in place (tolerances, orientations), and `shape` can be
+  // shared (a STEP file's solid, kept steps); an inside-out one (a loft picked backwards) turned right way out
+  const own = copied(shape);
+  const solids = solidsOf(own).map((s) => (measureVolume(s) < 0 ? (cast(s.wrapped.Reversed()) as Shape3D) : s));
+  own.delete();
   try {
     return solids.map(make).reduce((a, b) => {
       try {
@@ -858,8 +873,8 @@ function perSolid(shape: Shape3D, make: (solid: Shape3D) => Shape3D): Shape3D {
  * goes); then the body less its inside (`hollowedByOffset`); then the body within `t` of its faces (`rolled`). A broken
  * result, or one not smaller, does not count.
  */
-function hollowed(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
-  return perSolid(shape, (solid) => hollowedSolid(solid, t, open.filter((f) => solid.faces.some((g) => g.isSame(f)))));
+function hollowed(shape: Shape3D, t: number, open: V3[]): Shape3D {
+  return perSolid(shape, (solid) => hollowedSolid(solid, t, open.length ? new FaceFinder().either(open.map((p) => (g: FaceFinder) => g.near(p, ON_FACE))).find(solid) : []));
 }
 
 function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
@@ -1092,13 +1107,14 @@ function offset(shape: Shape3D, d: number, all: boolean, round: boolean): Shape3
   }
 }
 
-/** The solid closed shell `shell` bounds, its faces turned outwards. */
+/** The solid closed shell `shell` bounds, the right way out (`shell` itself is left as it is: it can be another body's). */
 function solidOf(shell: TopoDS_Shape): Shape3D {
-  const fix = new (getOC().ShapeFix_Solid)();
+  const make = new (getOC().BRepBuilderAPI_MakeSolid)(getOC().TopoDS.Shell(shell));
   try {
-    return cast(fix.SolidFromShell(getOC().TopoDS.Shell(shell))) as Shape3D;
+    const solid = cast(make.Solid()) as Shape3D;
+    return measureVolume(solid) < 0 ? (cast(solid.wrapped.Reversed()) as Shape3D) : solid;
   } finally {
-    fix.delete();
+    make.delete();
   }
 }
 
