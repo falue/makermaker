@@ -49,6 +49,8 @@ export type BodyResult = { id: string; mesh: BodyMesh } | { id: string; error: s
 export type Built = BodyResult | { id: string; twin: string };
 export type Response =
   | { kind: 'build'; results: Built[]; done: boolean }
+  /** A shell or coat of body `body` started (`feature`) or ended (null): the client stops a worker stuck in one. */
+  | { kind: 'slow'; body: string; feature: string | null }
   | { kind: 'areas'; id: number; areas: AreaMesh[] }
   | { kind: 'export'; id: number; files: ExportFile[]; failed: string[] }
   | { kind: 'check'; id: number; results: PrintCheck[] }
@@ -365,7 +367,7 @@ async function handle(data: Job) {
     const finishing: Finishing = { bases: [], edges: [] };
     try {
       if (!bases.has(id)) bases.set(id, {});
-      const shape = buildBody(features, finishing, bases.get(id));
+      const shape = buildBody(features, finishing, bases.get(id), (feature) => postMessage({ kind: 'slow', body: id, feature } satisfies Response));
       try {
         const mesh = { ...meshBody(shape, finishing, tolerance, false), cosmetic: cosmeticOf(features) };
         getOC().BRepTools.Clean(shape.wrapped, true);

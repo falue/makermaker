@@ -112,8 +112,9 @@ export function dropBase(cache: BaseCache) {
  * follows the faces they move) and runs before the next other step; one by a rule (all, top, ...) runs last, so it also
  * finishes edges of later steps. A baked finish stays in place. A shell, coat or mirror takes the unbaked finishes
  * before it along (a mirror also the modeled threads). `finishing` gets what the unbaked ones did and is checked for broken solids; `cache`: see `BaseCache`.
+ * `slow`: told when a shell or coat starts (its id) and ends (null): OpenCascade can work on one for minutes.
  */
-export function buildBody(features: BuildFeature[], finishing?: Finishing, cache?: BaseCache): Shape3D {
+export function buildBody(features: BuildFeature[], finishing?: Finishing, cache?: BaseCache, slow?: (feature: string | null) => void): Shape3D {
   const plan = frames(features.filter((f) => f.type !== 'boolean' && f.type !== 'fingers'));
   const circles: Circle[] = [];
   let shape: Shape3D | null = null;
@@ -189,8 +190,14 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
         if (s.type === 'revolve') apply(s.id, (cur) => revolve(cur, s, plan.get(s.id)));
         if (s.type === 'loft') apply(s.id, (cur) => loft(cur, s));
         if (s.type === 'sweep') apply(s.id, (cur) => sweep(cur, s));
-        if (s.type === 'shell') apply(s.id, (cur) => shell(cur, s));
-        if (s.type === 'coat') apply(s.id, (cur) => coat(cur, s));
+        if (s.type === 'shell' || s.type === 'coat') {
+          slow?.(s.id);
+          try {
+            apply(s.id, (cur) => (s.type === 'shell' ? shell(cur, s) : coat(cur, s)));
+          } finally {
+            slow?.(null);
+          }
+        }
         if (s.type === 'bulge') apply(s.id, (cur) => bulge(cur, s));
         if (s.type === 'push') apply(s.id, (cur) => push(cur, s));
         if (s.type === 'draft' && s.angle) apply(s.id, (cur) => draft(cur, s)); // 0: as if it were not there
@@ -792,6 +799,17 @@ function shell(shape: Shape3D | null, s: Of<'shell'>): Shape3D {
   return hollowed(shape, s.thickness, open);
 }
 
+/** Half the smallest size of `shape`'s tightest box, turned any way: walls that thick (or a cavity shrunk that much) fill it. */
+function halfThinnest(shape: Shape3D) {
+  const box = new (getOC().Bnd_OBB)();
+  try {
+    getOC().BRepBndLib.AddOBB(shape.wrapped, box, false, true, false);
+    return Math.min(box.XHSize(), box.YHSize(), box.ZHSize());
+  } finally {
+    box.delete();
+  }
+}
+
 /** The solids `shape` holds (a fillet hands back a compound of one). */
 function solidsOf(shape: Shape3D): Shape3D[] {
   const oc = getOC();
@@ -845,8 +863,7 @@ function hollowed(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
 
 function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
   const oc = getOC();
-  const box = shape.boundingBox;
-  if (t >= Math.min(box.width, box.height, box.depth) / 2) throw new Error(`walls ${t} mm thick do not fit: they would fill the whole body`);
+  if (t >= halfThinnest(shape)) throw new Error(`walls ${t} mm thick do not fit: they would fill the whole body`);
   const before = Math.abs(measureVolume(shape)); // an inside-out solid (a loft picked backwards) counts negative
   // a sound result as big as the body: the walls fill it
   let full = false;
@@ -995,8 +1012,7 @@ function withoutSlivers(shape: Shape3D, width = 1e-4): Shape3D {
 function grownHollow(outer: Shape3D, hollows: Shape3D[], by: number, round: boolean): Shape3D {
   let out = grownSolid(outer, by, round);
   for (const h of hollows) {
-    const box = h.boundingBox;
-    if (by >= Math.min(box.width, box.height, box.depth) / 2) continue; // it closes
+    if (by >= halfThinnest(h)) continue; // it closes
     const smaller = shrunk(h, by, round);
     if (!smaller) throw (out.delete(), new Error('a cavity cannot shrink'));
     const next = combined(out, smaller, 'subtract');
@@ -1043,7 +1059,8 @@ function shrunk(shape: Shape3D, t: number, round: boolean): Shape3D | null {
     }
   }
   for (const s of [outer, ...hollows]) s.delete();
-  const inner = (s: Shape3D) => offset(s, -t, false, round) ?? offset(s, -t, true, round) ?? offset(s, -t, false, !round) ?? offset(s, -t, true, !round);
+  // all faces against all with sharp grooves hung OpenCascade (a 3 mm plate with countersunk holes): not tried
+  const inner = (s: Shape3D) => offset(s, -t, false, round) ?? offset(s, -t, false, !round) ?? offset(s, -t, true, true);
   const out = inner(shape);
   if (out) return out;
   const square = withoutSmallHollows(shape, t, true);

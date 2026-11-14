@@ -10,8 +10,8 @@ import type { BodyResult, ExportBody, ExportFile, ExportFormat, Piece, PrintChec
 import { stepsKey } from './key';
 
 type BuildPart = Extract<Request, { kind: 'build' }>['bodies'][number];
-/** A geometry worker, the bodies it builds now, and its results so far (a linked copy takes its source's). */
-type Shard = { worker: Worker; building: Set<string>; built: Map<string, BodyResult> };
+/** A geometry worker, the bodies it builds now, and its results so far (a linked copy takes its source's); `slow`: the shell or coat it works on, since when. */
+type Shard = { worker: Worker; building: Set<string>; built: Map<string, BodyResult>; slow?: { body: string; feature: string; since: number } };
 
 /** The size of the STEP files in a body's steps (reading them takes most of a STEP body's build). */
 const stepSize = (features: BuildFeature[]): number =>
@@ -30,12 +30,16 @@ export class Kernel {
   private readonly least = this.fixed || 2;
   private readonly most = this.fixed || Math.min(Math.max((navigator.hardwareConcurrency || 2) - 1, 2), 4);
   private readonly growAt = 8;
+  /** How long (ms) a worker may work on one shell or coat before it is stopped: OpenCascade can run for minutes on one. */
+  private readonly stuckAfter = 30_000;
+  /** What was last sent to build, by body: to build again elsewhere when its worker is stopped. */
+  private parts = new Map<string, BuildPart>();
   private shards: Shard[] = [];
   private owner = new Map<string, Shard>();
   private sent = new Map<string, string>();
   private waiting = new Map<string, BuildPart>();
   /** Answers awaited from the workers, by request id. */
-  private asked = new Map<number, (answer: Response) => void>();
+  private asked = new Map<number, { done: (answer: Response) => void; shard: Shard }>();
   private nextAsk = 0;
   private tolerance = 0.05;
   private idlers: (() => void)[] = [];
@@ -53,14 +57,45 @@ export class Kernel {
     this.onResults = onResults;
     this.onExact = onExact;
     while (this.shards.length < this.least) this.spawn();
+    setInterval(() => {
+      for (const s of this.shards) if (s.slow && performance.now() - s.slow.since > this.stuckAfter) this.stop(s);
+    }, 1000);
+  }
+
+  /**
+   * Ends worker `shard` stuck in a shell or coat and starts another: that body gets an error, the others it held are
+   * built again (their solids were in it).
+   */
+  private stop(shard: Shard) {
+    const { body, feature } = shard.slow!;
+    shard.worker.terminate();
+    this.shards.splice(this.shards.indexOf(shard), 1);
+    // what was asked of it gets no answer of its kind: the askers fall back to nothing
+    for (const [id, ask] of this.asked) if (ask.shard === shard) ask.done({ kind: 'build', results: [], done: false }), this.asked.delete(id);
+    this.spawn();
+    // the body and its linked copies (the same steps) fail, the rest are built again
+    const key = this.sent.get(body);
+    const failed: BodyResult[] = [];
+    for (const [id, owner] of this.owner) {
+      if (owner !== shard) continue;
+      this.owner.delete(id);
+      const part = this.parts.get(id);
+      if (this.sent.get(id) === key) failed.push({ id, error: `stopped after ${this.stuckAfter / 1000} s: OpenCascade found no way through; try another thickness, Round or Sharp`, featureId: feature });
+      else if (part) this.waiting.set(id, part);
+    }
+    this.pump();
+    const done = !this.busy();
+    this.onResults(failed, done);
+    if (done) this.idlers.splice(0).forEach((go) => go());
   }
 
   private spawn() {
     const shard: Shard = { worker: new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), building: new Set(), built: new Map() };
     shard.worker.onmessage = ({ data }: MessageEvent<Response>) => {
       if (data.kind === 'exact') return this.onExact(data.results);
+      if (data.kind === 'slow') return void (shard.slow = data.feature ? { body: data.body, feature: data.feature, since: performance.now() } : undefined);
       if (data.kind !== 'build') {
-        this.asked.get(data.id)?.(data);
+        this.asked.get(data.id)?.done(data);
         return this.asked.delete(data.id);
       }
       // a linked copy's result is its source's, the same mesh (the view shares it)
@@ -177,7 +212,7 @@ export class Kernel {
 
   private ask(shard: Shard, request: Extract<Request, { id: number }>): Promise<Response> {
     shard.worker.postMessage(request);
-    return new Promise((done) => this.asked.set(request.id, done));
+    return new Promise((done) => this.asked.set(request.id, { done, shard }));
   }
 
   build(bodies: { id: string; features: BuildFeature[] }[]) {
@@ -186,6 +221,7 @@ export class Kernel {
     for (const id of this.sent.keys()) {
       if (ids.has(id)) continue;
       this.sent.delete(id);
+      this.parts.delete(id);
       const s = this.owner.get(id);
       if (s) gone.set(s, [...(gone.get(s) ?? []), id]);
       this.owner.delete(id);
@@ -197,6 +233,7 @@ export class Kernel {
       if (this.sent.get(p.id) === key) continue;
       this.sent.set(p.id, key);
       this.waiting.set(p.id, p);
+      this.parts.set(p.id, p);
     }
     this.pump();
   }
