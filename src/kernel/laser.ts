@@ -1,5 +1,5 @@
-import { basicFaceExtrusion, cast, drawRectangle, FaceFinder, getOC, measureArea, measureVolume, Plane, Vector, type Edge, type Face, type Shape3D, type Sketch, type Wire } from 'replicad';
-import { arcOf, biarcs, offsetPath } from '../doc/profiles';
+import { assembleWire, basicFaceExtrusion, cast, drawRectangle, FaceFinder, getOC, makeFace, makeLine, measureArea, measureVolume, Plane, Vector, type Edge, type Face, type Shape3D, type Sketch, type Wire } from 'replicad';
+import { arcOf, biarcs, grown, offsetPath } from '../doc/profiles';
 import { svgOf, type Cut } from '../io/cutfile';
 import { buildBody, type BuildFeature } from './build';
 
@@ -126,11 +126,13 @@ export function laserPart(features: BuildFeature[], face?: { at: V3; n: V3 }): {
     const flatten = (p: V3): P2 => [dot(sub(p, o), u), -dot(sub(p, o), v)];
     let cut: Face[] = [chosen];
     let marks: Cut[] = [];
-    // a body with fillets, chamfers or faces at an angle to it (a slanted part): the whole of it as seen from the face
+    // a body with fillets, chamfers or faces at an angle to it (a slanted part, a round one): the whole of it as seen from the face
     const square = (f: Face) => f.geomType === 'PLANE' && dot(unit(f.normalAt(f.center).toTuple() as V3), n) > 1 - 1e-6;
-    if (finished || flat.some((f) => sees(f, n) && !square(f))) {
+    if (finished || facesOf(shape).some((f) => sees(f, n) && !square(f))) {
       const whole = finished ?? shape;
-      cut = projected(whole, facesOf(whole).flatMap((f) => seen(f, n)), n, slices);
+      const exact = (f: Face) => ['PLANE', 'CYLINDRE', 'SPHERE'].includes(f.geomType);
+      const faces = facesOf(whole);
+      cut = projected(whole, faces.filter(exact).flatMap((f) => seen(f, n)), faces.filter((f) => !exact(f)).flatMap((f) => meshSeen(f, n)), n, slices);
       // the angles as modelled: not where fillets and chamfers meet
       marks = creases(flat.filter((f) => sees(f, n)), flatten);
     }
@@ -145,12 +147,11 @@ export function laserPart(features: BuildFeature[], face?: { at: V3; n: V3 }): {
 }
 
 /**
- * What of `f` looks along `n`: a flat face whole or not at all; a cylinder or sphere cut where it turns away (the plane
- * through its axis or centre, square to `n`), the parts that look that way; another round face whole if some of it does
- * (seen from both sides it can come to nothing: see `projected`).
+ * What of a flat face, cylinder or sphere `f` looks along `n`: a flat face whole or not at all; a cylinder or sphere cut
+ * where it turns away (the plane through its axis or centre, square to `n`), the parts that look that way.
  */
 function seen(f: Face, n: V3): Face[] {
-  if (f.geomType !== 'CYLINDRE' && f.geomType !== 'SPHERE') return sees(f, n) ? [f] : [];
+  if (f.geomType === 'PLANE') return sees(f, n) ? [f] : [];
   const oc = getOC();
   const surface = new oc.BRepAdaptor_Surface(f.wrapped, false);
   const xyz = (p: { X(): number; Y(): number; Z(): number }): V3 => [p.X(), p.Y(), p.Z()];
@@ -181,6 +182,86 @@ function seen(f: Face, n: V3): Face[] {
   return parts.filter((p) => dot(unit(p.normalAt(p.pointOnSurface(0.5, 0.5)).toTuple() as V3), n) > 1e-6);
 }
 
+/**
+ * What of a round face (a torus, spline …) looks along `n`, by its mesh (0.01 mm): the whole face where none of its
+ * triangles looks away, else the outline of those that look along n (holes kept), flat on a plane square to n through
+ * the face's middle, grown by 0.015 mm (a little more than the mesh's sag) so it overlaps the exact faces beside it (no
+ * gap along a curved edge); pieces under 0.1 mm wide (stray triangles) left out.
+ */
+function meshSeen(f: Face, n: V3): Face[] {
+  const grow = 0.015;
+  new (getOC().BRepMesh_IncrementalMesh)(f.wrapped, 0.01, false, 0.1, false).delete();
+  const t = f.triangulation();
+  if (!t) return sees(f, n) ? [f] : [];
+  // points merged where they meet (a seam)
+  const ids = new Map<string, number>();
+  const pts: V3[] = [];
+  const id = Array.from({ length: t.vertices.length / 3 }, (_, i) => {
+    const p: V3 = [t.vertices[3 * i], t.vertices[3 * i + 1], t.vertices[3 * i + 2]];
+    const key = p.map((v) => Math.round(v * 1e6)).join();
+    if (!ids.has(key)) ids.set(key, pts.push(p) - 1);
+    return ids.get(key)!;
+  });
+  // the sides of the triangles looking along n used once, each from the triangle's turn (counter-clockwise seen from n)
+  const sides = new Map<string, [number, number]>();
+  let all = true;
+  for (let k = 0; k < t.trianglesIndexes.length; k += 3) {
+    const [a, b, c] = [id[t.trianglesIndexes[k]], id[t.trianglesIndexes[k + 1]], id[t.trianglesIndexes[k + 2]]];
+    const m = cross(sub(pts[b], pts[a]), sub(pts[c], pts[a]));
+    const [along, size] = [dot(m, n), Math.hypot(...m)];
+    if (a === b || b === c || c === a || !size) continue;
+    // seen edge-on: neither
+    if (along <= 1e-3 * size) {
+      if (along < -1e-3 * size) all = false;
+      continue;
+    }
+    for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+      const key = p < q ? `${p} ${q}` : `${q} ${p}`;
+      if (sides.has(key)) sides.delete(key);
+      else sides.set(key, [p, q]);
+    }
+  }
+  if (!sides.size) return [];
+  if (all) return [f];
+  // chained into loops, flat in plane coordinates (e1, e2: e1 × e2 = n)
+  const next = new Map<number, number[]>();
+  for (const [p, q] of sides.values()) next.set(p, [...(next.get(p) ?? []), q]);
+  const e1 = Math.abs(n[2]) > 0.999 ? ([1, 0, 0] as V3) : unit(cross([0, 0, 1], n));
+  const e2 = cross(n, e1);
+  const loops: { uv: P2[]; area: number }[] = [];
+  for (const [start, out] of next)
+    while (out.length) {
+      const loop = [start];
+      for (let at = out.pop()!; at !== start; ) {
+        loop.push(at);
+        const more = next.get(at);
+        if (!more?.length) break;
+        at = more.pop()!;
+      }
+      const uv = loop.map((i): P2 => [dot(pts[i], e1), dot(pts[i], e2)]);
+      const area = uv.reduce((s, [x, y], i) => s + x * uv[(i + 1) % uv.length][1] - uv[(i + 1) % uv.length][0] * y, 0) / 2;
+      const length = uv.reduce((s, [x, y], i) => s + Math.hypot(uv[(i + 1) % uv.length][0] - x, uv[(i + 1) % uv.length][1] - y), 0);
+      if (loop.length > 2 && (2 * Math.abs(area)) / length > 0.1) loops.push({ uv, area });
+    }
+  const level = n.map((v) => v * dot(f.center.toTuple() as V3, n));
+  const wire = (uv: P2[], hole: boolean) => {
+    const at = grown(uv, hole ? -grow : grow).map(([x, y]) => [0, 1, 2].map((k) => e1[k] * x + e2[k] * y + level[k]) as V3);
+    return assembleWire(at.map((p, i) => makeLine(p, at[(i + 1) % at.length])));
+  };
+  const inside = ([x, y]: P2, uv: P2[]) => uv.reduce((odd, a, i) => {
+    const b = uv[(i + 1) % uv.length];
+    return (a[1] > y) !== (b[1] > y) && x < a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]) ? !odd : odd;
+  }, false);
+  // outlines counter-clockwise, holes clockwise: each hole in the smallest outline around it
+  const outer = loops.filter((l) => l.area > 0).sort((a, b) => a.area - b.area);
+  const holes = new Map(outer.map((l) => [l, [] as P2[][]]));
+  for (const h of loops.filter((l) => l.area < 0)) {
+    const o = outer.find((l) => inside(h.uv[0], l.uv));
+    if (o) holes.get(o)!.push(h.uv);
+  }
+  return outer.map((l) => makeFace(wire(l.uv, false), holes.get(l)!.map((h) => wire(h, true))));
+}
+
 /** Whether some of `f` looks along `n` (a flat face all of it; a round one at any of 25 points over it). */
 function sees(f: Face, n: V3) {
   if (f.geomType === 'PLANE') return dot(unit(f.normalAt(f.center).toTuple() as V3), n) > 1e-6;
@@ -188,9 +269,11 @@ function sees(f: Face, n: V3) {
   return at.some((a) => at.some((b) => dot(unit(f.normalAt(f.pointOnSurface(a, b)).toTuple() as V3), n) > 1e-3));
 }
 
-/** The faces each pushed along `down` into a prism, fused; null: none gives a volume. */
-function prisms(faces: Face[], down: Vector): Shape3D | null {
-  let all: Shape3D | null = null;
+/**
+ * The faces each pushed along `down` into a prism, fused to `all`; null: none gives a volume. `careful`: one whose fuse
+ * loses volume (OpenCascade broke on it) is left out.
+ */
+function prisms(faces: Face[], down: Vector, all: Shape3D | null = null, careful = false): Shape3D | null {
   for (const f of faces) {
     // a round face seen edge-on in places (a hole's wall) gives no volume, or a broken one: it adds nothing seen
     let prism: Shape3D | null = null;
@@ -198,6 +281,7 @@ function prisms(faces: Face[], down: Vector): Shape3D | null {
       prism = basicFaceExtrusion(f.clone() as Face, down) as Shape3D;
       if (!(Math.abs(measureVolume(prism)) > 1e-6)) throw new Error('flat');
       const next: Shape3D = all ? all.fuse(prism) : prism;
+      if (all && careful && measureVolume(next) < measureVolume(all) - 1e-6) throw (next.delete(), new Error('broken'));
       if (all) (all.delete(), prism.delete());
       all = next;
     } catch {
@@ -208,23 +292,35 @@ function prisms(faces: Face[], down: Vector): Shape3D | null {
 }
 
 /**
- * `shape` as seen along `n`, flat: each of its faces looking that way (`front`; together they cover what is seen, round ones too)
- * pushed along -n past its lowest point, the faces where they all cross a plane there. Kept in `keep` for deleting.
+ * `shape` as seen along `n`, flat: each of its faces looking that way (`front`, then those found by mesh, `meshed`;
+ * together they cover what is seen) pushed along -n past its lowest point, the faces where they all cross a plane there;
+ * where OpenCascade breaks on the meshed ones (less area than without them), without them. Kept in `keep` for deleting.
  */
-function projected(shape: Shape3D, front: Face[], n: V3, keep: Shape3D[]): Face[] {
+function projected(shape: Shape3D, front: Face[], meshed: Face[], n: V3, keep: Shape3D[]): Face[] {
   const [lo, hi] = shape.boundingBox.bounds as [V3, V3];
   const along = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => dot([k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]], n));
   const [low, high] = [Math.min(...along), Math.max(...along)];
-  const all = prisms(front, new Vector(n.map((x) => -x * (high - low + 2)) as V3));
-  if (!all) throw new Error('nothing of it faces that way');
+  const down = new Vector(n.map((x) => -x * (high - low + 2)) as V3);
   // a sheet square to n, 1 mm below the lowest point
   const size = 4 * Math.hypot(...sub(hi, lo)) + 10;
   const x = Math.abs(n[2]) > 0.999 ? ([1, 0, 0] as V3) : unit(cross([0, 0, 1], n));
   const sheet = (drawRectangle(size, size).sketchOnPlane(new Plane(n.map((v) => v * (low - 1)) as V3, x, n)) as Sketch).face();
-  const flat = all.intersect(sheet);
-  [all, sheet].forEach((s) => s.delete());
-  keep.push(flat);
-  return facesOf(flat);
+  const cut = (all: Shape3D) => {
+    const flat = all.intersect(sheet);
+    keep.push(flat);
+    return { faces: facesOf(flat), area: measureArea(flat) };
+  };
+  const base = prisms(front, down);
+  const all = meshed.length ? prisms(meshed, down, base?.clone() ?? null, true) : null;
+  try {
+    const plain = base && cut(base);
+    const more = all && cut(all);
+    const best = more && (!plain || more.area > plain.area - 1e-6) ? more : plain;
+    if (!best?.faces.length) throw new Error('nothing of it faces that way');
+    return best.faces;
+  } finally {
+    [base, all, sheet].forEach((s) => s?.delete());
+  }
 }
 
 /** An edge by its ends and middle (4 decimals), the same from both faces it bounds. */
