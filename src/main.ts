@@ -328,6 +328,10 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
     const im = history.current.images[i];
     commit(setIn(history.current, ['images', String(i)], { ...im, width: width ?? im.width, frame: { ...im.frame, o } }));
   },
+  resizePlane(id, rect) {
+    const i = history.current.planes.findIndex((w) => w.id === id);
+    if (i >= 0) commit(setIn(history.current, ['planes', String(i), 'rect'], rect));
+  },
   imageDragged: (by) => moveImages(by),
   bodyMenu: (id, x, y) => void bodyMenu(id, x, y),
   dragMove: () => moveAlong(0, true) ?? (() => {}),
@@ -569,7 +573,7 @@ function update() {
       return [w.id, frame] as const;
     }),
   );
-  viewer.setWorkPlanes(doc.planes.filter((w) => w.visible).map((w) => ({ id: w.id, name: w.name, frame: workFrames.get(w.id)!, rect: workRects.get(w.id)!, selected: selected.includes(w.id) })));
+  viewer.setWorkPlanes(doc.planes.filter((w) => w.visible).map((w) => ({ id: w.id, name: w.name, frame: workFrames.get(w.id)!, rect: workRects.get(w.id)! })));
   showImages();
   /** A placement's frame in the world; undefined while its body is not built (or its face is gone). */
   const worldFrame = (p: Resolved<SketchPlacement>): Frame | undefined => {

@@ -83,6 +83,8 @@ export interface ViewerHost {
   dragMove(): () => void;
   /** An image was corner-dragged to a new middle (world, mm) and width. */
   placeImage(id: string, o: Vec3, width?: number): void;
+  /** A selected work plane's side was dragged: its new rectangle (its own coordinates). */
+  resizePlane(id: string, rect: [number, number, number, number]): void;
   /** The selected images were dragged by `by` (world, mm): the move fields open with it. */
   imageDragged(by: Vec3): void;
   /** A sketch shape was clicked; `add`: Shift or ⌘ / Ctrl, toggles it in the selection. */
@@ -355,7 +357,7 @@ export class Viewer implements ToolView {
   private alignMark = new THREE.Group();
   /** The work plane being edited (see `editPlane`), and a side of its rectangle being dragged (0 u0, 1 v0, 2 u1, 3 v1). */
   private planeEdit: { id: string; resize: (rect: [number, number, number, number], done: boolean) => void } | null = null;
-  private planeDrag: { side: number; rect: [number, number, number, number] } | null = null;
+  private planeDrag: { side: number; rect: [number, number, number, number]; plane: NonNullable<ReturnType<Viewer['gripPlane']>> } | null = null;
   private editMark = new THREE.Group();
 
   /**
@@ -367,15 +369,31 @@ export class Viewer implements ToolView {
     this.editMark.traverse((o) => o !== this.editMark && ((o as THREE.Mesh).geometry?.dispose(), ((o as THREE.Mesh).material as THREE.Material)?.dispose()));
     this.editMark.clear();
     this.gripMark = null;
-    if (!this.editMark.parent) this.scene.add(this.editMark);
     if (edit?.lines.length) this.editMark.add(Object.assign(new LineSegments2(new LineSegmentsGeometry().setPositions(edit.lines.flat().flatMap((v) => v.toArray())), new LineMaterial({ color: 0xff8c1a, linewidth: 2, depthTest: false })), { renderOrder: 1e6 }));
     if (edit?.points.length) this.editMark.add(Object.assign(marks(edit.points, 0xff8c1a, 9), { renderOrder: 1e6 }));
     this.render();
   }
 
-  /** The grips of the edited plane: its sides' middles (world; side 0 u0, 1 v0, 2 u1, 3 v1). */
+  /** The plane whose sides drag: the edited one, else a work plane selected alone (no tool running). */
+  private gripPlane(): { id: string; resize: (rect: [number, number, number, number], done: boolean) => void } | null {
+    if (this.planeEdit) return this.planeEdit;
+    const id = this.selection.length === 1 && !this.tool && !this.facePick ? this.selection[0] : null;
+    if (!id || !this.workPlanes.some((p) => p.id === id)) return null;
+    return {
+      id,
+      // shown while dragged, kept when let go
+      resize: (rect, done) => {
+        if (done) return this.host.resizePlane(id, rect);
+        this.workPlanes = this.workPlanes.map((p) => (p.id === id ? { ...p, rect } : p));
+        this.drawWorkPlanes();
+      },
+    };
+  }
+
+  /** The grips of the plane whose sides drag: its sides' middles (world; side 0 u0, 1 v0, 2 u1, 3 v1). */
   private grips() {
-    const w = this.planeEdit && this.workPlanes.find((p) => p.id === this.planeEdit!.id);
+    const id = this.gripPlane()?.id;
+    const w = id && this.workPlanes.find((p) => p.id === id);
     if (!w) return [];
     const [u0, v0, u1, v1] = w.rect;
     const [um, vm] = [(u0 + u1) / 2, (v0 + v1) / 2];
@@ -397,7 +415,7 @@ export class Viewer implements ToolView {
 
   private gripMark: THREE.Object3D | null = null;
 
-  /** The edited plane's grips drawn as green squares, redrawn when they move. */
+  /** The grips drawn as green squares, redrawn when they move. */
   private drawGrips() {
     const grips = this.grips();
     const key = grips.map((g) => g.toArray().join()).join(' ');
@@ -414,14 +432,14 @@ export class Viewer implements ToolView {
 
   /** A dragged side follows the pointer on the plane (at least 1 mm from its opposite side). */
   private dragSide(e: MouseEvent) {
-    const w = this.workPlanes.find((p) => p.id === this.planeEdit?.id);
+    const w = this.workPlanes.find((p) => p.id === this.planeDrag?.plane.id);
     const p = w && planeHit(this.ray(e), w.frame);
     if (!w || !p || !this.planeDrag) return;
     const [u, v] = uvOf(w.frame, p);
     const r = this.planeDrag.rect;
     const side = this.planeDrag.side;
     r[side] = side === 0 ? Math.min(u, r[2] - 1) : side === 2 ? Math.max(u, r[0] + 1) : side === 1 ? Math.min(v, r[3] - 1) : Math.max(v, r[1] + 1);
-    this.planeEdit!.resize([...r], false);
+    this.planeDrag.plane.resize([...r], false);
   }
 
 
@@ -442,14 +460,12 @@ export class Viewer implements ToolView {
     this.render();
   }
 
-  private planeLooks: { id: string; selected: boolean }[] = [];
   /** The work plane hovered in the list: drawn orange (see `lightPlane`). */
   private hotPlane: string | null = null;
 
   /** The work planes: green, half see-through rectangles with their outlines (a selected one stronger). */
-  setWorkPlanes(planes: { id: string; name: string; frame: Frame; rect: [number, number, number, number]; selected: boolean }[]) {
+  setWorkPlanes(planes: { id: string; name: string; frame: Frame; rect: [number, number, number, number] }[]) {
     this.workPlanes = planes;
-    this.planeLooks = planes;
     this.drawWorkPlanes();
   }
 
@@ -462,7 +478,7 @@ export class Viewer implements ToolView {
   private drawWorkPlanes() {
     for (const o of this.workMark.children) ((o as THREE.Mesh).geometry.dispose(), ((o as THREE.Mesh).material as THREE.Material).dispose());
     this.workMark.clear();
-    for (const p of this.workPlanes.map((w) => ({ ...w, selected: this.planeLooks.find((l) => l.id === w.id)?.selected ?? false }))) {
+    for (const p of this.workPlanes.map((w) => ({ ...w, selected: this.selection.includes(w.id) }))) {
       const color = p.id === this.hotPlane ? 0xff8c1a : 0x2fae5a;
       const [u0, v0, u1, v1] = p.rect;
       const c = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => new THREE.Vector3(...toWorld(p.frame, u, v)));
@@ -722,7 +738,7 @@ export class Viewer implements ToolView {
     this.toggles.append(this.cutBox);
 
     this.setLight(DEFAULT_LIGHT);
-    this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark);
+    this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark, this.editMark);
     // grid first, then the origin lines over it; neither hides bodies
     this.applyTheme();
     this.dark.addEventListener('change', this.applyTheme);
@@ -761,10 +777,11 @@ export class Viewer implements ToolView {
         if (e.target !== canvas) return;
         if (e.button === 2) this.rightPress = { x: e.clientX, y: e.clientY };
         if (this.faceMenu) clearTimeout(this.faceMenu), (this.faceMenu = 0);
-        // a side of the edited work plane: dragged
+        // a side of the edited or selected work plane: dragged
         const side = e.button === 0 ? this.planeSide(e) : -1;
-        if (side >= 0) {
-          this.planeDrag = { side, rect: [...this.workPlanes.find((p) => p.id === this.planeEdit!.id)!.rect] };
+        const plane = side >= 0 && this.gripPlane();
+        if (plane) {
+          this.planeDrag = { side, rect: [...this.workPlanes.find((p) => p.id === plane.id)!.rect], plane };
           canvas.setPointerCapture(e.pointerId);
           return e.stopPropagation();
         }
@@ -807,7 +824,7 @@ export class Viewer implements ToolView {
       if (!e.buttons) this.hoverRow(e), this.hoverHelp(e);
       if (this.planeDrag) return this.dragSide(e);
       if (this.edit) return this.move(e);
-      if (this.planeEdit) canvas.style.cursor = this.planeSide(e) >= 0 ? 'grab' : '';
+      if (this.gripPlane()) canvas.style.cursor = this.planeSide(e) >= 0 ? 'grab' : '';
       if (this.facePick && !this.drag) {
         // a work plane in front: lit orange
         const plane = this.pickPlanes ? this.workPlaneAt(e) : null;
@@ -854,7 +871,7 @@ export class Viewer implements ToolView {
     });
     canvas.addEventListener('pointerup', (e) => {
       if (e.button === 2) this.rightUp(e);
-      if (this.planeDrag) return this.planeEdit?.resize([...this.planeDrag.rect], true), (this.planeDrag = null);
+      if (this.planeDrag) return this.planeDrag.plane.resize([...this.planeDrag.rect], true), (this.planeDrag = null);
       if (this.clickAt) return this.clicked(e);
       if (!this.toolPress) return this.up(e);
       this.toolPress = false;
@@ -2447,6 +2464,7 @@ export class Viewer implements ToolView {
     for (const id of this.bodies.keys()) this.dress(id);
     this.markCentres();
     this.markCapped();
+    this.drawWorkPlanes();
     this.applySection();
   }
 
