@@ -3,6 +3,7 @@
 Only what is still open: limits of finished work, things not tried yet, ideas waiting. Done work goes to STATUS.md (decisions kept so: its "Left aside on purpose"; failed tries: "Tried and dropped"; numbers: "Speed, measured"). The goal is an empty file: a loose end that comes up is fixed right away where it can be; what still has to stay is listed here, never left unmentioned.
 
 ## To do (user list)
+- Reminder for the user (2026-11-14, asked to be reminded): check the laser export of ZOO "Miter board A" and "B" for correctness, from both faces: from the narrow face a green line should mark where the miter starts; from the wide face the miter is hidden behind it (no green line).
 - Reminder for the user (2026-11-12): in testdata/türkartenleser-2.mmk delete "montage block wand mirrored" (made before copies got their own tool bodies, so it does not build), then mirror, move and join again.
 
 ## Lines and polygons
