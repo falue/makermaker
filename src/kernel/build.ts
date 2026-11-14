@@ -981,47 +981,158 @@ export function grownShape(shape: Shape3D, by: number, round: boolean): Shape3D 
 }
 
 /**
- * `shape` without its holes and concave rounds (cylinders) of radius `by` or less: holes filled, rounds cut back to their
- * corner. Grown by `by` they fill up anyway, so the grown shape stays the same, but OpenCascade's offset fails on them
- * or gets them wrong. `shape` itself when it has none.
+ * `shape` without its holes, dents and concave rounds of radius `by` or less (see `hollowFill`). Grown by `by` they fill
+ * up anyway, so the grown shape stays the same, but OpenCascade's offset fails on them or gets them wrong. A round cut
+ * back can leave another (a torus corner leaves the round it turned along, down to the floor): so again, at most 3
+ * times. `shape` itself when it has none.
  */
 function withoutSmallHollows(shape: Shape3D, by: number): Shape3D {
-  const oc = getOC();
   let out = shape;
-  for (const f of shape.faces) {
-    if (f.geomType !== 'CYLINDRE') continue;
-    const surface = new oc.BRepAdaptor_Surface(f.wrapped, false);
-    const cyl = surface.Cylinder();
-    const r = cyl.Radius();
-    const ax = cyl.Position();
-    const [o, d, x, y] = [ax.Location(), ax.Direction(), ax.XDirection(), ax.YDirection()].map((p) => new Vector([p.X(), p.Y(), p.Z()]));
-    surface.delete();
-    const { uMin, uMax, vMin, vMax } = f.UVBounds;
-    const at = (u: number, v: number) => o.add(x.multiply(r * Math.cos(u))).add(y.multiply(r * Math.sin(u))).add(d.multiply(v));
-    const mid = at((uMin + uMax) / 2, (vMin + vMax) / 2);
-    // concave: its outward normal points to the axis
-    if (r > by + 1e-9 || f.normalAt(mid).dot(o.add(d.multiply((vMin + vMax) / 2)).sub(mid)) <= 0) continue;
-    const base = o.add(d.multiply(vMin));
-    const rod = makeCylinder(r, vMax - vMin, base.toTuple(), d.toTuple()) as Shape3D;
-    const span = uMax - uMin;
-    let next: Shape3D;
-    if (span >= Math.PI - 1e-6) next = out.fuse(rod); // a hole or a slot's end: filled
-    else {
-      // a round in a corner: the corner (where its sides' tangents meet) back, what lies between it and the round goes,
-      // on its side of its flat neighbours (an end cut at an angle keeps what lies beyond it)
-      const u = (uMin + uMax) / 2;
-      const corner = base.add(x.multiply(Math.cos(u)).add(y.multiply(Math.sin(u))).multiply(r / Math.cos(span / 2)));
-      const wedge = basicFaceExtrusion(makePolygon([corner.toTuple(), at(uMin, vMin).toTuple(), base.toTuple(), at(uMax, vMin).toTuple()]), d.multiply(vMax - vMin)) as Shape3D;
-      const fill = withinFlatNeighbours(shape, f, wedge.cut(rod));
-      next = out.cut(fill);
-      wedge.delete();
-      fill.delete();
+  for (let pass = 0; pass < 3; pass++) {
+    const fills = out.faces.flatMap((f) => hollowFill(out, f, by) ?? []);
+    if (!fills.length) break;
+    for (const { solid, add } of fills) {
+      const next = add ? out.fuse(solid) : out.cut(solid);
+      solid.delete();
+      if (out !== shape) out.delete();
+      out = next;
     }
-    rod.delete();
-    if (out !== shape) out.delete();
-    out = next;
   }
   return out;
+}
+
+/**
+ * What takes `shape`'s face `f` away when it is a hollow `by` or less in radius (its outward normal pointing to its
+ * centre): a hole (a cylinder half way round or more) or a dent (closed by one flat rim) filled (`add`); a round in a
+ * corner cut back to the corner, what lies between them, on its side of its flat neighbours: a cylinder's corner where
+ * its sides' tangents meet, a torus's where its tube's do (turned round its axis), a sphere's or other round's where the
+ * planes touching it at its corners meet. Null: not such a hollow.
+ */
+function hollowFill(shape: Shape3D, f: BRepFace, by: number): { solid: Shape3D; add: boolean } | null {
+  const type = f.geomType;
+  if (type === 'PLANE' || type === 'CONE') return null;
+  const oc = getOC();
+  const surface = new oc.BRepAdaptor_Surface(f.wrapped, false);
+  const { uMin, uMax, vMin, vMax } = f.UVBounds;
+  const [u, v] = [(uMin + uMax) / 2, (vMin + vMax) / 2];
+  const vec = (p: { X(): number; Y(): number; Z(): number }) => new Vector([p.X(), p.Y(), p.Z()]);
+  const cut = (solid: Shape3D) => ({ solid: withinFlatNeighbours(shape, f, solid), add: false });
+  try {
+    if (type === 'CYLINDRE') {
+      const cyl = surface.Cylinder();
+      const r = cyl.Radius();
+      const ax = cyl.Position();
+      const [o, d, x, y] = [ax.Location(), ax.Direction(), ax.XDirection(), ax.YDirection()].map(vec);
+      const at = (a: number, b: number) => o.add(x.multiply(r * Math.cos(a))).add(y.multiply(r * Math.sin(a))).add(d.multiply(b));
+      const mid = at(u, v);
+      if (r > by + 1e-9 || f.normalAt(mid).dot(o.add(d.multiply(v)).sub(mid)) <= 0) return null;
+      const base = o.add(d.multiply(vMin));
+      const rod = makeCylinder(r, vMax - vMin, base.toTuple(), d.toTuple()) as Shape3D;
+      const span = uMax - uMin;
+      if (span >= Math.PI - 1e-6) return { solid: rod, add: true }; // a hole or a slot's end
+      const corner = base.add(x.multiply(Math.cos(u)).add(y.multiply(Math.sin(u))).multiply(r / Math.cos(span / 2)));
+      const wedge = basicFaceExtrusion(makePolygon([corner.toTuple(), at(uMin, vMin).toTuple(), base.toTuple(), at(uMax, vMin).toTuple()]), d.multiply(vMax - vMin)) as Shape3D;
+      const between = wedge.cut(rod);
+      [wedge, rod].forEach((s) => s.delete());
+      return cut(between);
+    }
+    if (type === 'TORUS') {
+      // its tube (u turns round the axis, v round the tube) and axis from circles through its points: the bindings
+      // cannot hand out a torus
+      const at = (a: number, b: number) => {
+        const p = surface.Value(a, b);
+        const out = vec(p);
+        p.delete();
+        return out;
+      };
+      const tube = (a: number) => circleThrough(at(a, vMin), at(a, v), at(a, vMax));
+      const { c, r } = tube(u);
+      const axis = circleThrough(...[0, 1, 2].map((k) => tube(uMin + ((uMax - uMin) * k) / 3).c) as [Vector, Vector, Vector]);
+      const [mid, span] = [at(u, v), vMax - vMin];
+      // concave across its tube, which turns less than half way (a groove's is left)
+      if (r > by + 1e-9 || span >= Math.PI - 1e-6 || f.normalAt(mid).dot(c.sub(mid)) <= 0) return null;
+      // the tube's corner, turned round the axis; only behind the face itself
+      const kite = [c, at(u, vMin), c.add(mid.sub(c).normalized().multiply(r / Math.cos(span / 2))), at(u, vMax)];
+      const out = c.sub(axis.c).sub(axis.n.multiply(c.sub(axis.c).dot(axis.n))).normalized();
+      if (kite.some((p) => p.sub(axis.c).dot(out) <= 1e-9)) return null;
+      const ring = revolution(makePolygon(kite.map((p) => p.toTuple())), axis.c.toTuple(), axis.n.toTuple()) as Shape3D;
+      const behind = thick(f, -r * (1 / Math.cos(span / 2) - 1) * 1.01 - 1e-6);
+      const between = ring.intersect(behind);
+      [ring, behind].forEach((s) => s.delete());
+      return cut(between);
+    }
+    // a sphere or other round: its centre and radius, or how it bends at its middle
+    const mid = f.pointOnSurface(0.5, 0.5);
+    const n = f.normalAt(mid).normalized();
+    let r: number | null;
+    if (type === 'SPHERE') {
+      const sph = surface.Sphere();
+      r = n.dot(vec(sph.Location()).sub(mid)) > 0 ? sph.Radius() : null;
+    } else r = bentIn(f, mid, n);
+    if (r === null || r > by + 1e-9) return null;
+    const lid = f.wires.length === 1 ? flatLid(f) : null;
+    if (lid) return { solid: makeSolid([f, lid]) as unknown as Shape3D, add: true }; // a dent
+    // the planes touching it at its corners, on its side
+    const b = shape.boundingBox;
+    const far = 2 * Math.hypot(b.width, b.height, b.depth) + 10;
+    const corners: Vector[] = [];
+    for (const e of f.edges) for (const p of [e.startPoint, e.endPoint]) if (!corners.some((q) => q.sub(p).Length < 1e-6)) corners.push(p);
+    const planes = corners.map((p) => [p, f.normalAt(p).normalized()] as const).filter(([p, m], i, all) => all.findIndex(([q, k]) => k.dot(m) > 1 - 1e-9 && Math.abs(q.sub(p).dot(m)) < 1e-6) === i);
+    if (planes.length < 2) return null;
+    let between = thick(f, -2 * r);
+    for (const [p, m] of planes) {
+      const side = sideOf(p, m, far);
+      const next = between.intersect(side);
+      [side, between].forEach((s) => s.delete());
+      between = next;
+    }
+    return cut(between);
+  } finally {
+    surface.delete();
+  }
+}
+
+/** The smallest radius `f` bends in with at `mid` (its outward normal `n` turning towards it), along u or v; null: none. */
+function bentIn(f: BRepFace, mid: Vector, n: Vector, h = 1e-3): number | null {
+  const radii = [[0.5 + h, 0.5], [0.5, 0.5 + h]].map(([a, b]) => {
+    const p = f.pointOnSurface(a, b);
+    const [dp, dn] = [p.sub(mid), f.normalAt(p).normalized().sub(n)];
+    return dp.dot(dn) < 0 ? dp.Length / Math.max(dn.Length, 1e-12) : Infinity;
+  });
+  const r = Math.min(...radii);
+  return r < Infinity ? r : null;
+}
+
+/** The flat face `f`'s rim closes (its edges but seams), if it is closed and flat. */
+function flatLid(f: BRepFace): BRepFace | null {
+  const oc = getOC();
+  let rim;
+  try {
+    rim = assembleWire(f.edges.filter((e) => !oc.BRep_Tool.IsClosed(e.wrapped, f.wrapped) && !oc.BRep_Tool.Degenerated(e.wrapped)));
+  } catch {
+    return null; // not one closed rim
+  }
+  const maker = new oc.BRepBuilderAPI_MakeFace(rim.wrapped, true);
+  try {
+    return maker.IsDone() ? (cast(maker.Face()) as BRepFace) : null;
+  } finally {
+    maker.delete();
+    rim.delete();
+  }
+}
+
+/** The circle through three points: its centre, the normal of its plane and its radius. */
+function circleThrough(p: Vector, q: Vector, s: Vector): { c: Vector; n: Vector; r: number } {
+  const [a, b] = [p.sub(s), q.sub(s)];
+  const n = a.cross(b);
+  const c = s.add(b.multiply(a.dot(a)).sub(a.multiply(b.dot(b))).cross(n).multiply(1 / (2 * n.dot(n))));
+  return { c, n: n.normalized(), r: c.sub(p).Length };
+}
+
+/** A box `far` big on the side of the plane through `c` that `m` points to. */
+function sideOf(c: Vector, m: Vector, far: number): Shape3D {
+  const x = Math.abs(m.z) < 0.9 ? new Vector([0, 0, 1]).cross(m).normalized() : new Vector([1, 0, 0]).cross(m).normalized();
+  return drawRectangle(2 * far, 2 * far).sketchOnPlane(new Plane(c.toTuple(), x.toTuple(), m.toTuple())).extrude(far) as Shape3D;
 }
 
 /** `solid` (used up) on the side of each flat neighbour of `shape`'s face `f` (across an edge) that `f` lies on. */
@@ -1034,9 +1145,7 @@ function withinFlatNeighbours(shape: Shape3D, f: BRepFace, solid: Shape3D): Shap
     if (g.geomType !== 'PLANE' || !g.edges.some((e) => f.edges.some((h) => h.isSame(e)))) continue;
     const c = g.center;
     const n = g.normalAt(c).normalized();
-    const m = mid.sub(c).dot(n) < 0 ? n.multiply(-1) : n;
-    const x = Math.abs(m.z) < 0.9 ? new Vector([0, 0, 1]).cross(m).normalized() : new Vector([1, 0, 0]).cross(m).normalized();
-    const side = drawRectangle(2 * far, 2 * far).sketchOnPlane(new Plane(c.toTuple(), x.toTuple(), m.toTuple())).extrude(far) as Shape3D;
+    const side = sideOf(c, mid.sub(c).dot(n) < 0 ? n.multiply(-1) : n, far);
     const next = out.intersect(side);
     side.delete();
     out.delete();
