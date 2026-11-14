@@ -1,8 +1,8 @@
-import { assembleWire, basicFaceExtrusion, cast, Face, makeBox, makeVertex, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
+import { assembleWire, basicFaceExtrusion, cast, Face, makeBox, makeVertex, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Shell, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
 import { add, cross, cutPlane, dot, extent, frames, norm, scale, sub, toWorld, type Frame, type Place } from '../doc/frames';
 import type { DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
-import type { TopoDS_Shape } from 'replicad-opencascadejs';
+import type { GeomAbs_JoinType, TopoDS_Shape } from 'replicad-opencascadejs';
 import { lineUses } from '../doc/arrangement';
 import { byHash, exactOf, surfaceKey, type Exact } from './exact';
 import { stepsKey } from './key';
@@ -865,38 +865,88 @@ function hollowed(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
 }
 
 /**
- * The other way (OpenCascade's shell fails on some lofts): `shape` less its inside, `t` in from its faces; each open
- * face opened by the inside's face across from it pushed out through the wall (a wall slanted there keeps a lip of
- * `t` times its slope). Null: no inside, or an open face without one across.
+ * The other way (OpenCascade's shell fails on some lofts): `shape` less its inside, `t` in from its faces. The open
+ * (flat) faces open through the inside of the body mirrored across each of them in turn: its walls meet on each plane,
+ * intersected, so the opening ends flush along them, slanted ones too. A face whose plane the body (so far mirrored)
+ * reaches past or has other faces in has the inside's face across pushed out straight instead (a slanted wall there
+ * keeps a lip of `t` times its slope). Null: no inside, or an open face without a way through.
  */
-function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
+export function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
+  const oc = getOC();
+  const inside = offsetOf(shape, -t, oc.GeomAbs_JoinType.GeomAbs_Arc);
+  if (!inside) return null;
+  let hole = inside.clone();
+  let body = shape.clone();
+  const add = (way: Shape3D) => {
+    const next = joined(hole, way, 'add');
+    hole.delete();
+    hole = next;
+  };
+  try {
+    if (open.some((f) => f.geomType !== 'PLANE')) return null;
+    const planes = open.map((f) => [f, f.center, f.normalAt().normalized()] as const);
+    let straight: typeof planes = [];
+    for (const p of planes) {
+      const next = mirroredAcross(body, shape, ...p);
+      if (!next) straight.push(p);
+      else {
+        body.delete();
+        body = next;
+      }
+    }
+    if (straight.length < open.length) {
+      const way = offsetOf(body, -t, oc.GeomAbs_JoinType.GeomAbs_Intersection);
+      if (way && valid(way)) add(way);
+      else {
+        way?.delete();
+        straight = planes;
+      }
+    }
+    for (const [, c, n] of straight) {
+      const across = inside.faces.find((g) => g.geomType === 'PLANE' && g.normalAt().normalized().dot(n) > 1 - 1e-6 && Math.abs(g.center.sub(c).dot(n) + t) < 1e-3);
+      if (!across) return null;
+      add(basicFaceExtrusion(across.clone() as BRepFace, n.multiply(2 * t)) as Shape3D);
+    }
+    return shape.cut(hole);
+  } finally {
+    hole.delete();
+    body.delete();
+    inside.delete();
+  }
+}
+
+/** `shape` offset by `by` (negative: in), all faces against each other, as a solid; null if OpenCascade fails. */
+function offsetOf(shape: Shape3D, by: number, join: GeomAbs_JoinType): Shape3D | null {
   const oc = getOC();
   const maker = new oc.BRepOffsetAPI_MakeOffsetShape();
   const progress = new oc.Message_ProgressRange();
-  let inside: Shape3D;
   try {
-    maker.PerformByJoin(shape.wrapped, -t, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, true, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, progress);
-    inside = cast(maker.Shape()) as Shape3D;
+    maker.PerformByJoin(shape.wrapped, by, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, true, false, join, false, progress);
+    const out = cast(maker.Shape());
+    // some come back as a closed shell
+    return out instanceof Shell ? (makeSolid([out]) as unknown as Shape3D) : (out as Shape3D);
   } catch {
     return null;
   } finally {
     maker.delete();
     progress.delete();
   }
-  let hole = inside;
-  for (const f of open) {
-    const [c, n] = [f.center, f.normalAt()];
-    const across = inside.faces.find((g) => g.geomType === 'PLANE' && g.normalAt().dot(n) > 1 - 1e-6 && Math.abs(g.center.sub(c).dot(n) + t) < 1e-3);
-    if (f.geomType !== 'PLANE' || !across) return hole.delete(), null;
-    const next = joined(hole, basicFaceExtrusion(across.clone() as BRepFace, n.multiply(2 * t)) as Shape3D, 'add');
-    hole.delete();
-    hole = next;
-  }
-  try {
-    return shape.cut(hole);
-  } finally {
-    hole.delete();
-  }
+}
+
+/**
+ * `body` joined with its mirror image across the plane of `shape`'s face `f` (at `c`, facing `n`); null when `body`
+ * reaches past that plane (they overlap) or another face of `shape` lies in it.
+ */
+function mirroredAcross(body: Shape3D, shape: Shape3D, f: BRepFace, c: Vector, n: Vector): Shape3D | null {
+  const inPlane = (g: BRepFace) => g.geomType === 'PLANE' && g.normalAt().normalized().dot(n) > 1 - 1e-6 && Math.abs(g.center.sub(c).dot(n)) < 1e-6;
+  if (shape.faces.some((g) => !g.isSame(f) && inPlane(g))) return null;
+  const twin = body.clone().mirror(n.toTuple(), c.toTuple());
+  const both = body.fuse(twin);
+  twin.delete();
+  const v = Math.abs(measureVolume(body));
+  if (Math.abs(Math.abs(measureVolume(both)) - 2 * v) <= 1e-6 * v) return both;
+  both.delete();
+  return null;
 }
 
 /**

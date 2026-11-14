@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
-import { makeBox, measureVolume, setOC } from 'replicad';
+import { basicFaceExtrusion, makeBox, makePolygon, measureVolume, setOC, Vector, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STILL } from '../doc/frames';
-import { areasOf, buildBody, dropBase, FeatureError, grownShape, meshBody, type BaseCache, type BooleanBuild, type BuildFeature, type Finishing } from './build';
+import { areasOf, buildBody, dropBase, FeatureError, grownShape, hollowedByOffset, meshBody, type BaseCache, type BooleanBuild, type BuildFeature, type Finishing } from './build';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 
@@ -412,6 +412,20 @@ describe('buildBody', () => {
     for (const v of per) expect(v).toBeLessThan(whole / 10); // hollow: about its walls' area per mm
     expect(per[0]).toBeGreaterThan(per[2]); // thicker walls meet inside: a little less per mm
     expect(() => buildBody([shelf, { id: 'h', type: 'shell', thickness: 150, open: [[100, 0, 100]] } as BuildFeature])).toThrow(/do not fit/);
+  });
+
+  it('hollowed the other way, an open face beside slanted walls ends flush along them', () => {
+    // a trough 40 long, its sides at 45° (widening up, then narrowing), the top open, 2 mm walls
+    for (const [bottom, top] of [[10, 20], [20, 10]]) {
+      const trough = basicFaceExtrusion(makePolygon([[-bottom, 0, 0], [bottom, 0, 0], [top, 0, 10], [-top, 0, 10]]), new Vector([0, 40, 0])) as Shape3D;
+      // inside: its sides 2√2 in at each height, from 2 up to the top, 36 long (one end open too: 38)
+      const half = (z: number) => bottom + ((top - bottom) * z) / 10 - 2 * Math.SQRT2;
+      for (const [ends, long] of [[[10], 36], [[10, 0], 38]] as [number[], number][]) {
+        const open = trough.faces.filter((f) => f.geomType === 'PLANE' && ends.some((e, i) => Math.abs((i ? f.center.y : f.center.z) - e) < 1e-6));
+        const walls = hollowedByOffset(trough, 2, open)!;
+        expect(measureVolume(walls)).toBeCloseTo((bottom + top) * 10 * 40 - long * 8 * (half(2) + half(10)), 2);
+      }
+    }
   });
 
   it('hollows a chamfered body with its chamfers inside too, and a bulged one', () => {
