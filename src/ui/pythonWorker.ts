@@ -62,7 +62,8 @@ async def _check(ids=None, clearance=0, joints=True):
     """Interference and clearance: await cad.check(clearance=0.1). ids: the bodies or groups to check (none: everything).
     A list of what clashes, each with a, b, a_name, b_name, volume (mm³), closest (mm, with a clearance), and with a joint
     moving: joint, joint_name, value (where it starts). Empty: all clear. Joints count over their whole way. What the run
-    did so far is kept first, as its own undo step, because the real solids get built for the check."""
+    did so far is kept first, as its own undo step, because the real solids get built for the check. Raises when part of
+    the check failed; pairs OpenCascade's boolean fails at are only left out."""
     return json.loads(await _bridge.check(json.dumps({'ids': list(ids) if ids is not None else None, 'clearance': clearance, 'joints': joints})))
 cad.check = _check
 cad.measure = _measure

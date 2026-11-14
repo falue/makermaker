@@ -10,6 +10,7 @@ import type { Side } from './unwrap';
 import type { BodyResult, ExportBody, ExportFile, ExportFormat, Piece, PrintCheck, Request, Response, Unwrapped } from './worker';
 import { stepsKey } from './key';
 import { cacheKey, type Cached } from './meshCache';
+import { ClashPool } from './clashPool';
 
 type V3 = [number, number, number];
 type BuildPart = Extract<Request, { kind: 'build' }>['bodies'][number];
@@ -42,9 +43,9 @@ export class Kernel {
   private nextAsk = 0;
   private tolerance = 0.05;
   private idlers: (() => void)[] = [];
-  /** Clash checks asked for, and the last one stopped. */
-  private clashRun = 0;
-  private clashStop = 0;
+  /** What each body's solid is, for the checking workers: new with every build sent. */
+  private solidKey = new Map<string, string>();
+  private nextSolid = 0;
   /** Meshes of bodies with STEP files by `cacheKey` (opened with the file or built), only those of bodies there now; `exact` set once it came. */
   private cache = new Map<string, Cached>();
   /** By body with STEP files: its key now, the key of the build under way, and of its last mesh (its exact numbers' to come). */
@@ -207,53 +208,26 @@ export class Kernel {
     return out;
   }
 
-  /** The worker interference checks run in (made when first needed), so building goes on meanwhile; the checks it owes, by id. */
-  private checker: Worker | null = null;
-  private checking = new Map<number, (result: ClashResult) => void>();
+  /** Interference checks, in workers of their own. */
+  private checks = new ClashPool();
 
-  /** Overlaps and clearances of the bodies (see `ClashAsk`): in a worker of its own, the bodies' solids copied there. */
-  async clash(ask: ClashAsk): Promise<ClashResult> {
-    const run = ++this.clashRun;
-    const stopped: ClashResult = { hits: [], zones: [], sweeps: [], failed: [], stopped: true };
-    const by = new Map<Shard, string[]>();
-    for (const { id } of ask.bodies) {
-      const s = this.owner.get(id);
-      if (s) by.set(s, [...(by.get(s) ?? []), id]);
-    }
-    const copies = await Promise.all([...by].map(([s, bodies]) => this.ask(s, { kind: 'share', id: this.nextAsk++, bodies })));
-    if (this.clashStop >= run) return stopped; // stopped while copying
-    const extra = copies.flatMap((c) => (c.kind === 'share' ? c.solids : []));
-    if (!this.checker) {
-      this.checker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-      this.checker.onmessage = ({ data }: MessageEvent<Response>) => {
-        if (data.kind !== 'clash') return;
-        this.checking.get(data.id)?.(data.result);
-        this.checking.delete(data.id);
-      };
-    }
-    const id = this.nextAsk++;
-    return new Promise((done) => {
-      this.checking.set(id, done);
-      this.checker!.postMessage({ kind: 'clash', id, ask, extra } satisfies Request);
+  /** Overlaps and clearances of the bodies (see `ClashAsk`): their solids copied to the checking workers once each. */
+  clash(ask: ClashAsk): Promise<ClashResult> {
+    const keys = new Map(ask.bodies.flatMap((b) => (this.owner.has(b.id) ? [[b.id, this.solidKey.get(b.id)!] as const] : [])));
+    return this.checks.check(ask, keys, async (ids) => {
+      const by = new Map<Shard, string[]>();
+      for (const id of ids) {
+        const s = this.owner.get(id);
+        if (s) by.set(s, [...(by.get(s) ?? []), id]);
+      }
+      const copies = await Promise.all([...by].map(([s, bodies]) => this.ask(s, { kind: 'share', id: this.nextAsk++, bodies })));
+      return copies.flatMap((c) => (c.kind === 'share' ? c.solids : []));
     });
   }
 
-  /**
-   * Ends a check under way: it answers with what it found so far; a check that does not within `ms` (one long test)
-   * is ended at once, its worker made anew for the next.
-   */
+  /** Ends a check under way (see `ClashPool.stop`). */
   stopClash(ms = 1000) {
-    this.clashStop = this.clashRun;
-    const [checker, owed] = [this.checker, [...this.checking.keys()]];
-    if (!checker || !owed.length) return;
-    checker.postMessage({ kind: 'stopClash' } satisfies Request);
-    setTimeout(() => {
-      if (this.checker !== checker || !owed.some((id) => this.checking.has(id))) return;
-      checker.terminate();
-      this.checker = null;
-      for (const done of this.checking.values()) done({ hits: [], zones: [], sweeps: [], failed: [], stopped: true });
-      this.checking.clear();
-    }, ms);
+    this.checks.stop(ms);
   }
 
   private ask(shard: Shard, request: Extract<Request, { id: number }>): Promise<Response> {
@@ -266,7 +240,7 @@ export class Kernel {
     const gone = new Map<Shard, string[]>();
     for (const id of this.sent.keys()) {
       if (ids.has(id)) continue;
-      for (const m of [this.sent, this.keySent, this.keyBuilt, this.fromCache]) m.delete(id);
+      for (const m of [this.sent, this.keySent, this.keyBuilt, this.fromCache, this.solidKey]) m.delete(id);
       const s = this.owner.get(id);
       if (s) gone.set(s, [...(gone.get(s) ?? []), id]);
       this.owner.delete(id);
@@ -282,6 +256,7 @@ export class Kernel {
       if (cached) this.keyNow.set(p.id, cached);
       if (this.sent.get(p.id) === key) continue;
       this.sent.set(p.id, key);
+      this.solidKey.set(p.id, String(this.nextSolid++));
       // a cached mesh (not while an older build of it is under way: it would come after); its solid is built when asked for
       const mesh = cached ? this.cache.get(cached)?.mesh : undefined;
       if (mesh?.exact !== undefined && !this.shards.some((s) => s.building.has(p.id))) {

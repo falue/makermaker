@@ -36,7 +36,7 @@ import type { CoatFeature } from './doc/types';
 import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
 import { addVersion, EXTENSION, pack, unpack, versionDate, type Version } from './io/design';
-import { pairKey, type ClashAsk, type ClashHit } from './kernel/clash';
+import { pairKey, type ClashAsk, type ClashHit, type ClashResult } from './kernel/clash';
 import type { MeasureAsk, SolidMeasure } from './kernel/measure';
 import type { Exact } from './kernel/exact';
 import { extents, meshBody, mtlFiles, mtlPictures, objKind, parse3mf, parseGlb, parseObj, parseSkp, parseStl, toBase64, type MeshPart } from './io/mesh';
@@ -4128,9 +4128,15 @@ function clashTool() {
     render();
     await kernel.idle();
     const doc = history.current;
-    const { ask, left } = clashAsk(doc, state.scope === 'all' ? null : selected, c, state.joints, ignore);
-    const of = ask.of;
-    const result = of.length ? await kernel.clash(ask) : { hits: [], zones: [], sweeps: [], failed: [] };
+    let [of, left, motions] = [[] as string[], 0, 0];
+    let result: ClashResult = { hits: [], zones: [], sweeps: [], failed: [] };
+    try {
+      const made = clashAsk(doc, state.scope === 'all' ? null : selected, c, state.joints, ignore);
+      [of, left, motions] = [made.ask.of, made.left, made.ask.motions.length];
+      if (of.length) result = await kernel.clash(made.ask);
+    } catch (err) {
+      result = { ...result, error: err instanceof Error ? err.message : String(err) };
+    }
     if (mine !== run || !box.isConnected) return;
     busy.delete('Checking');
     stopCheck.hidden = true;
@@ -4142,9 +4148,10 @@ function clashTool() {
       result.stopped ? `Stopped: ${hits.length} found so far` : !of.length ? 'Select the bodies to check, or check Everything.' : hits.length ? `${hits.length} found` : c ? `All clear: nothing within ${distance(c)}` : 'All clear: no overlaps',
       left ? `${left} left out (hidden, or a mesh)` : '',
       result.unchecked ? `${result.unchecked} pair${result.unchecked > 1 ? 's' : ''} could not be checked (OpenCascade failed)` : '',
+      result.error ? `Not all checked: ${result.error}` : '',
     ].filter(Boolean).join(' · ');
     problem.hidden = !result.failed.length;
-    problem.textContent = `${result.failed.map(name).join(', ')} cannot grow by ${distance(c)}: no zone shown, its distances measured instead${ask.motions.length ? ' (on a joint\'s way only overlaps count)' : ''}`;
+    problem.textContent = `${result.failed.map(name).join(', ')} cannot grow by ${distance(c)}: no zone shown, its distances measured instead${motions ? ' (on a joint\'s way only overlaps count)' : ''}`;
     draw();
     render();
   };
@@ -9425,7 +9432,8 @@ const terminal = pythonTerminal(
       await kernel.idle();
       const doc = history.current;
       const { ask } = clashAsk(doc, ids, clearance, joints, []);
-      const { hits } = ask.of.length ? await kernel.clash(ask) : { hits: [] };
+      const { hits, error } = ask.of.length ? await kernel.clash(ask) : { hits: [], error: undefined };
+      if (error) throw new Error(`check: not all checked (${error})`); // a partial list would pass for the whole
       const name = (id?: string) => [...doc.bodies, ...doc.joints].find((o) => o.id === id)?.name;
       return hits.map((h) => ({ a: h.a, b: h.b, a_name: name(h.a), b_name: name(h.b), volume: h.volume, closest: h.closest ?? null, joint: h.joint ?? null, joint_name: name(h.joint) ?? null, value: h.value ?? null }));
     },
