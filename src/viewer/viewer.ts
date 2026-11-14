@@ -292,7 +292,7 @@ function hatchTexture(px = 16) {
 /** Makes `m`'s map (the hatch) tile in screen pixels instead of along its uv: one tile per `px` pixels. */
 function screenHatch<M extends THREE.Material>(m: M, px = 16) {
   m.onBeforeCompile = (s) => {
-    s.fragmentShader = s.fragmentShader.replace('texture2D( map, vMapUv )', `texture2D( map, gl_FragCoord.xy / ${px.toFixed(1)} )`);
+    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `diffuseColor *= texture2D( map, gl_FragCoord.xy / ${px.toFixed(1)} );`);
   };
   m.customProgramCacheKey = () => `screenHatch${px}`;
   return m;
