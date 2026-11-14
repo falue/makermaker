@@ -1759,10 +1759,24 @@ function roundByParts(features: BuildFeature[], t: number): Shape3D | null {
     for (const [k, p] of [...parts.entries()].reverse()) if (thin(p)) parts.splice(k, 1), p.delete();
     if (parts.length < 2) return null;
     for (const p of parts) coats.push(grownShape(p, t, true));
-    const out = sound(fusedAll(coats));
-    // the fuse can lose parts among many touching ones: then it is no bigger than its biggest part
-    if (out && measureVolume(out) < Math.max(...coats.map((c) => measureVolume(c))) * (1 - 1e-6)) return (out.delete(), null);
-    return out;
+    // in one go; that can lose parts among many touching ones (no bigger than the biggest then), or come out empty:
+    // then one by one
+    const most = Math.max(...coats.map((c) => measureVolume(c))) * (1 - 1e-6);
+    const whole = (out: Shape3D | null) => (out && measureVolume(out) >= most ? out : (out?.delete(), null));
+    const once = whole(sound(fusedAll(coats)));
+    if (once) return once;
+    let out = coats[0].clone();
+    try {
+      for (const c of coats.slice(1)) {
+        const next = combined(out, c, 'union');
+        out.delete();
+        out = next;
+      }
+    } catch (err) {
+      out.delete();
+      throw err;
+    }
+    return whole(sound(out));
   } finally {
     for (const s of [...parts, ...coats]) s.delete();
   }
