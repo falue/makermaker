@@ -1045,8 +1045,10 @@ export function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): S
   try {
     const planes = open.map((f) => [f, f.center, f.normalAt().normalized()] as const);
     let straight: typeof planes = [];
+    // mirrored only where all faces are flat: on rounded bodies OpenCascade's offset or cut of it hung
+    const flat = shape.faces.every((f) => f.geomType === 'PLANE');
     for (const p of planes) {
-      const next = mirroredAcross(body, shape, ...p);
+      const next = flat ? mirroredAcross(body, shape, ...p) : null;
       if (!next) straight.push(p);
       else {
         body.delete();
@@ -1055,7 +1057,8 @@ export function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): S
     }
     if (straight.length < open.length) {
       const way = offset(body, -t, true, false);
-      if (way) cuts.push(way);
+      // it holds the inside too (the body mirrored holds the body): cut alone, their shared faces could hang the cut
+      if (way) cuts.splice(0, 1, way);
       else straight = planes;
     }
     for (const [, c, n] of straight) {
@@ -1063,8 +1066,9 @@ export function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): S
       if (!across) return null;
       cuts.push(basicFaceExtrusion(across.clone() as BRepFace, n.multiply(2 * t)) as Shape3D);
     }
+    // the openings first, the inside last (the other way round, the slanted filleted body's cut hung)
     let out = shape.clone();
-    for (const cut of cuts) {
+    for (const cut of [...cuts.slice(1), cuts[0]]) {
       const next = combined(out, cut, 'subtract');
       out.delete();
       out = next;
