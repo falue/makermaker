@@ -8113,7 +8113,7 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
 }
 
 /** The export panels' choices, remembered in this browser (kerf and Max stretch: in the design, `Doc.cutting`). */
-const exportChoice = { laser: 'svg' as 'svg' | 'dxf', unwrap: 'svg' as 'svg' | 'dxf', print: 'stl' as 'stl' | '3mf', key: true, ...(JSON.parse(localStorage.getItem('makermaker.export') ?? '{}') as object) };
+const exportChoice = { laser: 'svg' as 'svg' | 'dxf', unwrap: 'svg' as 'svg' | 'dxf', print: 'stl' as 'stl' | '3mf', ...(JSON.parse(localStorage.getItem('makermaker.export') ?? '{}') as object) };
 /** The design's kerf and Max stretch as typed (see `Doc.cutting`). */
 const sheetValues = () => ({ kerf: '0', stretch: '5', ...history.current.cutting });
 /** A kerf or Max stretch typed: into the design, no undo step of its own. */
@@ -8150,9 +8150,9 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     if (kind === 'print') return void run(() => exportBodies(exportChoice.print, chosen));
     if (kind === 'unwrap')
       return void run(async () => {
-        // the key drawing too (one piece needs none; switched off: none), waited for if it is still being drawn
+        // the key drawing too (of the keyed bodies; none keyed: none), waited for if it is still being drawn
         const pieces = unwrappedPieces(chosen);
-        const key = pieces.length > 1 && exportChoice.key ? await unwrapKey(chosen).piece : null;
+        const key = chosen.some(keyed) ? await unwrapKey(chosen).piece : null;
         const format = exportChoice.unwrap;
         const files = cutFiles([...pieces, ...(key ? [key] : [])], format, settings.filesApart);
         const name = `${chosen.length === 1 ? chosen[0].name.replace(/[^\w.-]+/g, '_') || 'body' : project()}_unwrapped`;
@@ -8206,15 +8206,21 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         return { ...p, name: `${p.body.name}${all.length > 1 ? ` ${i + 1}` : ''}${most > 0.0005 ? ` · stretch ${fmt(+(most * 100).toFixed(1))} %` : ''}` };
       });
   const unwrappedSheet = (of: Body[]) => sheetOf(unwrappedPieces(of));
-  // the key drawing of the ones switched on, with each piece's number on its face: asked once per set (all unwrapped)
+  // in the key drawing: a body of two or more pieces needs it; the checkbox overrides that (while the panel is open)
+  const keyOn = new Map<string, boolean>();
+  const keyed = (b: Body) => keyOn.get(b.id) ?? (unwraps.get(b.id)?.pieces.length ?? 0) > 1;
+  // the key drawing of the keyed ones of those switched on, each piece's number (as on the sheet) on its face: asked once per set (all unwrapped)
   let keyAsked: { key: string; piece: Promise<Piece | null>; done?: Piece | null } = { key: '', piece: Promise.resolve(null) };
   const unwrapKey = (chosen: Body[]) => {
-    const key = JSON.stringify(chosen.map((b) => [b.id, unwraps.get(b.id)?.side]));
+    const drawn = chosen.filter(keyed);
+    const key = JSON.stringify([chosen.map((b) => [b.id, unwraps.get(b.id)?.side]), drawn.map((b) => b.id)]);
     if (key === keyAsked.key || chosen.some((b) => !unwraps.has(b.id))) return keyAsked;
-    const at = new Map(chosen.map((b, i) => [b.id, i]));
+    const at = new Map(drawn.map((b, i) => [b.id, i]));
     // a body's inside alone: all its numbers hidden, dotting them tells nothing (Both: dotted ones are the inside's)
-    const anchors = unwrappedPieces(chosen).map((p, i) => ({ n: i + 1, body: at.get(p.body.id)!, ...p.anchor, solid: unwraps.get(p.body.id)?.side === 'inside' }));
-    const asked: typeof keyAsked = { key, piece: kernel.legend(chosen.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), anchors, chosen.map((b) => b.id)) };
+    const anchors = unwrappedPieces(chosen)
+      .map((p, i) => ({ n: i + 1, body: at.get(p.body.id)!, ...p.anchor, solid: unwraps.get(p.body.id)?.side === 'inside' }))
+      .filter((a) => a.body !== undefined);
+    const asked: typeof keyAsked = { key, piece: kernel.legend(drawn.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), anchors, drawn.map((b) => b.id)) };
     void asked.piece.then((piece) => {
       asked.done = piece;
       if (keyAsked === asked && box.isConnected) showPreview();
@@ -8241,10 +8247,10 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   // what comes out, below the rows: the pieces of the ones switched on as they will lie on the sheet
   const preview = Object.assign(document.createElement('div'), { className: 'sheet-preview' });
   const showPreview = () => {
-    // unwrapped faces are shaded by their stretch; laser pieces have none; the key drawing last, once it is there (one piece needs none)
+    // unwrapped faces are shaded by their stretch; laser pieces have none; the key drawing last, once it is there (none keyed: none)
     const shown = bodies.filter((b) => on.has(b.id));
     const unwrapped = kind === 'unwrap' ? unwrappedPieces(shown) : [];
-    const key = kind === 'unwrap' && unwrapped.length > 1 && exportChoice.key ? unwrapKey(shown) : null;
+    const key = kind === 'unwrap' && shown.some(keyed) ? unwrapKey(shown) : null;
     const pieces = kind === 'laser' ? (lasered?.pieces ?? []) : [...unwrapped, ...(key?.done ? [key.done] : [])];
     const sheet = sheetOf(pieces);
     preview.hidden = !sheet.length && !lasered?.failed.length;
@@ -8312,12 +8318,18 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         '# Max stretch\nThe most a face may stretch flat (%). A face stretching more is cut into gores (narrow pieces), at best down to what its mesh allows. Lower: more pieces that lie truer; empty: no gores.\n\nAs a guide:\n- **Paper, card** 1–2 %\n- **Leather, felt** about 5 %\n- **Woven cloth** 5–10 %\n- **Stretchy fabric** (jersey, lycra) 10–20 %',
       oninput: () => (setSheetValues({ stretch: stretch.value }), clearTimeout(stretchTimer), (stretchTimer = window.setTimeout(draw, 400))),
     });
-    // the key drawing on the sheet or not (remembered)
+    // the key drawing: on by itself for bodies of two or more pieces; all on, all off, or half (some); a click sets all
+    const chosen = bodies.filter((b) => on.has(b.id));
+    const keyedCount = chosen.filter(keyed).length;
+    const allKeyed = !!chosen.length && keyedCount === chosen.length;
     const keyToggle = Object.assign(document.createElement('label'), {
       className: 'export-toggle',
-      title: exportChoice.key ? 'Click: Leave the key drawing out' : "Click: Add a key drawing, the bodies seen from two sides with each piece's number on it",
+      title: allKeyed ? 'Click: Leave the key drawing out' : "Click: Add a key drawing of all of them, the bodies seen from two sides with each piece's number on it (on by itself for bodies of two or more pieces)",
     });
-    keyToggle.append(Object.assign(document.createElement('input'), { type: 'checkbox', checked: exportChoice.key, onchange: () => ((exportChoice.key = !exportChoice.key), draw()) }), document.createTextNode('Include key visual'));
+    keyToggle.append(
+      Object.assign(document.createElement('input'), { type: 'checkbox', checked: allKeyed, indeterminate: !!keyedCount && !allKeyed, onchange: () => (chosen.forEach((b) => keyOn.set(b.id, !allKeyed)), draw()) }),
+      document.createTextNode('Include key visual'),
+    );
     const formats =
       kind === 'print' ? segmented([['stl', 'STL'], ['3mf', '3MF']], () => exportChoice.print, (v) => (exportChoice.print = v)) : segmented([['svg', 'SVG'], ['dxf', 'DXF']], () => exportChoice[kind], (v) => (exportChoice[kind] = v));
     // its title centred, the close button at the right; "Available objects" over the rows; a footer: Kerf left, the formats and Export right
