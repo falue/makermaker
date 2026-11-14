@@ -1,6 +1,6 @@
 import { assembleWire, basicFaceExtrusion, cast, Face, makeBox, makeVertex, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
 import { add, cross, cutPlane, dot, extent, frames, norm, scale, sub, toWorld, type Frame, type Place } from '../doc/frames';
-import type { DrawingPen } from 'replicad';
+import type { AnyShape, DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
 import type { TopoDS_Shape } from 'replicad-opencascadejs';
 import { lineUses } from '../doc/arrangement';
@@ -275,8 +275,7 @@ function toLine(p: V3, pts: ArrayLike<number>, pairs: boolean) {
  */
 export function meshBody(shape: Shape3D, finishing?: Finishing, tolerance = 0.05, exact = true): BodyMesh {
   const opts = { tolerance, angularTolerance: Math.max(0.1, tolerance * 4) };
-  const m = shape.mesh(opts);
-  const e = shape.meshEdges(opts);
+  const { m, e } = meshOf(shape, opts);
   const point = (xyz: ArrayLike<number>, i: number): V3 => [xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]];
   // a finish face lies wholly within its size of the edge it replaced
   const lines = finishing?.edges.map((f) => f.pts.flat()) ?? [];
@@ -307,7 +306,7 @@ export function meshBody(shape: Shape3D, finishing?: Finishing, tolerance = 0.05
   const ends = new Map<string, number[]>();
   for (const g of e.edgeGroups)
     for (const i of [g.start, g.start + g.count - 1]) {
-      const p = e.lines.slice(i * 3, i * 3 + 3);
+      const p = Array.from(e.lines.subarray(i * 3, i * 3 + 3));
       ends.set(p.map((v) => v.toFixed(3)).join(), p);
     }
   return {
@@ -328,6 +327,44 @@ export function meshBody(shape: Shape3D, finishing?: Finishing, tolerance = 0.05
     pieces: shape.solids.length,
     ...((ids) => (exact ? { exact: exactOf(shape, ids.faces, ids.edges) } : { later: ids }))({ faces: m.faceGroups.map((g) => g.faceId), edges: e.edgeGroups.map((g) => g.edgeId) }),
   };
+}
+
+/**
+ * `shape.mesh` and `shape.meshEdges`, a solid at a time (then shells and faces outside solids): OpenCascade meshing a
+ * whole shape keeps every face's working data till it is done ("LIO v110mm.step" as one body, 7,948 faces: its worker
+ * 1.9 GB, a solid at a time 0.5 GB). An edge in two of them comes from the first.
+ */
+function meshOf(shape: Shape3D, opts: { tolerance: number; angularTolerance: number }) {
+  const oc = getOC();
+  const { TopAbs_SOLID, TopAbs_SHELL, TopAbs_FACE } = oc.TopAbs_ShapeEnum;
+  const pieces: AnyShape[] = [];
+  for (const [kind, outside] of [[TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE], [TopAbs_SHELL, TopAbs_SOLID], [TopAbs_FACE, TopAbs_SHELL]]) {
+    const explorer = new oc.TopExp_Explorer(shape.wrapped, kind, outside);
+    for (; explorer.More(); explorer.Next()) pieces.push(owned<AnyShape>(explorer.Current()));
+    explorer.delete();
+  }
+  const parts = pieces.map((p) => ({ m: p.mesh(opts), e: p.meshEdges(opts) }));
+  pieces.forEach((p) => p.delete());
+  const total = (of: (p: (typeof parts)[number]) => ArrayLike<number>) => parts.reduce((n, p) => n + of(p).length, 0);
+  const m = { vertices: new Float32Array(total((p) => p.m.vertices)), normals: new Float32Array(total((p) => p.m.normals)), triangles: new Uint32Array(total((p) => p.m.triangles)), faceGroups: [] as { start: number; count: number; faceId: number }[] };
+  const seen = new Set<number>();
+  const kept = parts.flatMap((p) => p.e.edgeGroups.filter((g) => !seen.has(g.edgeId) && seen.add(g.edgeId)).map((g) => ({ g, lines: p.e.lines })));
+  const e = { lines: new Float32Array(kept.reduce((n, k) => n + k.g.count * 3, 0)), edgeGroups: [] as { start: number; count: number; edgeId: number }[] };
+  let [v, t] = [0, 0];
+  for (const { m: pm } of parts) {
+    m.vertices.set(pm.vertices, v * 3);
+    m.normals.set(pm.normals, v * 3);
+    for (let i = 0; i < pm.triangles.length; i++) m.triangles[t + i] = pm.triangles[i] + v;
+    for (const g of pm.faceGroups) m.faceGroups.push({ ...g, start: g.start + t });
+    [v, t] = [v + pm.vertices.length / 3, t + pm.triangles.length];
+  }
+  let at = 0;
+  for (const { g, lines } of kept) {
+    e.lines.set(lines.slice(g.start * 3, (g.start + g.count) * 3), at * 3);
+    e.edgeGroups.push({ ...g, start: at });
+    at += g.count;
+  }
+  return { m, e };
 }
 
 /** Per mesh face group: the step that made its face (see `Finishing.steps`). */
