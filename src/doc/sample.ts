@@ -210,7 +210,8 @@ function linkTest(): Body[] {
 
 /**
  * Test pieces for the laser export: two 4 mm boards finger jointed at a corner (as Joint board A and B, joined), and a
- * 6 mm sheet with one side bevelled 30° (a draft: the export shows it from its face, the angle as a blue line).
+ * 6 mm sheet with one side bevelled 30° (a draft: the export shows it from its face, the angle as a blue line), and two
+ * 6 mm boards meeting in a 90° miter (Miter board A and B, each end drafted 45°).
  */
 function laserTests(): Body[] {
   const a = solid('Jointed board A', '#d8c3a5', [80, 322, 0], [rect(60, 4)], 40);
@@ -218,10 +219,16 @@ function laserTests(): Body[] {
   const fingers = (other: string, first: boolean): Feature => ({ id: newId(), type: 'fingers', body: other, count: ex(5), width: ex(0), from: null, first, clearance: ex(0) });
   const sheet = solid('Bevelled sheet', '#c7a26b', [180, 340, 0], [rect(60, 40)], 6);
   const bevel: Feature = { id: newId(), type: 'draft', at: [30, 0, 3], n: [1, 0, 0], axis: { at: [30, -20, 0], dir: [0, 1, 0] }, angle: ex(30) };
+  // two standing boards meeting in a 90° miter: each end drafted 45° about the frame's outer corner, lying on the other
+  const mitreA = solid('Miter board A', '#d9b48a', [260, 330, 0], [rect(60, 6)], 40);
+  const mitreB = solid('Miter board B', '#b9946a', [287, 357, 0], [rect(6, 60)], 40);
+  const mitre = (at: [number, number, number], n: [number, number, number], corner: [number, number, number], angle: number): Feature => ({ id: newId(), type: 'draft', at, n, axis: { at: corner, dir: [0, 0, 1] }, angle: ex(angle) });
   return [
     { ...a, features: [...a.features, fingers(b.id, true)] },
     { ...b, features: [...b.features, fingers(a.id, false)] },
     { ...sheet, features: [...sheet.features, bevel] },
+    { ...mitreA, features: [...mitreA.features, mitre([30, 0, 20], [1, 0, 0], [30, -3, 0], 45)] },
+    { ...mitreB, features: [...mitreB.features, mitre([0, -30, 20], [0, -1, 0], [3, -30, 0], 45)] },
   ];
 }
 
