@@ -306,6 +306,7 @@ What was tried and did not work, so it is not tried blindly again.
 - Meshing face by face to keep memory small: neighbouring faces' edges do not always meet (cracks).
 - Laser outlines of tori and splines by exact edge projection: GeomProjLib is not in this OpenCascade build.
 - Interference, 2026-11-14: cutting both bodies down to their boxes' overlap before the boolean (exact in theory) changed LIO answers (an overlap of 6 mm³ came out as none); booleans that leave their inputs alone (`SetNonDestructive`) changed one LIO overlap's volume (6.048 → 5.922 mm³); OpenCascade's OBB option and leaving out `SimplifyResult` saved nothing on the slow LIO pairs (the latter also changes volumes).
+- Shell / Coat, the montage block (2026-11-14): coating the body cut in two along each of its flat faces' planes, the parts alone, joined (its lens-shaped holes are in both parts); a turned thickening for countersink cones with the rolled ball allowed 150 parts (the fuse of 100 or more parts fails).
 - Shell / Coat (2026-11-14): fuzzy booleans (OpenCascade's SetFuzzyValue 1e-4 mm on every cut and join) to keep slivers from forming broke the montage block's build (77146 → 33334 mm³); a fuzzy value on the rolled ball's fuse, or fusing its parts pairwise, did not make its fuse sound; ShapeUpgrade_UnifySameDomain at up to 0.01 mm does not remove a sliver face (it merges faces of one surface only); thickening a fillet more curved than the wall to just short of its axis (0.999 of its radius) broke the fuse: fillets are left out inside instead.
 
 ## Speed, measured
