@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { disposePaper, paperGroup } from './paper';
+import type { Page } from '../io/drawings';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -22,12 +24,13 @@ import { exploded, explodeDepth, type ExplodeNode } from './explode';
 import { marks } from './marks';
 import { borders, dragged, newViewLayout, panes, type ViewBorder, type ViewLayout } from './viewlayout';
 import { fastRaycast } from './pick';
+import { Creases } from './creases';
 import { MeshBVH } from 'three-mesh-bvh';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DEFAULT_LIGHT, lightDirections, plainLook, toLook, type Look } from '../doc/materials';
 import { applyLook, boxUv, glowLight, needsUv, pictureLoaded, renderMaterial, sphereOf } from './look';
 import { loadImage, photoPass, photoTexture } from './photo';
-import { cameraFrom, pathTraced, type RenderWatch } from './render';
+import { cameraFrom, fittedCamera, pathTraced, tracedScene, type RenderWatch, type TracedScene } from './render';
 import type { Exact, ExactEdge } from '../kernel/exact';
 import { farthestOnPath, nearestOnPath, type EdgePath } from '../kernel/paths';
 import { turnedBox } from './turnedBox';
@@ -35,7 +38,7 @@ import { backdropCss, drawSky, groundShift, SKIES, twoColours } from './sky';
 import { axisHtml, sizeHtml } from '../ui/axes';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
 import type { Settings } from '../ui/settings';
-import { divideMore, edgeKey, FRONT, linePoints, outline, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
+import { divideMore, edgeKey, FRONT, linePoints, outline, pictureSnap, pictureSnaps, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
 import { picksFace, pressed, role, send, toggles, type ModEvent } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 
@@ -79,12 +82,16 @@ export interface ViewerHost {
   select(id: string | null, add: boolean): void;
   /** A right-click on body `id` at screen (x, y): its menu, if it has one. */
   bodyMenu(id: string, x: number, y: number): void;
+  /** A right-click on a shape of sketch `id` at screen (x, y): its menu. */
+  sketchMenu(id: string, x: number, y: number): void;
+  /** A tool began or stopped waiting for a face click (`picksFace`). */
+  facePicking(): void;
   /** A drag of the selected bodies began: the move fields open (all three at 0); returns their close. */
   dragMove(): () => void;
   /** An image was corner-dragged to a new middle (world, mm) and width. */
   placeImage(id: string, o: Vec3, width?: number): void;
-  /** The selected images were dragged by `by` (world, mm): the move fields open with it. */
-  imageDragged(by: Vec3): void;
+  /** A drag of the selected images began: their move fields open; `set` writes the drag into them (world, mm), `cancel` closes them unmoved. */
+  imageDrag(): { set(by: Vec3): void; cancel(): void };
   /** A sketch shape was clicked; `add`: Shift or ⌘ / Ctrl, toggles it in the selection. */
   pickShape(sketch: string, shape: string, add: boolean): void;
   /** Shapes of a sketch were moved, resized or turned (mm, degrees); sizes typed as text are kept as expressions. */
@@ -150,9 +157,10 @@ type SavedView = Views['views'][number];
 /**
  * An extra view rendering live (path traced): the picture's place over the view and its bar's status and Save; `gen`
  * counts restarts (an older run stops), `stale`: something changed while another view rendered; `image`: done;
- * `shot`: the render Save adds to; `background`: its own (a render's), else the view's.
+ * `shot`: the render Save adds to; `background`: its own (a render's), else the view's; `traced`: the tracer's scene,
+ * reused while its `key` (see `liveKey`) holds.
  */
-type LiveRender = { gen: number; timer: number; stale: boolean; key?: string; running?: boolean; picture: HTMLElement; status: HTMLElement; save: HTMLButtonElement; image?: Blob; shot?: string; background?: Backdrop };
+type LiveRender = { gen: number; timer: number; stale: boolean; key?: string; running?: boolean; traced?: { key: string; scene: TracedScene }; picture: HTMLElement; status: HTMLElement; save: HTMLButtonElement; image?: Blob; shot?: string; background?: Backdrop; aspect?: string };
 
 export interface PickedFace {
   point: THREE.Vector3;
@@ -170,7 +178,7 @@ export interface PickedFace {
   round?: { at: THREE.Vector3; dir: THREE.Vector3; length: number; r: number; shaft: boolean };
   /** The face of a body clicked, whole (see `FaceItem`). */
   item?: FaceItem;
-  /** A work plane clicked (picks that take them, in front of any body): its id; `point` on it, `normal` its own, away from the camera. */
+  /** A work plane or picture clicked (picks that take them, in front of any body): its id; `point` on it, `normal` its own, away from the camera. */
   plane?: string;
   /** A quiet pick taking parts, Alt-clicked: the edge (its segments, world; `ref`: its part of the solid, none for section and crossing lines) or the face there; `adds`: Shift held too. */
   part?: { edge: [THREE.Vector3, THREE.Vector3][]; ref?: PartRef; refs?: PartRef[] } | { face: FaceItem };
@@ -242,6 +250,20 @@ function originLines(size = 30, px = 3) {
   return lines;
 }
 
+/** Keeps pointer `e` on `el` until it is let go; one already let go (a press that ended meanwhile) has nothing to keep. */
+function capture(el: Element, e: PointerEvent) {
+  try {
+    el.setPointerCapture(e.pointerId);
+  } catch {
+    // InvalidStateError: that pointer is up already
+  }
+}
+
+/** The thick lines in `group` drawn for a canvas `w` × `h` px (their width is in px). */
+function linesFor(group: THREE.Object3D, w: number, h: number) {
+  group.traverse((o) => o instanceof LineSegments2 && (o.material as LineMaterial).resolution.set(w, h));
+}
+
 /** A normals material (for the AO pass) that keeps `m`'s clipping, side and stencil. */
 function normalsLike(m: THREE.Material) {
   const n = new THREE.MeshNormalMaterial({ clippingPlanes: m.clippingPlanes, side: m.side });
@@ -249,7 +271,7 @@ function normalsLike(m: THREE.Material) {
   return n;
 }
 
-/** Faint (20 % black) diagonal stripes on white, one per tile; tiles seamlessly. */
+/** Faint (20 % black) diagonal stripes on white, one per tile of `px` screen pixels whatever the zoom (see screenHatch). */
 function hatchTexture(px = 16) {
   const c = Object.assign(document.createElement('canvas'), { width: px, height: px });
   const g = c.getContext('2d')!;
@@ -267,6 +289,15 @@ function hatchTexture(px = 16) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+/** Makes `m`'s map (the hatch) tile in screen pixels instead of along its uv: one tile per `px` pixels. */
+function screenHatch<M extends THREE.Material>(m: M, px = 16) {
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `diffuseColor *= texture2D( map, gl_FragCoord.xy / ${px.toFixed(1)} );`);
+  };
+  m.customProgramCacheKey = () => `screenHatch${px}`;
+  return m;
 }
 
 /** A move of bodies or sketch shapes. */
@@ -330,14 +361,19 @@ function greyMatcap(size = 128) {
   return Object.assign(new THREE.CanvasTexture(canvas), { colorSpace: THREE.SRGBColorSpace });
 }
 
-/** How bodies are drawn: shaded (their materials), grey, lines (each body hides only its own back edges), every line. */
-export type ViewMode = 'shaded' | 'grey' | 'lines' | 'wire';
+/** How bodies are drawn: shaded (their materials), grey, important lines (each body hides only its own back edges), visible lines (hidden lines removed), every line. */
+export type ViewMode = 'shaded' | 'grey' | 'important' | 'visible' | 'wire';
 const VIEW_MODES: [ViewMode, string, string][] = [
   ['shaded', 'Shaded', 'Shaded: the bodies in their colours and materials'],
   ['grey', 'Grey', 'Grey: every body plain grey, the shapes alone'],
-  ['lines', 'Lines', 'Lines: edges only; each body hides its own back edges, bodies behind others show through'],
+  ['important', 'Important lines', 'Important lines: edges only; each body hides its own back edges, bodies behind others show through'],
+  ['visible', 'Visible lines', 'Visible lines: only the edges you can see; bodies hide their own back edges and what lies behind them'],
   ['wire', 'All lines', 'All lines: every edge, also those behind'],
 ];
+/** Only lines, no faces drawn. */
+const lined = (mode: ViewMode) => mode === 'important' || mode === 'visible' || mode === 'wire';
+/** A view mode of the list, else Shaded. */
+const viewModeOf = (m: string | null | undefined): ViewMode => VIEW_MODES.find(([v]) => v === m)?.[0] ?? 'shaded';
 
 export class Viewer implements ToolView {
   /** The smallest step anything moves in (mm; Settings → General): precise moves (Ctrl) use it. */
@@ -454,9 +490,12 @@ export class Viewer implements ToolView {
   }
 
   /** A work plane hovered in the list: orange for the moment (null: none); off the view, the arrow points to it. */
+  /** Lights a work plane or picture as hovered (null: none). */
   lightPlane(id: string | null) {
+    const was = this.hotPlane;
     this.hotPlane = id;
     this.drawWorkPlanes();
+    if ([was, id].some((x) => this.images.some((im) => im.id === x))) this.drawImages();
   }
 
   private drawWorkPlanes() {
@@ -509,8 +548,8 @@ export class Viewer implements ToolView {
   private tool: Tool | null = null;
   private toolPress = false;
   private projection = document.createElement('span');
-  /** Shaded, Grey, Lines, All lines: how bodies are drawn (in the view options). */
-  private viewModes = document.createElement('select');
+  /** The main view's visual style (in the view options; see `ViewMode`). */
+  private viewModes!: HTMLSelectElement;
   private wheel = axisWheel();
   private wheelPx = 70; // spoke length on screen
   /**
@@ -553,6 +592,8 @@ export class Viewer implements ToolView {
   readonly corner = Object.assign(document.createElement('div'), { className: 'view-corner' });
   /** Switches while they apply: the sketch's cut, a tool's (3D line). */
   readonly toggles = Object.assign(document.createElement('div'), { className: 'view-toggles' });
+  /** Inside a group of a turned origin: on, the view stands upright to it (its Z up); off, the drawing's Z stays up (this session). */
+  private turnBox = Object.assign(document.createElement('label'), { className: 'check', hidden: true, title: "On: the view stands upright to the group's origin (its Z up) · Off: the drawing's Z stays up", innerHTML: '<input type="checkbox" checked> Upright to group' });
   private cutBox = Object.assign(document.createElement('label'), { className: 'check', hidden: true, title: 'On: the bodies cut at the sketch plane, what lies in front of it hidden · Off: all of them', innerHTML: '<input type="checkbox" checked> Section at sketch' });
   /** The origin: three thick lines (AxesHelper's colours), drawn over everything. */
   private axes = originLines();
@@ -636,20 +677,24 @@ export class Viewer implements ToolView {
   private looksHidden = new Set<string>();
   /** Body edges: their colours per point (see `setBody`). */
   private edgeMaterial = new THREE.LineBasicMaterial({ vertexColors: true });
-  /** How bodies are drawn (remembered per browser): their materials, all grey, lines (each body hides only its own back edges), or every line. */
-  viewMode: ViewMode = VIEW_MODES.some(([m]) => m === localStorage.getItem('makermaker.viewMode')) ? (localStorage.getItem('makermaker.viewMode') as ViewMode) : 'shaded';
+  /** How the main view draws bodies (remembered per browser; extra views have their own): see `ViewMode`. */
+  viewMode = viewModeOf(localStorage.getItem('makermaker.viewMode'));
   /** Grey: shaded by a grey matcap (light from the upper left), not by the scene's coloured lights, so it stays grey. */
   private greyFill = new THREE.MeshMatcapMaterial({ matcap: greyMatcap(), polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   private fadedGrey = new THREE.MeshMatcapMaterial({ matcap: this.greyFill.matcap, transparent: true, opacity: 0.35, depthWrite: false });
   /**
-   * Lines and every line: no fill (lines: its depth only), the edges and contours as wide lines (`fat`, px) in the
+   * The line modes: no fill (important and visible lines: its depth only), the edges and contours as wide lines in the
    * theme's line colour (every line: through everything); a plain line is 1 px whatever is asked.
    */
   private noFill = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   private lineEdges = new LineMaterial({ color: 0x2a2a2a, linewidth: 1.6 });
   private allEdges = new LineMaterial({ color: 0x2a2a2a, linewidth: 1.6, depthTest: false });
+  /** Creases lie in a fold the faces beside them would hide: drawn in front of them (`FRONT`). */
+  private creaseEdges = new LineMaterial({ color: 0x2a2a2a, linewidth: 1.6, ...FRONT });
   /** Cutters (tool bodies of cuts): red outlines seen through everything, no fill (still picked by their faces). */
   private cutters = new Set<string>();
+  /** Line modes: where overlapping bodies cross (their surfaces meet off their edges), drawn as their edges are. */
+  private creases = new Creases(() => this.render());
   private cutterEdge = new THREE.LineBasicMaterial({ color: 0xe5484d, depthTest: false, transparent: true });
   private ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   /** Ambient occlusion (three's GTAO pass) on or off; its composer is made for the current camera when needed. */
@@ -719,10 +764,12 @@ export class Viewer implements ToolView {
     const canvas = this.renderer.domElement;
     el.append(canvas, this.viewCube(), this.cameraControls(), this.corner, this.moveLabel);
     this.corner.append(this.crumbs, this.toggles);
-    this.toggles.append(this.cutBox);
+    this.toggles.append(this.cutBox, this.turnBox);
+    const upright = this.turnBox.querySelector('input')!;
+    upright.onchange = () => (upright.blur(), this.tiltUp());
 
     this.setLight(DEFAULT_LIGHT);
-    this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark);
+    this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.paperView, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.crossGuides, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark, this.creases.group);
     // grid first, then the origin lines over it; neither hides bodies
     this.applyTheme();
     this.dark.addEventListener('change', this.applyTheme);
@@ -731,6 +778,8 @@ export class Viewer implements ToolView {
     // not jump there, the camera only turns around it; each step of the controls is turned around that point
     let orbit: { pivot: THREE.Vector3; target: THREE.Vector3; turn: THREE.Quaternion } | null = null;
     this.controls.addEventListener('start', () => {
+      // upside down after the view cube went over a pole: the view's own orbit glides upright first (it turns as expected then)
+      if (this.camera.up.clone().applyQuaternion(this.upTurn().clone().invert()).z < 0) this.tiltUp();
       const pivot = this.middleOf(this.selection, this.activeSketch, this.selectedShapes) ?? this.middleOf([...this.bodies.keys()], null, [], true);
       orbit = pivot ? { pivot, target: this.controls.target.clone(), turn: this.camera.quaternion.clone() } : null;
     });
@@ -765,7 +814,7 @@ export class Viewer implements ToolView {
         const side = e.button === 0 ? this.planeSide(e) : -1;
         if (side >= 0) {
           this.planeDrag = { side, rect: [...this.workPlanes.find((p) => p.id === this.planeEdit!.id)!.rect] };
-          canvas.setPointerCapture(e.pointerId);
+          capture(canvas, e);
           return e.stopPropagation();
         }
         // a double right-click near an edge: its tangent chain (a right-drag still turns the view)
@@ -787,7 +836,7 @@ export class Viewer implements ToolView {
         }
         if (this.tool?.down(e)) {
           this.toolPress = true;
-          canvas.setPointerCapture(e.pointerId);
+          capture(canvas, e);
           e.stopPropagation();
         } else this.down(e);
       },
@@ -817,7 +866,7 @@ export class Viewer implements ToolView {
           this.markEdge();
           this.markFace();
           this.faceAim?.({ point: plane.point, normal: new THREE.Vector3(...plane.frame.n) });
-          return void this.aiming?.({ at: plane.point, what: 'on work plane' });
+          return void this.aiming?.({ at: plane.point, what: plane.image ? 'on picture' : 'on work plane' });
         }
         if (this.quietPick && this.pickParts === 'lit') {
           // a face or edge lit whole; a snap point as usual
@@ -875,7 +924,12 @@ export class Viewer implements ToolView {
     // right-click on a body: its menu (Ctrl+click on macOS is a right-click too: no menu then, the browser's never)
     canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      const id = !e.ctrlKey && this.frontHit(e)?.object.userData.bodyId;
+      if (e.ctrlKey) return;
+      // a sketch's shape before what lies behind it (as a click picks it): the sketch's menu
+      const hit = this.frontHit(e);
+      const shape = !this.tool && this.shapeAt(this.ray(e), hit?.distance);
+      if (shape) return this.host.sketchMenu(shape.sketch, e.clientX, e.clientY);
+      const id = hit?.object.userData.bodyId;
       if (id) this.host.bodyMenu(id, e.clientX, e.clientY);
     });
     // scrolling sideways (trackpad) pans sideways, Shift + wheel up and down; plain up and down stays the orbit controls' zoom
@@ -982,9 +1036,9 @@ export class Viewer implements ToolView {
 
   /** While a tool runs it takes the left button: right-drag turns the view, middle-drag pans. */
   private toolButtons(on: boolean) {
-    this.controls.mouseButtons = on
-      ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
-      : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    // on a sheet: dragging pans where it would turn
+    const turn = this.sheet ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    this.controls.mouseButtons = on ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: turn } : { LEFT: turn, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
   }
 
   /** The last face clicked on a body (front side), for tools picked after it. */
@@ -1053,26 +1107,45 @@ export class Viewer implements ToolView {
   }
 
   private originPreviews: LineSegments2[] = [];
+  /** The frames the origin previews show now, and the latest turn toward new ones (a newer one stops it). */
+  private originShown: THREE.Matrix4[] = [];
+  private originRun = 0;
 
   /**
-   * Origin axes at `m` (world frames; 60 px long on screen) while origins are picked or aligned, and faint ones at
-   * `faint`; null or none: none.
+   * Origin axes at `m` (world frames; 60 px long on screen) while origins are picked or aligned; null or none: none.
+   * `ms`: each turns from where it is shown to its new frame that long (eased).
    */
-  previewOrigin(m: THREE.Matrix4 | THREE.Matrix4[] | null, faint: THREE.Matrix4[] = []) {
-    const list = [...(!m ? [] : Array.isArray(m) ? m : [m]), ...faint];
-    const strong = list.length - faint.length;
+  previewOrigin(m: THREE.Matrix4 | THREE.Matrix4[] | null, ms = 0) {
+    const list = !m ? [] : Array.isArray(m) ? m : [m];
     for (const o of this.originPreviews.splice(list.length)) o.removeFromParent(), o.geometry.dispose(), (o.material as LineMaterial).dispose();
-    list.forEach((frame, i) => {
-      const o = (this.originPreviews[i] ??= Object.assign(originLines(30, 3), { matrixAutoUpdate: false }));
-      const look = o.material as LineMaterial;
-      look.resolution.set(this.el.clientWidth, this.el.clientHeight);
-      [look.opacity, look.linewidth] = i < strong ? [1, 3] : [0.35, 2];
-      const k = 60 / this.pixelsPerMm(new THREE.Vector3().setFromMatrixPosition(frame)) / 30;
-      o.matrix.copy(frame).scale(new THREE.Vector3(k, k, k));
-      o.matrixWorldNeedsUpdate = true;
-      if (!o.parent) this.scene.add(o);
+    const from = this.originShown.map((f) => {
+      const [p, q] = [new THREE.Vector3(), new THREE.Quaternion()];
+      f.decompose(p, q, new THREE.Vector3());
+      return { p, q };
     });
-    this.render();
+    const [t0, run] = [performance.now(), ++this.originRun];
+    const step = (now: number) => {
+      if (run !== this.originRun) return;
+      const t = ms ? Math.min(1, (now - t0) / ms) : 1;
+      const e = t * t * (3 - 2 * t);
+      this.originShown = list.map((to, i) => {
+        if (!from[i] || t >= 1) return to.clone();
+        const [p, q] = [new THREE.Vector3(), new THREE.Quaternion()];
+        to.decompose(p, q, new THREE.Vector3());
+        return new THREE.Matrix4().compose(from[i].p.clone().lerp(p, e), from[i].q.clone().slerp(q, e), new THREE.Vector3(1, 1, 1));
+      });
+      this.originShown.forEach((frame, i) => {
+        const o = (this.originPreviews[i] ??= Object.assign(originLines(30, 3), { matrixAutoUpdate: false }));
+        (o.material as LineMaterial).resolution.set(this.el.clientWidth, this.el.clientHeight);
+        const k = 60 / this.pixelsPerMm(new THREE.Vector3().setFromMatrixPosition(frame)) / 30;
+        o.matrix.copy(frame).scale(new THREE.Vector3(k, k, k));
+        o.matrixWorldNeedsUpdate = true;
+        if (!o.parent) this.scene.add(o);
+      });
+      this.render();
+      if (t < 1) requestAnimationFrame(step);
+    };
+    step(t0);
   }
 
   /** A body hit as a face pick: its point and the normal into the face (world), on the true surface where the kernel has it. */
@@ -1102,7 +1175,7 @@ export class Viewer implements ToolView {
     const e = { clientX: x, clientY: y } as MouseEvent;
     const hit = this.frontHit(e);
     const w = this.workPlaneAt(e, hit);
-    if (w) return { placement: { kind: 'work', plane: w.id }, frame: w.frame, body: null, name: this.workPlanes.find((p) => p.id === w.id)!.name, point: w.point };
+    if (w) return { placement: w.image ? { kind: 'image', image: w.id } : { kind: 'work', plane: w.id }, frame: w.frame, body: null, name: w.name, point: w.point };
     const placed = hit && this.placeOn(hit);
     if (placed) return { ...placed, point: hit!.point.clone() };
     const ground = new THREE.Vector3();
@@ -1111,8 +1184,34 @@ export class Viewer implements ToolView {
   }
 
   /** The images shown (see `setImages`): where they lie and how big (mm). */
-  images: { id: string; frame: Frame; w: number; h: number }[] = [];
-  private imageList: { id: string; data: string; frame: Frame; width: number; opacity: number; key: string | null; tolerance: number; selected: boolean }[] = [];
+  images: { id: string; name: string; frame: Frame; w: number; h: number }[] = [];
+  /** The Drawings workspace's sheet shown (paper mm on the xy plane, bottom left at the origin; sketch tools draw on it); null: the model. */
+  sheet: { id: string; w: number; h: number } | null = null;
+  private paperView = new THREE.Group();
+  /** Whether the grid and origin were shown before a sheet was. */
+  private modelHelpers = [true, true];
+
+  /** Shows a sheet instead of the model's surroundings (grid, origin), or (null) the model again. */
+  /** `mark`: a box on it outlined orange (paper mm: x0, y0, x1, y1), with `corners` to drag. */
+  setPaper(id: string | null, page: Page | null, mark: [number, number, number, number] | null = null, corners = false) {
+    for (const g of this.paperView.children.splice(0)) disposePaper(g as THREE.Group);
+    const was = !!this.sheet;
+    this.sheet = id && page ? { id, w: page.size[0], h: page.size[1] } : null;
+    if (id && page) this.paperView.add(paperGroup(page, this.el.clientWidth, this.el.clientHeight, mark, corners, 1 / this.pixelsPerMm(new THREE.Vector3())));
+    if (was !== !!this.sheet) {
+      // grid and origin as they were switched before; on paper the view only pans and zooms (no view cube, no perspective)
+      if (this.sheet) this.modelHelpers = [this.grid.visible, this.axes.visible];
+      [this.grid.visible, this.axes.visible] = this.sheet ? [false, false] : this.modelHelpers;
+      this.controls.enableRotate = !this.sheet;
+      document.body.classList.toggle('on-paper', !!this.sheet);
+      this.toolButtons(!!this.tool);
+    }
+    this.render();
+  }
+
+  /** Their corners, edge middles, centres and edges to snap to. */
+  imageSnaps = pictureSnaps([]);
+  private imageList: { id: string; name: string; data: string; frame: Frame; width: number; opacity: number; key: string | null; tolerance: number; selected: boolean }[] = [];
   private imageMark = new THREE.Group();
   /** Pictures as textures, by image and colour key; 'loading' while their file is read. */
   private textures = new Map<string, THREE.Texture | 'loading'>();
@@ -1146,11 +1245,12 @@ export class Viewer implements ToolView {
       if (!tex || tex === 'loading') continue;
       const { width, height } = tex.image as { width: number; height: number };
       const h = (im.width * height) / width;
-      this.images.push({ id: im.id, frame: im.frame, w: im.width, h });
+      this.images.push({ id: im.id, name: im.name, frame: im.frame, w: im.width, h });
       const place = new THREE.Matrix4().makeBasis(new THREE.Vector3(...im.frame.x), new THREE.Vector3(...im.frame.y), new THREE.Vector3(...im.frame.n)).setPosition(...im.frame.o);
       const picture = new THREE.Mesh(new THREE.PlaneGeometry(im.width, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: im.opacity, side: THREE.DoubleSide, depthWrite: false }));
       const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => new THREE.Vector3((u * im.width) / 2, (v * h) / 2, 0));
-      const lit = im.id === this.hotImage ? 0xff8c1a : im.selected ? 0x2f80ed : null;
+      const lit = im.id === this.hotImage || im.id === this.hotPlane ? 0xff8c1a : im.selected ? 0x2f80ed : null;
+      picture.userData.image = im.id;
       for (const o of [picture, ...(lit === null ? [] : [new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(corners), new THREE.LineBasicMaterial({ color: lit }))])]) {
         o.matrixAutoUpdate = false;
         o.matrix.copy(place);
@@ -1158,6 +1258,7 @@ export class Viewer implements ToolView {
       }
       if (im.selected) this.imageMark.add(Object.assign(marks(corners.map((c) => c.clone().applyMatrix4(place)), 0x2f80ed, 9), { renderOrder: 1e6 }));
     }
+    this.imageSnaps = pictureSnaps(this.images);
     this.render();
   }
 
@@ -1182,13 +1283,19 @@ export class Viewer implements ToolView {
     const start = planeHit(ray, im.frame) ?? from.clone();
     const strongest = (v: THREE.Vector3) => [v.x, v.y, v.z].map(Math.abs).reduce((best, c, k, a) => (c > a[best] ? k : best), 0);
     const placed = (by: THREE.Vector3) => from.clone().addScaledVector(fx, by.dot(fx)).addScaledVector(fy, by.dot(fy));
+    // the move fields open at the first step, as a body's do, and follow the drag; let go, they stay for Enter
+    let fields: ReturnType<ViewerHost['imageDrag']> | null = null;
     this.startDrag(e, ray, start, {
       axes: [strongest(fx), strongest(fy)],
       plane: new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...im.frame.n), start),
       only: null,
-      apply: (by) => this.showImageAt(im.id, placed(by)),
+      apply: (by) => {
+        this.showImageAt(im.id, placed(by));
+        (fields ??= this.host.imageDrag()).set(placed(by).sub(from).toArray());
+      },
       end: (by) => {
-        if (by) return this.host.imageDragged(placed(by).sub(from).toArray());
+        if (by?.lengthSq()) return;
+        fields?.cancel();
         this.showImageAt(im.id, from);
       },
     });
@@ -1208,7 +1315,7 @@ export class Viewer implements ToolView {
     const n = new THREE.Vector3(...im.frame.n);
     const fixed = o.clone().addScaledVector(fx, (-u * im.width) / 2).addScaledVector(fy, (-v * im.width * ratio) / 2);
     const canvas = this.renderer.domElement;
-    canvas.setPointerCapture(down.pointerId);
+    capture(canvas, down);
     this.controls.enabled = false;
     const placed = (e: PointerEvent) => {
       const p = this.pointOnPlane(e, fixed, n) ?? fixed;
@@ -1235,7 +1342,6 @@ export class Viewer implements ToolView {
   showCrossGuides(at: THREE.Vector3 | null, x?: THREE.Vector3, y?: THREE.Vector3, reach = 1e5) {
     for (const o of this.crossGuides.children) ((o as LineSegments2).geometry.dispose(), ((o as LineSegments2).material as THREE.Material).dispose());
     this.crossGuides.clear();
-    if (!this.crossGuides.parent) this.overlay.add(this.crossGuides);
     for (const d of at ? [x!, y!] : []) {
       const m = new LineMaterial({ color: 0xc14bd6, linewidth: 1, depthTest: false, dashed: true, transparent: true });
       m.resolution.set(this.el.clientWidth, this.el.clientHeight);
@@ -1244,7 +1350,8 @@ export class Viewer implements ToolView {
     }
     this.render();
   }
-  private crossGuides = new THREE.Group();
+  // its own group: tools clear `overlay` whole
+  private crossGuides = Object.assign(new THREE.Group(), { renderOrder: 2e6 });
 
   /** How far `px` screen pixels reach at world point `at`, in mm. */
   reachAt(at: THREE.Vector3, px = 8) {
@@ -1633,7 +1740,9 @@ export class Viewer implements ToolView {
         const q = this.overrides.get(p.id) ?? p;
         const faint = this.focus ? s.id !== this.focus.sketch || !inGroup(s, p, this.focus.group) : !!this.kept && !this.kept.has(s.id); // outside the open (sub-)group, or the selection's group
         if (this.moving && (q !== p || by)) this.sketchView.add(outline(p, s.frame, 0x8a8f98, onFace)); // where it was
-        this.sketchView.add(outline(q, frame, color, onFace, 1.5, 2, faint ? 0.25 : 1));
+        const line = this.sketchView.add(outline(q, frame, color, onFace, 1.5, 2, faint ? 0.25 : 1)).children.at(-1)!;
+        if (s.placement.kind === 'cap' || s.placement.kind === 'side') line.userData.body = s.placement.body; // on its face: explodes with it
+        if (s.placement.kind === 'image') line.userData.image = s.placement.image; // on a picture: explodes with it
       }
     }
     const refs = this.tool ? [] : this.refMarks();
@@ -1879,6 +1988,12 @@ export class Viewer implements ToolView {
     this.pickParts = parts;
     this.pickPlanes = planes;
     if (!quiet) this.renderer.domElement.classList.add('drawing');
+    this.host.facePicking();
+  }
+
+  /** A tool waits for a face click, lighting the face under the pointer (Tab: the one behind it). */
+  get picksFace() {
+    return !!this.facePick && !this.quietPick;
   }
 
   /** What a click points at (world): a body corner within `cornerPx`, else the nearest point of an edge within 6 px, else the face point; null: empty space. */
@@ -1888,8 +2003,9 @@ export class Viewer implements ToolView {
 
   /**
    * What a click points at (world) and what it is: the nearest point within `px` (a body corner, a sphere's or round
-   * edge's centre, a sketch's snap point or one along a straight edge, see `linePoints`), else on the edge within 6 px
-   * its middle (within `px` of it) or the nearest point, else the face point; null: empty space.
+   * edge's centre, a picture's corner or centre, a sketch's snap point or one along a straight edge, see `linePoints`),
+   * else on the edge within 6 px its middle (within `px` of it) or the nearest point, else on a sketch line or picture
+   * edge, else a point on a picture in front, else the face point; null: empty space.
    */
   private snapAt(e: MouseEvent, px = 10): Aim | null {
     const r = this.el.getBoundingClientRect();
@@ -1899,15 +2015,17 @@ export class Viewer implements ToolView {
       return Math.hypot(mx - x, my - y);
     };
     const near = (p: THREE.Vector3) => dist(p) < px;
+    const only = this.bodiesNear(mx, my, px);
     const points: Aim[] = [
-      ...this.corners().map((at) => ({ at, what: this.balls.some((b) => b.center.equals(at)) ? 'centre' : 'corner' })),
+      ...this.corners(only).map((at) => ({ at, what: this.balls.some((b) => b.center.equals(at)) ? 'centre' : 'corner' })),
       ...this.edgeCentres().map((at) => ({ at, what: 'centre' })),
-      ...linePoints(snapLines(this.sketches, this.edges())).map(({ at, what, key }) => ({ at, what, key })),
+      ...this.imageSnaps.points,
+      ...linePoints([...snapLines(this.sketches, this.edges(only)), ...this.imageSnaps.lines]).map(({ at, what, key }) => ({ at, what, key })),
     ];
     const point = points.reduce<[Aim | null, number]>((best, p) => (dist(p.at) < best[1] ? [p, dist(p.at)] : best), [null, px])[0];
     const edge = this.edgeAt(e);
     const ref = edge?.index === undefined ? undefined : { body: edge.body, edge: edge.index };
-    if (point) return point.what === 'corner' || point.what === 'centre' ? point : { ...point, on: ref };
+    if (point) return point.what === 'corner' || point.what === 'centre' || pictureSnap(point.what) ? point : { ...point, on: ref };
     // the line A / Shift A split (points along it come from `linePoints` under the same key)
     const key = edge && !edge.cut ? edgeKey(edge.segs) : undefined;
     if (edge) {
@@ -1927,10 +2045,10 @@ export class Viewer implements ToolView {
       }
       return { at: best![1], what: 'on edge', on: ref, key };
     }
-    // a sketch's line: a point on it
+    // a sketch's line or a picture's edge: a point on it
     const ray = this.ray(e);
-    let line: { at: THREE.Vector3; key?: string; d: number } | null = null;
-    for (const { segs, shape, curves } of snapLines(this.sketches, []))
+    let line: { at: THREE.Vector3; what: string; key?: string; d: number } | null = null;
+    for (const { segs, shape, curves, what } of [...snapLines(this.sketches, []), ...this.imageSnaps.lines])
       for (const [i, [a, b]] of segs.entries()) {
         const [ax, ay] = this.toScreen(a);
         const [bx, by] = this.toScreen(b);
@@ -1938,10 +2056,12 @@ export class Viewer implements ToolView {
         const k = len2 ? Math.max(0, Math.min(1, ((mx - ax) * (bx - ax) + (my - ay) * (by - ay)) / len2)) : 0;
         const d = Math.hypot(mx - ax - k * (bx - ax), my - ay - k * (by - ay));
         if (d >= 8 || (line && d >= line.d)) continue;
-        line = { at: a.clone().lerp(b, k), key: shape?.p.kind === 'circle' ? `circle:${shape.p.id}` : (curves?.[i] ?? sideKey(a, b)), d };
+        line = { at: a.clone().lerp(b, k), what, key: shape?.p.kind === 'circle' ? `circle:${shape.p.id}` : (curves?.[i] ?? sideKey(a, b)), d };
       }
     const hit = this.frontHit(e);
-    if (line && (!hit || line.at.distanceTo(ray.origin) < hit.distance + 0.5)) return { at: line.at, what: 'on line', key: line.key };
+    if (line && (!hit || line.at.distanceTo(ray.origin) < hit.distance + 0.5)) return { at: line.at, what: line.what, key: line.key };
+    const picture = this.imageAt(e, hit);
+    if (picture) return { at: ray.at(picture.d, new THREE.Vector3()), what: 'on picture' };
     return hit ? { at: hit.point.clone(), what: 'on face', on: { body: hit.object.userData.bodyId, face: faceOf(hit) } } : null;
   }
 
@@ -1954,7 +2074,7 @@ export class Viewer implements ToolView {
   private async truePoint(aim: Aim): Promise<{ at: THREE.Vector3; about: boolean }> {
     const ref = aim.on;
     if (!ref) {
-      const curve = aim.what === 'corner' || aim.what === 'centre' ? null : this.onSketchCurve(aim.at);
+      const curve = aim.what === 'corner' || aim.what === 'centre' || aim.what.includes('picture') ? null : this.onSketchCurve(aim.at);
       return { at: curve ?? aim.at, about: !curve && aim.what.startsWith('on edge') };
     }
     const near = this.toBody(ref.body, aim.at).toArray();
@@ -1986,7 +2106,7 @@ export class Viewer implements ToolView {
     if (s) this.aimMark.add(Object.assign(marks([s.at], 0xff8c1a, s.what.startsWith('on ') ? 8 : 12), { renderOrder: 1e6 }));
     // a line split with A: all its points
     if (s?.key && SketchTool.divisions.has(s.key)) {
-      const dots = linePoints(snapLines(this.sketches, this.edges())).filter((q) => q.key === s.key).map((q) => q.at);
+      const dots = linePoints([...snapLines(this.sketches, this.edges()), ...this.imageSnaps.lines]).filter((q) => q.key === s.key).map((q) => q.at);
       if (dots.length) this.aimMark.add(Object.assign(marks(dots, 0xff8c1a, 7), { renderOrder: 1e6 }));
     }
     this.render();
@@ -2082,7 +2202,7 @@ export class Viewer implements ToolView {
       }
       const [x, y] = this.toScreen(along(t.angle / 2, 1.8 * arcPx * mm));
       this.tickLabel.textContent = `∠ ${+t.angle.toFixed(2)}°`;
-      keepInside(this.tickLabel, x, y);
+      keepInside(this.tickLabel, x, y, true, undefined, 4, this.overlays());
     }
     this.render();
   }
@@ -2318,8 +2438,51 @@ export class Viewer implements ToolView {
   }
 
   toScreen(p: THREE.Vector3): [number, number] {
-    const v = p.clone().project(this.camera);
+    const v = this.onScreen.copy(p).project(this.camera);
     return [((v.x + 1) / 2) * this.el.clientWidth, ((1 - v.y) / 2) * this.el.clientHeight];
+  }
+
+  private onScreen = new THREE.Vector3();
+  /** The camera's matrices and the view's size `screen`'s lines were put on screen for. */
+  private screenView = new Float64Array(34);
+  private screenKept = new WeakMap<[THREE.Vector3, THREE.Vector3][], Float64Array>();
+
+  /**
+   * World to screen as `toScreen`, for many at once while nothing moves the camera: `point`, and `segs`: a line's
+   * segments as [ax, ay, bx, by] each, then their box [x0, y0, x1, y1], kept while the camera and the view's size stay.
+   */
+  screen() {
+    const [w, h, view, cam, v] = [this.el.clientWidth, this.el.clientHeight, this.screenView, this.camera, this.onScreen];
+    let same = view[32] === w && view[33] === h;
+    for (let i = 0; same && i < 16; i++) same = view[i] === cam.matrixWorldInverse.elements[i] && view[16 + i] === cam.projectionMatrix.elements[i];
+    if (!same) {
+      view.set(cam.matrixWorldInverse.elements);
+      view.set(cam.projectionMatrix.elements, 16);
+      [view[32], view[33]] = [w, h];
+      this.screenKept = new WeakMap();
+    }
+    const kept = this.screenKept;
+    return {
+      point: (p: THREE.Vector3): [number, number] => (v.copy(p).project(cam), [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h]),
+      segs: (segs: [THREE.Vector3, THREE.Vector3][]) => {
+        let s = kept.get(segs);
+        if (s) return s;
+        s = new Float64Array(segs.length * 4 + 4);
+        let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]; // NaN (a point at the camera) stays: no box
+        for (let i = 0; i < segs.length * 2; i++) {
+          v.copy(segs[i >> 1][i & 1]).project(cam);
+          const x = (s[2 * i] = ((v.x + 1) / 2) * w);
+          const y = (s[2 * i + 1] = ((1 - v.y) / 2) * h);
+          x0 = Math.min(x0, x);
+          y0 = Math.min(y0, y);
+          x1 = Math.max(x1, x);
+          y1 = Math.max(y1, y);
+        }
+        s.set([x0, y0, x1, y1], segs.length * 4);
+        kept.set(segs, s);
+        return s;
+      },
+    };
   }
 
   get isOrthographic() {
@@ -2334,7 +2497,8 @@ export class Viewer implements ToolView {
     for (const c of this.bodies.get(id)?.children ?? [])
       if ('exact' in c.userData) {
         c.userData.exact = exact;
-        this.roundCentres.delete(c); // fitted to its segments meanwhile
+        const kept = this.worldKept.get(c);
+        if (kept) kept.centres = undefined; // fitted to its segments meanwhile
       }
   }
 
@@ -2351,7 +2515,7 @@ export class Viewer implements ToolView {
     for (const g of [geometry, edges, threads]) if (g) this.geometryUsers.set(g, (this.geometryUsers.get(g) ?? 0) + 1);
     const solid = Object.assign(new THREE.Mesh(geometry), { raycast: fastRaycast });
     // `capped`: the middles of finished edges held at the largest size they take (orange while selected)
-    Object.assign(solid.userData, { bodyId: id, faces: mesh.faces, corners: mesh.corners, finishFaces: mesh.finishFaces, finishes: mesh.finishes, exact: mesh.exact, capped: Object.values(mesh.capped).flat().map((c) => c.pts[4]) });
+    Object.assign(solid.userData, { bodyId: id, faces: mesh.faces, steps: mesh.steps, corners: mesh.corners, finishFaces: mesh.finishFaces, finishes: mesh.finishes, exact: mesh.exact, capped: Object.values(mesh.capped).flat().map((c) => c.pts[4]) });
     const lines = new THREE.LineSegments(edges);
     lines.userData.edgeGroups = mesh.edgeGroups;
     lines.userData.exact = mesh.exact; // its edges' curves, by edge group
@@ -2505,20 +2669,7 @@ export class Viewer implements ToolView {
     if (!solid) return;
     const look = this.looks.get(id);
     if (look && needsUv(look)) boxUv((solid as THREE.Mesh).geometry);
-    const cutter = this.cutters.has(id);
-    const dropped = !cutter && this.dropped.has(id);
-    const missed = !cutter && this.missed.has(id);
-    // outside a sketch's focus or a group's objects: as the settings have it
-    const around = this.focus ? this.surroundings.sketch : this.surroundings.group;
-    const outside = !cutter && around !== 'none' && (this.focus ? !this.focus.solid.has(id) : !!this.kept && !this.kept.has(id));
-    const faded = dropped || missed || outside;
-    const mode = this.viewMode;
-    const fill = mode === 'lines' ? this.depthOnly : mode === 'wire' ? this.noFill : mode === 'grey' ? this.greyFill : this.materialOf(id);
-    // faded (a group's or sketch's surroundings) in the visual style too: grey faded grey, the line modes no fill (faint edges only)
-    const fadedFill = mode === 'lines' || mode === 'wire' ? this.noFill : mode === 'grey' ? this.fadedGrey : this.fadedOf(id);
-    (solid as THREE.Mesh).material = cutter ? this.ghost : dropped ? this.droppedFill : faded ? fadedFill : fill;
-    (lines as THREE.LineSegments).material = cutter ? this.cutterEdge : faded ? (mode === 'lines' || mode === 'wire' ? this.fadedLineEdges : this.fadedEdges) : this.edgeMaterial; // selected: a red silhouette
-    lines.visible = cutter || faded || (mode !== 'lines' && mode !== 'wire'); // line modes: its wide copy instead (`drawContours`)
+    const { cutter, dropped, missed, faded, around } = this.fill(id);
     // reduced opacity (and the cut tool): see-through bodies hide each other, their depth drawn before the see-through
     // colours (sections and picking skip it); x-ray shows what lies inside
     const hides = faded && (dropped || missed || around === 'dim');
@@ -2532,6 +2683,39 @@ export class Viewer implements ToolView {
     if (depth) depth.visible = hides;
     lines.renderOrder = cutter ? 1e5 : 0;
     this.glowLamp(g, look, cutter);
+  }
+
+  /** A body's fill and edges as `mode` draws them (an extra view's own differs from the main view's). */
+  private fill(id: string, mode = this.viewMode) {
+    const [solid, lines] = this.bodies.get(id)!.children;
+    const cutter = this.cutters.has(id);
+    const dropped = !cutter && this.dropped.has(id);
+    const missed = !cutter && this.missed.has(id);
+    // outside a sketch's focus or a group's objects: as the settings have it
+    const around = this.focus ? this.surroundings.sketch : this.surroundings.group;
+    const outside = !cutter && around !== 'none' && (this.focus ? !this.focus.solid.has(id) : !!this.kept && !this.kept.has(id));
+    const faded = dropped || missed || outside;
+    const line = lined(mode);
+    const fill = mode === 'wire' ? this.noFill : line ? this.depthOnly : mode === 'grey' ? this.greyFill : this.materialOf(id);
+    // faded (a group's or sketch's surroundings) in the visual style too: grey faded grey, the line modes no fill (faint edges only)
+    const fadedFill = line ? this.noFill : mode === 'grey' ? this.fadedGrey : this.fadedOf(id);
+    const material = cutter ? this.ghost : dropped ? this.droppedFill : faded ? fadedFill : fill;
+    (solid as THREE.Mesh).material = this.unlit ? this.flatOf(material) : material;
+    (lines as THREE.LineSegments).material = cutter ? this.cutterEdge : faded ? (line ? this.fadedLineEdges : this.fadedEdges) : this.edgeMaterial; // selected: a red silhouette
+    lines.visible = cutter || faded || !line; // line modes: its wide copy instead (`drawContours`)
+    return { cutter, dropped, missed, faded, around };
+  }
+
+  /** Runs `draw` with the bodies dressed as `mode` (an extra view's), then as the main view's again. */
+  private dressedAs<T>(mode: ViewMode, draw: () => T): T {
+    if (mode === this.viewMode) return draw();
+    const ids = [...this.bodies.keys()].filter((id) => this.bodies.get(id)!.children.length);
+    for (const id of ids) this.fill(id, mode);
+    try {
+      return draw();
+    } finally {
+      for (const id of ids) this.fill(id);
+    }
   }
 
   /** A glowing body lights its neighbours (`glowLight`, from its middle); under the standard light none do. */
@@ -2566,8 +2750,18 @@ export class Viewer implements ToolView {
   carried = new Map<string, string[]>();
   /** Bodies in an attach (set by the host): while one moves, the others going along carry the entangle icon. */
   entangled = new Set<string>();
-  /** While moving: the entangle icon on each body that goes along by an attach. */
+  /** While moving or turning: the entangle icon on each body that goes along by an attach. */
   private tags: { id: string; el: HTMLElement }[] = [];
+
+  /** The entangle icon on each body that goes along with `ids` by an attach (null: none). */
+  tagEntangled(ids: string[] | null) {
+    for (const { el } of this.tags) el.remove();
+    this.tags = (ids ? this.withOwned(ids).filter((id) => this.entangled.has(id) && !ids.includes(id)) : []).map((id) => ({
+      id,
+      el: this.el.appendChild(Object.assign(document.createElement('div'), { className: 'entangled-tag', innerHTML: icon('entangle'), title: 'Entangled: moves along' })),
+    }));
+    this.render();
+  }
 
   /** The entangle icons at their bodies' middles (each frame: they follow the camera and the move). */
   private placeTags() {
@@ -2803,7 +2997,7 @@ export class Viewer implements ToolView {
     const size = this.renderer.getSize(new THREE.Vector2());
     const ratio = this.renderer.getPixelRatio();
     const cutters = [...this.cutters].flatMap((id) => this.bodies.get(id) ?? []);
-    const helpers = [this.grid, this.axes, this.sketchView, this.sketchGrid, this.overlay, this.wheel, this.centres, this.faceMark, ...this.pickedMarks, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.finishMark, this.workMark, this.crossMark, ...cutters].filter((o) => o?.visible) as THREE.Object3D[];
+    const helpers = [this.grid, this.axes, this.sketchView, this.sketchGrid, this.overlay, this.crossGuides, this.wheel, this.centres, this.faceMark, ...this.pickedMarks, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.finishMark, this.workMark, this.crossMark, ...cutters].filter((o) => o?.visible) as THREE.Object3D[];
     const selection = this.selection;
     helpers.forEach((o) => (o.visible = false));
     this.select([]);
@@ -2878,18 +3072,41 @@ export class Viewer implements ToolView {
 
   /** A path traced picture (`samples` passes) from a saved camera: shown bodies only, cutters and overlays left out. */
   async renderNice(camera: CameraState, background: Backdrop, light: Light, haze: { haze: number; fog: number }, samples: number, watch: RenderWatch) {
+    const traced = await this.tracedModel(background, light, haze);
+    try {
+      return await this.traceFrom(traced, camera, samples, watch);
+    } finally {
+      traced.dispose();
+    }
+  }
+
+  /** A path traced picture of `traced` (`samples` passes) from a saved camera. */
+  private traceFrom(traced: TracedScene, camera: CameraState, samples: number, watch: RenderWatch) {
+    const cam = cameraFrom(camera);
+    return pathTraced(traced, cam, ...camera.size, Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), groundShift(cam, new THREE.Vector3(...camera.target)), samples, watch);
+  }
+
+  /** The model as the path tracer takes it (see `tracedScene`): shown bodies only, cutters and overlays left out. */
+  private async tracedModel(background: Backdrop, light: Light, haze: { haze: number; fog: number }, rowOf = 8) {
     const meshes: THREE.Mesh[] = [...this.bodies].flatMap(([id, g]) => {
       const solid = g.children[0] as THREE.Mesh | undefined;
       if (!solid || this.hidden.has(id) || this.cutters.has(id)) return [];
       const look = this.looks.get(id) ?? toLook(plainLook('#d8c3a0'));
       const m = new THREE.Mesh(solid.geometry, renderMaterial(look));
-      // a glowing one lights what is around from its middle, as in the 3D view
+      // a glowing one lights what is around: from lamps in a row along its length (one per length as long as it is
+      // wide, at most `rowOf`), its light shared among them: a long strip lights as one, not as a ball from its middle
       const lit = look.render ?? look;
       if (lit.glowStrength > 0) {
-        const { center, radius } = sphereOf(solid.geometry);
-        const lamp = glowLight(lit, radius);
-        lamp.position.copy(center);
-        m.add(lamp);
+        const { radius } = sphereOf(solid.geometry);
+        const box = new THREE.Box3().setFromBufferAttribute(solid.geometry.attributes.position as THREE.BufferAttribute);
+        const size = box.getSize(new THREE.Vector3()).toArray();
+        const [long, wide] = [0, 1, 2].sort((a, b) => size[b] - size[a]);
+        const n = THREE.MathUtils.clamp(Math.round(size[long] / Math.max(size[wide], 1e-6)), 1, rowOf);
+        for (let i = 0; i < n; i++) {
+          const lamp = glowLight(lit, radius / n);
+          lamp.position.copy(box.getCenter(new THREE.Vector3())).setComponent(long, box.min.getComponent(long) + ((i + 0.5) / n) * size[long]);
+          m.add(lamp);
+        }
       }
       m.applyMatrix4(g.matrixWorld);
       return [m];
@@ -2904,8 +3121,7 @@ export class Viewer implements ToolView {
     }
     const url = background.photo && this.photos.get(background.photo.id);
     const photo = url ? { image: await loadImage(url), turn: background.photo!.turn } : null;
-    const cam = cameraFrom(camera);
-    return pathTraced(meshes, cam, ...camera.size, background, light, haze, photo, Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), groundShift(cam, new THREE.Vector3(...camera.target)), samples, watch);
+    return tracedScene(meshes, background, light, haze, photo);
   }
 
   /** The camera's tilt and half field of view (ortho: as the perspective camera would see it), for the sky. */
@@ -3081,10 +3297,15 @@ export class Viewer implements ToolView {
 
   private warmed = false;
 
-  /** Compiles what selections and marks draw with, in every view, before a first click waits for it (once). */
+  /** Compiles what selections and marks draw with, in every view, before a first click waits for it (once; a view added later: in `addView`). */
   warmShaders() {
     if (this.warmed) return;
     this.warmed = true;
+    this.warm([[this.renderer, this.camera], ...this.views.map((v) => [v.renderer, v.camera] as const)]);
+  }
+
+  /** Compiles the scene and the marks' materials for each renderer, seen from its camera. */
+  private warm(targets: (readonly [THREE.WebGLRenderer, THREE.Camera])[]) {
     const pts = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0];
     const plain = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     const coloured = plain.clone().setAttribute('color', new THREE.Float32BufferAttribute(Array(16).fill(1), 4));
@@ -3099,7 +3320,7 @@ export class Viewer implements ToolView {
       new THREE.LineSegments(plain, new THREE.LineBasicMaterial({ transparent: true })),
     );
     this.scene.add(warm);
-    for (const [r, camera] of [[this.renderer, this.camera], ...this.views.map((v) => [v.renderer, v.camera] as const)] as const) {
+    for (const [r, camera] of targets) {
       r.compile(this.scene, camera);
       this.keepPrograms(r);
     }
@@ -3147,21 +3368,13 @@ export class Viewer implements ToolView {
     this.drawGrid();
     this.pointTo(this.arrowAt());
     this.placeTags();
+    if (lined(this.viewMode) || this.views.some((v) => lined(v.mode))) this.trackCreases();
     if (this.viewsStale) for (const v of this.views) this.renderView(v);
     this.viewsStale = false;
     // the AO pass takes the camera's near and far anew each frame: no new composer for them
     if (this.camera === this.perspective) fitDepth(this.perspective, this.controls.target);
     else fitOrthoDepth(this.orthographic, this.shownBox());
-    this.drawContours();
-    // lines: the bodies' own edges and contours drawn after the rest (`ownLines`)
-    const wide = (c: THREE.Object3D) => (c.userData.wide || c.userData.contour !== undefined) && c.visible;
-    const own = this.viewMode === 'lines' ? [...this.bodies.values()].filter((g) => g.visible && g.children.some(wide)) : [];
-    const lines = own.map((g) => g.children.filter(wide));
-    for (const l of lines.flat()) l.visible = false;
-    if (this.ao.on && this.viewMode !== 'lines' && this.viewMode !== 'wire') this.renderAO();
-    else this.renderer.render(this.scene, this.camera);
-    for (const l of lines.flat()) l.visible = true;
-    if (own.length) this.ownLines(own.map((g, k) => [g.children[0], ...lines[k]]));
+    this.drawBodies(this.renderer, this.camera, this.viewMode, () => (this.ao.on && !lined(this.viewMode) && !this.unlit ? this.renderAO() : this.renderer.render(this.scene, this.camera)));
     this.drawSilhouette();
     // picked edges and measures stay over the outline
     const autoClear = this.renderer.autoClear;
@@ -3173,21 +3386,50 @@ export class Viewer implements ToolView {
   }
 
   /**
-   * Lines mode: each body's edges hidden only by its own surfaces (depth cleared before each body), so bodies behind
-   * others show through while their own back edges stay hidden; then all bodies' depth again for what is drawn after.
+   * The scene by `draw`, its contours for `camera` first (line modes); Important lines: the bodies' own edges and
+   * contours after the rest (`ownLines`).
    */
-  private ownLines(bodies: THREE.Object3D[][]) {
-    const r = this.renderer;
+  private drawBodies(r: THREE.WebGLRenderer, camera: THREE.Camera, mode: ViewMode, draw: () => void) {
+    this.drawContours(camera, mode);
+    const wide = (c: THREE.Object3D) => (c.userData.wide || c.userData.contour !== undefined) && c.visible;
+    // creases between bodies whose wide edges show (not faded, not tool bodies, not a section's)
+    const drawn = (id: string) => {
+      const g = this.bodies.get(id);
+      return g?.visible && g.children.some((c) => c.userData.wide !== undefined && c.visible) ? (g.children[0] as THREE.Mesh) : undefined;
+    };
+    const creases = this.creases.show(lined(mode) ? (mode === 'wire' ? this.allEdges : this.creaseEdges) : null, drawn);
+    const own = mode === 'important' ? [...this.bodies.values()].filter((g) => g.visible && g.children.some(wide)) : [];
+    const lines = own.map((g) => g.children.filter(wide));
+    const later = [...lines.flat(), ...(own.length ? creases.map(([, , l]) => l) : [])]; // creases show only with own lines
+    for (const l of later) l.visible = false;
+    draw();
+    for (const l of later) l.visible = true;
+    if (own.length) this.ownLines(own.map((g, k) => [g.children[0], ...lines[k]]), creases, r, camera);
+  }
+
+  /** The shown bodies' solids, placed, for `creases` (tool bodies have none). */
+  private trackCreases() {
+    this.scene.updateMatrixWorld();
+    const solids = [...this.bodies].flatMap(([id, g]) => (!this.hidden.has(id) && !this.cutters.has(id) && g.children[0] instanceof THREE.Mesh ? [[id, g.children[0]] as [string, THREE.Mesh]] : []));
+    this.creases.track(solids);
+  }
+
+  /**
+   * Important lines: each body's edges hidden only by its own surfaces (depth cleared before each body), so bodies behind
+   * others show through while their own back edges stay hidden; `creases` each hidden by its two bodies; then all
+   * bodies' depth again for what is drawn after.
+   */
+  private ownLines(bodies: THREE.Object3D[][], creases: THREE.Object3D[][], r: THREE.WebGLRenderer, camera: THREE.Camera) {
     const autoClear = r.autoClear;
     r.autoClear = false;
     const clearDepth = () => (r.state.buffers.depth.setMask(true), r.clearDepth()); // a last material may have left depth writes off
     // each: its solid (depth only) first, then its edges and contour
-    for (const parts of bodies) {
+    for (const parts of [...bodies, ...creases]) {
       clearDepth();
-      for (const o of parts) r.render(o, this.camera);
+      for (const o of parts) r.render(o, camera);
     }
     clearDepth();
-    for (const [solid] of bodies) r.render(solid, this.camera);
+    for (const [solid] of bodies) r.render(solid, camera);
     r.autoClear = autoClear;
   }
 
@@ -3232,28 +3474,35 @@ export class Viewer implements ToolView {
   }
 
   /**
-   * Lines modes: each shown body's contour, where its curved faces turn away from the camera (between a triangle facing
-   * it and one facing away), as lines in the body (`userData.contour`); worked out anew when the camera or body moved.
+   * Line modes: each shown body's contour, where its curved faces turn away from `cam` (between a triangle facing it
+   * and one facing away), as lines in the body (`userData.contour`), one per camera (`userData.cam`: each view keeps
+   * its own); worked out anew when that camera or the body moved.
    */
-  private drawContours() {
-    const lined = this.viewMode === 'lines' || this.viewMode === 'wire';
-    if (lined) this.scene.updateMatrixWorld();
-    const cam = this.camera;
-    const persp = cam === this.perspective;
+  private drawContours(cam: THREE.Camera, mode: ViewMode) {
+    const on = lined(mode);
+    if (on) this.scene.updateMatrixWorld();
+    const persp = cam instanceof THREE.PerspectiveCamera;
     const view = cam.matrixWorld.elements.join();
-    const material = this.viewMode === 'lines' ? this.lineEdges : this.allEdges;
+    const material = mode === 'wire' ? this.allEdges : this.lineEdges;
+    // after every body's depth (Visible lines: hidden by all of them)
     const wideLine = (key: 'wide' | 'contour') => {
-      const l = Object.assign(new LineSegments2(new LineSegmentsGeometry(), material), { raycast: () => {} });
+      const l = Object.assign(new LineSegments2(new LineSegmentsGeometry(), material), { raycast: () => {}, renderOrder: 1 });
       l.userData[key] = '';
       return l;
     };
     for (const [id, g] of this.bodies) {
-      let [edges, line] = [g.children.find((c) => c.userData.wide !== undefined), g.children.find((c) => c.userData.contour !== undefined)] as (LineSegments2 | undefined)[];
+      let edges = g.children.find((c) => c.userData.wide !== undefined) as LineSegments2 | undefined;
+      let line: LineSegments2 | undefined;
+      for (const c of g.children)
+        if (c.userData.contour !== undefined) {
+          if (c.userData.cam === cam.uuid) line = c as LineSegments2;
+          c.visible = false; // other cameras' (this one's: again below)
+        }
       const solid = g.children[0] as THREE.Mesh | undefined;
       const thin = g.children[1] as THREE.LineSegments | undefined;
       // drawn wide only where its thin edges are hidden for it (not a tool body, not faded)
-      if (!lined || !g.visible || !solid || !thin || thin.visible || this.cutters.has(id)) {
-        for (const l of [edges, line]) if (l) l.visible = false;
+      if (!on || !g.visible || !solid || !thin || thin.visible || this.cutters.has(id)) {
+        if (edges) edges.visible = false;
         continue;
       }
       if (!edges) g.add((edges = wideLine('wide')));
@@ -3262,7 +3511,7 @@ export class Viewer implements ToolView {
         edges.geometry.dispose();
         edges.geometry = new LineSegmentsGeometry().setPositions(thin.geometry.attributes.position.array as Float32Array);
       }
-      if (!line) g.add((line = wideLine('contour')));
+      if (!line) g.add((line = wideLine('contour'))), (line.userData.cam = cam.uuid);
       for (const l of [edges, line]) Object.assign(l, { visible: true, material });
       const key = `${persp} ${view} ${solid.matrixWorld.elements.join()}`;
       if (line.userData.contour === key) continue;
@@ -3285,6 +3534,13 @@ export class Viewer implements ToolView {
       line.geometry.dispose(); // a new one: a replaced one would keep its buffers until then
       line.geometry = new LineSegmentsGeometry().setPositions(out);
     }
+  }
+
+  /** A visual style select: `mode` chosen, `pick` takes a new one. */
+  private viewModeSelect(mode: ViewMode, pick: (mode: ViewMode) => void) {
+    const select = Object.assign(document.createElement('select'), { title: 'Visual style: how the bodies are drawn', onchange: () => pick(select.value as ViewMode) });
+    select.append(...VIEW_MODES.map(([m, text, title]) => Object.assign(new Option(text, m, false, m === mode), { title })));
+    return select;
   }
 
   /** Draws the bodies as `mode` has it (see `viewMode`). */
@@ -3314,21 +3570,26 @@ export class Viewer implements ToolView {
   onHover: ((id: string | null) => void) | null = null;
   private hovering: string | null = null;
 
-  /** The work planes `ray` passes through within their rectangles, nearest first (`d`: the distance). */
-  private planesOn(ray: THREE.Ray) {
-    return this.workPlanes
+  /** The work planes `ray` passes through within their rectangles, nearest first (`d`: the distance); `images`: pictures too (`image` set). */
+  private planesOn(ray: THREE.Ray, images = false) {
+    const pictures = images ? this.images.map((im) => ({ ...im, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2], image: true })) : [];
+    return [...this.workPlanes, ...pictures]
       .flatMap((w) => {
         const point = planeHit(ray, w.frame);
         if (!point) return [];
         const [u, v] = uvOf(w.frame, point);
-        return u >= w.rect[0] && u <= w.rect[2] && v >= w.rect[1] && v <= w.rect[3] ? [{ id: w.id, frame: w.frame, point, d: point.distanceTo(ray.origin) }] : [];
+        return u >= w.rect[0] && u <= w.rect[2] && v >= w.rect[1] && v <= w.rect[3] ? [{ id: w.id, name: w.name, frame: w.frame, point, d: point.distanceTo(ray.origin), image: 'image' in w }] : [];
       })
       .sort((a, b) => a.d - b.d);
   }
 
-  /** The nearest work plane under the pointer within its rectangle, in front of any body (`hit`: the body face there); null: none. */
+  /**
+   * The nearest work plane (within its rectangle) or picture under the pointer, in front of any body (`hit`: the body
+   * face there); null: none. Picking quietly, a snap point on a picture goes before the picture itself.
+   */
   private workPlaneAt(e: MouseEvent, hit = this.frontHit(e)) {
-    const w = this.planesOn(this.ray(e))[0];
+    const w = this.planesOn(this.ray(e), true)[0];
+    if (w?.image && this.quietPick && this.facePick && pictureSnap(this.snapAt(e)?.what)) return null;
     return w && !(hit && w.d > hit.distance) ? w : null;
   }
 
@@ -3446,7 +3707,7 @@ export class Viewer implements ToolView {
   /** Dashed lines (construction lines, guides, axes) keep `px` long dashes and gaps on screen at any zoom. */
   private scaleDashes(px = 5) {
     const mm = px / this.pixelsPerMm(this.controls.target);
-    for (const g of [this.sketchView, this.overlay, this.axisMark])
+    for (const g of [this.sketchView, this.overlay, this.crossGuides, this.axisMark])
       g.traverse((o) => {
         const m = (o as LineSegments2).material;
         if (m instanceof LineMaterial && m.dashed) m.dashSize = m.gapSize = mm;
@@ -3459,8 +3720,10 @@ export class Viewer implements ToolView {
     this.renderer.setSize(w, h);
     this.dropComposer();
     (this.axes.material as LineMaterial).resolution.set(w, h);
-    for (const m of [this.lineEdges, this.allEdges]) m.resolution.set(w, h);
+    for (const m of [this.lineEdges, this.allEdges, this.creaseEdges]) m.resolution.set(w, h);
     for (const l of this.measureLegs) l.line.material.resolution.set(w, h);
+    linesFor(this.sectionView, w, h);
+    linesFor(this.paperView, w, h);
     this.updateFrustums(w / h);
     this.render();
   }
@@ -3562,6 +3825,27 @@ export class Viewer implements ToolView {
     this.render();
   }
 
+  /** No light (settings): faces flat in their colours, unshaded; no ambient occlusion either. */
+  private unlit = false;
+  setUnlit(on: boolean) {
+    if (on === this.unlit) return;
+    this.unlit = on;
+    this.dressAll();
+  }
+
+  /** No light: `m` as an unlit copy, its colour (Grey: `grey`), picture, see-through and depth offset kept. */
+  private flat = new WeakMap<THREE.Material, THREE.MeshBasicMaterial>();
+  private flatOf(m: THREE.Material, grey = 0xa8a8a8) {
+    if (!(m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshMatcapMaterial)) return m;
+    let f = this.flat.get(m);
+    if (!f) this.flat.set(m, (f = new THREE.MeshBasicMaterial()));
+    const map = m instanceof THREE.MeshStandardMaterial ? m.map : null;
+    if (f.transparent !== m.transparent || !f.map !== !map) f.needsUpdate = true; // another program
+    f.color.set(m instanceof THREE.MeshStandardMaterial ? m.color : grey);
+    Object.assign(f, { map, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite, side: m.side, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits });
+    return f;
+  }
+
   /** The view's background (settings). */
   setBackdrop(backdrop: Settings['background']) {
     this.backdrop = backdrop;
@@ -3596,7 +3880,7 @@ export class Viewer implements ToolView {
       this.scene.background = new THREE.Color(backdrop.stops[0].color);
     }
     this.gridLook = { colors: dark ? [0x2c2e32, 0x45474d, 0x60636b] : [0xd6d6d4, 0xbbbbbb, 0xa2a2a2], opacity: [0.5, 1, 1], key: '' }; // through 0: a tad stronger
-    for (const m of [this.lineEdges, this.allEdges]) m.color.set(dark ? 0xdcdcdc : 0x2a2a2a);
+    for (const m of [this.lineEdges, this.allEdges, this.creaseEdges]) m.color.set(dark ? 0xdcdcdc : 0x2a2a2a);
     this.render();
   };
 
@@ -3606,6 +3890,7 @@ export class Viewer implements ToolView {
     if (f.equals(this.groupFrame)) return;
     this.groupFrame.copy(f);
     f.decompose(new THREE.Vector3(), this.frameTurn, new THREE.Vector3());
+    this.turnBox.hidden = Math.abs(this.frameTurn.w) > 1 - 1e-9;
     Object.assign(this.grid, { matrixAutoUpdate: false, matrixWorldNeedsUpdate: true }).matrix.copy(f); // the axes: `sizeAxes`
     this.gridLook.key = '';
     // the view stands upright to it (its Z up on screen), orbiting around its Z: turning there smoothly
@@ -3758,9 +4043,34 @@ export class Viewer implements ToolView {
     return hits;
   }
 
-  /** Body edges in the world, each as its segments. */
-  edges() {
-    return this.bodyEdges().map((e) => e.segs);
+  /** Body edges in the world, each as its segments (`only`: just these bodies', see `bodyEdges`). */
+  edges(only?: Set<string>) {
+    return this.bodyEdges(only).map((e) => e.segs);
+  }
+
+  /**
+   * The shown bodies whose box comes within `px` of screen point (mx, my), as seen and, with plane `f`, cast onto it
+   * along its normal (where snaps beyond a sketch plane show); one partly behind the camera always.
+   */
+  bodiesNear(mx: number, my: number, px: number, f?: Frame) {
+    const near = new Set<string>();
+    const toClip = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    const [w, h, box, p, v] = [this.el.clientWidth, this.el.clientHeight, new THREE.Box3(), new THREE.Vector3(), new THREE.Vector4()];
+    const [o, n] = f ? [new THREE.Vector3(...f.o), new THREE.Vector3(...f.n)] : [];
+    for (const [id, g] of this.bodies) {
+      if (this.hidden.has(id) || box.setFromObject(g).isEmpty()) continue;
+      let [x0, y0, x1, y1, behind] = [Infinity, Infinity, -Infinity, -Infinity, false];
+      for (let k = 0; k < (n ? 16 : 8) && !behind; k++) {
+        p.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z);
+        if (k & 8) p.addScaledVector(n!, n!.dot(o!) - n!.dot(p));
+        v.set(p.x, p.y, p.z, 1).applyMatrix4(toClip);
+        behind = v.w <= 0;
+        const [x, y] = [((v.x / v.w + 1) / 2) * w, ((1 - v.y / v.w) / 2) * h];
+        [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      }
+      if (behind || (mx > x0 - px && mx < x1 + px && my > y0 - px && my < y1 + px)) near.add(id);
+    }
+    return near;
   }
 
   /**
@@ -3893,26 +4203,34 @@ export class Viewer implements ToolView {
   }
 
   /** The edges of the shown bodies (world segments), with their body; cut outlines of the section too (`cut`). */
-  /** Centres of round body edges (world), per edge lines: kept while their geometry and place stay. */
-  private roundCentres = new WeakMap<THREE.Object3D, { key: string; pts: THREE.Vector3[] }>();
+  /**
+   * Per body part (a rebuilt body gets new ones): its edges, corners and round edges' centres in the world, each made
+   * when first asked; kept while its body's place stays. Shared: not to be changed.
+   */
+  private worldKept = new WeakMap<THREE.Object3D, { m: THREE.Matrix4; edges?: { body: string; segs: [THREE.Vector3, THREE.Vector3][]; index: number }[]; corners?: THREE.Vector3[]; centres?: THREE.Vector3[] }>();
 
+  private keptOf(c: THREE.Object3D, g: THREE.Object3D) {
+    let kept = this.worldKept.get(c);
+    if (!kept?.m.equals(g.matrix)) this.worldKept.set(c, (kept = { m: g.matrix.clone() }));
+    return kept;
+  }
+
+  /** Centres of round body edges (world). */
   edgeCentres() {
     const out: THREE.Vector3[] = [];
     for (const [id, g] of this.bodies)
       for (const c of this.hidden.has(id) ? [] : g.children) {
         const groups = c.userData.edgeGroups as Uint32Array | undefined;
         if (!groups) continue;
-        const pos = (c as THREE.LineSegments).geometry.attributes.position;
-        const key = `${(c as THREE.LineSegments).geometry.id} ${g.matrix.elements.join()}`;
-        let kept = this.roundCentres.get(c);
+        const kept = this.keptOf(c, g);
         const exact = c.userData.exact as Exact | null | undefined;
-        if (kept?.key !== key && exact) {
+        if (!kept.centres && exact) {
           // the kernel's circles and ellipses: their centres exact
-          const pts = exact.edges.flatMap((e) => (e.kind === 'circle' || e.kind === 'ellipse' ? [new THREE.Vector3(...e.c).applyMatrix4(g.matrix)] : []));
-          this.roundCentres.set(c, (kept = { key, pts }));
+          kept.centres = exact.edges.flatMap((e) => (e.kind === 'circle' || e.kind === 'ellipse' ? [new THREE.Vector3(...e.c).applyMatrix4(g.matrix)] : []));
         }
-        if (kept?.key !== key) {
+        if (!kept.centres) {
           // a mesh body: circles fitted to its edges' segments
+          const pos = (c as THREE.LineSegments).geometry.attributes.position;
           const pts: THREE.Vector3[] = [];
           for (let k = 0; k < groups.length; k += 2) {
             // segment starts and middles: a rectangle's corners alone lie on a circle
@@ -3924,9 +4242,9 @@ export class Viewer implements ToolView {
             const circle = circleOf(ring);
             if (circle) pts.push(circle.centre);
           }
-          this.roundCentres.set(c, (kept = { key, pts }));
+          kept.centres = pts;
         }
-        out.push(...kept.pts);
+        out.push(...kept.centres);
       }
     return out;
   }
@@ -3952,6 +4270,15 @@ export class Viewer implements ToolView {
     return null;
   }
 
+  /** The world path (see `EdgePath`) of the elliptic or free body edge whose segments `edges` gave; null: another kind or not known. */
+  edgePath(segs: [THREE.Vector3, THREE.Vector3][]): EdgePath | null {
+    const ref = this.edgeOf.get(segs);
+    const exact = ref && this.exactEdge(ref.body, ref.index);
+    if (!exact || (exact.edge.kind !== 'ellipse' && exact.edge.kind !== 'curve') || exact.edge.path.pts.length < 2) return null;
+    const { edge: { path }, place } = exact;
+    return { pts: path.pts.map((q) => new THREE.Vector3(...q).applyMatrix4(place).toArray()), dirs: path.dirs.map((d) => new THREE.Vector3(...d).transformDirection(place).toArray()) };
+  }
+
   /** `only`: just these bodies' own edges (cut and crossing lines all the same). */
   private bodyEdges(only?: Set<string>) {
     const out: { body: string; segs: [THREE.Vector3, THREE.Vector3][]; cut?: true; index?: number }[] = [...this.cutEdges().lines, ...this.crossEdges().lines];
@@ -3959,14 +4286,19 @@ export class Viewer implements ToolView {
       for (const c of this.hidden.has(id) || (only && !only.has(id)) ? [] : g.children) {
         const groups = c.userData.edgeGroups as Uint32Array | undefined;
         if (!groups) continue;
-        const pos = (c as THREE.LineSegments).geometry.attributes.position;
-        const at = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(g.matrix);
-        for (let k = 0; k < groups.length; k += 2) {
-          const segs: [THREE.Vector3, THREE.Vector3][] = [];
-          for (let i = groups[k]; i + 1 < groups[k] + groups[k + 1]; i += 2) segs.push([at(i), at(i + 1)]);
-          out.push({ body: id, segs, index: k / 2 });
-          this.edgeOf.set(segs, { body: id, index: k / 2 });
+        const kept = this.keptOf(c, g);
+        if (!kept.edges) {
+          const pos = (c as THREE.LineSegments).geometry.attributes.position;
+          const at = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(g.matrix);
+          kept.edges = [];
+          for (let k = 0; k < groups.length; k += 2) {
+            const segs: [THREE.Vector3, THREE.Vector3][] = [];
+            for (let i = groups[k]; i + 1 < groups[k] + groups[k + 1]; i += 2) segs.push([at(i), at(i + 1)]);
+            kept.edges.push({ body: id, segs, index: k / 2 });
+            this.edgeOf.set(segs, { body: id, index: k / 2 });
+          }
         }
+        out.push(...kept.edges);
       }
     return out;
   }
@@ -4142,7 +4474,7 @@ export class Viewer implements ToolView {
       faces.map((k) => {
         const [groups, index, at] = [mesh.userData.faces as Uint32Array, mesh.geometry.index!.array, mesh.geometry.attributes.position];
         const [a, b, c] = [0, 1, 2].map((j) => new THREE.Vector3().fromBufferAttribute(at, index[groups[k * 2] + j]).applyMatrix4(mesh.matrixWorld));
-        return { body: mesh.userData.bodyId as string, point: a.clone().add(b).add(c).divideScalar(3), n: b.clone().sub(a).cross(c.clone().sub(a)).normalize() };
+        return { body: mesh.userData.bodyId as string, point: a.clone().add(b).add(c).divideScalar(3), n: b.clone().sub(a).cross(c.clone().sub(a)).normalize(), index: k };
       }),
     );
   }
@@ -4220,18 +4552,26 @@ export class Viewer implements ToolView {
 
   /** Lights `segs` (world) as the picked or hovered edge; none: clears it. */
   private markEdge(segs?: [THREE.Vector3, THREE.Vector3][], mark = this.edgeMark, color = 0xff8c1a) {
+    if (!segs && !mark.children.length) return; // none before either: nothing to draw again
     for (const o of mark.children) ((o as LineSegments2).geometry.dispose(), ((o as LineSegments2).material as THREE.Material).dispose());
     mark.clear();
     if (segs) mark.add(Object.assign(new LineSegments2(new LineSegmentsGeometry().setPositions(segs.flat().flatMap((v) => v.toArray())), new LineMaterial({ color, linewidth: 4, depthTest: false })), { renderOrder: 1e6 }));
     this.render();
   }
 
-  corners() {
+  /** Body corners (`only`: just these bodies'), sphere centres and the section's corners and crossings (world). */
+  corners(only?: Set<string>) {
     const out: THREE.Vector3[] = [];
     for (const [id, g] of this.bodies)
-      for (const c of this.hidden.has(id) ? [] : g.children) {
+      for (const c of this.hidden.has(id) || (only && !only.has(id)) ? [] : g.children) {
         const xyz = c.userData.corners as Float32Array | undefined;
-        for (let i = 0; xyz && i < xyz.length; i += 3) out.push(new THREE.Vector3(xyz[i], xyz[i + 1], xyz[i + 2]).applyMatrix4(g.matrix));
+        if (!xyz) continue;
+        const kept = this.keptOf(c, g);
+        if (!kept.corners) {
+          kept.corners = [];
+          for (let i = 0; i < xyz.length; i += 3) kept.corners.push(new THREE.Vector3(xyz[i], xyz[i + 1], xyz[i + 2]).applyMatrix4(g.matrix));
+        }
+        out.push(...kept.corners);
       }
     return [...out, ...this.balls.map((b) => b.center), ...this.cutEdges().corners, ...this.crossEdges().ends];
   }
@@ -4367,9 +4707,12 @@ export class Viewer implements ToolView {
   onBodyEdge(at: THREE.Vector3, reach = 0.1) {
     let best: [number, THREE.Vector3] | null = null;
     for (const [id, g] of this.bodies) {
-      const exact = g.children.find((c) => c.userData.exact)?.userData.exact as Exact | undefined;
-      if (!exact || this.hidden.has(id)) continue;
+      const part = g.children.find((c) => c.userData.exact) as THREE.Mesh | undefined;
+      const exact = part?.userData.exact as Exact | undefined;
+      if (!part || !exact || this.hidden.has(id)) continue;
       const p = at.clone().applyMatrix4(g.matrix.clone().invert()); // in the body's coordinates, as its edges
+      const box = part.geometry.boundingBox ?? (part.geometry.computeBoundingBox(), part.geometry.boundingBox!);
+      if (box.distanceToPoint(p) > reach + 1) continue; // its edges lie on its mesh, within the mesh's sag
       for (const e of exact.edges) {
         let q: THREE.Vector3 | null = null;
         if (e.kind === 'line') q = new THREE.Line3(new THREE.Vector3(...e.a), new THREE.Vector3(...e.b)).closestPointToPoint(p, true, new THREE.Vector3());
@@ -4501,6 +4844,7 @@ export class Viewer implements ToolView {
 
   /** Lights B-rep faces `faces` of body mesh `mesh`, replacing mark `old` (none: only removes it). */
   private replaceMark(old: THREE.Mesh | null, mesh: THREE.Mesh | undefined, faces: number[], color: number) {
+    if (!old && !faces.length) return null; // none before either: nothing to draw again
     if (old) {
       old.removeFromParent();
       old.geometry.dispose();
@@ -4561,8 +4905,8 @@ export class Viewer implements ToolView {
    * A step of a body selected (see main's `stepSel`): its faces lit, those `of` says made it (each face asked with a point
    * on it and its outward normal, world); null: none.
    */
-  /** Lights the faces of a step: `of` says for each face (a point on it, its normal, whether it is free-form) whether that step made it. */
-  setStepMark(sel: { body: string; of: (at: THREE.Vector3, n: THREE.Vector3, free: boolean) => boolean } | null) {
+  /** Lights the faces of a step: `of` says for each face (a point on it, its normal, whether it is free-form, its index) whether that step made it. */
+  setStepMark(sel: { body: string; of: (at: THREE.Vector3, n: THREE.Vector3, free: boolean, index: number) => boolean } | null) {
     this.stepSel = sel;
     const solid = sel && (this.bodies.get(sel.body)?.children[0] as THREE.Mesh | undefined);
     const groups = solid?.userData.faces as Uint32Array | undefined;
@@ -4575,13 +4919,18 @@ export class Viewer implements ToolView {
         // its first triangle: its middle lies on the face, its winding gives the outward normal
         const [a, b, c] = [0, 1, 2].map((k) => corner(groups[f * 2] + k));
         const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
-        if (sel.of(a.add(b).add(c).divideScalar(3), n, exact?.faces[f]?.kind === 'free')) faces.push(f);
+        if (sel.of(a.add(b).add(c).divideScalar(3), n, exact?.faces[f]?.kind === 'free', f)) faces.push(f);
       }
     }
     this.stepMark = this.replaceMark(this.stepMark, solid ?? undefined, faces, PICKED);
     this.render();
   }
-  private stepSel: { body: string; of: (at: THREE.Vector3, n: THREE.Vector3, free: boolean) => boolean } | null = null;
+  private stepSel: { body: string; of: (at: THREE.Vector3, n: THREE.Vector3, free: boolean, index: number) => boolean } | null = null;
+
+  /** The step that made face `index` of `body`, as its build says (undefined: not known). */
+  faceStep(body: string, index: number): string | undefined {
+    return ((this.bodies.get(body)?.children[0] as THREE.Mesh | undefined)?.userData.steps as string[] | undefined)?.[index] || undefined;
+  }
   private stepMark: THREE.Mesh | null = null;
 
   /** The finish part under a body hit, if the hit face is one. */
@@ -4667,7 +5016,7 @@ export class Viewer implements ToolView {
     if (plane) {
       const n = new THREE.Vector3(...plane.frame.n);
       if (n.dot(this.camera.getWorldDirection(new THREE.Vector3())) < 0) n.negate();
-      return this.endFacePick({ point: plane.point, normal: n, plane: plane.id, what: 'on work plane' });
+      return this.endFacePick({ point: plane.point, normal: n, plane: plane.id, what: plane.image ? 'on picture' : 'on work plane' });
     }
     if (this.quietPick && this.pickParts === 'alt' && picksFace(e)) {
       const edge = this.edgeAt(e);
@@ -4684,6 +5033,8 @@ export class Viewer implements ToolView {
       const [a, b] = edge ? [edge.segs[0][0], edge.segs.at(-1)![1]] : [];
       // straight: every segment along the line from its first point to its last
       const straight = edge && a!.distanceTo(b!) > 1e-6 && edge.segs.every(([p, q]) => q.clone().sub(p).normalize().cross(b!.clone().sub(a!).normalize()).length() < 1e-3);
+      // no body edge: a picture's edge the snap lies on
+      const side = !edge && snap && alongEdge(snap.what) ? this.imageSnaps.lines.find(({ segs: [[p, q]] }) => new THREE.Line3(p, q).closestPointToPoint(snap.at, true, new THREE.Vector3()).distanceTo(snap.at) < 1e-6)?.segs[0] : undefined;
       // the click's point from the real geometry, then the pick ends (a click meanwhile counts for nothing)
       const pick = this.facePick;
       const item = hit ? { item: this.faceItem(hit) } : {};
@@ -4699,7 +5050,7 @@ export class Viewer implements ToolView {
         normal: hit ? hit.face!.normal.clone().negate() : new THREE.Vector3(),
         what: snap?.what,
         ...(edge ? { edge: { length: edge.segs.reduce((n, [p, q]) => n + p.distanceTo(q), 0), ref: edge.index === undefined ? undefined : { body: edge.body, edge: edge.index } } } : {}),
-        ...(straight ? { line: { at: a!.clone(), to: b!.clone() } } : {}),
+        ...(straight ? { line: { at: a!.clone(), to: b!.clone() } } : side ? { line: { at: side[0].clone(), to: side[1].clone() } } : {}),
         ...item,
         });
       });
@@ -4731,9 +5082,7 @@ export class Viewer implements ToolView {
       this.moving = { from: new Map(), carried: new Map(), ghosts: new THREE.Group(), looks };
       this.scene.add(this.moving.ghosts);
       for (const id of this.withOwned(this.selection)) this.ghostAt(id, this.moving.from);
-      this.tags = this.withOwned(this.selection)
-        .filter((id) => this.entangled.has(id) && !this.selection.includes(id))
-        .map((id) => ({ id, el: this.el.appendChild(Object.assign(document.createElement('div'), { className: 'entangled-tag', innerHTML: icon('entangle'), title: 'Entangled: moves along' })) }));
+      this.tagEntangled(this.selection);
     }
     const m = this.moving;
     if (!m) return;
@@ -4754,8 +5103,7 @@ export class Viewer implements ToolView {
       m.ghosts.removeFromParent();
       for (const look of m.looks) look.dispose();
       this.moving = this.shifted = null;
-      for (const { el } of this.tags) el.remove();
-      this.tags = [];
+      this.tagEntangled(null);
     }
     this.renderSketches();
     this.applySection(false);
@@ -4843,6 +5191,7 @@ export class Viewer implements ToolView {
     if (this.pickParts) this.markEdge();
     if (this.pickPlanes) this.lightPlane(null);
     if (!this.tool) this.renderer.domElement.classList.remove('drawing');
+    this.host.facePicking();
     done?.(face);
   }
 
@@ -4870,8 +5219,13 @@ export class Viewer implements ToolView {
     const main = this.buildSection(this.sectionView, { sections: this.sections, inverted: this.inverted }, this.custom, this.el);
     [this.cuts, this.cutPlanes, this.boxes] = [null, main.planes, main.boxes];
     this.showBodies(this.boxes);
-    for (const v of this.views) v.section.boxes = this.explodedFor(v, () => this.buildSection(v.section.group, v.section, [], v.renderer.domElement)).boxes;
+    for (const v of this.views) this.buildViewSection(v);
     this.render();
+  }
+
+  /** An extra view's own section, in its visual style and explode. */
+  private buildViewSection(v: Viewer['views'][number]) {
+    v.section.boxes = this.explodedFor(v, () => this.dressedAs(v.mode, () => this.buildSection(v.section.group, v.section, [], v.renderer.domElement, v.mode))).boxes;
   }
 
   /** The bodies themselves shown, unless a section (`boxes`) shows its copies instead. */
@@ -4880,7 +5234,7 @@ export class Viewer implements ToolView {
   }
 
   /** Builds a section into `group` (emptied first): its boxes, and the exact planes of each. `size`: what its lines are drawn on. */
-  private buildSection(group: THREE.Group, cut: SectionCut, custom: THREE.Plane[], size: HTMLElement, cap = 1e4 /* mm, cap plane size */, hatchMm = 4, shade = 0.6, eps = 1e-3, line = 0x1d1f24) {
+  private buildSection(group: THREE.Group, cut: SectionCut, custom: THREE.Plane[], size: HTMLElement, mode = this.viewMode, cap = 1e4 /* mm, cap plane size */, shade = 0.6, eps = 1e-3, line = 0x1d1f24) {
     const retired: THREE.Material[] = (group.userData.retired ??= []);
     for (const m of retired.splice(0)) m.dispose();
     group.traverse((o) => {
@@ -4899,7 +5253,6 @@ export class Viewer implements ToolView {
     const boxes: Span[][] = active ? spans('x').flatMap((x) => spans('y').flatMap((y) => spans('z').map((z) => [x, y, z]))) : [];
     if (!boxes.length) return { boxes, planes: cutPlanes };
 
-    this.hatch.repeat.set(cap / hatchMm, cap / hatchMm);
     let order = 0;
     for (const box of boxes) {
       // where it cuts (picked and outlined there); clipped `eps` further in
@@ -4956,15 +5309,15 @@ export class Viewer implements ToolView {
             mark.renderOrder = order;
             group.add(mark);
           }
-          // the cut face in the visual style: shaded its colour, grey grey, both hatched; Lines no colour, only hiding what lies behind; All lines none (its outline only)
-          const mode = this.viewMode;
+          // the cut face in the visual style: shaded its colour, grey grey, both hatched; important and visible lines no colour, only hiding what lies behind; All lines none (its outline only)
           const colour = mode === 'grey' ? new THREE.Color(0xb4b4b4) : (this.materialOf(id) as THREE.MeshStandardMaterial).color.clone();
-          const look = { color: colour.multiplyScalar(shade), map: this.hatch, roughness: 0.9, clippingPlanes: others };
-          if (mode === 'lines') sheet(new THREE.MeshBasicMaterial({ colorWrite: false, clippingPlanes: others, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
+          const look = { color: colour.multiplyScalar(shade), map: this.hatch, clippingPlanes: others };
+          const capOf = (p: THREE.MeshBasicMaterialParameters) => screenHatch(this.unlit ? new THREE.MeshBasicMaterial(p) : new THREE.MeshStandardMaterial({ ...p, roughness: 0.9 })); // No light: flat too
+          if (mode === 'important' || mode === 'visible') sheet(new THREE.MeshBasicMaterial({ colorWrite: false, clippingPlanes: others, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
           else if (mode !== 'wire') {
-            sheet(new THREE.MeshStandardMaterial({ ...look, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
+            sheet(capOf({ ...look, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
             // the canvas' alpha kept: else the page shows through
-            sheet(new THREE.MeshStandardMaterial({ ...look, opacity: 0.5, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, ...stencil(0x81, THREE.EqualStencilFunc) }), 0.3);
+            sheet(capOf({ ...look, opacity: 0.5, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, ...stencil(0x81, THREE.EqualStencilFunc) }), 0.3);
           }
           // where it lies now: bit 0x80 (its count cleared)
           last = sheet(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false, ...stencil(0x80, THREE.NotEqualStencilFunc, 0x7f, THREE.ReplaceStencilOp) }), 0.4);
@@ -5055,9 +5408,8 @@ export class Viewer implements ToolView {
       return b;
     };
     const more = button('+ View', 'Another view beside this one: its own camera (Top, Front, … or 3D), the same model; right-click a face: a view looking at it', () => this.addView('3d'));
-    this.viewModes.append(...VIEW_MODES.map(([mode, text, title]) => Object.assign(new Option(text, mode, false, mode === this.viewMode), { title })));
-    this.viewModes.title = 'Visual style: how the bodies are drawn';
-    this.viewModes.onchange = () => this.setViewMode(this.viewModes.value as ViewMode);
+    this.viewModes = this.viewModeSelect(this.viewMode, (mode) => this.setViewMode(mode));
+    this.viewModes.dataset.command = 'Visual style of the main view'; // its choices in the command box
     // the cog's floating panel: grid, origin, visual style
     const options = Object.assign(document.createElement('div'), { className: 'view-options', hidden: true });
     const style = Object.assign(document.createElement('label'), { className: 'style' });
@@ -5083,7 +5435,7 @@ export class Viewer implements ToolView {
     if (!at || Math.hypot(e.clientX - at.x, e.clientY - at.y) > 4 || this.facePick) return;
     if (this.tool) return this.tool.rightClick?.(e);
     const hit = this.frontHit(e);
-    if (!hit) return;
+    if (!hit || this.shapeAt(this.ray(e), hit.distance)) return; // a sketch's shape in front: its own menu (see contextmenu)
     const look = { n: hit.face!.normal.clone(), at: hit.point.clone() };
     this.faceMenu = window.setTimeout(() => {
       this.faceMenu = 0;
@@ -5101,13 +5453,13 @@ export class Viewer implements ToolView {
   }
 
   /** Extra views beside this one (in #stage): each its own camera and controls on the same scene; editing stays here. */
-  private views: (Eye & { el: HTMLElement; renderer: THREE.WebGLRenderer; kind: ViewKind; look?: { n: THREE.Vector3; at: THREE.Vector3 }; live: LiveRender | null; setLive(on: boolean): void; section: ViewSection; explode: ViewExplode })[] = [];
+  private views: (Eye & { el: HTMLElement; renderer: THREE.WebGLRenderer; kind: ViewKind; look?: { n: THREE.Vector3; at: THREE.Vector3 }; mode: ViewMode; live: LiveRender | null; setLive(on: boolean): void; section: ViewSection; explode: ViewExplode })[] = [];
 
   /** What extra views explode: the document's groups and bodies (see `explodeTree`), set by the app. */
   explodeRoot: ExplodeNode | null = null;
 
   /** The light live renders take, and what they need from the app: whether the render queue is busy, keeping a picture. */
-  liveHost: { light: Light; haze: { haze: number; fog: number }; queueBusy(): boolean; save(camera: CameraState, background: Backdrop, image: Blob, shot?: string): string } | null = null;
+  liveHost: { light: Light; haze: { haze: number; fog: number }; queueBusy(): boolean; save(camera: CameraState, background: Backdrop, image: Blob, shot?: string): string; aspect(shot: string): string } | null = null;
   /** The live render view touched last: the only one that renders (the others keep their picture). */
   private liveView: Viewer['views'][number] | null = null;
   /** When the main camera moved last: live renders wait while it moves. */
@@ -5137,7 +5489,7 @@ export class Viewer implements ToolView {
     const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -50000, 50000);
     const persp = new THREE.PerspectiveCamera(35, 1, 1, 50000);
     for (const c of [ortho, persp]) c.up.set(0, 0, 1);
-    const view: Viewer['views'][number] = { el, renderer, ortho, persp, camera: ortho, controls: new OrbitControls(ortho as THREE.Camera, renderer.domElement), height: 400, kind, look, setOrtho: (on) => pick(on), live: null, setLive: (on) => live(on), section, size: renderer.domElement, cube: document.createElement('div'), cubeWrap: document.createElement('div'), autoOrtho: false, flat: false, angledView: null, explode: { amount: [0, 0, 0], axis: 2, depth: 1 } };
+    const view: Viewer['views'][number] = { el, renderer, ortho, persp, camera: ortho, controls: new OrbitControls(ortho as THREE.Camera, renderer.domElement), height: 400, kind, look, mode: saved ? viewModeOf(saved.mode) : this.viewMode, setOrtho: (on) => pick(on), live: null, setLive: (on) => live(on), section, size: renderer.domElement, cube: document.createElement('div'), cubeWrap: document.createElement('div'), autoOrtho: false, flat: false, angledView: null, explode: saved?.explode ? structuredClone(saved.explode) : { amount: [0, 0, 0], axis: 2, depth: 1 } };
     // a 3D view's own view cube, as the main view's
     const cubeWrap = this.viewCube(view);
     cubeWrap.hidden = kind !== '3d';
@@ -5160,6 +5512,8 @@ export class Viewer implements ToolView {
       cubeWrap.hidden = view.kind !== '3d';
       this.aimView(view, view.kind, look);
     };
+    // its own visual style (its section's copies take it too)
+    const style = this.viewModeSelect(view.mode, (mode) => ((view.mode = mode), section.boxes.length ? rebuild() : this.renderView(view)));
     const button = (text: string, title: string, onclick: () => void) => Object.assign(document.createElement('button'), { textContent: text, title, onclick });
     const projection = Object.assign(document.createElement('span'), { className: 'segmented' });
     const pick = (on: boolean) => {
@@ -5198,6 +5552,7 @@ export class Viewer implements ToolView {
       el.querySelector<HTMLElement>('.drawer')!.hidden = on; // its section sliders: only for the 3D view
       if (!on) {
         view.live?.picture.remove();
+        view.live?.traced?.scene.dispose();
         view.live = null;
         if (this.liveView === view) this.liveView = null;
         status.textContent = 'read only';
@@ -5218,6 +5573,7 @@ export class Viewer implements ToolView {
     middle.append(
       mode,
       side,
+      style,
       button('⇄', 'Edit here: this view and the main one swap cameras', () => this.swapView(view)),
     );
     const right = Object.assign(document.createElement('span'), { className: 'right' });
@@ -5225,7 +5581,6 @@ export class Viewer implements ToolView {
       Object.assign(status, { textContent: 'read only', title: 'Editing happens in the main view: ⇄ brings this view there' }),
       save,
       closeButton('Close this view', () => {
-        live(false);
         this.views = this.views.filter((v) => v !== view);
         this.dropView(view);
         this.placeViews();
@@ -5233,12 +5588,14 @@ export class Viewer implements ToolView {
     );
     bar.append(projection, middle, right);
     el.append(bar, cubeWrap, renderer.domElement);
-    const rebuild = () => ((section.boxes = this.explodedFor(view, () => this.buildSection(section.group, section, [], renderer.domElement)).boxes), this.renderView(view));
+    const rebuild = () => (this.buildViewSection(view), this.renderView(view));
     const sliders = sectionControls(el, (axis, from, to, inverted) => ((section.sections[axis] = [from, to]), (section.inverted[axis] = inverted), rebuild()), undefined, s && section);
     section.bounds = sliders.bounds;
     // Explode under the section sliders: its label switches the axis (each keeps its amount), depth, reset, a slider for the axis shown
     const ex = view.explode;
-    const redraw = () => (section.boxes.length ? rebuild() : this.renderView(view));
+    // with its section on, rebuilt once a frame however many slider steps came meanwhile
+    let frame = 0;
+    const redraw = () => (frame ||= requestAnimationFrame(() => ((frame = 0), section.boxes.length ? rebuild() : this.renderView(view))));
     const axisLabel = Object.assign(document.createElement('button'), { className: 'explode-axis' });
     const depth = Object.assign(document.createElement('button'), { className: 'icon' });
     const amount = Object.assign(document.createElement('input'), { type: 'range', min: '0', max: '1000' });
@@ -5284,11 +5641,16 @@ export class Viewer implements ToolView {
       view.controls.update();
       if (saved.live) live(true);
     } else this.aimView(view, kind, look);
+    if (this.warmed) this.warm([[renderer, view.camera]]); // added after `warmShaders`
     return view;
   }
 
-  /** An extra view gone: its controls, renderer, section and element. */
+  /** An extra view gone: its live render, controls, renderer, section and element. */
   private dropView(view: Viewer['views'][number]) {
+    view.setLive(false);
+    const cams = [view.ortho.uuid, view.persp.uuid];
+    for (const g of this.bodies.values())
+      for (const c of g.children.filter((c) => cams.includes(c.userData.cam))) (c.removeFromParent(), (c as LineSegments2).geometry.dispose());
     view.controls.dispose();
     view.renderer.dispose();
     view.el.remove();
@@ -5314,7 +5676,7 @@ export class Viewer implements ToolView {
 
   /** Something a render shows changed: the live render view touched last starts again (soon while a body is dragged), the others when touched. */
   liveChanged() {
-    for (const v of this.views) if (v.live && this.liveKey(v) !== v.live.key) v === this.liveView ? this.restartLive(v, this.drag ? 75 : 400) : (v.live.stale = true);
+    for (const v of this.views) if (v.live && this.liveKey(v) + this.liveAspect(v) !== v.live.key) v === this.liveView ? this.restartLive(v, this.drag ? 75 : 400) : (v.live.stale = true);
   }
 
   /** What a live view's picture is made of besides its camera: it renders again only when this changes. */
@@ -5331,6 +5693,12 @@ export class Viewer implements ToolView {
     return JSON.stringify([bodies, images, this.liveHost?.light, this.liveHost?.haze, view.live?.background ?? this.backdropColours()]);
   }
 
+  /** The Aspect a live view's picture is cut to: its render's, as it is now (none: the whole view). */
+  private liveAspect(view: Viewer['views'][number]) {
+    const l = view.live;
+    return l?.aspect && l.shot && this.liveHost ? this.liveHost.aspect(l.shot) : l?.aspect;
+  }
+
   /** Whether a live render is under way (the render queue waits for it). */
   liveRendering() {
     return this.views.some((v) => v.live?.running);
@@ -5338,9 +5706,9 @@ export class Viewer implements ToolView {
 
   /**
    * "See in live render": a live render view with `camera` and `background` (the one there, else a new view), Save
-   * adding to render `shot`.
+   * adding to render `shot`; its picture cut to `aspect` as the render's, dark bars beside it.
    */
-  showLive(camera: CameraState, background: Backdrop, shot: string) {
+  showLive(camera: CameraState, background: Backdrop, shot: string, aspect?: string) {
     const view = this.views.find((v) => v.live) ?? this.addView('3d');
     view.setOrtho(camera.ortho);
     for (const c of [view.ortho, view.persp]) c.position.set(...camera.position);
@@ -5349,7 +5717,7 @@ export class Viewer implements ToolView {
     view.ortho.zoom = 1;
     view.controls.update();
     view.setLive(true);
-    Object.assign(view.live!, { background, shot });
+    Object.assign(view.live!, { background, shot, aspect });
     this.liveView = view;
     this.restartLive(view);
   }
@@ -5360,7 +5728,9 @@ export class Viewer implements ToolView {
     if (!l) return;
     clearTimeout(l.timer);
     const gen = ++l.gen;
-    Object.assign(l, { image: undefined, stale: false, key: this.liveKey(view) });
+    Object.assign(l, { image: undefined, stale: false, key: this.liveKey(view) + this.liveAspect(view) }); // its Aspect restarts it, the scene stays
+    const framed = this.liveAspect(view);
+    l.picture.classList.toggle('framed', !!framed && framed !== 'view'); // also while it waits
     l.save.hidden = true;
     l.status.textContent = 'Waiting';
     l.timer = window.setTimeout(async () => {
@@ -5376,13 +5746,23 @@ export class Viewer implements ToolView {
       // the tracer's picture shows with its first pass: until then what was there stays (the 3D view while turned, else the last render)
       let first: HTMLCanvasElement | null = null;
       try {
-        const image = await this.renderNice(this.viewCamera(view), l.background ?? this.backdropColours(), host.light, host.haze, samples, {
+        // the tracer's scene (its BVH) is built again only when the model changed, not for the camera or picture size;
+        // exploded as the view shows them (the bodies are taken where they are before its first wait)
+        const key = this.liveKey(view);
+        if (l.traced?.key !== key) {
+          l.traced?.scene.dispose();
+          l.traced = undefined;
+          const scene = await this.explodedFor(view, () => this.tracedModel(l.background ?? this.backdropColours(), host.light, host.haze));
+          if (!mine()) return scene.dispose();
+          l.traced = { key, scene };
+        }
+        const image = await this.traceFrom(l.traced.scene, fittedCamera(this.viewCamera(view), this.liveAspect(view)), samples, {
           show: (canvas) => (first = canvas),
           progress: (done) => {
             if (!mine()) return;
             if (first) {
               l.picture.hidden = false;
-              l.picture.style.background = backdropCss(l.background ?? this.backdropColours());
+              first.style.background = backdropCss(l.background ?? this.backdropColours());
               l.picture.replaceChildren(first);
               first = null;
               l.save.hidden = false; // from its first picture on
@@ -5403,6 +5783,7 @@ export class Viewer implements ToolView {
         l.status.textContent = 'Done';
         l.save.hidden = false;
         const img = Object.assign(document.createElement('img'), { src: URL.createObjectURL(image), alt: 'Live render' });
+        img.style.background = backdropCss(l.background ?? this.backdropColours());
         img.onload = () => URL.revokeObjectURL(img.src);
         l.picture.replaceChildren(img);
       } catch (err) {
@@ -5449,7 +5830,7 @@ export class Viewer implements ToolView {
   /** Drags border number `i`: its views change size as it goes; saved when let go. */
   private dragViewBorder(down: PointerEvent, el: HTMLElement, i: number) {
     down.preventDefault();
-    el.setPointerCapture(down.pointerId);
+    capture(el, down);
     el.classList.add('dragged');
     const box = this.el.parentElement!.getBoundingClientRect();
     const border = borders(this.views.length + 1, this.viewLayout)[i] as ViewBorder;
@@ -5472,7 +5853,7 @@ export class Viewer implements ToolView {
       layout: this.viewLayout,
       views: this.views.map((v): SavedView => {
         const cam = v.camera as THREE.OrthographicCamera | THREE.PerspectiveCamera;
-        return { kind: v.kind, look: v.look && { n: v.look.n.toArray(), at: v.look.at.toArray() }, ortho: cam === v.ortho, position: cam.position.toArray(), target: v.controls.target.toArray(), height: v.height, zoom: v.ortho.zoom, ...(v.live ? { live: true } : {}), ...(v.section.boxes.length ? { section: { sections: Object.fromEntries(Object.entries(v.section.sections).map(([a, ends]) => [a, ends.map((e) => (Number.isFinite(e) ? e : null))])) as Record<Axis, [number | null, number | null]>, inverted: v.section.inverted } } : {}) };
+        return { kind: v.kind, mode: v.mode, look: v.look && { n: v.look.n.toArray(), at: v.look.at.toArray() }, ortho: cam === v.ortho, position: cam.position.toArray(), target: v.controls.target.toArray(), height: v.height, zoom: v.ortho.zoom, ...(v.live ? { live: true } : {}), ...(v.section.boxes.length ? { section: { sections: Object.fromEntries(Object.entries(v.section.sections).map(([a, ends]) => [a, ends.map((e) => (Number.isFinite(e) ? e : null))])) as Record<Axis, [number | null, number | null]>, inverted: v.section.inverted } } : {}), ...(v.explode.amount.some(Boolean) ? { explode: v.explode } : {}) };
       }),
     };
   }
@@ -5527,7 +5908,7 @@ export class Viewer implements ToolView {
     const canvas = view.renderer.domElement;
     const [w, h] = [canvas.parentElement!.clientWidth, canvas.parentElement!.clientHeight - (view.el.querySelector('.view-bar') as HTMLElement).offsetHeight];
     if (!w || !h) return;
-    if (canvas.width !== Math.round(w * view.renderer.getPixelRatio()) || canvas.height !== Math.round(h * view.renderer.getPixelRatio())) view.renderer.setSize(w, h);
+    if (canvas.width !== Math.round(w * view.renderer.getPixelRatio()) || canvas.height !== Math.round(h * view.renderer.getPixelRatio())) view.renderer.setSize(w, h), linesFor(view.section.group, w, h);
     const aspect = w / h;
     Object.assign(view.ortho, { left: (-view.height / 2) * aspect, right: (view.height / 2) * aspect, top: view.height / 2, bottom: -view.height / 2 });
     view.ortho.updateProjectionMatrix();
@@ -5544,10 +5925,18 @@ export class Viewer implements ToolView {
       this.showBodies(own ? view.section.boxes : this.boxes);
     };
     swap(true);
-    this.explodedFor(view, () => {
-      fitOrthoDepth(view.ortho, this.shownBox());
-      view.renderer.render(this.scene, view.camera);
-    });
+    // its visual style, its wide lines at its size, its own contours
+    const edges = [this.lineEdges, this.allEdges, this.creaseEdges];
+    const main = this.lineEdges.resolution.clone();
+    for (const m of edges) m.resolution.set(w, h);
+    this.explodedFor(view, () =>
+      this.dressedAs(view.mode, () => {
+        fitOrthoDepth(view.ortho, this.shownBox());
+        this.drawBodies(view.renderer, view.camera, view.mode, () => view.renderer.render(this.scene, view.camera));
+      }),
+    );
+    for (const m of edges) m.resolution.copy(main);
+    this.drawContours(this.camera, this.viewMode); // the main view's lines shown again (kept, not worked out anew)
     this.keepPrograms(view.renderer);
     this.turnCube(view.cube, view.camera);
     swap(false);
@@ -5567,10 +5956,41 @@ export class Viewer implements ToolView {
       const g = this.bodies.get(id);
       return g ? [{ g, was: g.position.clone(), by }] : [];
     });
+    // what lies on a moved body's face goes with it: its sketches' outlines, and pictures on it (found by a short ray
+    // from the picture into its face, before the bodies move) with the sketches on them; free ones stay
+    const by = new Map<THREE.Object3D, THREE.Vector3>(moved.map(({ g, by }) => [g, by]));
+    const bodyBy = (id?: string) => (id ? by.get(this.bodies.get(id)!) : undefined);
+    const ray = new THREE.Raycaster();
+    const pictures = this.imageMark.children.flatMap((o) => {
+      const e = o.matrix.elements;
+      const n = new THREE.Vector3(e[8], e[9], e[10]).normalize();
+      ray.set(new THREE.Vector3().setFromMatrixPosition(o.matrix).addScaledVector(n, 0.05), n.clone().negate());
+      ray.far = 0.1;
+      const hit = ray.intersectObjects([...by.keys()], true)[0];
+      let g = hit?.object as THREE.Object3D | undefined;
+      while (g && !by.has(g)) g = g.parent ?? undefined;
+      return g ? [{ o, d: by.get(g)! }] : [];
+    });
+    const pictureBy = (id?: string) => pictures.find(({ o }) => id && o.userData.image === id)?.d;
+    const along = [
+      ...pictures,
+      ...this.sketchView.children.flatMap((o) => {
+        const d = bodyBy(o.userData.body) ?? pictureBy(o.userData.image);
+        return d ? [{ o, d }] : [];
+      }),
+    ];
+    const shift = (sign: number) => {
+      for (const { o, d } of along) {
+        if (o.matrixAutoUpdate) o.position.addScaledVector(d, sign), o.updateMatrixWorld();
+        else o.matrix.premultiply(new THREE.Matrix4().makeTranslation(d.clone().multiplyScalar(sign))), (o.matrixWorldNeedsUpdate = true);
+      }
+    };
     for (const { g, by } of moved) g.position.add(by), g.updateMatrixWorld();
+    shift(1);
     try {
       return draw();
     } finally {
+      shift(-1);
       for (const { g, was } of moved) g.position.copy(was), g.updateMatrixWorld();
     }
   }
@@ -5761,14 +6181,14 @@ export class Viewer implements ToolView {
     this.edit = { sketch: grab.sketch, start: grab.shape, handle: h, q0, a0: angleAt(grab.shape, q0), typed: [], axis: h.kind === 'resize' && !h.sx ? 1 : 0, last: null, next: null };
     this.downOnPart = true;
     this.controls.enabled = false;
-    this.renderer.domElement.setPointerCapture(e.pointerId);
+    capture(this.renderer.domElement, e);
     return true;
   }
 
   private startDrag(e: PointerEvent, ray: THREE.Ray, start: THREE.Vector3, o: Pick<Drag, 'axes' | 'plane' | 'only' | 'apply' | 'end'>) {
     this.controls.enabled = false;
     this.drag = { ...o, start, t0: [0, 1, 2].map((k) => along(ray, start, this.axisDir(k))), axis: null, typed: undefined, last: null, moved: false, by: new THREE.Vector3() };
-    this.renderer.domElement.setPointerCapture(e.pointerId);
+    capture(this.renderer.domElement, e);
   }
 
   private move(e: PointerEvent) {
@@ -5825,7 +6245,7 @@ export class Viewer implements ToolView {
   private label(text: string, at: THREE.Vector3, sizes = false) {
     const [x, y] = this.toScreen(at);
     Object.assign(this.moveLabel, { hidden: false, innerHTML: sizes ? sizeHtml(caretHtml(text), true) : axisHtml(caretHtml(text)) });
-    keepInside(this.moveLabel, x + 60, y + 40);
+    keepInside(this.moveLabel, x + 60, y + 40, true, undefined, 4, this.overlays());
   }
 
   /** Resizes (incase-style: Alt from the middle, Shift proportional, Ctrl precise, typed sizes) or turns (1°; Shift 15°, Ctrl 0.1°) the shape. */
@@ -5998,7 +6418,7 @@ export class Viewer implements ToolView {
     const turnBy = (x: number, y: number) => {
       const target = eye.controls.target;
       // in the cube's frame: inside a turned group, turned as the group
-      const back = this.frameTurn.clone().invert();
+      const back = this.upTurn().clone().invert();
       const s = new THREE.Spherical().setFromVector3(eye.camera.position.clone().sub(target).applyQuaternion(back).applyQuaternion(toCube));
       // over a pole it goes on upside down (up flipped) instead of stopping there; phi < 0: that side
       const flip = eye.camera.up.clone().applyQuaternion(back).z < 0;
@@ -6008,7 +6428,7 @@ export class Viewer implements ToolView {
       if (phi < 0 !== flip) s.theta += Math.PI;
       s.phi = Math.abs(phi);
       this.upright(phi > 0, eye);
-      const offset = new THREE.Vector3().setFromSpherical(s).applyQuaternion(toCube.clone().invert()).applyQuaternion(this.frameTurn);
+      const offset = new THREE.Vector3().setFromSpherical(s).applyQuaternion(toCube.clone().invert()).applyQuaternion(this.upTurn());
       eye.camera.position.copy(target).add(offset);
       eye.controls.update();
     };
@@ -6060,7 +6480,7 @@ export class Viewer implements ToolView {
       if (!turning) {
         if (Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 4) return;
         turning = true;
-        cube.setPointerCapture(e.pointerId);
+        capture(cube, e);
         Promise.resolve(cube.requestPointerLock()).catch(() => {}); // without the lock it still turns, up to the screen edge
         this.leaveSideView(eye);
       }
@@ -6087,9 +6507,9 @@ export class Viewer implements ToolView {
     return cubeWrap;
   }
 
-  /** Turns `cube` as `camera` looks (cube frame mirrored into CSS's y-down frame; inside a turned group: as turned from it). */
+  /** Turns `cube` as `camera` looks (cube frame mirrored into CSS's y-down frame; inside a turned group standing upright to it: as turned from it). */
   private turnCube(cube: HTMLElement, camera: THREE.Camera) {
-    const e = new THREE.Matrix4().makeRotationFromQuaternion(toCube.clone().multiply(this.frameTurn.clone().invert()).multiply(camera.quaternion)).invert().elements;
+    const e = new THREE.Matrix4().makeRotationFromQuaternion(toCube.clone().multiply(this.upTurn().clone().invert()).multiply(camera.quaternion)).invert().elements;
     cube.style.transform = `matrix3d(${e[0]},${-e[1]},${e[2]},0,${-e[4]},${e[5]},${-e[6]},0,${e[8]},${-e[9]},${e[10]},0,0,0,0,1)`;
   }
 
@@ -6112,7 +6532,7 @@ export class Viewer implements ToolView {
         const face = Object.assign(document.createElement('div'), {
           className: 'face',
           textContent: label,
-          onclick: () => look(fromCube(dir).applyQuaternion(this.frameTurn), true),
+          onclick: () => look(fromCube(dir).applyQuaternion(this.upTurn()), true),
           style: `transform: ${transform}; filter: brightness(${light})`,
         });
         // corner spots look from that cube corner, 45° between the sides; hovering lights the spots of that corner on all three faces
@@ -6135,7 +6555,7 @@ export class Viewer implements ToolView {
               className: `corner ${at}`,
               onclick: (e: MouseEvent) => {
                 e.stopPropagation();
-                look(fromCube(corner).applyQuaternion(this.frameTurn), false);
+                look(fromCube(corner).applyQuaternion(this.upTurn()), false);
               },
               onpointerenter: () => lit(true),
               onpointerleave: () => lit(false),
@@ -6157,7 +6577,7 @@ export class Viewer implements ToolView {
   lookAtFace(eye = this.main) {
     const item = this.pickedFaceItems()[0];
     if (item && (item.mesh.userData.exact as Exact | null | undefined)?.faces[item.index]?.kind === 'plane') return this.lookAlong(item.n.clone(), item.point, undefined, eye);
-    if (eye === this.main) this.pickFace((f) => f && this.lookAlong(f.normal.clone().negate(), f.point));
+    if (eye === this.main) this.pickFace((f) => f && this.lookAlong(f.normal.clone().negate(), f.point), false, false, null, true);
     else this.faceInView(eye.size, eye.camera, (n, at) => this.lookAlong(n, at, undefined, eye));
   }
 
@@ -6190,12 +6610,12 @@ export class Viewer implements ToolView {
   private turn(side: 'up' | 'down' | 'left' | 'right', eye = this.main) {
     const [x, y] = { up: [0, 1], down: [0, -1], left: [-1, 0], right: [1, 0] }[side];
     // the axis nearest that screen direction, inside a turned group its axes
-    const back = this.frameTurn.clone().invert();
+    const back = this.upTurn().clone().invert();
     const v = new THREE.Vector3(x, y, 0).applyQuaternion(eye.camera.quaternion).applyQuaternion(back);
     const i = [v.x, v.y, v.z].reduce((best, c, k, all) => (Math.abs(c) > Math.abs(all[best]) ? k : best), 0);
     const own = new THREE.Vector3().setComponent(i, Math.sign(v.getComponent(i)));
     if (own.z) own.addScaledVector(eye.camera.position.clone().sub(eye.controls.target).normalize().applyQuaternion(back), 1e-3); // off the pole, towards the old view
-    this.viewFrom(own.applyQuaternion(this.frameTurn), true, 600, undefined, undefined, eye);
+    this.viewFrom(own.applyQuaternion(this.upTurn()), true, 600, undefined, undefined, eye);
   }
 
   /** The user rotated away from a cube side: hide the arrows, back to perspective if the cube switched to orthographic. */
@@ -6212,7 +6632,12 @@ export class Viewer implements ToolView {
    * dragged over a pole. The orbit controls keep the up they were made with, so theirs is set too.
    */
   private upright(on = true, eye = this.main) {
-    this.setUp(new THREE.Vector3(0, 0, on ? 1 : -1).applyQuaternion(this.frameTurn), eye);
+    this.setUp(new THREE.Vector3(0, 0, on ? 1 : -1).applyQuaternion(this.upTurn()), eye);
+  }
+
+  /** The turn the view stands upright to: the group's origin's, unless its switch is off. */
+  private upTurn() {
+    return this.turnBox.querySelector('input')!.checked ? this.frameTurn : new THREE.Quaternion();
   }
 
   private setUp(up: THREE.Vector3, eye = this.main) {
@@ -6225,7 +6650,7 @@ export class Viewer implements ToolView {
   /** The cameras' up glides to the frame's Z (`ms` long, eased), the view rolling along with it. */
   private tiltUp(ms = 500) {
     const from = this.camera.up.clone().normalize();
-    const turn = new THREE.Quaternion().setFromUnitVectors(from, new THREE.Vector3(0, 0, 1).applyQuaternion(this.frameTurn));
+    const turn = new THREE.Quaternion().setFromUnitVectors(from, new THREE.Vector3(0, 0, 1).applyQuaternion(this.upTurn()));
     const t0 = performance.now();
     const run = ++this.tilting;
     const step = (now: number) => {
@@ -6249,7 +6674,7 @@ export class Viewer implements ToolView {
     else {
       eye.flat = true;
       // the cube's turn arrows only for one of its 6 sides
-      const own = dir.clone().applyQuaternion(this.frameTurn.clone().invert()); // a side of the cube, turned as the frame
+      const own = dir.clone().applyQuaternion(this.upTurn().clone().invert()); // a side of the cube, turned as the frame
       eye.cubeWrap.classList.toggle('aligned', Math.max(...own.toArray().map(Math.abs)) / own.length() > 0.999);
     }
     if (side && eye.camera !== eye.ortho) {
@@ -6327,7 +6752,7 @@ function fitDepth(camera: THREE.PerspectiveCamera, target: THREE.Vector3) {
 }
 
 /** Whether a snap is a point along an edge (anywhere on it, or a fraction of it: '1/2' …), not one of its own points (a corner, a centre). */
-export const alongEdge = (what: string) => what === 'on edge' || /^\d+\/\d+$/.test(what);
+export const alongEdge = (what: string) => what === 'on edge' || what === 'on picture edge' || what === 'picture edge middle' || /^\d+\/\d+$/.test(what);
 
 type Tri = { p: THREE.Vector3[]; n: THREE.Vector3; c: number; box: THREE.Box3 };
 

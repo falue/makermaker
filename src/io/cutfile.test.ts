@@ -46,6 +46,10 @@ describe('sketch drawings', () => {
     expect(svg).toMatch(/<g id="big_tall">\s*<g fill="none" stroke="#ff0000"[^>]*>\s*<path[^>]*\/>\s*<\/g>\s*<text[^>]*fill="#000000">big &amp; tall<\/text>\s*<\/g>/);
     expect(svg.match(/<g id=/g)).toHaveLength(2);
     expect(dxfOf(cuts, labels)).toMatch(/\nTEXT\n8\nLABEL\n62\n7\n/);
+    // tiny pieces with long names: the names do not run into each other
+    const named = sheetOf([{ name: 'a long name for a tiny piece', cuts: square(2) }, { name: 'another long name', cuts: square(2) }]);
+    const ends = named.map((p) => [p.label.at[0], p.label.at[0] + p.label.text.length * p.label.size * 0.6]).sort((x, y) => x[0] - y[0]);
+    expect(ends[1][0] >= ends[0][1] || named[0].label.at[1] !== named[1].label.at[1]).toBe(true);
   });
   it("draws a key's folds green, on the key's layer", () => {
     const line = (y: number): Cut => ({ hole: false, pts: [[0, y], [10, y]], curves: [null, null], open: true, key: true });

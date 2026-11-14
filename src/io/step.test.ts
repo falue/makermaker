@@ -96,6 +96,13 @@ it('makes groups, bodies and one material; a product used again links', () => {
   expect(place.kind === 'custom' && place.position[1].e).toBe('10');
 });
 
+it('a solid the file marks hidden comes in hidden, also through its style', () => {
+  const bodies = (extra: string) => objects(readStep(assembly({ extra }))!).bodies;
+  expect(bodies('')[0].visible).toBe(true);
+  expect(bodies('#60=INVISIBILITY((#20));')[0].visible).toBe(false);
+  expect(bodies('#60=INVISIBILITY((#22));')[0].visible).toBe(false);
+});
+
 it('a material is smooth unless its name says rough, and clear if it is glass or acrylic', () => {
   const look = (name: string) => {
     const { bump, translucency, reflection } = objects(readStep(assembly().replace('Glass (Clear)', name))!).materials[0];

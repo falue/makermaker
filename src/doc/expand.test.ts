@@ -27,12 +27,19 @@ describe('toBuild', () => {
     expect(toBuild(linked, 'b', new Map([['s', sketch(true)]]), () => undefined)).toMatch('construction or open lines');
   });
 
-  it('places a sweep as base planes count, a cut by a shape where its sketch is', () => {
-    const asked: boolean[] = [];
-    const frameOf = (_: Resolved<Sketch>, fixed: boolean) => (asked.push(fixed), { o: [0, 0, 0] as [number, number, number], x: [1, 0, 0] as [number, number, number], y: [0, 1, 0] as [number, number, number], n: [0, 0, 1] as [number, number, number] });
+  it('takes a sweep in its group\'s coordinates, a cut by a shape where its sketch is', () => {
+    const asked: string[] = [];
+    const frame = { o: [0, 0, 0] as [number, number, number], x: [1, 0, 0] as [number, number, number], y: [0, 1, 0] as [number, number, number], n: [0, 0, 1] as [number, number, number] };
     const sketches = new Map([['s', sketch(false)]]);
-    toBuild({ id: 'w', type: 'sweep', profile: { sketch: 's', shape: 'c' }, path: { sketch: 's', shape: 'r' } }, 'b', sketches, () => undefined, frameOf);
-    toBuild({ id: 'x', type: 'split', cutter: { kind: 'shape', sketch: 's', shape: 'c', offset: 0 }, side: 1 }, 'b', sketches, () => undefined, frameOf);
-    expect(asked).toEqual([false, true]);
+    const cutter = () => (asked.push('cutter'), frame);
+    const section = () => (asked.push('section'), frame);
+    toBuild({ id: 'w', type: 'sweep', profile: { sketch: 's', shape: 'c' }, path: { sketch: 's', shape: 'r' } }, 'b', sketches, () => undefined, cutter, section);
+    toBuild({ id: 'x', type: 'split', cutter: { kind: 'shape', sketch: 's', shape: 'c', offset: 0 }, side: 1 }, 'b', sketches, () => undefined, cutter, section);
+    expect(asked).toEqual(['section', 'cutter']);
+  });
+
+  it('turns a flipped extrusion into a depth the other way', () => {
+    const built = toBuild({ ...linked, flip: true as const }, 'b', new Map([['s', sketch(false)]]), () => undefined);
+    expect(typeof built === 'object' && built?.type === 'extrude' && [built.depth, 'flip' in built]).toEqual([-3, false]);
   });
 });

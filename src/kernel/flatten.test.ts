@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { facingOut, lscm, loopArea, nets, netLines, stretchOf, type FlatFace } from './flatten';
+import { facingOut, lscm, loopArea, nets, netLines, relax, stretchOf, type FlatFace } from './flatten';
 
 /** A grid of `nu` × `nv` cells over (u, v) in [0, 1]², points from `at`, triangles counter-clockwise in (u, v). */
 function grid(nu: number, nv: number, at: (u: number, v: number) => number[]) {
@@ -40,6 +40,23 @@ describe('lscm', () => {
     const s = stretchOf({ pts, tris, flat });
     expect(s).toBeGreaterThan(0.02);
     expect(s).toBeLessThan(0.5);
+  });
+});
+
+describe('relax', () => {
+  it('stretches a dome less than lscm alone, no triangle flipped, at about its true area', () => {
+    // a cap 2° to 60° from the pole, cut open at u = 0
+    const { pts, tris } = grid(48, 12, (u, v) => {
+      const [a, b] = [u * 2 * Math.PI, ((2 + 58 * v) * Math.PI) / 180];
+      return [20 * Math.sin(b) * Math.cos(a), 20 * Math.sin(b) * Math.sin(a), 20 * Math.cos(b)];
+    });
+    const conformal = facingOut(lscm(pts, tris), tris);
+    const before = stretchOf({ pts, tris, flat: conformal });
+    const flat = relax(pts, tris, Float64Array.from(conformal));
+    const after = stretchOf({ pts, tris, flat });
+    expect(after).toBeLessThan(before * 0.7);
+    for (let t = 0; t < tris.length; t += 3) expect(areaOf(flat, tris.subarray(t, t + 3))).toBeGreaterThan(0);
+    expect(areaOf(flat, tris) / areaOf(conformal, tris)).toBeCloseTo(1, 2);
   });
 });
 

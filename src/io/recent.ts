@@ -1,17 +1,20 @@
 import { recall, remember } from './scriptFolder';
 
-/** Designs opened or saved lately in this browser, newest first, kept as handles to open them again. */
+/** A design opened or saved lately: its handle, to open it again, and when (ms since 1970). */
+export type Recent = { handle: FileSystemFileHandle; at: number };
+
+/** Designs opened or saved lately in this browser, newest first. */
 const MOST = 100;
-let list: FileSystemFileHandle[] = [];
+let list: Recent[] = [];
 /** Changes one after another, the first after the stored list is read. */
-let queue = recall<FileSystemFileHandle[]>('recent')
+let queue = recall<Recent[]>('recentFiles')
   .then((l) => void (list = l ?? []))
   .catch(() => {});
 
-const change = (next: () => Promise<FileSystemFileHandle[]>) =>
+const change = (next: () => Promise<Recent[]>) =>
   (queue = queue.then(async () => {
     list = await next();
-    await remember('recent', list);
+    await remember('recentFiles', list);
   }));
 
 export const recentFiles = () => list;
@@ -19,10 +22,10 @@ export const recentFiles = () => list;
 /** `h` first, the same file further down gone. */
 export const addRecent = (h: FileSystemFileHandle) =>
   change(async () => {
-    const same = await Promise.all(list.map((o) => o.isSameEntry(h)));
-    return [h, ...list.filter((_, i) => !same[i])].slice(0, MOST);
+    const same = await Promise.all(list.map((o) => o.handle.isSameEntry(h)));
+    return [{ handle: h, at: Date.now() }, ...list.filter((_, i) => !same[i])].slice(0, MOST);
   });
 
-export const dropRecent = (h: FileSystemFileHandle) => change(async () => list.filter((o) => o !== h));
+export const dropRecent = (h: FileSystemFileHandle) => change(async () => list.filter((o) => o.handle !== h));
 
 export const clearRecent = () => change(async () => []);

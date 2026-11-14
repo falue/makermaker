@@ -72,10 +72,24 @@ describe('legend', () => {
     const last = lines.find((c) => Math.hypot(c.pts[1][0] - dot[0], c.pts[1][1] - dot[1]) < 1e-9)!;
     expect(Math.hypot(last.pts[1][0] - last.pts[0][0], last.pts[1][1] - last.pts[0][1])).toBeLessThan(2);
   });
-  it("draws the lines along a piece's folds green", () => {
+  it('goes on in another column further out when the numbers beside a view reach below it', () => {
+    const box = makeBox([0, 0, 0], [10, 10, 10]);
+    const key = legend([box], Array.from({ length: 30 }, (_, i) => ({ n: i + 1, at: [5, 5, 10] as [number, number, number], dir: [0, 0, 1] as [number, number, number] })))!;
+    box.delete();
+    const circles = key.cuts.filter((c) => c.circle?.r === 3).map((c) => c.circle!.c);
+    expect(circles).toHaveLength(30);
+    expect(Math.max(...circles.map((c) => c[1]))).toBeLessThanOrEqual(3 + 1e-9); // none below the view (y down, its bottom at 0)
+    expect(new Set(circles.map((c) => c[0].toFixed(3))).size).toBeGreaterThan(2); // several columns
+  });
+  it("draws a piece's folds green where both their faces show, black where they are an outline", () => {
     const box = makeBox([0, 0, 0], [40, 30, 20]);
-    // the fold along the top front edge (seen from the front, above)
-    const key = legend([box], [{ n: 1, at: [20, 15, 20], dir: [0, 0, 1], folds: [[[0, 0, 20], [20, 0, 20], [40, 0, 20]]] }])!;
+    const fold = (pts: [number, number, number][], a: [number, number, number], b: [number, number, number]) => ({ pts, normals: pts.map(() => [a, b] as [typeof a, typeof b]) });
+    const key = legend([box], [{ n: 1, at: [20, 15, 20], dir: [0, 0, 1], folds: [
+      // the top front edge: top and front both seen from the front, above
+      fold([[0, 0, 20], [20, 0, 20], [40, 0, 20]], [0, 0, 1], [0, -1, 0]),
+      // the top back edge: an outline from there (the back faces away), and from behind, below (the top faces away)
+      fold([[0, 30, 20], [40, 30, 20]], [0, 0, 1], [0, 1, 0]),
+    ] }])!;
     box.delete();
     expect(key.cuts.filter((c) => c.mark)).toHaveLength(1);
   });

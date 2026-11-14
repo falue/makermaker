@@ -2,29 +2,36 @@ import type { Frame } from './frames';
 import type { Resolved } from './resolve';
 import type { BooleanFeature, BuildIn, Feature, FingersFeature, MeshFeature, Sketch, SketchPlacement } from './types';
 
+/** An extrusion as the kernel takes it: `flip` turned into a depth the other way. */
+function signed(f: Resolved<Extract<Feature, { type: 'extrude' }>>) {
+  const { flip, ...rest } = f;
+  return flip ? { ...rest, depth: -rest.depth } : rest;
+}
+
 /**
  * A feature as the kernel builds it: an own extrusion as it is, a linked one with its sketch's plane and chosen
  * shapes. A sketch on a face (or a fixed plane) uses that frame (`faceOf`, in this body's coordinates; undefined
  * while the face's body is not built yet: then null, try again later); on this body's own end face it follows the
- * feature directly. `sketchFrame`: a sketch's plane in this body's coordinates, where it is in the world (`fixed`: a cut
- * or bulge by its shapes) or as a base plane counts (a loft or sweep: the body moves away from it by its own place).
- * A string says why it cannot be built.
+ * feature directly. `flip` turns into a depth the other way. A string says why it cannot be built. A cut by a shape
+ * and a bulge take their sketch where it is in the world (`cutterFrame`); a loft's and a sweep's shapes lie in the
+ * body's group's coordinates (`sectionFrame`), so the body's own position and turn move and turn them.
  */
 export function toBuild(
   feature: Resolved<Exclude<Feature, BooleanFeature | MeshFeature | FingersFeature>>,
   body: string,
   sketches: Map<string, Resolved<Sketch>>,
   faceOf: (placement: Exclude<Resolved<SketchPlacement>, { kind: 'base' }>) => Frame | undefined,
-  sketchFrame: (sketch: Resolved<Sketch>, fixed: boolean) => Frame | undefined = () => undefined,
+  cutterFrame: (sketch: Resolved<Sketch>) => Frame | undefined = () => undefined,
+  sectionFrame: (sketch: Resolved<Sketch>) => Frame | undefined = cutterFrame,
 ): Resolved<BuildIn> | string | null {
   if (feature.type === 'split') {
-    // a sketch shape cuts where the sketch is in the world
+    // a sketch shape cuts where the sketch is in the world (`cutterFrame`: its plane in this body's coordinates)
     const c = feature.cutter;
     if (c.kind !== 'shape') return feature;
     const sketch = sketches.get(c.sketch);
     const profile = sketch?.shapes.find((s) => s.id === c.shape);
     if (!sketch || !profile) return 'its cutting shape was deleted';
-    const frame = sketchFrame(sketch, true);
+    const frame = cutterFrame(sketch);
     if (!frame) return null;
     return { ...feature, cutter: { kind: 'frame', frame, profile, offset: c.offset } };
   }
@@ -34,7 +41,7 @@ export function toBuild(
       const sketch = sketches.get(id);
       const profile = sketch?.shapes.find((s) => s.id === shape);
       if (!sketch || !profile) return 'one of its shapes was deleted';
-      const frame = sketchFrame(sketch, false);
+      const frame = sectionFrame(sketch);
       if (!frame) return null;
       sections.push({ frame, profile });
     }
@@ -45,7 +52,7 @@ export function toBuild(
     const [profile, path] = [shape(feature.profile), shape(feature.path)];
     const sketch = sketches.get(feature.path.sketch);
     if (!profile || !path || !sketch) return 'its profile or path was deleted';
-    const frame = sketchFrame(sketch, false);
+    const frame = sectionFrame(sketch);
     return frame ? { ...feature, profile, path: { frame, profile: path } } : null;
   }
   if (feature.type === 'bulge') {
@@ -54,11 +61,11 @@ export function toBuild(
     const sketch = sketches.get(on.sketch);
     const profiles = on.shapes.map((id) => sketch?.shapes.find((s) => s.id === id)).filter((s) => s && !s.construction && s.kind !== 'line');
     if (!sketch || !profiles.length) return 'its shapes were deleted';
-    const frame = sketchFrame(sketch, true);
+    const frame = cutterFrame(sketch);
     return frame ? { ...feature, on: { kind: 'frame', frame, profiles: profiles as Resolved<Sketch>['shapes'] } } : null;
   }
   if (feature.type !== 'extrude' && feature.type !== 'revolve') return feature;
-  const { source, ...rest } = feature;
+  const { source, ...rest } = feature.type === 'extrude' ? signed(feature) : feature;
   if (source.kind === 'own') return { ...rest, plane: source.plane, profiles: source.profiles, areas: source.areas };
   const sketch = sketches.get(source.sketch);
   if (!sketch) return 'its sketch was deleted';

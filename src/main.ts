@@ -2,9 +2,10 @@ import { strToU8, zipSync } from 'fflate';
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import './style.css';
 import { evalLength, evalQuantity, fmt, inName, isPlain, negated, UNITS } from './doc/expr';
-import { followSizes, sideNow, sized } from './doc/sizes';
+import { followSizes, sideNow, sizedAround } from './doc/sizes';
+import { followPatterns } from './doc/sketchPattern';
 import { toBuild } from './doc/expand';
-import { add, BASE, capFrame, cross, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
+import { add, BASE, capFrame, cross, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, stepsOn, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
 import { History } from './doc/history';
 import { alignment, area, beside, bounds, lifted, movedLine, outlineLength, segments, segPoints, centre, bakeTurn, closedLoop, cornerLimits, curved, flattened, grown, mapPoints, offsetPath, roundable, type Align } from './doc/profiles';
 import { pieces } from './doc/arrangement';
@@ -12,6 +13,8 @@ import { boreFor, fitting, THREADS } from './doc/threads';
 import { EXACT_BOXED, EXACT_MOST } from './kernel/limits';
 import { closeButton, deleteButton, icon } from './ui/icons';
 import { contextMenu, type MenuItem } from './ui/menu';
+import { noteActivity, watchActivity } from './ui/activity';
+import { bugReport, resumeBugReport } from './ui/bugReport';
 import { axisHtml, sizeHtml } from './ui/axes';
 import { jointed, jointsWithout, turning } from './doc/joints';
 import { workFrame } from './doc/workplane';
@@ -30,16 +33,19 @@ import { alignedFrames, jointValue, lengthBy, localPlaces, originTo, ownOrigins,
 import { carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, within } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature } from './doc/types';
-import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
+import { drawingsUI } from './ui/drawings';
+import { EYES } from './doc/sheets';
+import { stepsKey } from './kernel/key';
+import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
 import { addVersion, EXTENSION, pack, unpack, versionDate, type Version } from './io/design';
-import { pairKey, type ClashAsk, type ClashHit } from './kernel/clash';
+import { pairKey, type ClashAsk, type ClashHit, type ClashResult } from './kernel/clash';
 import type { MeasureAsk, SolidMeasure } from './kernel/measure';
 import type { Exact } from './kernel/exact';
-import { extents, meshBody, objKind, parse3mf, parseGlb, parseObj, parseSkp, parseStl, toBase64, type MeshPart } from './io/mesh';
+import { extents, meshBody, mtlFiles, mtlPictures, objKind, parse3mf, parseGlb, parseObj, parseSkp, parseStl, toBase64, type MeshPart } from './io/mesh';
 import { dxfShapes, svgShapes, type Shape2 } from './io/vector';
 import { cutFiles, dxfOf, previewSvg, sheetOf, sketchCuts, svgOf } from './io/cutfile';
-import { coatAsBody, describe as describeCommands, fingersFor, runCommand, shared, type Args } from './api/commands';
+import { coatAsBody, describe as describeCommands, fingersFor, fingersScaled, runCommand, shared, type Args } from './api/commands';
 import type { AreaMesh, BuildFeature, CappedEdge, Sweep } from './kernel/build';
 import { Kernel } from './kernel/client';
 import { canUseFolders, recall, remember } from './io/scriptFolder';
@@ -49,9 +55,9 @@ import type { Side } from './kernel/unwrap';
 import { commands, COPY_TIP, measureButton, renderUI, scrub, showRenderProgress, showTab, tabOf, toObjectButton, wantsT, type Measure, type ObjectAlign, type Pick, type RenderJob, type ShapeField, type UIContext } from './ui/panels';
 import { sectionControls } from './ui/sections';
 import { explodeTree } from './viewer/explode';
-import { loadSettings, openSettings } from './ui/settings';
+import { loadSettings, openSettings, saveSettings } from './ui/settings';
 import { pythonTerminal } from './ui/terminal';
-import { MAC, pressed, role, roleKeyName, type Action, comboText, keyOf, keysOf } from './ui/keys';
+import { MAC, pressed, role, roleKeyName, send, type Action, comboText, keyOf, keysOf } from './ui/keys';
 import { openCommandBox } from './ui/commandBox';
 import { caret, installCompletion } from './ui/complete';
 import { installTooltips } from './ui/tooltip';
@@ -110,8 +116,6 @@ function pickedAxis(): TurnAxis | null {
 
 /** New sketch: the group it goes in (on that group's base planes; see `startNewSketch`). */
 let sketchGroup: string | null = null;
-/** A coat whose faces to exclude are being picked: its real thickness (0 meanwhile, to show the body without it). */
-let coatHeld: { feature: string; thickness: Expr } | null = null;
 /** By body: per finish its edges held at the largest size they take (from the last build). */
 const cappedEdges = new Map<string, Record<string, CappedEdge[]>>();
 const savedTheme = localStorage.getItem('makermaker.theme');
@@ -119,7 +123,10 @@ if (savedTheme) document.documentElement.dataset.theme = savedTheme;
 /** A new document: one 50 mm cube. */
 const cubeDoc = (units?: Unit) => runCommand(emptyDoc(units), 'box', { length: 50, width: 50, height: 50, name: 'Default cube' }).doc;
 // the test pieces only while developing
-const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, followSizes);
+/** Per shape (by id): the reference point of its fields (-1, 0, 1 per own axis; default the centre). */
+const shapeRefs = new Map<string, [number, number]>();
+const refOf = (id: string): [number, number] => shapeRefs.get(id) ?? [0, 0];
+const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, (next, prev) => followPatterns(followSizes(next, prev, refOf), prev));
 /** Selected objects (bodies and sketches) and, inside a single selected sketch, its selected shapes. */
 let selected: string[] = history.current.bodies.slice(0, 1).map((p) => p.id);
 let shapeSel: string[] = [];
@@ -326,10 +333,20 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
     const i = history.current.images.findIndex((im) => im.id === id);
     if (i < 0) return;
     const im = history.current.images[i];
-    commit(setIn(history.current, ['images', String(i)], { ...im, width: width ?? im.width, frame: { ...im.frame, o } }));
+    const next = { ...im, width: width ?? im.width, frame: { ...im.frame, o } };
+    commit(width === undefined || width === im.width ? setIn(history.current, ['images', String(i)], next) : withResizedImage(history.current, next));
   },
-  imageDragged: (by) => moveImages(by),
+  imageDrag() {
+    const panel = moveImages();
+    const u = history.current.units;
+    return {
+      set: (by) => (panel.inputs.forEach((f, k) => (f.value = fmt(by[k] / UNITS[u]))), panel.inputs[0].dispatchEvent(new Event('input'))),
+      cancel: () => panel.end(false),
+    };
+  },
   bodyMenu: (id, x, y) => void bodyMenu(id, x, y),
+  facePicking: () => showNote(),
+  sketchMenu: (id, x, y) => sketchMenu(id, x, y),
   dragMove: () => moveAlong(0, true) ?? (() => {}),
   pickShape(sketch, shape, how) {
     pickShape(sketch, shape, how);
@@ -339,7 +356,7 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
   length,
   number,
   askSolids: (asks) => kernel.measure(asks),
-  boxesKnown: () => render(),
+  boxesKnown: () => renderSoon(), // several answers at once: one redraw
   meshOnly: (body) => meshOnly(body),
   placeOn,
   touched() {
@@ -445,9 +462,17 @@ function applySettings() {
   viewer.setSpeeds(settings.speeds);
   viewer.trackpad = settings.trackpad;
   viewer.setSurroundings(settings.surroundings);
-  viewer.setBackdrop(settings.background);
+  showBackdrop();
   viewer.setLight(effectiveLight(settings.light), !settings.light.standard);
+  viewer.setUnlit(settings.noLight);
   viewer.liveChanged();
+}
+
+/** The design's background in the view (a design without one: the background last chosen), set again only when it changed. */
+let backdropShown: Doc['background'] | null = null;
+function showBackdrop() {
+  const bg = history.current.background ?? settings.background;
+  if (bg !== backdropShown) viewer.setBackdrop((backdropShown = bg));
 }
 applySettings();
 
@@ -474,6 +499,7 @@ const kernel = new Kernel((results, done) => {
   if (done) viewer.holdFit(false);
   if (done) viewer.liveChanged(), viewer.warmShaders();
   cutting?.refresh();
+  wallCheck?.();
   renderSoon();
 }, (results) => {
   for (const { id, exact } of results) viewer.setExact(id, exact);
@@ -486,9 +512,113 @@ const renderSoon = () => (renderFrame ||= requestAnimationFrame(() => ((renderFr
 
 kernel.setTolerance(settings.meshDetail);
 
+/** The camera before a sheet was opened, back when the model is. */
+let modelCamera: CameraState | null = null;
+/** The Drawings workspace (src/ui/drawings.ts): a sheet shown instead of the model while one is open. */
+const drawings = drawingsUI({
+  doc: () => history.current,
+  commit,
+  project(of, dir, hidden) {
+    const doc = history.current;
+    const tools = new Set(ownersOf(doc).keys());
+    const ids = contents(doc, of).filter((id) => built.has(id) && !tools.has(id) && !meshOnly(id));
+    if (!ids.length) return null;
+    const bodies = ids.map((id) => ({ features: built.get(id)!, place: bodyPlace(id) }));
+    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place]), dir, hidden]), lines: () => kernel.project(bodies, EYES[dir], hidden, ids) };
+  },
+  sheetShapes: (id) => [...viewer.sketches, ...viewer.hiddenSketches].filter((s) => s.placement.kind === 'sheet' && s.placement.sheet === id).flatMap((s) => s.shapes),
+  selection: () => selected.filter((id) => history.current.bodies.some((b) => b.id === id) || history.current.groups.some((g) => g.id === id)),
+  newSheet() {
+    const doc = history.current;
+    const of = exportable().map((b) => b.id);
+    const chosen = contents(doc, selected).some((id) => of.includes(id)) ? selected.filter((id) => contents(doc, [id]).some((b) => of.includes(b))) : of;
+    const boxes = of.map((id) => worldBox(doc, id)).filter((b) => !!b);
+    if (!boxes.length) return fail(nothingToExport()), null;
+    const box = boxes.reduce((a, b) => a.union(b), new Box3());
+    const made = runCommand(doc, 'drawing', { of: chosen, box: [box.min.toArray(), box.max.toArray()], name: chosen.length === 1 ? [...doc.bodies, ...doc.groups].find((o) => o.id === chosen[0])!.name : project() });
+    commit(made.doc);
+    return made.result as string;
+  },
+  viewer,
+  enter([w, h]) {
+    if (sketching) exitSketch();
+    stopTool();
+    [selected, shapeSel] = [[], []];
+    modelCamera = viewer.cameraState();
+    viewer.setOrthographic(true);
+    update();
+    viewer.lookAlong(new Vector3(0, 0, 1), new Vector3(w / 2, h / 2, 0), new Box3(new Vector3(0, 0, 0), new Vector3(w, h, 0)));
+  },
+  leave() {
+    if (sketching) exitSketch();
+    stopTool();
+    [selected, shapeSel] = [[], []];
+    update();
+    if (modelCamera) viewer.setCameraState(modelCamera);
+    modelCamera = null;
+    render();
+  },
+  place: (box) => atTop(box),
+  download: (blob, name) => download(blob, name),
+  name: () => project(),
+  notify: (text, bad) => notify(text, bad),
+});
+
+/** Whether a mouse button or finger is down (a drag may be under way), and what waits for it to come up. */
+let pressing = false;
+const onLetGo: (() => void)[] = [];
+addEventListener('pointerdown', () => (pressing = true), true);
+for (const up of ['pointerup', 'pointercancel'] as const) addEventListener(up, () => ((pressing = false), onLetGo.splice(0).forEach((f) => f())), true);
+/** Resolves once no button is down: a script's result lands after a drag, not in the middle of it. */
+const letGo = () => new Promise<void>((done) => (pressing ? onLetGo.push(done) : done()));
+
+watchActivity();
+
+/**
+ * Report a bug (top bar): the dialog takes a comment and screenshots; the report holds the app's state now (what is
+ * selected and named, the tool and its note, errors, the camera), the design and the last 50 things done.
+ */
+async function reportBug() {
+  if (resumeBugReport() || document.querySelector('.bug-report')) return;
+  const doc = history.current;
+  const names = new Map([...doc.bodies, ...doc.sketches, ...doc.groups].map((o) => [o.id, o.name]));
+  const where = await bugReport({
+    view: () => viewer.snapshot(),
+    design: () => pack(withViews(doc), []),
+    park: (text, resume) => notify(text, false, resume),
+    unpark: () => status.startsWith('Bug report put aside') && ((status = ''), (statusAction = null), render()),
+    state: () => ({
+      app: document.getElementById('version')?.textContent,
+      at: new Date().toString(),
+      browser: navigator.userAgent,
+      window: [innerWidth, innerHeight, devicePixelRatio],
+      file: file.name,
+      dirty: history.current !== file.saved,
+      units: doc.units,
+      counts: { bodies: doc.bodies.length, sketches: doc.sketches.length, groups: doc.groups.length, joints: doc.joints.length, undoSteps: history.steps },
+      selected: selected.map((id) => `${names.get(id) ?? '?'} (${id})`),
+      shapesSelected: shapeSel,
+      sketching: sketching && names.get(sketching),
+      tool: toolHint,
+      pointerNote,
+      status: status && { text: status, error: statusError },
+      buildErrors: [...kernelErrors, ...linkErrors].map(([id, e]) => `${names.get(id) ?? id}: step ${e.featureId}: ${e.error}`),
+      brokenSteps: [...brokenSteps].map(([id, step]) => `${names.get(id) ?? id}: step ${step}`),
+      valueErrors: [...exprErrors].map(([path, e]) => `${path}: ${e}`),
+      camera: viewer.cameraState(),
+      settings,
+    }),
+  });
+  if (where) notify(`Bug report saved: ${where}`);
+}
+
+/** The Shell tool's Wall panel, while open: shows whether the wall fits after each build. */
+let wallCheck: (() => void) | null = null;
+
 /** Resolves expressions, moves bodies, and rebuilds bodies whose features changed and resolved cleanly. */
 function update() {
   const doc = history.current;
+  showBackdrop();
   viewer.imperial = doc.units === 'in' || doc.units === 'ft'; // steps and grid in inches
   const lookup = paramLookup(doc.params);
   exprErrors = new Map();
@@ -569,13 +699,15 @@ function update() {
       return [w.id, frame] as const;
     }),
   );
-  viewer.setWorkPlanes(doc.planes.filter((w) => w.visible).map((w) => ({ id: w.id, name: w.name, frame: workFrames.get(w.id)!, rect: workRects.get(w.id)!, selected: selected.includes(w.id) })));
+  viewer.setWorkPlanes(doc.planes.filter((w) => w.visible && !drawings.open).map((w) => ({ id: w.id, name: w.name, frame: workFrames.get(w.id)!, rect: workRects.get(w.id)!, selected: selected.includes(w.id) })));
   showImages();
   /** A placement's frame in the world; undefined while its body is not built (or its face is gone). */
   const worldFrame = (p: Resolved<SketchPlacement>): Frame | undefined => {
     if (p.kind === 'base') return { ...BASE[p.axis], o: scale(BASE[p.axis].n, p.offset) };
-    if (p.kind === 'plane') return { o: p.o, x: p.x, y: p.y, n: p.n };
+    if (p.kind === 'plane') return p.group ? placeFrame(toPlace(groupPlace(p.group)), { o: p.o, x: p.x, y: p.y, n: p.n }) : { o: p.o, x: p.x, y: p.y, n: p.n };
     if (p.kind === 'work') return workFrames.get(p.plane);
+    if (p.kind === 'image') return doc.images.find((im) => im.id === p.image)?.frame;
+    if (p.kind === 'sheet') return BASE.xy; // its paper, seen in the Drawings workspace only
     if (p.kind === 'cap') return caps.find((c) => c.body === p.body && c.feature === p.feature)?.frame;
     const parts = own.get(p.body);
     const f = parts && sideFrame([...parts.values()], p.feature, p.shape, p.edge, p.flip);
@@ -587,11 +719,16 @@ function update() {
     pending = pending.filter(({ id, resolved, at }) => {
       // a sketch on this body's own face is unplaced into its coordinates; one elsewhere counts in them as it is (as base
       // planes do): the body moves away from it freely, and its sketch is shown moved along
-      // a sketch where it is in the world (a base-plane one placed by its group), in this body's coordinates; not `fixed`:
-      // in those of its group (a loft or sweep moves away from its sketches by its own position and turn)
-      const sketchFrame = (sk: Resolved<Sketch>, fixed: boolean) => {
-        const w = sk.plane.kind === 'base' ? placeFrame(toPlace(groupPlace(sk.group)), worldFrame(sk.plane)!) : worldFrame(sk.plane);
-        return w && placeFrame(fixed ? at : toPlace(parentPlace(id)), w, true);
+      // a cutting sketch where it is in the world (a base-plane one placed by its group), in this body's coordinates
+      const sketchFrame = (sk: Resolved<Sketch>) => (sk.plane.kind === 'base' ? placeFrame(toPlace(groupPlace(sk.group)), worldFrame(sk.plane)!) : worldFrame(sk.plane));
+      const cutterFrame = (sk: Resolved<Sketch>) => {
+        const w = sketchFrame(sk);
+        return w && placeFrame(at, w, true);
+      };
+      // a loft's or sweep's sketch in its group's coordinates: the body's own position and turn move its solid from there
+      const sectionFrame = (sk: Resolved<Sketch>) => {
+        const w = sketchFrame(sk);
+        return w && placeFrame(toPlace(parentPlace(id)), w, true);
       };
       // a face of this body: in its coordinates; any other face or plane: in those of its group (moved by its joint),
       // so the body still moves away from it freely by its own position and turn
@@ -604,7 +741,7 @@ function update() {
       };
       for (const s of resolved) {
         if (s.type === 'boolean' || s.type === 'fingers' || s.type === 'mesh') continue; // meshes are shown as they are; booleans and finger joints take other bodies (below)
-        const b = toBuild(s, id, sketches, faceOf, sketchFrame);
+        const b = toBuild(s, id, sketches, faceOf, cutterFrame, sectionFrame);
         if (b === null) return true; // wait for the other body
         if (typeof b === 'string') return (progress = true), linkErrors.set(id, { featureId: s.id, error: `Cannot build: ${b}` }), false;
         built.set(s.id, b);
@@ -691,7 +828,9 @@ function update() {
     const r = sketches.get(s.id);
     const p = r?.plane;
     if (!r || !p) return [];
-    const visible = s.visible && !(hideAll.sketches && s.id !== sketching) && shownIn(s.group);
+    // a sheet's sketches only while it is open, the model's only while none is
+    const onPaper = p.kind === 'sheet' ? p.sheet === drawings.open : !drawings.open;
+    const visible = onPaper && s.visible && !(hideAll.sketches && s.id !== sketching) && shownIn(s.group);
     // a sketch moves with the body that extrudes it (its extrusion lies in that body's coordinates), else a base-plane one with its group
     const carrier = carrierOf(doc, s.id);
     const world = worldFrame(p);
@@ -726,7 +865,7 @@ function update() {
   // sphere centres snap like corners; their outlines give guides
   viewer.setSpheres(
     doc.bodies.flatMap((b) =>
-      b.visible && !hideAll.objects && shownIn(b.group) ? (resolvedOf.get(b.id) ?? []).flatMap((f) => (f.type === 'sphere' ? [{ center: new Vector3(...inWorld(bodyPlace(b.id), [f.x, f.y, f.z])), r: f.d / 2, body: b.id }] : [])) : [],
+      b.visible && !hideAll.objects && shownIn(b.group) && !drawings.open ? (resolvedOf.get(b.id) ?? []).flatMap((f) => (f.type === 'sphere' ? [{ center: new Vector3(...inWorld(bodyPlace(b.id), [f.x, f.y, f.z])), r: f.d / 2, body: b.id }] : [])) : [],
     ),
   );
   viewer.setPhotos([...BUILT_IN_PHOTOS, ...allPhotos()]);
@@ -737,7 +876,7 @@ function update() {
     const [p, c] = [contents(doc, [j.parent]), contents(doc, j.children)];
     for (const [from, to] of j.kind === 'attach' ? [[[...p, ...c], [...p, ...c]]] : [[p, c]]) for (const id of from) viewer.carried.set(id, [...(viewer.carried.get(id) ?? []), ...to.filter((x) => x !== id)]);
   }
-  viewer.setLooks(doc.bodies.map((b) => ({ ...b, look: lookOf(doc, b), visible: b.visible && !hideAll.objects && shownIn(b.group), owner: owner.get(b.id), cutter: owner.has(b.id), outlined: !b.folded && b.visible && !hideAll.objects && shownIn(b.group) && doc.bodies.some((o) => o.features.some((f) => f.type === 'boolean' && f.body === b.id && f.free)) })));
+  viewer.setLooks(doc.bodies.map((b) => ({ ...b, look: lookOf(doc, b), visible: b.visible && !hideAll.objects && shownIn(b.group) && !drawings.open, owner: owner.get(b.id), cutter: owner.has(b.id), outlined: !b.folded && b.visible && !hideAll.objects && shownIn(b.group) && doc.bodies.some((o) => o.features.some((f) => f.type === 'boolean' && f.body === b.id && f.free)) })));
   selectInView(doc);
   viewer.setSketches(shown, activeSketch(), shapeSel);
   const drawn = shown.find((s) => s.id === sketching);
@@ -756,11 +895,22 @@ function update() {
   viewer.liveChanged();
   scheduleAutosave();
   offerAutosave();
+  drawings.changed();
   render();
 }
 
-function commit(next: Doc) {
-  history.push(follow(history.current, next));
+/** `next` as the design now, one undo step (`join`: into the last one). */
+function commit(next: Doc, join = false) {
+  const before = history.current;
+  const settled = follow(before, next);
+  if (join) history.replace(settled);
+  else history.push(settled);
+  // what changed, by the objects that are new or other now (unchanged ones stay the same objects)
+  const [was, now] = [[...before.bodies, ...before.sketches, ...before.groups], [...settled.bodies, ...settled.sketches, ...settled.groups]];
+  const [same, ids] = [new Set<object>(was), new Set(now.map((o) => o.id))];
+  const changed = now.filter((o) => !same.has(o)).map((o) => o.name);
+  const gone = was.filter((o) => !ids.has(o.id)).map((o) => o.name);
+  noteActivity('step', `${join ? 'into the last undo step' : `undo step ${history.steps}`}: ${[changed.length && `changed ${changed.join(', ')}`, gone.length && `gone ${gone.join(', ')}`].filter(Boolean).join(' · ') || 'other settings'}`);
   update();
   clashAgain?.();
 }
@@ -773,16 +923,25 @@ function follow(before: Doc, next: Doc): Doc {
   const owner = ownersOf(next);
   if (!owner.size && !next.joints.length) return next;
   const at = (doc: Doc, id: string) => {
-    const b = doc.bodies.find((q) => q.id === id);
-    return b && (resolve(b.position, paramLookup(doc.params), '', new Map()) as Vec3);
+    const g = doc.groups.find((x) => x.id === id);
+    const position = g ? (g.origin.kind === 'custom' ? g.origin.position : undefined) : doc.bodies.find((q) => q.id === id)?.position;
+    return position && (resolve(position, paramLookup(doc.params), '', new Map()) as Vec3);
   };
-  const by = (id: string) => {
+  // a group: by its own origin, else by its bodies when all of them moved as one
+  const by = (id: string): Vec3 | undefined => {
+    const g = next.groups.find((x) => x.id === id);
+    if (g && g.origin.kind !== 'custom') {
+      const all = contents(next, [id]).filter((x) => next.bodies.some((b) => b.id === x)).map(by);
+      return all.length && all.every((d) => d && d.every((v, k) => Math.abs(v - all[0]![k]) < 1e-9)) ? all[0] : undefined;
+    }
     const [p, q] = [at(before, id), at(next, id)];
     return p && q && (q.map((v, k) => v - p[k]) as Vec3);
   };
   const still = (v: Vec3 | undefined) => !v || v.every((x) => !(Math.abs(x) > 1e-9));
   const moved = (id: string) => !still(by(id)) && by(id)!.every(Number.isFinite);
   let out = next;
+  const spin = (m: Matrix4) => new Matrix4().extractRotation(m);
+  // `d` in `id`'s group's coordinates; each tool takes it in its own group's (turned otherwise: the same move in the world)
   const drag = (id: string, d: Vec3, seen: Set<string>) => {
     for (const [tool, o] of owner) {
       // a tool drawn on its owner's face goes along with that face already
@@ -790,14 +949,14 @@ function follow(before: Doc, next: Doc): Doc {
       seen.add(tool);
       const i = out.bodies.findIndex((b) => b.id === tool);
       const p = at(out, tool)!;
-      out = setIn(out, ['bodies', String(i), 'position'], out.bodies[i].position.map((x, k) => plus(x, p[k], d[k])));
-      drag(tool, d, seen);
+      const local = new Vector3(...d).applyMatrix4(spin(parentPlace(id))).applyMatrix4(spin(parentPlace(tool)).invert()).toArray() as Vec3;
+      out = setIn(out, ['bodies', String(i), 'position'], out.bodies[i].position.map((x, k) => plus(x, p[k], local[k])));
+      drag(tool, local, seen);
     }
   };
   for (const b of next.bodies) if (moved(b.id)) drag(b.id, by(b.id)!, new Set([b.id]));
   // what goes along moves by as much in the world (a joint's parts would else swing around an axis that left them),
   // each counting it in its own group's (turned) coordinates
-  const spin = (m: Matrix4) => new Matrix4().extractRotation(m);
   const world = (id: string) => new Vector3(...by(id)!).applyMatrix4(spin(parentPlace(id)));
   const shift = (id: string, w: Vector3) => {
     if (!still(by(id))) return; // moved itself
@@ -902,14 +1061,15 @@ function select(id: string | null, how: Pick = false) {
 }
 
 /**
- * The step of a body that made `face` (an extrusion's end or side, its tool body's in a boolean: that boolean), as
- * `stepSel` holds it; null: the body's own first step (the body itself), or none found.
+ * The step of a body that made `face` (an extrusion's end or side, its tool body's in a boolean: that boolean; any
+ * other face: the step its build says, by `index`), as `stepSel` holds it; null: the body's own first step (the body
+ * itself), or none found.
  */
-function stepAt(face: { body: string; point: Vector3; n: Vector3 }): { body: string; feature: string } | null {
+function stepAt(face: { body: string; point: Vector3; n: Vector3; index?: number }): { body: string; feature: string } | null {
   const features = built.get(face.body);
   if (!features) return null;
   const pl = bodyPlace(face.body);
-  const id = faceAt(features, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true))?.feature;
+  const id = faceAt(features, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true))?.feature ?? (face.index === undefined ? undefined : viewer.faceStep(face.body, face.index));
   const doc = history.current;
   const steps = doc.bodies[stepsOf(doc, face.body)];
   if (!id || !steps) return null;
@@ -925,7 +1085,7 @@ function selectStep(sel: { body: string; feature: string } | null) {
   viewer.setStepMark(
     s && {
       body: s.body,
-      of: (at, n, free) => (stepAt({ body: s.body, point: at, n })?.feature ?? (free ? bulgeNear(s.body, at)?.feature : undefined)) === s.feature,
+      of: (at, n, free, index) => (stepAt({ body: s.body, point: at, n, index })?.feature ?? (free ? bulgeNear(s.body, at)?.feature : undefined)) === s.feature,
     },
   );
 }
@@ -976,6 +1136,19 @@ function groupShapes(apart = false) {
  */
 function setShapes(sketch: string, updates: { id: string; profile: DrawnProfile }[], typed: Partial<Record<'w' | 'h' | 'd', string>> = {}) {
   commit(withShapes(history.current, sketch, updates, typed));
+}
+
+/** Picture `next` resized or calibrated: only the picture changes, its sketches stay where they are (moved back by its middle's shift). */
+function withResizedImage(doc: Doc, next: ImageRef): Doc {
+  const was = doc.images.find((im) => im.id === next.id)!;
+  const by = sub(next.frame.o, was.frame.o);
+  const [du, dv] = [-dot(by, next.frame.x), -dot(by, next.frame.y)];
+  let out: Doc = { ...doc, images: doc.images.map((im) => (im.id === next.id ? next : im)) };
+  if (!du && !dv) return out;
+  const lookup = paramLookup(doc.params);
+  for (const k of doc.sketches.filter((k) => k.plane.kind === 'image' && k.plane.image === next.id))
+    out = withShapes(out, k.id, resolve(k, lookup, '', new Map()).shapes.map((q) => ({ id: q.id, profile: shifted(q, du, dv) })));
+  return out;
 }
 
 /** The sketch's shapes changed to `updates` (mm); values that did not change keep their expressions. */
@@ -1137,7 +1310,7 @@ function isolate(id: string) {
   });
 }
 
-const showImages = () => viewer.setImages(history.current.images.filter((im) => im.visible).map((im) => ({ ...im, selected: selected.includes(im.id) })));
+const showImages = () => viewer.setImages(history.current.images.filter((im) => im.visible && !drawings.open).map((im) => ({ ...im, selected: selected.includes(im.id) })));
 
 function showSelection() {
   clashAgain?.();
@@ -1165,6 +1338,8 @@ let frameHeld = false;
 
 /** The selection to the view: inside a group its grid, origin and view cube follow that group's origin. */
 function selectInView(doc: Doc) {
+  const named = [...doc.bodies, ...doc.sketches, ...doc.groups, ...doc.planes, ...doc.images].filter((o) => selected.includes(o.id)).map((o) => ('name' in o && o.name) || o.id);
+  noteActivity('select', named.length ? named.join(', ') : 'nothing');
   viewer.select(contents(doc, selected), groupKept(doc));
   const g = selectedGroup(doc);
   // a group itself selected too: grid, origin axes and view cube follow its origin
@@ -1356,18 +1531,21 @@ function setValue(path: string[], value: unknown, live = false) {
 }
 
 /**
- * A body's first extrude on its own base plane set below 0 (`path` ends in its depth): as deep but positive, the body
- * moved that far the other way, so it fills the same space (H −40 at Z 0: H 40 at Z −40). Not for linked steps or a
- * step reaching back too: there it keeps growing the other way.
+ * An extrusion's depth set below 0 (`path` ends in it): as deep but positive, the extrusion flipped to grow the other
+ * way, so it fills the same space. A body's own first extrude on its base plane (not flipped, not shared, not reaching
+ * back) keeps its way and the body moves that far instead (H −40 at Z 0: H 40 at Z −40).
  */
 function flippedDepth(doc: Doc, path: string[], value: Expr): Doc {
-  if (path.length !== 5 || path[0] !== 'bodies' || path[2] !== 'features' || path[3] !== '0' || path[4] !== 'depth') return doc;
+  if (path.length !== 5 || path[0] !== 'bodies' || path[2] !== 'features' || path[4] !== 'depth') return doc;
   const b = doc.bodies[+path[1]];
-  const f = b?.features[0];
-  if (f?.type !== 'extrude' || f.source.kind !== 'own' || f.source.plane.kind !== 'base' || f.back || b.link || doc.bodies.some((o) => o.link === b.id)) return doc;
-  const lookup = paramLookup(doc.params);
+  const f = b?.features[+path[3]];
   const d = length(value.e);
-  if (d === null || d >= 0) return doc;
+  if (f?.type !== 'extrude' || d === null || d >= 0) return doc;
+  if (path[3] !== '0' || f.flip || f.source.kind !== 'own' || f.source.plane.kind !== 'base' || f.back || b.link || doc.bodies.some((o) => o.link === b.id)) {
+    const { flip, ...rest } = f;
+    return setIn(doc, path.slice(0, 4), { ...rest, depth: { ...value, e: negated(value.e) }, ...(flip ? {} : { flip: true }) });
+  }
+  const lookup = paramLookup(doc.params);
   // the shift along its normal, in its parent's coordinates
   const [world, inverse] = [bodyPlaces.get(b.id) ?? new Matrix4(), parentPlace(b.id).invert()];
   const [p0, p1] = [new Vector3(), new Vector3(...BASE[f.source.plane.axis].n).multiplyScalar(d)].map((q) => q.applyMatrix4(world).applyMatrix4(inverse));
@@ -1439,7 +1617,7 @@ function toggleVisible() {
  * typing replaces them). Copy: the selection stays (shown whole, not as a ghost) and a copy of it moves.
  */
 function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: { sources: string[]; copies: string[] }) {
-  if (selected.length && selectedImages().length === selected.length) return moveImages();
+  if (selected.length && selectedImages().length === selected.length) return void moveImages();
   if (!selected.length) {
     // tool first: a click picks what moves and opens the field; Shift / ⌘ clicks collect several, Enter then
     pending = {
@@ -1713,7 +1891,7 @@ function moveBy(by: Vector3) {
     const p = sketch.plane;
     if (p.kind === 'base') next = setIn(next, ['sketches', String(k), 'plane', 'offset'], plus(p.offset, resolve(p.offset, paramLookup(doc.params), '', new Map()), d));
     else if (carrier && positions.has(carrier)) next = withPlaces(next, [{ id: carrier, position: new Vector3(...positions.get(carrier)!).addScaledVector(n, d).toArray() }]);
-    else if (p.kind === 'plane') next = setIn(next, ['sketches', String(k), 'plane', 'o'], new Vector3(...p.o).addScaledVector(n, d).toArray());
+    else if (p.kind === 'plane') next = setIn(next, ['sketches', String(k), 'plane', 'o'], new Vector3(...p.o).addScaledVector(new Vector3(...p.n).normalize(), d).toArray()); // its own normal: also in its group's coordinates
     else if (!users.length) next = setIn(next, ['sketches', String(k), 'plane'], { kind: 'plane', ...frame, o: new Vector3(...frame.o).addScaledVector(n, d).toArray() });
     else return fail('A sketch extruded by the body it lies on stays on its face');
     shapeSel = []; // the whole sketch went
@@ -1804,10 +1982,10 @@ function copyMoved(by: Vector3, linked: boolean) {
  * What ⌘C or ⌘X took (as they were then: ⌘X deletes them): the selected bodies and sketches, or the selected shapes of
  * the selected sketch; `cut`: pasted back as they were (names, places), else as Duplicate copies.
  */
-let copied: { token: string; bodies: Body[]; sketches: Sketch[]; shapes: { sketch: string; profiles: Profile[] } | null; cut: boolean } | null = null;
+let copied: { token: string; bodies: Body[]; sketches: Sketch[]; joints: Joint[]; shapes: { sketch: string; profiles: Profile[] } | null; cut: boolean } | null = null;
 
 /** What ⌘C or ⌘X took, for the system clipboard (other tabs paste it, see `pasteFrom`); written by the copy event. */
-type Clip = { schema: Doc['schema']; token: string; bodies: Body[]; sketches: Sketch[]; shapes: Profile[] | null; groups: Group[]; materials: Material[] };
+type Clip = { schema: Doc['schema']; token: string; bodies: Body[]; sketches: Sketch[]; joints: Joint[]; shapes: Profile[] | null; groups: Group[]; materials: Material[]; params: Doc['params'] };
 const CLIP = 'application/x-makermaker';
 let clip = '';
 
@@ -1818,21 +1996,31 @@ function copy(cut: boolean) {
   const sketch = activeSketch();
   const shapes = sketch && shapeSel.length ? { sketch, profiles: structuredClone(doc.sketches.find((x) => x.id === sketch)!.shapes.filter((q) => shapeSel.includes(q.id))) } : null;
   const take = <T extends { id: string }>(list: T[]) => (shapes ? [] : structuredClone(list.filter((o) => selected.includes(o.id))));
-  copied = { token: newId(), bodies: take(doc.bodies), sketches: take(doc.sketches), shapes, cut };
-  // for another document: linked copies with the steps they share, and the groups and materials they are in
-  const bodies = copied.bodies.map((b) => (b.link ? { ...b, link: null, features: [...(doc.bodies.find((x) => x.id === b.link)?.features ?? []), ...b.features] } : b));
+  const bodyIds = new Set(selected);
+  copied = { token: newId(), bodies: take(doc.bodies), sketches: take(doc.sketches), joints: structuredClone(doc.joints.filter((j) => bodyIds.has(j.parent))), shapes, cut };
+  // for another document: linked copies with the steps they share, their tool bodies and the sketches they are pulled
+  // from, the groups and materials they are in, the parameters
+  const owners = ownersOf(doc);
+  const taken = new Set(copied.bodies.map((b) => b.id));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [tool, owner] of owners) if (taken.has(owner) && !taken.has(tool)) (taken.add(tool), (grew = true));
+  }
+  const bodies = doc.bodies.filter((b) => taken.has(b.id)).map((b) => structuredClone(b.link ? { ...b, link: null, features: [...(doc.bodies.find((x) => x.id === b.link)?.features ?? []), ...b.features] } : b));
+  const pulledFrom = new Set(bodies.flatMap((b) => b.features.flatMap((f) => sourceSketch(f) ?? [])));
+  const sketches = [...copied.sketches, ...structuredClone(doc.sketches.filter((k) => pulledFrom.has(k.id) && !copied!.sketches.some((x) => x.id === k.id)))];
   const groups = new Map<string, Group>();
   const addGroup = (id: string | null) => {
     const g = doc.groups.find((x) => x.id === id);
     if (g && !groups.has(g.id)) groups.set(g.id, g), addGroup(g.parent);
   };
-  for (const o of [...bodies, ...copied.sketches]) addGroup(o.group);
+  for (const o of [...bodies, ...sketches]) addGroup(o.group);
   const used = new Set([...bodies, ...groups.values()].map((o) => o.material));
-  clip = JSON.stringify({ schema: doc.schema, token: copied.token, bodies, sketches: copied.sketches, shapes: shapes?.profiles ?? null, groups: [...groups.values()], materials: doc.materials.filter((x) => used.has(x.id)) } satisfies Clip);
+  clip = JSON.stringify({ schema: doc.schema, token: copied.token, bodies, sketches, joints: copied.joints, shapes: shapes?.profiles ?? null, groups: [...groups.values()], materials: doc.materials.filter((x) => used.has(x.id)), params: doc.params } satisfies Clip);
   if (cut) remove();
 }
 
-/** ⌘V of what another tab (or an earlier session) copied: in the same place, with its groups and materials where this document lacks them. */
+/** ⌘V of what another tab (or an earlier session) copied: in the same place, with its groups, materials and parameters where this document lacks them. */
 function pasteFrom(c: Clip) {
   const doc = history.current;
   if (c.schema !== doc.schema) return fail('That was copied from another version of makermaker: reload both tabs, then copy again');
@@ -1841,7 +2029,7 @@ function pasteFrom(c: Clip) {
     return sketch ? addShapes(sketch, c.shapes, 0) : fail('Select a sketch to paste the copied shapes into');
   }
   const missing = <T extends { id: string }>(list: T[], have: T[]) => list.filter((o) => !have.some((x) => x.id === o.id));
-  placeCopies(copiesOf(c.bodies, c.sketches, ''), [0, 0, 0], undefined, { ...doc, groups: [...doc.groups, ...missing(c.groups, doc.groups)], materials: [...doc.materials, ...missing(c.materials, doc.materials)] });
+  placeCopies(copiesOf(c.bodies, c.sketches, ''), [0, 0, 0], undefined, { ...doc, params: { ...c.params, ...doc.params }, groups: [...doc.groups, ...missing(c.groups, doc.groups)], materials: [...doc.materials, ...missing(c.materials, doc.materials)] }, c.joints);
 }
 
 /** ⌘V: copies of what ⌘C or ⌘X took, as Duplicate makes them (after ⌘X: as they were, in place); nothing taken: pick what to copy. */
@@ -1856,7 +2044,7 @@ function paste() {
   // as Duplicate: no Copy in the move fields; Linked while the bodies copied from are there (not after ⌘X)
   const copies = copiesOf(copied.bodies, copied.sketches, cut ? '' : ' copy');
   const there = cut ? [] : copied.bodies.filter((b) => doc.bodies.some((x) => x.id === b.id));
-  placeCopies(copies, cut ? [0, 0, 0] : [5, 5, 0], { sources: there.map((b) => b.id), copies: copies.bodies.filter((_, k) => there.includes(copied!.bodies[k])).map((b) => b.id) });
+  placeCopies(copies, cut ? [0, 0, 0] : [5, 5, 0], { sources: there.map((b) => b.id), copies: copies.bodies.filter((_, k) => there.includes(copied!.bodies[k])).map((b) => b.id) }, history.current, copied.joints);
 }
 
 /**
@@ -1871,7 +2059,7 @@ function cutTool(note = '') {
   const face = viewer.pickedFaceItems()[0];
   const sketch = doc.sketches.find((k) => selected.includes(k.id));
   const shape = sketch && (sketch.shapes.find((q) => shapeSel.includes(q.id)) ?? sketch.shapes.find((q) => !q.construction) ?? sketch.shapes[0]);
-  const plane = viewer.workPlanes.find((w) => selected.includes(w.id));
+  const plane = viewer.workPlanes.find((w) => selected.includes(w.id)) ?? viewer.images.find((im) => selected.includes(im.id));
   // groups as their bodies; a face's own body cut only when nothing else is
   let bodies = contents(doc, selected).filter((id) => doc.bodies.some((b) => b.id === id));
   if (face && bodies.length > 1) bodies = bodies.filter((b) => b !== face.body);
@@ -2301,7 +2489,7 @@ function revolveTool() {
   viewer.pickAxis(around, (a) => (tips.cursorTip(a ? `${a.what}\nClick: the shapes turn around it` : null), viewer.showAxis(a, new Vector3(...f.o), 200)));
 }
 
-/** The revolve being set up: its body shown, a panel at the top middle of the view with the angle; Enter keeps it, Esc leaves nothing. */
+/** The revolve being set up: its body shown, then its panel; Enter keeps it, Esc leaves nothing. */
 function revolvePanel(sketch: string, shapes: string[], axis: { at: [number, number]; dir: [number, number] }) {
   const doc = history.current;
   const feature: Feature = { id: newId(), type: 'revolve', source: { kind: 'sketch', sketch, shapes }, axis, angle: ex(360), mode: 'add' };
@@ -2309,32 +2497,38 @@ function revolvePanel(sketch: string, shapes: string[], axis: { at: [number, num
   const body = newBody(doc.bodies.length, [feature], plane.kind === 'base' ? doc.sketches.find((k) => k.id === sketch)!.group : null);
   [selected, shapeSel] = [[body.id], []];
   commit({ ...doc, bodies: [...doc.bodies, body] });
-  const box = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel' });
-  const input = Object.assign(document.createElement('input'), { value: '360', spellcheck: false });
-  Object.assign(input.dataset, { complete: '', noMeasure: '' });
-  const set = (text: string) => {
-    input.value = text;
-    const ok = length(text) !== null;
-    input.classList.toggle('invalid', !ok);
-    if (!ok) return;
-    const now = history.current;
-    const i = now.bodies.findIndex((b) => b.id === body.id);
-    history.replace(setIn(now, ['bodies', String(i), 'features', '0', 'angle'], { e: text, u: 'mm' }));
-    update();
-  };
-  input.oninput = () => set(input.value || '0');
-  const label = Object.assign(document.createElement('span'), { textContent: 'Angle °' });
-  scrub(label, input, () => input.value, 'mm', settings.minStep, (text) => (set(text), angles.show()), () => (input.focus(), input.select()));
-  const angles = angleControl({
-    input,
+  revolveEdit(feature.id, true);
+}
+
+/**
+ * A revolve's panel: Angle ° (turned with the pointer too, the orange indicator around its axis; a revolve of a body's
+ * own shapes: typed only) and Add / Cut after a body's first step. Live; `fresh`: Esc leaves nothing, else Esc puts it back.
+ */
+function revolveEdit(id: string, fresh = false) {
+  const doc = history.current;
+  const path = stepPath(doc, id);
+  const f = path && (getIn(doc, path) as Feature);
+  if (f?.type !== 'revolve') return;
+  const src = f.source;
+  const first = path![3] === '0';
+  let angles: ReturnType<typeof angleControl> | null = null;
+  const panel = stepPanel(id, `Revolve: type or scrub the angle, or turn it with its button${first ? '' : ' · Add or Cut'} · [Enter] Finalize · [Esc] Abort`, [{ key: 'angle', label: 'Angle °', raw: true, title: 'Angle °: how far the shapes turn around the axis' }], {
+    choices: first ? [] : [{ key: 'mode', options: [['add', 'Add', 'Click: It adds to the body'], ['cut', 'Cut', 'Click: It cuts the body']] }],
+    fix: (d) => (angles?.show(), d),
+    done: () => angles?.end(),
+    fresh,
+  });
+  if (!panel || src.kind !== 'sketch') return;
+  angles = angleControl({
+    input: panel.inputs[0],
     axis: () => {
       // around the axis, from the shapes' middle
-      const s = viewer.sketches.find((k) => k.id === sketch);
-      if (!s) return null;
+      const s = viewer.sketches.find((k) => k.id === src.sketch);
+      const boxes = s?.shapes.filter((q) => src.shapes.includes(q.id)).map(bounds) ?? [];
+      if (!s || !boxes.length) return null;
       const [x, y] = [new Vector3(...s.frame.x), new Vector3(...s.frame.y)];
-      const dir = x.multiplyScalar(axis.dir[0]).add(y.multiplyScalar(axis.dir[1])).normalize();
-      const start = new Vector3(...toWorld(s.frame, ...axis.at));
-      const boxes = s.shapes.filter((q) => shapes.includes(q.id)).map(bounds);
+      const dir = x.multiplyScalar(f.axis.dir[0]).add(y.multiplyScalar(f.axis.dir[1])).normalize();
+      const start = new Vector3(...toWorld(s.frame, ...f.axis.at));
       const mid = new Vector3(...toWorld(s.frame, (Math.min(...boxes.map((b) => b[0])) + Math.max(...boxes.map((b) => b[2]))) / 2, (Math.min(...boxes.map((b) => b[1])) + Math.max(...boxes.map((b) => b[3]))) / 2));
       const at = start.clone().addScaledVector(dir, mid.clone().sub(start).dot(dir));
       const zero = mid.sub(at);
@@ -2342,29 +2536,8 @@ function revolvePanel(sketch: string, shapes: string[], axis: { at: [number, num
       return { at, dir, zero: zero.normalize() };
     },
   });
-  input.addEventListener('input', () => angles.show());
-  const finish = (ok: boolean) => {
-    angles.end();
-    box.remove();
-    removeEventListener('keydown', keys, { capture: true });
-    toolHint = null;
-    if (!ok) return undo();
-    render();
-  };
-  const keys = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return; // the view's Esc ending a turn
-    e.stopImmediatePropagation();
-    e.preventDefault();
-    finish(pressed(e, 'confirm'));
-  };
-  box.append(cell(label, input, angles.buttons()), panelButton('✓', 'Keep it (Enter); Esc: Abort', () => finish(true)));
-  document.body.append(box);
-  atTop(box);
-  toolHint = 'Type or scrub the angle, or turn it with its button · [Enter] Finalize · [Esc] Abort';
-  render();
+  panel.inputs[0].parentElement!.append(angles.buttons());
   angles.show();
-  setTimeout(() => (input.focus(), input.select()));
-  addEventListener('keydown', keys, { capture: true });
 }
 
 /** Whether keys go to text edited outside the tools' fields: a text area (a dialog's, the terminal's), select or editable element. */
@@ -2615,8 +2788,8 @@ function valuePanel(fields: { label: string; value: string; reach?: (p: Vector3)
   // the first field shown (a caller may hide some right after)
   setTimeout(() => {
     const first = inputs.find((i) => i.offsetParent) ?? inputs[0];
-    first.focus();
-    first.select();
+    first?.focus();
+    first?.select();
   });
   addEventListener('keydown', keys, { capture: true });
   return { end, inputs };
@@ -2682,14 +2855,22 @@ function checkbox(label: string, title: string, on: boolean, change: (on: boolea
  * Angle ° (360: evenly all the way round), the copies turned with it or only moved. Grid: X / Y / Z pcs (whole), their
  * spacing as the gap between copies or Overall (from the first's start to the last's end: switching fills it in), T:
  * the last copy's far side at a clicked point, and a turn per copy (each further copy turns that much more around its
- * middle). A selected sketch: its selected shapes (none: all) in its plane, along its X / Y, around a point in it.
+ * middle). A selected sketch: its selected shapes (none: all) in its plane, along its X / Y, around a point in it; a
+ * pattern step in the sketch (`sketch_pattern`), its copies following the originals. Shapes selected of one such
+ * pattern only (originals or copies): that pattern again, to change (`editing`).
  */
-function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid') {
+function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid', editing?: SketchPattern) {
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
+  const own = history.current.sketches.find((s) => s.id === sketch);
   // a sketch selected alone (not drawing in it): all its shapes
-  const shapes = !sketch ? [] : shapeSel.length ? shapeSel : sketching ? [] : history.current.sketches.find((s) => s.id === sketch)!.shapes.map((q) => q.id);
+  const shapes = !own ? [] : editing ? editing.of : shapeSel.length ? shapeSel : sketching ? [] : own.shapes.map((q) => q.id);
   const on = sketch && frame && shapes.length ? { sketch, frame } : undefined;
+  if (on && !editing && shapeSel.length) {
+    const of = own!.patterns?.find((p) => shapeSel.every((id) => p.of.includes(id) || p.copies.some((c) => c.includes(id))));
+    if (of) return patternTool(of.mode, of);
+  }
+  if (on && editing?.mode === 'around' && mode === 'around') return patternPanel(shapes, mode, { at: new Vector3(...toWorld(on.frame, editing.at[0], editing.at[1])), dir: new Vector3(...on.frame.n), what: 'its centre' }, on, editing);
   // an Alt-picked edge: around it; groups as their bodies
   const sources = on ? shapes : contents(history.current, selected).filter((id) => history.current.bodies.some((b) => b.id === id));
   if (!sources.length) {
@@ -2719,7 +2900,7 @@ function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid')
   if (mode === 'around') {
     // an edge Alt-picked first is the axis
     const picked = pickedAxis();
-    if (picked) return viewer.dropPicked(), patternPanel(sources, 'around', picked, on);
+    if (picked) return viewer.dropPicked(), patternPanel(sources, 'around', picked, on, editing);
     toolHint = on ? 'Pattern around: click the centre · a circle or arc (its centre), a point, or an edge through the sketch · [Esc] Abort' : 'Pattern around: click the axis · an edge or line, a circle (its centre) or a point (Z through it) · [Esc] Abort';
     render();
     return viewer.pickAxis(
@@ -2727,17 +2908,17 @@ function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid')
         tips.cursorTip(null);
         viewer.showAxis(null);
         toolHint = null;
-        if (a) patternPanel(sources, 'around', a, on);
+        if (a) patternPanel(sources, 'around', a, on, editing);
         else render();
       },
       (a) => (tips.cursorTip(a ? `${a.what}\nClick: copies go round it` : null), viewer.showAxis(a, a?.at, 60)),
     );
   }
-  patternPanel(sources, 'grid', undefined, on);
+  patternPanel(sources, 'grid', undefined, on, editing);
 }
 
-/** `sources`: bodies, or with `on` shapes of that sketch (worked in its plane's coordinates: u, v, its normal Z). */
-function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxis, on?: { sketch: string; frame: Frame }) {
+/** `sources`: bodies, or with `on` shapes of that sketch (worked in its plane's coordinates: u, v, its normal Z); `editing`: a pattern of that sketch, changed (its values first, when of this mode). */
+function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxis, on?: { sketch: string; frame: Frame }, editing?: SketchPattern) {
   const doc0 = history.current;
   const u = UNITS[doc0.units];
   const f = on?.frame;
@@ -2753,9 +2934,7 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   };
   if (axis) axis = inPlane(axis);
   const dims = f ? 2 : 3;
-  const sketchK = doc0.sketches.findIndex((s) => s.id === on?.sketch);
-  const originals = f ? doc0.sketches[sketchK].shapes.filter((q) => sources.includes(q.id)) : [];
-  const shown = originals.map((q) => viewer.sketches.find((v) => v.id === on!.sketch)!.shapes.find((x) => x.id === q.id)!);
+  const shown = f ? viewer.sketches.find((v) => v.id === on!.sketch)!.shapes.filter((q) => sources.includes(q.id)) : [];
   const start = new Map(f ? [] : sources.map((id) => [id, bodyPlaces.get(id)!.clone()]));
   const box = f
     ? shown.reduce((b, q) => {
@@ -2764,7 +2943,9 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
       }, new Box3())
     : sources.reduce((b, id) => b.union(viewer.measure(id)?.box ?? new Box3()), new Box3());
   const [size, middle] = [box.getSize(new Vector3()), box.getCenter(new Vector3())];
-  let [turnCopies, overall] = [true, false];
+  // its values when changing a pattern of this mode
+  const was = editing?.mode === mode ? editing : undefined;
+  let [turnCopies, overall] = [was?.mode === 'around' ? was.turn : true, false];
   let texts: string[] = [];
   const gridGroup = newId();
   /** Each copy's move for these values (the original left out). */
@@ -2792,22 +2973,13 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
         }
     return out;
   };
-  /** A sketch shape moved by `m` (in the plane): a line's points, else its centre, turned with it. */
-  const movedShape = (p: DrawnProfile, m: Matrix4): DrawnProfile => {
-    const e = m.elements;
-    const at = ([x, y]: [number, number]): [number, number] => [e[0] * x + e[4] * y + e[12], e[1] * x + e[5] * y + e[13]];
-    if (p.kind === 'line') return mapPoints(p, at);
-    const [c, to] = [centre(p), at(centre(p))];
-    return shifted(rotated(p, (Math.atan2(e[1], e[0]) * 180) / Math.PI), to[0] - c[0], to[1] - c[1]);
-  };
   const apply = () => {
     // counts and degrees as numbers, the spacings as lengths (mm)
     const v = texts.map((t, i) => (mode === 'grid' && i >= dims && i < 2 * dims ? (length(t) ?? 0) : Number(t) || 0));
     if (on) {
-      // copies of the shapes (their expressions), then moved
-      const made = moves(v).flatMap((m) => originals.map((q, n) => ({ copy: { ...structuredClone(q), id: newId() }, profile: movedShape(shown[n], m) })));
-      const added = setIn(doc0, ['sketches', String(sketchK), 'shapes'], [...doc0.sketches[sketchK].shapes, ...made.map((x) => x.copy)]);
-      const next = withShapes(added, on.sketch, made.map((x) => ({ id: x.copy.id, profile: x.profile })));
+      // a pattern step in the sketch: its copies follow the shapes
+      const how = mode === 'around' ? { count: v[0], angle: v[1], at: [axis!.at.x, axis!.at.y], turnCopies } : { pcs: [v[0], v[1]], gap: [v[2], v[3]], overall, turnEach: v[4] };
+      const next = runCommand(doc0, 'sketch_pattern', { sketch: on.sketch, shapes: sources, mode, ...how, ...(editing ? { pattern: editing.id } : {}) }).doc;
       if (history.current === doc0) history.push(next);
       else history.replace(next);
       return update();
@@ -2833,7 +3005,7 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   const change = (t: string[]) => ((texts = t), apply());
   const switcher = Object.assign(document.createElement('span'), { className: 'segmented' });
   (['grid', 'around'] as const).forEach((k) => {
-    const b = Object.assign(document.createElement('button'), { textContent: k === 'grid' ? 'Grid' : 'Around', className: k === mode ? 'on' : '', onclick: () => k !== mode && (panel.end(false), patternTool(k)) });
+    const b = Object.assign(document.createElement('button'), { textContent: k === 'grid' ? 'Grid' : 'Around', className: k === mode ? 'on' : '', onclick: () => k !== mode && (panel.end(false), patternTool(k, editing)) });
     switcher.append(b);
   });
   /** How many along axis `k`, and which way (negative: the other way). */
@@ -2846,13 +3018,18 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
     return [overall ? d : pcs(k) > 1 ? (d - pcs(k) * size.getComponent(k)) / (pcs(k) - 1) : 0]; // replaces the field's value
   };
   const axes = ['X', 'Y', 'Z'].slice(0, dims);
+  /** A changed grid's gap along `k` (mm; an overall size as its gap: Overall is switched on below). */
+  const gapOf = (g: Extract<SketchPattern, { mode: 'grid' }>, k: number) => {
+    const n = Math.max(1, Math.abs(Math.round(g.pcs[k])));
+    return !g.overall ? g.gap[k] : n > 1 ? (g.gap[k] - n * size.getComponent(k)) / (n - 1) : 0;
+  };
   const fields =
     mode === 'around'
-      ? [{ label: 'Count', value: '6', raw: true, int: true }, { label: 'Angle °', value: '360', raw: true }]
+      ? [{ label: 'Count', value: was?.mode === 'around' ? fmt(was.count) : '6', raw: true, int: true }, { label: 'Angle °', value: was?.mode === 'around' ? fmt(was.angle) : '360', raw: true }]
       : [
-          ...axes.map((a, k) => ({ label: `${a} pcs`, value: k ? '1' : '3', raw: true, int: true, title: `${a} pcs: how many along ${a} (negative: the other way)` })),
-          ...axes.map((a, k) => ({ label: `${a} gap`, value: fmt(5 / u), reach: reach(k), title: `${a} gap: between the copies` })),
-          { label: 'Turn each °', value: '0', raw: true, title: 'Turn each °: every copy turned this much more than the one before, around its middle' },
+          ...axes.map((a, k) => ({ label: `${a} pcs`, value: was?.mode === 'grid' ? fmt(was.pcs[k]) : k ? '1' : '3', raw: true, int: true, title: `${a} pcs: how many along ${a} (negative: the other way)` })),
+          ...axes.map((a, k) => ({ label: `${a} gap`, value: fmt((was?.mode === 'grid' ? gapOf(was, k) : 5) / u), reach: reach(k), title: `${a} gap: between the copies` })),
+          { label: 'Turn each °', value: was?.mode === 'grid' ? fmt(was.turn) : '0', raw: true, title: 'Turn each °: every copy turned this much more than the one before, around its middle' },
         ];
   const link = checkbox('Linked', 'The copies are linked copies: they share their steps, editing one edits all of them', linkedCopies, (on) => ((linkedCopies = on), apply()));
   // around: another axis, the values kept
@@ -2888,11 +3065,13 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
           panel.inputs[dims].dispatchEvent(new Event('input'));
         });
   // sketch shapes are not linked
-  const extra = [...(mode === 'around' ? [checkbox('Turn copies', 'Copies turn with the pattern (else only move)', true, (on) => ((turnCopies = on), apply()))] : []), ...(on ? [] : [link])];
-  const panel = valuePanel(fields, change, (ok) => (angles?.end(), ok ? render() : history.current !== doc0 ? undo() : render()), mode === 'around' ? 'Pattern around: how many, over how many degrees · counting the original · [Enter] Finalize · [Esc] Abort' : `Pattern grid: counts and gaps · along ${axes.join(' / ')}, the gap between copies (or Overall), a turn per copy · [Enter] Finalize · [Esc] Abort`, extra, [switcher]);
+  const extra = [...(mode === 'around' ? [checkbox('Turn copies', 'Copies turn with the pattern (else only move)', turnCopies, (on) => ((turnCopies = on), apply()))] : []), ...(on ? [] : [link])];
+  const what = editing ? 'Change pattern' : 'Pattern';
+  const panel = valuePanel(fields, change, (ok) => (angles?.end(), ok ? render() : history.current !== doc0 ? undo() : render()), mode === 'around' ? `${what} around: how many, over how many degrees · counting the original · [Enter] Finalize · [Esc] Abort` : `${what} grid: counts and gaps · along ${axes.join(' / ')}, the gap between copies (or Overall), a turn per copy · [Enter] Finalize · [Esc] Abort`, extra, [switcher]);
   // between the fields: Overall before the distances, Set axis before the angle
   panel.inputs[mode === 'around' ? 1 : dims].parentElement!.before(overallBox ?? setAxis);
   texts = fields.map((f) => f.value);
+  if (was?.mode === 'grid' && was.overall) overallBox!.querySelector('input')!.click();
   // around: the sweep, from the selection's middle; grid: each copy's turn, while it is in use
   const turnField = panel.inputs[mode === 'around' ? 1 : 2 * dims];
   const angles = angleControl({
@@ -3168,7 +3347,7 @@ function threadAt(body: string, p: Vector3) {
  */
 function threadPanel(body: string, id: string, fresh = false) {
   const doc0 = history.current;
-  const i = doc0.bodies.findIndex((b) => b.id === body);
+  const i = doc0.bodies.findIndex((b) => b.features.some((f) => f.id === id)); // a linked copy: its source holds it
   const j = doc0.bodies[i]?.features.findIndex((f) => f.id === id) ?? -1;
   const feature = doc0.bodies[i]?.features[j];
   if (feature?.type !== 'thread') return;
@@ -3184,11 +3363,16 @@ function threadPanel(body: string, id: string, fresh = false) {
   let system = size.system;
   let modeled = fresh ? threadModeled : feature.modeled;
   const circle = circleOf(body, { at: start, dir, r: feature.r });
-  /** `next` with the hole or shaft fitting a thread `d` by `pitch` (mm; see `boreFor`): its circle resized, the thread's radius with it. */
+  /**
+   * `next` with the hole or shaft fitting a thread `d` by `pitch` (mm; see `boreFor`): its circle resized (a formula
+   * kept, the change added to it), the thread's radius with it.
+   */
+  const was = circle && (getIn(doc0, circle) as Expr);
   const fitted = (next: Doc, d: number, pitch: number) => {
     const r = boreFor(d, pitch, feature.inside, modeled) / 2;
-    if (!circle || !(r > 0)) return next;
-    return setIn(setIn(next, circle, len(2 * r)), [...path, 'r'], r);
+    if (!circle || !was || !(r > 0)) return next;
+    const mm = evalLength(was, paramLookup(doc0.params));
+    return setIn(setIn(next, circle, lengthBy(was, mm, 2 * r - mm, doc0.units)), [...path, 'r'], r);
   };
   const write = ([d, p, l]: string[]) => {
     const f = getIn(history.current, path) as ThreadFeature;
@@ -3335,7 +3519,7 @@ function draftOn(face: FaceItem) {
  */
 function draftPanel(body: string, id: string, fresh = false, degPerPx = 0.2) {
   const doc0 = history.current;
-  const i = doc0.bodies.findIndex((b) => b.id === body);
+  const i = doc0.bodies.findIndex((b) => b.features.some((f) => f.id === id)); // a linked copy: its source holds it
   const j = doc0.bodies[i]?.features.findIndex((f) => f.id === id) ?? -1;
   if (doc0.bodies[i]?.features[j]?.type !== 'draft') return;
   const path = ['bodies', String(i), 'features', String(j)];
@@ -3517,7 +3701,7 @@ function bulgeOn(on: FaceItem | { sketch: string; shapes: string[] }) {
  */
 function bulgePanel(body: string, id: string, fresh = false) {
   const doc0 = history.current;
-  const i = doc0.bodies.findIndex((b) => b.id === body);
+  const i = doc0.bodies.findIndex((b) => b.features.some((f) => f.id === id)); // a linked copy: its source holds it
   const j = doc0.bodies[i]?.features.findIndex((f) => f.id === id) ?? -1;
   const feature = doc0.bodies[i]?.features[j];
   if (feature?.type !== 'bulge') return;
@@ -3575,6 +3759,236 @@ function bulgePanel(body: string, id: string, fresh = false) {
   );
 }
 
+/** Where step `id` is in `doc` (in whichever body holds it: a linked copy's are its source's); null: gone. */
+function stepPath(doc: Doc, id: string) {
+  const i = doc.bodies.findIndex((b) => b.features.some((f) => f.id === id));
+  return i < 0 ? null : ['bodies', String(i), 'features', String(doc.bodies[i].features.findIndex((f) => f.id === id))];
+}
+
+/** A field of a step's panel: `key` in the step (dotted; `step`: another step's), shown as `value` and stored as `put` makes it if given. */
+type StepField = { key: string; label: string; step?: string; value?: string; put?: (text: string) => unknown; raw?: boolean; int?: boolean; title?: string; reach?: (p: Vector3) => number | number[] };
+/** A switch of a step's panel: `key` set to one of `options` ([value, label, title]). */
+type StepChoice = { key: string; options: [unknown, string, string][] };
+
+/**
+ * An existing step's floating panel (opened from its History row): `fields` (the most important first), then `choices`
+ * as switches and `extra` controls (given `set`), all live through the `step` command, one undo step; Esc puts it back.
+ * `fix`: what follows a change (a size held to what fits, say); `done`: called as it closes (kept or not); `fresh`:
+ * the step was just made (the undo step before), Esc leaves nothing; `first`: the choices matter more than the fields.
+ */
+function stepPanel(id: string, hint: string, fields: StepField[], o: { choices?: StepChoice[]; extra?: (set: (values: Args) => void) => HTMLElement[]; fix?: (doc: Doc) => Doc; done?: (ok: boolean) => void; fresh?: boolean; first?: boolean } = {}) {
+  const doc0 = history.current;
+  if (!stepPath(doc0, id)) return null;
+  const read = (step: string, key: string) => {
+    const p = stepPath(history.current, step);
+    return p ? key.split('.').reduce<unknown>((x, k) => (x as Record<string, unknown> | undefined)?.[k], getIn(history.current, p)) : undefined;
+  };
+  const apply = (values: Map<string, Args>) => {
+    let next = history.current;
+    for (const [step, v] of values) if (Object.keys(v).length) next = runCommand(next, 'step', { step, values: v }).doc;
+    if (o.fix) next = o.fix(next);
+    if (next === history.current) return;
+    if (o.fresh || history.current !== doc0) history.replace(next);
+    else history.push(next);
+    update();
+  };
+  const set = (values: Args) => apply(new Map([[id, values]]));
+  const change = (texts: string[]) => {
+    const values = new Map<string, Args>();
+    fields.forEach((f, k) => {
+      const step = f.step ?? id;
+      // a field left out of the step stays out at 0
+      if (read(step, f.key) === undefined && Number(texts[k]) === 0) return;
+      (values.get(step) ?? values.set(step, {}).get(step)!)[f.key] = f.put ? f.put(texts[k]) : texts[k];
+    });
+    apply(values);
+  };
+  const switches = (o.choices ?? []).map((c) => {
+    const box = Object.assign(document.createElement('span'), { className: 'segmented' });
+    for (const [value, label, title] of c.options) {
+      const b = Object.assign(document.createElement('button'), { textContent: label, title, className: read(id, c.key) === value ? 'on' : '' });
+      b.onclick = () => (set({ [c.key]: value }), [...box.children].forEach((x) => x.classList.toggle('on', x === b)));
+      box.append(b);
+    }
+    return box;
+  });
+  const shown = fields.map((f) => ({ label: f.label, value: f.value ?? (read(f.step ?? id, f.key) as Expr | undefined)?.e ?? '0', raw: f.raw, int: f.int, title: f.title, reach: f.reach }));
+  return valuePanel(
+    shown,
+    change,
+    (ok) => {
+      o.done?.(ok);
+      if (ok || !(o.fresh || history.current !== doc0)) render();
+      else undo();
+    },
+    hint,
+    [...(o.first ? [] : switches), ...(o.extra?.(set) ?? [])],
+    o.first ? switches : [],
+  );
+}
+
+/** A hint in a panel, as text among its fields. */
+const panelNote = (text: string) => Object.assign(document.createElement('span'), { className: 'hint', textContent: text });
+
+/** Opens an existing step's panel (its own tool's where it has one), its body `body` (a linked copy: the one shown). */
+function editStep(body: string, id: string) {
+  const doc = history.current;
+  const path = stepPath(doc, id);
+  const f = path && (getIn(doc, path) as Feature);
+  if (!f) return;
+  const end = ' · [Enter] Finalize · [Esc] Abort';
+  const name = (q: { sketch: string }) => doc.sketches.find((k) => k.id === q.sketch)?.name ?? 'a deleted sketch';
+  switch (f.type) {
+    case 'thread':
+      return threadPanel(body, id);
+    case 'bulge':
+      return bulgePanel(body, id);
+    case 'draft':
+      return draftPanel(body, id);
+    case 'fingers':
+      return fingersPanel(body, id);
+    case 'coat':
+      return coatPanel(body, id);
+    case 'push':
+      return stepPanel(id, `Push / pull: how far the face moves out (negative: in)${end}`, [{ key: 'distance', label: 'Distance', title: 'Distance: how far the face moves out (negative: in)' }]);
+    case 'shell':
+      return stepPanel(id, `Shell: the wall thickness · T: to a point${end}`, [{ key: 'thickness', label: 'Wall', reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], { extra: () => [panelNote(f.open.length ? `${f.open.length} face${f.open.length === 1 ? '' : 's'} open` : 'closed, hollow inside')] });
+    case 'sphere':
+      return stepPanel(id, `Sphere: its Ø and where its centre is${end}`, [{ key: 'd', label: 'Ø' }, ...(['x', 'y', 'z'] as const).map((k) => ({ key: k, label: k.toUpperCase(), title: `${k.toUpperCase()}: where its centre is` }))]);
+    case 'piece':
+      return stepPanel(id, `Piece: which piece the body keeps (by their middles along X, then Y, then Z)${end}`, [{ key: 'index', label: 'Piece', int: true, value: String(f.index + 1), put: (t) => Math.max(0, Math.round(Number(t)) - 1), title: 'Piece: which one it keeps, counted from 1' }]);
+    case 'mirror':
+      return stepPanel(id, `Mirror: across the plane it was made with${end}`, [], { extra: () => [panelNote('Mirrored across the plane it was made with')] });
+    case 'mesh':
+      return stepPanel(id, `Mesh: its scale${end}`, [{ key: 'scale', label: 'Scale', raw: true }], { extra: () => [panelNote(`Imported from ${f.source}: a mesh, no CAD operations on it yet`)] });
+    case 'step':
+      return stepPanel(id, `STEP solid${end}`, [], { extra: () => [panelNote(`Imported from ${f.source}`)] });
+    case 'revolve':
+      return revolveEdit(id);
+    case 'extrude':
+      return extrudeEdit(id);
+    case 'loft': {
+      const names = f.sections.map((q) => name(q)).join(' → ');
+      return stepPanel(id, `Loft: through its shapes in order · Ruled: straight between them${end}`, [], { extra: (set) => [panelNote(`Through ${names}`), checkbox('Ruled', 'Click: Straight between the shapes, else smooth', f.ruled, (ruled) => set({ ruled }))] });
+    }
+    case 'sweep':
+      return stepPanel(id, `Sweep: its profile along its path, both linked: edit them in their sketches${end}`, [], { extra: () => [panelNote(`${name(f.profile)} along ${name(f.path)} (linked: editing either changes it)`)] });
+    case 'split': {
+      const c = f.cutter;
+      const sketch = c.kind === 'shape' ? doc.sketches.find((k) => k.id === c.sketch) : undefined;
+      const shape = c.kind === 'shape' ? sketch?.shapes.find((q) => q.id === c.shape) : undefined;
+      const offset: StepField = { key: 'cutter.offset', label: 'Offset', title: 'Offset: how far the cut moves from where it was made' };
+      const fields: StepField[] = c.kind === 'plane' ? [offset, { key: 'cutter.turn', label: 'Turn °', raw: true, title: 'Turn °: the cutting plane turned around its axis' }] : c.kind === 'sphere' || c.kind === 'cylinder' ? [{ key: 'cutter.d', label: c.kind === 'sphere' ? 'Ball Ø' : 'Cylinder Ø' }, offset] : shape?.kind === 'line' ? [offset] : [];
+      const note = c.kind === 'shape' ? [panelNote(shape ? `Along ${sketch!.name}: ${shape.kind}` : 'Its cutting shape was deleted')] : [];
+      return stepPanel(id, `Cut: what stays and where it cuts${end}`, fields, { choices: [{ key: 'side', options: [[1, 'Keep A', 'Click: Keep side A: where the cutter faces, a line\'s left, a shape\'s inside'], [-1, 'Keep B', 'Click: Keep side B: the other side']] }], extra: () => note });
+    }
+    case 'boolean': {
+      const tool = doc.bodies.find((b) => b.id === f.body);
+      // folded: its tool body's first extrusion here too (it is not listed to select)
+      const t0 = tool?.folded ? tool.features[0] : undefined;
+      const toolFields: StepField[] = t0?.type === 'extrude' ? [{ key: 'depth', label: 'H', step: t0.id, title: 'H: how far its tool body reaches' }, ...(t0.source.kind === 'own' && t0.source.profiles.length === 1 ? ownShapeFields(t0.source.profiles, t0.id) : [])] : [];
+      let panel: ReturnType<typeof stepPanel> = null;
+      const toolButton = !tool
+        ? panelNote('Its tool body was deleted')
+        : tool.folded
+          ? panelButton('Unfold', 'Click: List its tool body again, as an object of its own', () => (panel?.end(true), foldTool(tool.id, false)))
+          : panelButton('Select tool body', `Click: Select ${tool.name}, the body it ${f.op === 'union' ? 'joins' : f.op === 'subtract' ? 'cuts with' : 'intersects with'}`, () => (panel?.end(true), select(tool.id)));
+      panel = stepPanel(id, `Join, Cut or Intersect with its tool body · Clearance: a gap all round${end}`, [{ key: 'grow', label: 'Clearance', title: 'Clearance: the tool counts this much bigger all round, so a gap stays' }, ...toolFields], { choices: [{ key: 'op', options: [['union', 'Join', 'Click: Join the tool body to it'], ['subtract', 'Cut', 'Click: Cut the tool body out of it'], ['intersect', 'Intersect', 'Click: Keep only where both are']] }], first: true, extra: () => [toolButton] });
+      return panel;
+    }
+    case 'finish':
+      return stepPanel(id, `${f.mode === 'fillet' ? 'Fillet' : 'Chamfer'}: its size (below 0: the other kind) and which edges${end}`, [{ key: 'size', label: f.mode === 'fillet' ? 'Radius' : 'Chamfer', title: 'Its size; below 0 a fillet turns into a chamfer and back' }], {
+        choices: [
+          { key: 'mode', options: [['fillet', 'Fillet', 'Click: Round the edges'], ['chamfer', 'Chamfer', 'Click: Bevel the edges']] },
+          { key: 'edges', options: [['all', 'All', 'Click: All edges'], ['top', 'Top', 'Click: The top edges'], ['bottom', 'Bottom', 'Click: The bottom edges'], ['vertical', 'Vertical', 'Click: The upright edges']] },
+        ],
+        // picked edges are finished where the step stands anyway: Bake is for rules (and to unbake older files)
+        extra: (set) => (typeof f.edges === 'object' && !f.baked ? [panelNote(`${f.edges.pts.length} picked edges`)] : [checkbox('Baked', 'Baked: stays where it is, so later cuts go through it (else it finishes later cuts too)', f.baked, (baked) => set({ baked }))]),
+        fix: (d) => {
+          const p = stepPath(d, id)!;
+          return finishSize(d, [...p, 'size'], (getIn(d, p) as Extract<Feature, { type: 'finish' }>).size);
+        },
+      });
+  }
+}
+
+/** The size fields (and with several, where each is) of an extrusion's own shapes `profiles` (`step`: that extrusion, if not the panel's). */
+function ownShapeFields(profiles: Profile[], step?: string): StepField[] {
+  return profiles.flatMap((p, k): StepField[] => {
+    const [at, n] = [`source.profiles.${k}`, profiles.length > 1 ? ` ${k + 1}` : ''];
+    const place: StepField[] = profiles.length > 1 && 'x' in p ? [{ key: `${at}.x`, label: `X${n}`, step }, { key: `${at}.y`, label: `Y${n}`, step }] : [];
+    if (p.kind === 'circle' || p.kind === 'ngon') return [{ key: `${at}.d`, label: `Ø${n}`, step }, ...place];
+    if (p.kind === 'rect') return [{ key: `${at}.w`, label: `L${n}`, step }, { key: `${at}.h`, label: `W${n}`, step }, ...place];
+    return [];
+  });
+}
+
+/**
+ * An extrusion's panel: H, Back, its own shapes' sizes (several: where each is too), Join / Cut and Through after the
+ * body's first step; from a sketch: Edit sketch, and Unlink (its shapes and plane copied into it) where it can hold that plane.
+ */
+function extrudeEdit(id: string) {
+  const doc = history.current;
+  const path = stepPath(doc, id);
+  const f = path && (getIn(doc, path) as Feature);
+  if (f?.type !== 'extrude') return;
+  const first = path![3] === '0';
+  const src = f.source;
+  const body = doc.bodies[+path![1]];
+  let panel: ReturnType<typeof stepPanel> = null;
+  const extra = (set: (values: Args) => void) => {
+    const through = first ? [] : [checkbox('Through', 'Click: It reaches through everything (H then counts for nothing)', f.through, (on) => set({ through: on }))];
+    if (src.kind !== 'sketch') return through;
+    const sketch = doc.sketches.find((k) => k.id === src.sketch);
+    if (!sketch) return [...through, panelNote('Its sketch was deleted')];
+    // unlinking copies the shapes and the plane into the step: the sketch no longer changes the body (only planes a
+    // step can hold: a base plane or this body's own end face)
+    const p = sketch.plane;
+    const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === body.id ? ({ kind: 'cap', feature: p.feature } as const) : null;
+    const shapes = src.shapes.flatMap((s) => sketch.shapes.filter((q) => q.id === s));
+    const unlink = () => {
+      const own = backInto({ ...(getIn(history.current, stepPath(history.current, id)!) as typeof f), source: { kind: 'own', plane: plane!, profiles: structuredClone(shapes), areas: src.areas } });
+      set({ source: own.source, depth: own.depth, back: own.back });
+      panel?.end(true);
+    };
+    return [
+      ...through,
+      panelButton(`Edit ${sketch.name}`, `Click: Open ${sketch.name}: its shapes are this step's outline`, () => (panel?.end(true), enterSketch(sketch.id, null, true))),
+      ...(plane ? [panelButton('Unlink', 'Click: Copy the shapes into this step, so the sketch no longer changes it', unlink)] : []),
+    ];
+  };
+  panel = stepPanel(id, `${first ? 'Extrude' : 'Join / Cut'}: H how far it reaches from its plane · Back: behind it${first ? '' : ' · Join or Cut'}${src.kind === 'own' ? ' · its shapes\' sizes' : ''} · [Enter] Finalize · [Esc] Abort`, [
+    { key: 'depth', label: 'H', title: 'H: how far it reaches from its plane' },
+    { key: 'back', label: 'Back', title: 'Back: how far it also reaches behind its plane' },
+    ...(src.kind === 'own' ? ownShapeFields(src.profiles) : []),
+  ], {
+    choices: first ? [] : [{ key: 'mode', options: [['add', 'Join', 'Click: It adds to the body'], ['cut', 'Cut', 'Click: It cuts the body']] }],
+    extra,
+    // H kept below 0: positive, the extrusion flipped (in the same undo step)
+    done: (ok) => {
+      const p = ok && stepPath(history.current, id);
+      const next = p && flippedDepth(history.current, [...p, 'depth'], (getIn(history.current, p) as typeof f).depth);
+      if (next && next !== history.current) history.replace(next);
+    },
+  });
+  return panel;
+}
+
+/**
+ * An extrusion of its own shapes on a base plane with its Back folded in (plain numbers in one unit): H the whole
+ * height, the plane moved back as far; else as it is.
+ */
+function backInto(f: Extract<Feature, { type: 'extrude' }>): Extract<Feature, { type: 'extrude' }> {
+  const { back, depth, source } = f;
+  if (!back || source.kind !== 'own' || source.plane.kind !== 'base') return f;
+  const off = source.plane.offset;
+  if (![back, depth, off].every((x) => isPlain(x.e) && x.u === depth.u)) return f;
+  const s = Math.sign(Number(depth.e)) || 1;
+  const sum = (a: Expr, by: number): Expr => ({ e: fmt(Number(a.e) + by), u: a.u });
+  const way = f.flip ? -s : s; // the way it grows
+  return { ...f, back: undefined, depth: sum(depth, s * Number(back.e)), source: { ...source, plane: { ...source.plane, offset: sum(off, -way * Number(back.e)) } } };
+}
+
 /**
  * Offset / Shell: the selected sketch shapes get new outlines a distance outside them (negative: inside; a line moves
  * to its left); else a body (selected, or clicked next) is hollowed: its faces clicked one by one are left open
@@ -3600,7 +4014,8 @@ function offsetTool() {
   const path = ['bodies', String(i), 'features', String(doc0.bodies[i].features.length)];
   const open: [number, number, number][] = faces.filter((f) => f.body === body).map((f) => unplaced(bodyPlace(body), f.point.toArray()));
   if (faces.length) viewer.dropPicked();
-  commit(setIn(doc0, ['bodies', String(i), 'features'], [...doc0.bodies[i].features, { id: newId(), type: 'shell' as const, thickness: len(2), open }]));
+  const shellId = newId();
+  commit(setIn(doc0, ['bodies', String(i), 'features'], [...doc0.bodies[i].features, { id: shellId, type: 'shell' as const, thickness: len(2), open }]));
   let ended = false;
   const keys = (e: KeyboardEvent) => pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), walls());
   const stop = () => ((ended = true), removeEventListener('keydown', keys, { capture: true }), viewer.cancelFacePick());
@@ -3621,7 +4036,15 @@ function offsetTool() {
   const walls = () => {
     stop();
     const u = history.current.units;
-    valuePanel([{ label: 'Wall', value: fmt(2 / UNITS[u]), reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], ([t]) => (history.replace(setIn(history.current, [...path, 'thickness'], { e: t, u })), update()), (ok) => (ok ? render() : undo()), 'Shell: the wall thickness · type or scrub it · [Enter] Finalize · [Esc] Abort');
+    // the wall that does not fit says so in the panel, as in the body's card
+    const problem = Object.assign(document.createElement('span'), { className: 'error', hidden: true });
+    wallCheck = () => {
+      const e = kernelErrors.get(body);
+      problem.hidden = e?.featureId !== shellId;
+      problem.textContent = e?.error ?? '';
+    };
+    valuePanel([{ label: 'Wall', value: fmt(2 / UNITS[u]), reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], ([t]) => (history.replace(setIn(history.current, [...path, 'thickness'], { e: t, u })), update()), (ok) => ((wallCheck = null), ok ? render() : undo()), 'Shell: the wall thickness · type or scrub it · [Enter] Finalize · [Esc] Abort', [problem]);
+    wallCheck();
   };
   addEventListener('keydown', keys, { capture: true });
   next();
@@ -3645,7 +4068,7 @@ function jointWay(doc: Doc, j: Joint) {
   const at = (v: number) => jointed(doc, ownPlaces, (x) => (x === j ? v : jointValue(x, lookup))).placed;
   const [from, half] = [at(lo), at((lo + hi) / 2)];
   const parent = from.get(j.parent) ?? new Matrix4();
-  const sweep = { kind, at: new Vector3(...j.axis.at).applyMatrix4(parent).toArray(), dir: new Vector3(...j.axis.dir).transformDirection(parent).toArray(), amount: hi - lo };
+  const sweep = { kind, at: new Vector3(...j.axis.at).applyMatrix4(parent).toArray(), dir: turning(j, new Vector3(...j.axis.dir).transformDirection(parent)).toArray(), amount: hi - lo };
   return { lo, hi, at, from, half, sweep };
 }
 
@@ -3665,7 +4088,7 @@ function clashAsk(doc: Doc, ids: string[] | null, clearance: number, joints: boo
         const { lo, hi, at, from, half, sweep } = way;
         const movers = usable.filter((b) => from.get(b.id) && half.get(b.id) && !from.get(b.id)!.equals(half.get(b.id)!));
         if (!movers.length) return [];
-        const n = Math.min(60, Math.max(2, Math.ceil((hi - lo) / (turns(j) ? 3 : 1))));
+        const n = Math.max(2, stepsOn(turns(j), hi - lo));
         const steps = Array.from({ length: n + 1 }, (_, k) => lo + ((hi - lo) * k) / n).map((v) => {
           const placed = at(v);
           return { value: v, places: Object.fromEntries(movers.map((b) => [b.id, toPlace(placed.get(b.id)!)])) };
@@ -3690,6 +4113,7 @@ function clashTool() {
   let run = 0;
   let timer = 0;
   let hits: ClashHit[] = [];
+  let grewNot: string[] = []; // bodies that could not grow by the clearance: checked without it
   let lit: number | null = null;
   const box = Object.assign(document.createElement('div'), { className: 'clash-panel', onmousedown: (e: MouseEvent) => e.stopPropagation() });
   const head = Object.assign(document.createElement('div'), { className: 'head' });
@@ -3738,7 +4162,8 @@ function clashTool() {
     const j = jointName(h.joint);
     const where = j ? ` · ${j.name}${h.value === undefined ? ' on its way' : ` from ${turns(j) ? `${fmt(+h.value.toFixed(1))}°` : distance(h.value)}`}` : '';
     const how = j && h.closest === undefined ? 'in the way' : h.closest === undefined ? `overlap ${size(h.volume)}` : h.closest > 1e-4 ? `only ${distance(h.closest)} apart` : 'touching or overlapping';
-    return { pair: `${name(h.a)} ↔ ${name(h.b)}`, how: `${how}${where}` };
+    const plain = [h.a, h.b].filter((id) => grewNot.includes(id)).map(name);
+    return { pair: `${name(h.a)} ↔ ${name(h.b)}`, how: `${how}${where}${plain.length ? ` · checked without clearance: ${plain.join(', ')} could not grow by it` : ''}` };
   };
   const light = (k: number | null) => {
     lit = k;
@@ -3783,21 +4208,30 @@ function clashTool() {
     render();
     await kernel.idle();
     const doc = history.current;
-    const { ask, left } = clashAsk(doc, state.scope === 'all' ? null : selected, c, state.joints, ignore);
-    const of = ask.of;
-    const result = of.length ? await kernel.clash(ask) : { hits: [], zones: [], sweeps: [], failed: [] };
+    let [of, left, motions] = [[] as string[], 0, 0];
+    let result: ClashResult = { hits: [], zones: [], sweeps: [], failed: [] };
+    try {
+      const made = clashAsk(doc, state.scope === 'all' ? null : selected, c, state.joints, ignore);
+      [of, left, motions] = [made.ask.of, made.left, made.ask.motions.length];
+      if (of.length) result = await kernel.clash(made.ask);
+    } catch (err) {
+      result = { ...result, error: err instanceof Error ? err.message : String(err) };
+    }
     if (mine !== run || !box.isConnected) return;
     busy.delete('Checking');
     stopCheck.hidden = true;
     hits = result.hits;
+    grewNot = result.failed;
     viewer.showClashes(hits, result.zones, result.sweeps);
     clearanceNow = c;
     note.textContent = [
       result.stopped ? `Stopped: ${hits.length} found so far` : !of.length ? 'Select the bodies to check, or check Everything.' : hits.length ? `${hits.length} found` : c ? `All clear: nothing within ${distance(c)}` : 'All clear: no overlaps',
       left ? `${left} left out (hidden, or a mesh)` : '',
+      result.unchecked ? `${result.unchecked} pair${result.unchecked > 1 ? 's' : ''} could not be checked (OpenCascade failed)` : '',
+      result.error ? `Not all checked: ${result.error}` : '',
     ].filter(Boolean).join(' · ');
     problem.hidden = !result.failed.length;
-    problem.textContent = `${result.failed.map(name).join(', ')} cannot grow by ${distance(c)}: no zone shown, its distances measured instead${ask.motions.length ? ' (on a joint\'s way only overlaps count)' : ''}`;
+    problem.textContent = `${result.failed.map(name).join(', ')} cannot grow by ${distance(c)}: no zone shown, its distances measured instead${motions ? ' (on a joint\'s way only overlaps count)' : ''}`;
     draw();
     render();
   };
@@ -3834,7 +4268,7 @@ function clashTool() {
   addEventListener('pointerdown', press, { capture: true });
   addEventListener('keydown', keys, { capture: true });
   clashClose = () => {
-    kernel.stopClash();
+    kernel.endClash(); // its workers and what they keep go: memory back (LIO: about 2.5 GB)
     run++;
     clearTimeout(timer);
     box.remove();
@@ -3855,7 +4289,7 @@ function clashTool() {
 
 /** Coat: the bodies (selected, or one clicked next) each get a coat, 1 mm at first, shown at once; its panel has the rest. */
 function coatTool() {
-  // an Alt-picked face's body (that face left out, if flat), else every selected body (a group's: its bodies); shared steps once
+  // an Alt-picked face's body (that face left out), else every selected body (a group's: its bodies); shared steps once
   const face = viewer.pickedFaceItems()[0];
   const doc = history.current;
   const owners = [...new Set((face ? [face.body] : contents(doc, selected)).map((id) => stepsOf(doc, id)))].filter((i) => i >= 0);
@@ -3864,32 +4298,31 @@ function coatTool() {
     toolHint = 'Coat: click a body · [Esc] Abort';
     return render();
   }
-  const flat = face && (face.mesh.userData.exact as Exact | null | undefined)?.faces[face.index]?.kind === 'plane';
   const pl = face && bodyPlace(face.body);
-  const exclude = flat ? [{ at: unplaced(pl!, face.point.toArray()), n: unplaced(pl!, face.n.toArray(), true) }] : [];
+  const exclude = face ? [{ at: unplaced(pl!, face.point.toArray()), n: unplaced(pl!, face.n.toArray(), true) }] : [];
   if (face) viewer.dropPicked();
   const coats = owners.map((i, k) => ({ body: doc.bodies[i].id, feature: newId(), exclude: k ? [] : exclude }));
   commit(coats.reduce((d, c, k) => setIn(d, ['bodies', String(owners[k]), 'features'], [...d.bodies[owners[k]].features, { id: c.feature, type: 'coat' as const, thickness: len(1), corners: 'sharp' as const, exclude: c.exclude }]), doc));
   coatPanel(coats[0].body, coats[0].feature, true, coats.slice(1));
 }
 
-/** A coat's floating panel, live, one undo step: thickness, corners, the flat faces it leaves where they are. Esc: as before. `also`: more bodies' coats taking the same thickness and corners (then no faces or new body). */
+/** A coat's floating panel, live, one undo step: thickness, corners, the faces it leaves where they are. Esc: as before. `also`: more bodies' coats taking the same thickness and corners (then no faces or new body). */
 function coatPanel(body: string, feature: string, isNew = false, also: { body: string; feature: string }[] = []) {
   /** The body it coats when it is a new body of its own, made here (reopened later: none). */
   let source: string | null = null;
   let linked = false;
-  const find = (doc: Doc, body: string, feature: string) => {
-    const i = doc.bodies.findIndex((b) => b.id === body);
+  const find = (doc: Doc, feature: string) => {
+    const i = doc.bodies.findIndex((b) => b.features.some((f) => f.id === feature)); // a linked copy: its source holds it
     const k = doc.bodies[i]?.features.findIndex((f) => f.id === feature) ?? -1;
     const f = doc.bodies[i]?.features[k];
     return f?.type === 'coat' ? { i, k, f } : null;
   };
-  const now = () => find(history.current, body, feature);
+  const now = () => find(history.current, feature);
   let changed = isNew;
   const set = (patch: Partial<CoatFeature>) => {
     let next = history.current;
     for (const t of [{ body, feature }, ...also]) {
-      const c = find(next, t.body, t.feature);
+      const c = find(next, t.feature);
       if (c) next = setIn(next, ['bodies', String(c.i), 'features', String(c.k)], { ...c.f, ...patch });
     }
     if (next === history.current) return;
@@ -3948,7 +4381,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
   // while picking: no coat to see past (thickness 0 meanwhile; its card shows the real one), the real faces to click, nothing else changes until it ends
   let picking = false;
   const faceCount = (n: number) => `Select faces to exclude (${n})`;
-  const facesButton = panelButton(faceCount(start.f.exclude.length), 'Click: Show the body without its coat, then click flat faces that stay where they are (again: back)', () => (picking ? viewer.cancelFacePick() : void pickFaces()));
+  const facesButton = panelButton(faceCount(start.f.exclude.length), 'Click: Show the body without its coat, then click faces that stay where they are (again: back)', () => (picking ? viewer.cancelFacePick() : void pickFaces()));
   const pickFaces = async () => {
     const c = now();
     if (!c) return;
@@ -3956,7 +4389,6 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
     facesButton.textContent = `Done with faces (${c.f.exclude.length})`;
     facesButton.title = 'Click: Show the coat again';
     let chosen = c.f.exclude.flatMap((e) => ({ ...e, item: null as FaceItem | null }));
-    coatHeld = { feature, thickness: c.f.thickness };
     history.replace(setIn(history.current, ['bodies', String(c.i), 'features', String(c.k)], { ...c.f, thickness: len(0) }));
     changed = true;
     update();
@@ -3965,15 +4397,14 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
     chosen = chosen.map((e) => ({ ...e, item: viewer.faceItemAt(body, e.at, e.n) }));
     const next = () => {
       viewer.markFaces(chosen.flatMap((e) => e.item ?? []));
-      toolHint = 'Coat: click flat faces to exclude: they stay where they are · again: back · [Esc] shows the coat again';
+      toolHint = 'Coat: click faces to exclude: they stay where they are · again: back · [Esc] shows the coat again';
       render();
       viewer.pickFace((face) => {
         if (!face) {
           picking = false;
-          coatHeld = null;
           viewer.markFaces([]);
           facesButton.textContent = faceCount(chosen.length);
-          facesButton.title = 'Click: Show the body without its coat, then click flat faces that stay where they are (again: back)';
+          facesButton.title = 'Click: Show the body without its coat, then click faces that stay where they are (again: back)';
           toolHint = hint;
           set({ thickness: { e: panel.inputs[0].value || '0', u: history.current.units }, exclude: chosen.map(({ at, n }) => ({ at, n })) });
           return render();
@@ -3983,7 +4414,8 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
           const at = unplaced(pl, face.point.toArray());
           const n = unplaced(pl, face.normal.clone().negate().toArray(), true);
           const v = (q: Vec3) => new Vector3(...q);
-          const same = (e: { at: Vec3; n: Vec3 }) => v(e.n).dot(v(n)) > 0.999 && Math.abs(v(at).sub(v(e.at)).dot(v(n))) <= 1e-3;
+          // the same face (a curved one: its normal differs from click to click), else the same plane
+          const same = (e: { at: Vec3; n: Vec3; item: FaceItem | null }) => (e.item && face.item ? e.item.mesh === face.item.mesh && e.item.index === face.item.index : v(e.n).dot(v(n)) > 0.999 && Math.abs(v(at).sub(v(e.at)).dot(v(n))) <= 1e-3);
           chosen = chosen.some(same) ? chosen.filter((e) => !same(e)) : [...chosen, { at, n, item: face.item ?? null }];
           facesButton.textContent = `Done with faces (${chosen.length})`;
         }
@@ -4078,11 +4510,14 @@ function fingerJoint() {
   const all = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => [a, b] as const));
   const kept = all.map(([a, b]) => joint(a, b)).filter((j): j is [string, string] => !!j);
   const pairs = all.filter(([a, b]) => !joint(a, b)).map(([a, b]) => [a, b, fingerPair(a, b)] as const);
-  const made = pairs.filter((p): p is readonly [string, string, number] => typeof p[2] === 'number');
+  const made = pairs.filter((p): p is readonly [string, string, [number, number]] => typeof p[2] !== 'string');
   if (!made.length && !kept.length) return fail(ids.length === 2 ? (pairs[0][2] as string) : `Finger joint: none of the ${ids.length} bodies meet another. Move them onto or into each other`);
   const step = (body: string, first: boolean, count: number): Feature => ({ id: newId(), type: 'fingers', body, count: ex(String(count)), width: len(0), from: null, first, clearance: len(0) });
+  // the longest joint's count sets the finger size for all
+  const [n, longest] = made.reduce((best, p) => (p[2][1] > best[1] ? p[2] : best), [7, 0]);
   const added = new Map<string, Feature[]>();
-  for (const [a, b, count] of made) {
+  for (const [a, b, [, span]] of made) {
+    const count = fingersScaled(n, span, longest);
     added.set(a, [...(added.get(a) ?? []), step(b, true, count)]);
     added.set(b, [...(added.get(b) ?? []), step(a, false, count)]);
   }
@@ -4092,12 +4527,12 @@ function fingerJoint() {
   fingersPanel(...steps[0], made.length > 0, steps.slice(1));
 }
 
-/** Finger joint between bodies `a` and `b`: the number of fingers to start with, or why they cannot have one. */
-function fingerPair(a: string, b: string): number | string {
+/** Finger joint between bodies `a` and `b`: the number of fingers to start with and the overlap's longest side, or why they cannot have one. */
+function fingerPair(a: string, b: string): [number, number] | string {
   const doc = history.current;
   // in the first one's coordinates, as the kernel cuts them: plates turned together (a slant) measure true
   const [boxA, boxB] = [viewer.boxIn(a, a), viewer.boxIn(b, a)];
-  if (!boxA || !boxB) return 7;
+  if (!boxA || !boxB) return [7, 0];
   const meet = boxA.clone().intersect(boxB);
   const sides: number[] = meet.isEmpty() ? [] : meet.getSize(new Vector3()).toArray();
   const flat = sides.filter((x) => x <= 1e-3).length;
@@ -4109,14 +4544,16 @@ function fingerPair(a: string, b: string): number | string {
   if (flat && turn.some((x) => Math.abs(x) > 1e-6 && Math.abs(Math.abs(x) - 1) > 1e-6)) return `Finger joint: ${names} only touch and stand slanted to each other. Turn them square, or move one into the other`;
   // the material: the thinner one along the meeting's short side (it may only touch or partly reach in)
   const k = sides.indexOf(Math.min(...sides));
-  return fingersFor(Math.max(...sides), Math.min(boxA.getSize(new Vector3()).getComponent(k), boxB.getSize(new Vector3()).getComponent(k)));
+  const long = Math.max(...sides);
+  return [fingersFor(long, Math.min(boxA.getSize(new Vector3()).getComponent(k), boxB.getSize(new Vector3()).getComponent(k))), long];
 }
 
 /**
  * A finger joint's panel, on the step that holds its values for both bodies (the first's; `id` of either leads there):
  * Fingers (1 or more, equal ones) or Finger length (above 0: exactly that long, from the overlap's low end or From a
  * point clicked, both ways; the count then empties); each shows what the other makes. Live; `fresh`: Esc leaves
- * nothing, else Esc puts it back. `more`: other joints ([body, step id]) set to the same values (no From point then).
+ * nothing, else Esc puts it back. `more`: other joints ([body, step id]) set to the same values (no From point then),
+ * the count the longest joint's (shorter ones get fewer, as long).
  */
 function fingersPanel(body: string, id: string, fresh = false, more: [string, string][] = []) {
   const doc0 = history.current;
@@ -4127,11 +4564,9 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
     const [owner, partner] = mine.first ? [body, mine.body] : [mine.body, body];
     const i = doc0.bodies.findIndex((b) => b.id === owner);
     const j = doc0.bodies[i]?.features.findIndex((f) => f.type === 'fingers' && f.body === partner && f.first) ?? -1;
-    const span = () => {
-      const [a, b] = [viewer.measure(owner)?.box, viewer.measure(partner)?.box];
-      const o = a && b && a.clone().intersect(b);
-      return o && !o.isEmpty() ? Math.max(...o.getSize(new Vector3()).toArray()) : 0;
-    };
+    const [a, b] = [viewer.measure(owner)?.box, viewer.measure(partner)?.box];
+    const o = a && b && a.clone().intersect(b);
+    const span = o && !o.isEmpty() ? Math.max(...o.getSize(new Vector3()).toArray()) : 0;
     return j < 0 ? [] : [{ path: ['bodies', String(i), 'features', String(j)], span }];
   });
   if (!joints.length) return;
@@ -4145,15 +4580,17 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
   };
   /** `doc` with `key` of every joint set to `value`. */
   const setAll = (doc: Doc, key: string, value: unknown) => joints.reduce((d, j) => setIn(d, [...j.path, key], value), doc);
-  // what a count makes: shown only when it is the same for all
-  const lengthOf = (n: number) => {
-    const all = [...new Set(joints.map((j) => fmt(j.span() / Math.max(1, n) / UNITS[u])))];
-    return all.length === 1 ? all[0] : '';
-  };
+  // the count is the longest joint's: shorter ones get fewer, as long (`fingersScaled`)
+  const spans = joints.map((j) => j.span);
+  const longest = Math.max(...spans);
+  const countAll = (doc: Doc, n: number) => joints.reduce((d, j, i) => setIn(d, [...j.path, 'count'], ex(String(fingersScaled(n, spans[i], longest)))), doc);
+  // what a count makes (the longest joint's fingers)
+  const lengthOf = (n: number) => fmt(longest / Math.max(1, n) / UNITS[u]);
   const f0 = now();
   const byLength = (length(f0.width.e) ?? 0) > 0;
-  const counts = new Set(joints.map((j) => (getIn(doc0, j.path) as FingersFeature).count.e));
-  const count = counts.size === 1 ? f0.count.e : '';
+  // shown when every joint has what the longest one's count gives it
+  const lead = (getIn(doc0, joints[spans.indexOf(longest)].path) as FingersFeature).count.e;
+  const count = joints.length === 1 || joints.every((j, i) => (getIn(doc0, j.path) as FingersFeature).count.e === String(fingersScaled(Number(lead), spans[i], longest))) ? lead : '';
   let last = [byLength ? '' : count, byLength ? f0.width.e : count && lengthOf(Number(count) || 1), f0.clearance?.e ?? '0'];
   const write = () => {
     const [n, w, c] = panel.inputs;
@@ -4169,7 +4606,7 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
     } else if (n.value !== last[0] && n.value !== '') {
       // a count: the length shows what it makes
       w.value = lengthOf(Number(n.value));
-      change(setAll(setAll(history.current, 'count', ex(n.value)), 'width', len(0)));
+      change(setAll(countAll(history.current, Number(n.value)), 'width', len(0)));
     }
     last = [n.value, w.value, c.value];
   };
@@ -4468,13 +4905,13 @@ function measureTool(use?: (mm: number) => void, done?: () => void) {
 }
 
 /** What a click on a work plane's first pick makes, by what it lands on. */
-const planeAim = (what: string) => (what === 'on face' || what === 'on work plane' ? 'a plane on this face' : alongEdge(what) ? 'a plane along this edge (a straight one)' : 'a plane through this point and two more');
+const planeAim = (what: string) => (what === 'on face' || what === 'on work plane' ? 'a plane on this face' : what === 'on picture' ? 'a plane on this picture' : alongEdge(what) ? 'a plane along this edge (a straight one)' : 'a plane through this point and two more');
 
 /**
  * Work plane: the first thing picked sets how it is made (selected before, or clicked after; hovering marks the snap
  * a click takes): a face (Alt-picked, or clicked inside it): on it; a straight edge: along it, then a point it passes
  * through or a turn around it; a point (a corner, an edge's middle, a sketch point …): through it and two more; a
- * sketch selected: on its plane; empty space: the base plane facing you. Then its panel (see `planePanel`).
+ * work plane or picture: on it; a sketch selected: on its plane; empty space: the base plane facing you. Then its panel (see `planePanel`).
  */
 function planeTool() {
   const sketch = viewer.sketches.find((v) => v.id === activeSketch());
@@ -4503,9 +4940,10 @@ function planeTool() {
   }, true, false, 'lit', true);
 }
 
-/** A work plane on another one: its frame as it lies now, covering its rectangle. */
+/** A work plane on another one or on a picture: its frame as it lies now, covering its rectangle. */
 function onPlane(id: string) {
-  const w = viewer.workPlanes.find((x) => x.id === id);
+  const im = viewer.images.find((x) => x.id === id);
+  const w = im ? { frame: im.frame, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2] } : viewer.workPlanes.find((x) => x.id === id);
   if (!w) return;
   const [u0, v0, u1, v1] = w.rect;
   newPlane({ ...w.frame }, 'face', [toWorld(w.frame, u0, v0), toWorld(w.frame, u1, v1)]);
@@ -4841,7 +5279,8 @@ function loftTool() {
 /**
  * Rotate (W): the selection (or what is clicked next) turns around an axis clicked next: an edge or line (around it),
  * a circle or round edge (around its centre, square to it), or a point (Z through it; clicking it again: X, then Y);
- * in a sketch the click only sets the point it turns around (in its plane). Then the pointer turns it as the line tool
+ * selected sketch shapes turn in their plane (the click only sets the point); a whole sketch takes any axis (around its
+ * normal its shapes turn, else its plane: a fixed one then, or its carrying body turns). Then the pointer turns it as the line tool
  * turns a line (1° steps, Shift the angle step shown as ticks, A / Shift A finer / coarser, Ctrl the minimum angle); a
  * click keeps it. A panel at the top middle of the view: Turn ° (typed or scrubbed; typed, the pointer leaves it),
  * X / Y / Z (that world axis through the point), Set axis, Set bodies (`keep`: the axis then). Enter or ✓ keeps it (one undo step), Esc puts it back.
@@ -4857,16 +5296,25 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   frameHeld = true;
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
+  const flat = !!frame && shapeSel.length > 0; // only shapes turn: in their plane
   const spans = [0, 1, 2].map((k) => extentAlong(k));
   const middle = spans.every(Boolean) ? new Vector3(...spans.map((r) => (r![0] + r![1]) / 2)) : new Vector3();
   // none until clicked: nothing turns before
   let pivot: Vector3 | null = null;
   let dir = frame ? new Vector3(...frame.n) : new Vector3(0, 0, 1);
   let point = false; // the axis goes through a clicked point: clicking it again takes the next world axis
-  // what turns: in a sketch its shapes (all, or the selected ones), else bodies with their tool bodies and groups, not twice inside a turned group
+  // what turns: in a sketch its shapes (all, or the selected ones), else bodies with their tool bodies, groups and sketches, not twice inside a turned group
   const owner = ownersOf(doc0);
   const inTurned = (group: string | null): boolean => !!group && (selected.includes(group) || inTurned(doc0.groups.find((g) => g.id === group)?.parent ?? null));
-  const ids = selected.filter((id) => !doc0.bodies.some((b) => b.id === id && inTurned(b.group)) && !doc0.groups.some((g) => g.id === id && inTurned(g.parent)));
+  const grouped = (s: Sketch) => s.plane.kind === 'base' || (s.plane.kind === 'plane' && !!s.plane.group); // placed in its group's coordinates
+  const ids = selected.filter((id) => !doc0.bodies.some((b) => b.id === id && inTurned(b.group)) && !doc0.groups.some((g) => g.id === id && inTurned(g.parent)) && !doc0.sketches.some((s) => s.id === id && grouped(s) && inTurned(s.group)));
+  // a sketch extruded by the body it lies on stays on its face; one carried by a body turns it
+  const stuck = ({ id, plane: p }: Sketch) => (p.kind === 'cap' || p.kind === 'side') && !carrierOf(doc0, id) && doc0.bodies.some((b) => b.id === p.body && b.features.some((f) => sourceSketch(f) === id));
+  const turnedSketches = doc0.sketches.filter((s) => ids.includes(s.id));
+  for (const s of turnedSketches) {
+    const c = carrierOf(doc0, s.id);
+    if (c && !ids.includes(c)) ids.push(c);
+  }
   // a joint's parent takes what it moves along (and they their tool bodies)
   // an attach: a part takes its parent along (and so the other parts)
   for (const j of doc0.joints) if (j.kind === 'attach' && j.children.some((c) => ids.includes(c)) && !ids.includes(j.parent)) ids.push(j.parent);
@@ -4875,10 +5323,13 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const start = new Map(ids.map((id) => [id, (bodyPlaces.get(id) ?? groupPlace(id)).clone()]));
   const parents = new Map(ids.map((id) => [id, parentPlace(id)]));
   const shapes = sketch && frame ? viewer.sketches.find((v) => v.id === sketch)!.shapes.filter((q) => !shapeSel.length || shapeSel.includes(q.id)) : [];
-  /** The document turned `angle` degrees. */
-  const turned = (angle: number): Doc => {
+  const normal = frame && new Vector3(...frame.n).normalize();
+  /** Shapes turn in their sketch's plane: only they are selected, or the axis is its normal. */
+  const inPlane = () => flat || (!!normal && Math.abs(dir.dot(normal)) > 0.9999);
+  /** The document turned `angle` degrees (`copies`: for Copy, every sketch whose body is not copied as well gets its turned plane). */
+  const turned = (angle: number, copies = false): Doc => {
     const at = pivot ?? middle;
-    if (frame && sketch) {
+    if (frame && sketch && inPlane()) {
       const [pu, pv] = uvOf(frame, at);
       const [c, s] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
       const around = ([u, v]: [number, number]): [number, number] => [pu + (u - pu) * c - (v - pv) * s, pv + (u - pu) * s + (v - pv) * c];
@@ -4897,28 +5348,46 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
       const g = next.groups.findIndex((x) => x.id === id);
       if (g >= 0) next = setIn(next, ['groups', String(g), 'origin'], { kind: 'custom', position, rotation });
     }
+    // sketches not going with a body: a fixed plane, turned (in their group's coordinates when placed in them)
+    for (const s of turnedSketches) {
+      const p = s.plane;
+      const carrier = carrierOf(doc0, s.id);
+      const host = carrier ?? (p.kind === 'cap' || p.kind === 'side' ? p.body : null);
+      if (host && (copies ? selected.includes(host) : carrier || stuck(s) || ids.includes(host))) continue;
+      const f = [...viewer.sketches, ...viewer.hiddenSketches].find((v) => v.id === s.id)?.frame;
+      if (!f) continue;
+      const along = (v: V3) => new Vector3(...v).transformDirection(turn).toArray();
+      const w: Frame = { o: new Vector3(...f.o).applyMatrix4(turn).toArray(), x: along(f.x), y: along(f.y), n: along(f.n) };
+      const group = p.kind === 'plane' ? p.group : p.kind === 'base' ? (s.group ?? undefined) : undefined;
+      next = setIn(next, ['sketches', String(doc0.sketches.indexOf(s)), 'plane'], { kind: 'plane', ...placeFrame(toPlace(groupPlace(group ?? null)), w, true), ...(group ? { group } : {}) });
+    }
     return next;
   };
   let made: string[] = []; // Copy: the copies (in a sketch its shapes), selected once kept
-  /** Copy: the selection stays, turned copies of it (bodies, or the shapes) are added. */
+  let madeShapes = false;
+  /** Copy: the selection stays, turned copies of it (bodies and sketches, or the shapes) are added. */
   const copied = (angle: number): Doc => {
-    const t = turned(angle);
-    if (frame && sketch) {
+    const t = turned(angle, true);
+    madeShapes = !!frame && !!sketch && inPlane();
+    if (madeShapes) {
       const k = doc0.sketches.findIndex((s) => s.id === sketch);
       const copies = t.sketches[k].shapes.filter((q) => shapes.some((p) => p.id === q.id)).map((q) => ({ ...q, id: newId() }));
       made = copies.map((q) => q.id);
       return setIn(doc0, ['sketches', String(k), 'shapes'], [...doc0.sketches[k].shapes, ...copies]);
     }
-    const { bodies, pairs } = copiesOf(t.bodies.filter((b) => selected.includes(b.id)), [], ' copy', linkedCopies, t);
-    made = bodies.map((b) => b.id);
-    return listedAfter(withOwnTools({ ...doc0, bodies: [...doc0.bodies, ...bodies] }, made), pairs);
+    const { bodies, sketches, pairs } = copiesOf(t.bodies.filter((b) => selected.includes(b.id)), t.sketches.filter((s) => selected.includes(s.id)), ' copy', linkedCopies, t);
+    made = [...bodies, ...sketches].map((c) => c.id);
+    return listedAfter(withOwnTools({ ...doc0, bodies: [...doc0.bodies, ...bodies], sketches: [...doc0.sketches, ...sketches] }, bodies.map((b) => b.id)), pairs);
   };
   let angle = 0;
   let typed = false; // a typed angle: the pointer no longer turns it
   let mode: 'turn' | 'axis' | 'aim' = 'axis';
   let ended = false;
+  let warned = false;
+  if (!frame) viewer.tagEntangled(selected); // from the start, also while the axis is picked
   const apply = (a: number) => {
     angle = a;
+    if (!warned && !copy.checked && !inPlane() && turnedSketches.some(stuck)) (warned = true), fail('A sketch extruded by the body it lies on only turns in its plane');
     input.value = fmt(a);
     const next = copy.checked ? copied(a) : turned(a);
     if (history.current !== doc0) history.replace(next);
@@ -4979,7 +5448,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
       const r = viewer.el.getBoundingClientRect();
       const [x, y] = viewer.toScreen(pivot!);
       // its point clicked again: Z, then X, then Y through it
-      if (face && point && !frame && at && Math.hypot(at.x - r.left - x, at.y - r.top - y) < 14) {
+      if (face && point && !flat && at && Math.hypot(at.x - r.left - x, at.y - r.top - y) < 14) {
         dir = new Vector3().setComponent((dir.z ? 0 : dir.x ? 1 : 2), 1);
         typed = false;
         apply(0);
@@ -4999,7 +5468,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     viewer.cancelFacePick();
     viewer.showTicks(null);
     lightAxis();
-    toolHint = frame
+    toolHint = flat
       ? 'Rotate: click the point it turns around · a corner, a circle: its centre · [Esc] ' + (pivot ? 'keeps the axis' : 'cancels')
       : 'Rotate: click the axis · an edge or line, a circle (its centre), or a point (Z through it; again: X, then Y) · [Esc] ' + (pivot ? 'keeps the axis' : 'cancels');
     render();
@@ -5009,10 +5478,10 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
         if (!a && !pivot) return finish(false);
         if (a) {
           point = a.what.includes('Z through');
-          // in a sketch: the point only (it turns in its plane)
-          if (frame) pivot = new Vector3(...toWorld(frame, ...uvOf(frame, a.at)));
+          // sketch shapes: the point only (they turn in its plane)
+          if (flat) pivot = new Vector3(...toWorld(frame!, ...uvOf(frame!, a.at)));
           else [pivot, dir] = [a.at.clone().addScaledVector(a.dir, middle.clone().sub(a.at).dot(a.dir)), a.dir.clone()];
-          if (point && !frame) pivot = a.at.clone();
+          if (point && !flat) pivot = a.at.clone();
         }
         apply(angle);
         turnPick();
@@ -5051,19 +5520,20 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     angles.end();
     viewer.showPoint(null);
     viewer.showAxis(null);
+    viewer.tagEntangled(null);
     tips.cursorTip(null);
     toolHint = null;
     frameHeld = false;
     selectInView(history.current);
     if (!ok && history.current !== doc0) return undo();
     if (!copy.checked || history.current === doc0) return render();
-    [selected, shapeSel] = frame ? [selected, made] : [made, []];
+    [selected, shapeSel] = madeShapes ? [selected, made] : [made, []];
     showSelection();
   };
   const keys = (e: KeyboardEvent) => {
     if (e.defaultPrevented || editingText()) return; // the view's Esc ending a pick; a dialog's text
     const axis = (['moveX', 'moveY', 'moveZ'] as const).findIndex((a) => pressed(e, a));
-    if (axis >= 0 && !frame) along(axis);
+    if (axis >= 0 && !flat) along(axis);
     else if (pressed(e, 'confirm')) finish(true);
     else if (pressed(e, 'cancel')) (mode === 'turn' || !pivot ? finish(false) : viewer.cancelFacePick());
     else if (pressed(e, 'undo') && (untyped(input) || !(document.activeElement instanceof HTMLInputElement))) finish(false); // the turn so far, not the step before it
@@ -5073,7 +5543,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   };
   const axisButton = (a: number) => Object.assign(button('', `Around the world ${'XYZ'[a]} axis through its point (${'XYZ'[a]})`, () => along(a)), { innerHTML: axisHtml('XYZ'[a]) });
   // one of them is the axis: Set axis (one picked) or X / Y / Z
-  const axisSwitch = [button('Set axis', 'Click an edge or line, a circle (its centre) or a point (Z through it; again: X, then Y)', setAxis), ...(frame ? [] : [0, 1, 2].map(axisButton))];
+  const axisSwitch = [button('Set axis', 'Click an edge or line, a circle (its centre) or a point (Z through it; again: X, then Y)', setAxis), ...(flat ? [] : [0, 1, 2].map(axisButton))];
   const switcher = Object.assign(document.createElement('span'), { className: 'segmented' });
   switcher.append(...axisSwitch);
   const again = () => pivot && apply(angle);
@@ -5085,7 +5555,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   box.append(
     cell(label, input, toObjectButton(() => angles.aim(), 'Click where something is now, then where it should go: their angle goes into Turn °')),
     switcher,
-    ...(frame ? [] : [button('Set bodies', 'Click: Pick again what turns (a second click drops it); the axis stays', setBodies)]),
+    ...(flat ? [] : [button('Set bodies', 'Click: Pick again what turns (a second click drops it); the axis stays', setBodies)]),
     copyBox,
     linked,
     button('✓', 'Keep it (Enter or a click in the view); Esc: Abort', () => finish(true)),
@@ -5094,7 +5564,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   atTop(box);
   addEventListener('keydown', keys, { capture: true });
   // an edge Alt-picked first is the axis: turning at once
-  const picked = frame || keep ? null : pickedAxis();
+  const picked = flat || keep ? null : pickedAxis();
   if (keep) [pivot, dir, point] = [keep.pivot, keep.dir, keep.point];
   else if (picked) {
     viewer.dropPicked();
@@ -5879,9 +6349,13 @@ function remove() {
   const owner = ownersOf(doc);
   const groups = new Set(selected.filter((id) => doc.groups.some((g) => g.id === id)).flatMap((id) => [...within(doc, id)]));
   const gone = new Set([...selected, ...contents(doc, selected)]);
-  for (const id of gone) for (const [tool, o] of owner) if (o === id) gone.add(tool);
+  // a linked copy staying takes over the owner's steps, and so its tool bodies: those stay
+  const heir = (id: string) => doc.bodies.some((b) => b.link === id && !gone.has(b.id));
+  for (const id of gone) if (!heir(id)) for (const [tool, o] of owner) if (o === id) gone.add(tool);
   const kept = unlinkedFrom(doc, gone); // linked copies of what goes take over its steps
-  const left = kept.bodies.filter((b) => !gone.has(b.id)).map((b) => ({ ...b, features: b.features.filter((f) => (f.type !== 'boolean' && f.type !== 'fingers') || !gone.has(f.body)) }));
+  // only bodies losing a step become new objects (unchanged ones stay the same, as `commit` tells changes by that)
+  const stays = (f: Feature) => (f.type !== 'boolean' && f.type !== 'fingers') || !gone.has(f.body);
+  const left = kept.bodies.filter((b) => !gone.has(b.id)).map((b) => (b.features.every(stays) ? b : { ...b, features: b.features.filter(stays) }));
   // bodies pulled from a sketch that goes keep its shapes, so they still build
   const shapes = shapesKept(left, doc.sketches.filter((k) => gone.has(k.id)));
   if (typeof shapes === 'string') return fail(shapes);
@@ -5918,7 +6392,7 @@ function shapesKept(bodies: Body[], sketches: Sketch[]): { bodies: Body[]; users
       users.add(b.name);
       return { ...f, source: { kind: 'own', plane, profiles: structuredClone(k.shapes.filter((q) => ids.includes(q.id))), ...(f.source.areas ? { areas: f.source.areas } : {}) } } as Feature;
     });
-    return { ...b, features };
+    return features.every((f, i) => f === b.features[i]) ? b : { ...b, features };
   });
   return missing || { bodies: out, users: [...users] };
 }
@@ -5927,9 +6401,9 @@ function shapesKept(bodies: Body[], sketches: Sketch[]): { bodies: Body[]; users
  * Deletes a step of a body (in its steps: a linked copy's source's). A boolean's: a folded tool body goes with it, a
  * listed one becomes a body of its own (as freeing it does).
  */
-function removeStep({ body, feature }: { body: string; feature: string }) {
+function removeStep({ feature }: { body: string; feature: string }) {
   const doc = history.current;
-  const k = stepsOf(doc, body);
+  const k = doc.bodies.findIndex((b) => b.features.some((f) => f.id === feature)); // a linked copy's: its source's, or its own
   const step = doc.bodies[k]?.features.find((f) => f.id === feature);
   if (!step) return;
   selectStep(null);
@@ -5966,8 +6440,11 @@ function foldAll(owner: string) {
   if (kept.length) fail(`Not folded: ${kept.join(', ')}`);
 }
 
-/** The right-click menu of body `id` (in the list or the view): Fold for a tool body, Unfold and Fold all for its body; none: nothing to offer. */
-function bodyMenu(id: string, x: number, y: number): boolean {
+/**
+ * The right-click menu of body `id` (in the list or the view): Fold for a tool body, Unfold and Fold all for its body,
+ * Break links; `usual` (the list's): Duplicate, Show alone, Hide and Delete too. False: nothing to offer.
+ */
+function bodyMenu(id: string, x: number, y: number, usual = false): boolean {
   const doc = history.current;
   const owners = ownersOf(doc);
   const owner = owners.get(id);
@@ -5978,6 +6455,17 @@ function bodyMenu(id: string, x: number, y: number): boolean {
     ...(tools.some((t) => !t.folded) ? [{ label: 'Fold all tool bodies', title: 'Fold every tool body of this one into its step', run: () => foldAll(id) }] : []),
     ...(doc.bodies.some((b) => b.link === id) ? [{ label: 'Break links', title: 'Its linked copies get their own steps; they go with it into a new group of its name', run: () => breakLinks(id) }] : []),
   ];
+  // the list's: the usual actions too, on it (with the rest of the selection when it is selected); the view has its face menu
+  const on = (act: () => void) => () => {
+    if (!selected.includes(id)) (selected = [id]), showSelection();
+    act();
+  };
+  if (usual) items.push(
+    { label: 'Duplicate', title: 'Copy it in place: the move fields open to type where the copy goes', run: on(duplicate) },
+    { label: isolated?.body === id ? 'Show all again' : 'Show alone', title: isolated?.body === id ? 'Show what was shown before' : 'Hide all else', run: () => isolate(id) },
+    { label: 'Hide', title: 'Hide it (the eye in the list shows it again)', run: on(toggleVisible) },
+    { label: 'Delete', title: 'Delete it (Undo brings it back)', run: on(remove) },
+  );
   if (!items.length) return false;
   contextMenu(x, y, items);
   return true;
@@ -6107,22 +6595,15 @@ function pickFrame(turn: Quaternion, hint: string, done: (m: Matrix4 | null, wha
 
 /**
  * Align origins: the groups with an origin of their own among `ids` (and all they hold) get frames whose X, Y or Z
- * (the ones switched on) point as the drawing's, or take a frame picked in the view; nothing moves. Their new axes show
- * in the view meanwhile; ✓ or Enter aligns them (one undo step), Esc or ✕ leaves them. First switched on: Z where
- * some have it pointing elsewhere (a part drawn another way up), else the axis the most of them have so.
+ * (the ones switched on) point as the drawing's, or take a frame picked in the view; nothing moves. Each shows its axes
+ * as they will be (unchanged: as they are); ✓ or Enter aligns them (one undo step), Esc or ✕ leaves them. None switched
+ * on first: the axes show as they are.
  */
 function alignOriginsPanel(ids: string[]) {
   const doc = history.current;
   const groups = ownOrigins(doc, ids);
   if (!groups.length) return fail('No group with an origin of its own: nothing to align');
-  const unit = (k: number) => new Vector3().setComponent(k, 1);
-  const off = (id: string, k: number) => {
-    const q = new Quaternion();
-    groupPlace(id).decompose(new Vector3(), q, new Vector3());
-    return unit(k).applyQuaternion(q).dot(unit(k)) < 0.9998;
-  };
-  const counts = [0, 1, 2].map((k) => groups.filter((id) => off(id, k)).length);
-  let axes = [counts[2] ? 2 : counts.reduce((best, n, k) => (n > counts[best] ? k : best), 0)];
+  let axes: number[] = [];
   let picked: { m: Matrix4; what: string } | null = null;
   const frames = () => alignedFrames(history.current, ids, axes, picked?.m);
   const box = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel align-panel' });
@@ -6143,9 +6624,9 @@ function alignOriginsPanel(ids: string[]) {
     end(pressed(e, 'confirm'));
   };
   const draw = () => {
-    // their axes as they point now (a Z pointing down points down), the new ones faint beside them
+    // one set of axes per group: as they will be, unchanged ones as they point now (a Z pointing down points down)
     const changes = frames();
-    viewer.previewOrigin([...changes.keys()].map((id) => groupPlace(id)), [...changes.values()]);
+    viewer.previewOrigin(groups.map((id) => changes.get(id) ?? groupPlace(id)), 200);
     const n = changes.size;
     const toggles = Object.assign(document.createElement('span'), { className: 'segmented' });
     toggles.append(
@@ -6173,7 +6654,7 @@ function alignOriginsPanel(ids: string[]) {
       ok,
       closeButton('Close: leave them as they are (Esc)', () => end(false)),
     );
-    toolHint = `Align origins: X / Y / Z the axes to straighten, ${picked ? 'to the origin picked' : "as the drawing's"} · ${n} of ${groups.length} group origin${groups.length === 1 ? '' : 's'} change (their axes now, the new ones faint) · nothing moves · [Enter] Align · [Esc] Leave them`;
+    toolHint = `Align origins: X / Y / Z the axes to straighten, ${picked ? 'to the origin picked' : "as the drawing's"} · ${n} of ${groups.length} group origin${groups.length === 1 ? '' : 's'} change (axes shown as they will be) · nothing moves · [Enter] Align · [Esc] Leave them`;
     render();
     atTop(box);
   };
@@ -6339,7 +6820,7 @@ function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: s
     const into = bodies.find((b) => b.id === r.target.body);
     if (into && !into.link && (r.op === 'join' || r.op === 'cut')) {
       const source: ExtrudeSource = { kind: 'sketch', sketch: id, shapes: ids, ...(r.areas ? { areas: r.areas } : {}) };
-      const pulled: Feature = { id: newId(), type: 'extrude', source, depth: len(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
+      const pulled: Feature = { id: newId(), type: 'extrude', source, ...depthOf(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
       const tool: Body = { ...newBody(bodies.length, [pulled], into.group), name: `${into.name} ${r.op}`, folded: true };
       const step: Feature = { id: newId(), type: 'boolean', op: r.op === 'cut' ? 'subtract' : 'union', body: tool.id };
       bodies = [...bodies.map((b) => (b === into ? { ...b, features: [...b.features, step] } : b)), tool];
@@ -6361,7 +6842,7 @@ function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: s
     const group = sketch.plane.kind === 'base' ? sketch.group : (host?.group ?? null);
     const made = (r.areas ? [...areaParts.values()].map((areas) => ({ shapes: ids, areas })) : parts.map((shapes) => ({ shapes, areas: undefined }))).map(({ shapes, areas }, k): Body => {
       const source: ExtrudeSource = { kind: 'sketch', sketch: id, shapes, areas };
-      const feature: Feature = { id: newId(), type: 'extrude', source, depth: len(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
+      const feature: Feature = { id: newId(), type: 'extrude', source, ...depthOf(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
       return newBody(bodies.length + k, [feature], group);
     });
     // drawn on a moving part of a joint: they move with it, beside it in the joint (in its moving group: by the group)
@@ -6371,6 +6852,12 @@ function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: s
     return { doc: { ...doc, sketches, bodies, joints }, id, ids, made: made.map((b) => b.id) };
   }
   return { doc: { ...doc, sketches, bodies, joints }, id, ids, made: null };
+}
+
+/** An extrusion's depth as stored: positive, `flip` when it goes the other way (`typed`: as typed). */
+function depthOf(mm: number, typed?: string): { depth: Expr; flip?: true } {
+  const depth = len(mm, typed);
+  return mm < 0 ? { depth: { ...depth, e: negated(depth.e) }, flip: true } : { depth };
 }
 
 function profileOf(drawn: Drawn): Profile {
@@ -6448,9 +6935,11 @@ const toolHost: ToolHost = {
     shapeSel = [];
     showSelection();
   },
+  // the hint shows in the floating panel and the footer only (see showNote): nothing else to redraw
   hint(text) {
+    if (text === toolHint) return;
     toolHint = text;
-    render();
+    showNote();
   },
   cursorTip: (text, more) => tips.cursorTip(text, more),
   cursorTipRect: () => tips.cursorTipRect(),
@@ -6515,7 +7004,9 @@ function sizesAfter(shape: Extract<Profile, { pts: unknown }>, old: DrawnProfile
     const { deg, base, ...out } = s;
     if (out.l) out.l = plus(out.l, a.l, b.l - a.l);
     if (out.d && a.d !== null && b.d !== null) out.d = plus(out.d, a.d, b.d - a.d);
-    return deg && Math.abs(a.dir - b.dir) < 1e-3 ? { ...out, deg, base } : out;
+    // an arc's sweep, a straight side's direction
+    const kept = a.sweep !== null && b.sweep !== null ? Math.abs(a.sweep - b.sweep) < 1e-3 : Math.abs(a.dir - b.dir) < 1e-3;
+    return deg && kept ? { ...out, deg, base } : out;
   });
 }
 
@@ -6535,11 +7026,9 @@ function rewrite(shape: Profile, old: DrawnProfile, next: DrawnProfile, keep: Re
   return out as Profile;
 }
 
-/** Per shape (by id): the reference point of its fields (-1, 0, 1 per own axis; default the centre), and whether its width and height change together. */
-const shapeRefs = new Map<string, [number, number]>();
 viewer.shapeRefs = shapeRefs;
+/** Per shape (by id): whether its width and height change together. */
 const linkedSizes = new Set<string>();
-const refOf = (id: string) => shapeRefs.get(id) ?? [0, 0];
 
 /**
  * A shape field typed or scrubbed (the shape at `path`): X / Y place the reference point, size and turn keep it
@@ -6593,7 +7082,7 @@ function setSide(path: string[], side: number, key: 'l' | 'deg' | 'd', value: Ex
   const asked = resolve({ ...shape, sizes }, paramLookup(doc.params), '', errors) as unknown as Extract<DrawnProfile, { pts: unknown }>;
   if (errors.size) return fail([...errors.values()][0]);
   if (key !== 'deg' && !(asked.sizes![side]![key]! > 0)) return fail(`${key === 'd' ? 'A diameter' : 'A length'} above 0`);
-  const next = sized(asked);
+  const next = sizedAround(asked, refOf(shape.id));
   // a plain number it could not reach: what it reached
   const reached = sideNow(next, side).d;
   if (key === 'd' && reached !== null && isPlain(value.e)) sizes[side] = { ...sizes[side], d: len(reached) };
@@ -6700,6 +7189,7 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
   if (feature?.type !== 'extrude') return push();
   const lookup = paramLookup(doc.params);
   const featurePath = ['bodies', String(bi), 'features', String(fi)];
+  const flip = feature.flip ? -1 : 1; // the stored depth against the way it grows
   if (hit.kind === 'cap') {
     const src = feature.source;
     if (hit.back && !feature.back) {
@@ -6707,14 +7197,15 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
       if (src.kind === 'sketch' || src.plane.kind !== 'base') return push();
       const off = src.plane.offset;
       const [d0, o0] = [feature.depth, off].map((x) => resolve(x, lookup, '', new Map()) as number);
-      const s = Math.sign(d0) || 1;
-      return (d, mm) => setIn(setIn(d, [...featurePath, 'depth'], plus(feature.depth, d0, s * mm * hit.rate)), [...featurePath, 'source', 'plane', 'offset'], plus(off, o0, -s * mm * hit.rate));
+      const s = Math.sign(flip * d0) || 1;
+      return (d, mm) => setIn(setIn(d, [...featurePath, 'depth'], plus(feature.depth, d0, flip * s * mm * hit.rate)), [...featurePath, 'source', 'plane', 'offset'], plus(off, o0, -s * mm * hit.rate));
     }
-    // the end face changes the depth, the face behind the plane how far it reaches back
+    // the end face changes the depth (flipped: the other way), the face behind the plane how far it reaches back
     const key = hit.back ? 'back' : 'depth';
     const value = feature[key] ?? len(0);
     const mm0 = resolve(value, lookup, '', new Map()) as number;
-    return (d, mm) => setIn(d, [...featurePath, key], plus(value, mm0, mm * hit.rate));
+    const k = hit.back ? 1 : flip;
+    return (d, mm) => setIn(d, [...featurePath, key], plus(value, mm0, k * mm * hit.rate));
   }
   const src = feature.source;
   const k = src.kind === 'sketch' ? doc.sketches.findIndex((s) => s.id === src.sketch) : -1;
@@ -6724,6 +7215,36 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
   const path = src.kind === 'sketch' ? ['sketches', String(k), 'shapes', String(j)] : [...featurePath, 'source', 'profiles', String(j)];
   const old = resolve(list[j], lookup, '', new Map()) as DrawnProfile;
   return (d, mm) => setIn(d, path, rewrite(list[j], old, pushed(old, hit.edge, mm * hit.rate)));
+}
+
+/**
+ * Flat faces pulled into new bodies, `depth` out of them (`back` behind): each its outline and holes as a new sketch on
+ * it (as if drawn there), pulled; one undo step, the bodies selected. A face with no outline found is left out.
+ */
+async function facesAsBodies(faces: FaceItem[], depth: number, back: number) {
+  const doc0 = history.current;
+  let doc = doc0;
+  const made: string[] = [];
+  for (const face of faces) {
+    const t = placeOn({ body: face.body, point: face.point, normal: face.n.clone().negate() } as PickedFace, true);
+    const steps = built.get(face.body);
+    if (!t || !steps) continue;
+    const pl = bodyPlace(face.body);
+    const frame = { o: unplaced(pl, t.frame.o), x: unplaced(pl, t.frame.x, true), y: unplaced(pl, t.frame.y, true) };
+    const loops = await kernel.outline(face.body, steps, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true), frame);
+    if (!loops.length) continue;
+    const shapes = loops.map((l): Profile => (l.circle ? { id: newId(), kind: 'circle', x: len(l.circle.c[0]), y: len(l.circle.c[1]), d: len(2 * l.circle.r) } : { id: newId(), kind: 'polygon', pts: roundPts(l.pts), ...(l.curves.some(Boolean) ? { curves: roundCurves(l.curves) } : {}), r: len(0), rot: ex('0') }));
+    const sketch = { ...sketchAt({ ...t, sketch: null }, doc.sketches.length), shapes };
+    // its plane may face into the body (a face behind an extrusion's plane): the pull still goes out of the face
+    const way = new Vector3(...t.frame.n).dot(face.n) < 0 ? -1 : 1;
+    const out = withSketched({ ...doc, sketches: [...doc.sketches, sketch] }, { target: { ...t, sketch: sketch.id }, shapes: shapes.map((q) => q.id), areas: [{ in: [shapes[0].id], out: shapes.slice(1).map((q) => q.id) }], depth: way * depth, back, op: 'new' });
+    doc = out.doc;
+    made.push(...(out.made ?? []));
+  }
+  if (history.current !== doc0) return; // changed meanwhile
+  if (!made.length) return fail('No outline found on that face');
+  [selected, shapeSel] = [made, []];
+  commit(doc);
 }
 
 /** Areas of the shown sketches by id, kept while their shapes stay the same. */
@@ -6779,6 +7300,7 @@ async function startExtrude(start: { faces?: FaceItem[]; sketch?: string; shapes
       resize: (f) => (stopTool(), dragFinish(f.body, f.finish!, f.point)),
       done(r) {
         if (!r) return stopTool(), render();
+        if (r.op === 'new' && r.faces.length && !r.groups.length) return void facesAsBodies(r.faces, r.depth, r.back).then(() => startExtrude());
         let doc = r.faces.length ? pulledFaces(r.faces, r.depth) : history.current;
         undoLive(); // the faces' live step: replaced by the whole pull
         const made: string[] = [];
@@ -6910,6 +7432,18 @@ function newSection() {
   }, false, false, null, true);
 }
 
+/** Custom section `i`'s turn axis in the view: the line set, else the line in its plane it turns around (null: none). */
+function showSectionAxis(i: number | null) {
+  const c = i === null ? undefined : history.current.sections[i];
+  if (!c) return viewer.showAxis(null);
+  const n = new Vector3(...c.normal);
+  const x = new Vector3(0, 0, 1).cross(n);
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
+  const offset = resolve(c.offset, paramLookup(history.current.params), '', new Map());
+  const at = c.axis ? new Vector3(...c.axis.at) : new Vector3(...c.origin).addScaledVector(n, Number.isFinite(offset) ? offset : 0);
+  viewer.showAxis({ at, dir: (c.axis ? new Vector3(...c.axis.dir) : x).normalize(), what: '' }, at, 100);
+}
+
 /** The next click sets what a custom section turns around (shown while hovering); Esc keeps it. */
 function sectionAxis(i: number) {
   toolHint = 'Click what the section turns around · an edge or line, or a circle (its centre) · [Esc] keeps it';
@@ -6991,9 +7525,16 @@ const allPhotos = () => [...history.current.photos, ...library.filter((p) => !hi
 
 function settingsDialog(start?: 'light-render') {
   openSettings(
-    settings,
+    // the background shown and changed is the design's; changed, it is also the one new designs start with
+    { ...settings, background: history.current.background ?? settings.background },
     (next) => {
       const remesh = next.meshDetail !== settings.meshDetail;
+      const bg = next.background;
+      if (bg !== (history.current.background ?? settings.background)) {
+        const doc = history.current;
+        const from = library.find((p) => p.id === bg.photo); // a photo sphere of this browser goes into the file with it
+        commit({ ...doc, background: bg, photos: from && !doc.photos.some((p) => p.id === from.id) ? [...doc.photos, from] : doc.photos });
+      }
       settings = next;
       applySettings();
       if (remesh) {
@@ -7053,10 +7594,19 @@ function scheduleAutosave(delay = 1500, every = 5 * 60_000) {
   autosaveTimer = window.setTimeout(
     () =>
       run(async () => {
+        // a file opened (not saved) here may only be read: writing needs a click first
+        const handle = file.handle!;
+        if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted')
+          return notify(`Autosave: click to allow writing to ${handle.name}`, false, async () => {
+            status = '';
+            statusAction = null;
+            if ((await handle.requestPermission({ mode: 'readwrite' })) === 'granted') scheduleAutosave(0);
+            else render();
+          });
         const doc = history.current;
         const last = file.versions.at(-1);
         const versions = !last || Date.now() - versionDate(last).getTime() > every ? addVersion(file.versions, doc) : file.versions;
-        await saveFile(pack(withViews(doc), versions), file.name, file.handle);
+        await saveFile(pack(withViews(doc), versions, kernel.cached()), file.name, file.handle);
         file = { ...file, saved: doc, versions };
         notify(`Autosaved ${new Date().toLocaleTimeString()}`);
       }),
@@ -7087,21 +7637,46 @@ function versionsPanel() {
   let pushed = false;
   const pluralOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const row = (v: Version | null, when: string, what: string, title: string) => {
-    const b = Object.assign(document.createElement('button'), { className: 'version', title, onclick: () => show(v, b) });
-    b.append(Object.assign(document.createElement('b'), { textContent: when }), Object.assign(document.createElement('small'), { textContent: what }));
+    const b = Object.assign(document.createElement('button'), { className: 'version', title: v ? `${title} · double-click: Name it` : title, onclick: () => show(v, b) });
+    const head = Object.assign(document.createElement('b'), { textContent: v?.name ? `${v.name} · ${when}` : when });
+    b.append(head, Object.assign(document.createElement('small'), { textContent: what }));
     if (!v) return b;
+    // its name typed in place, kept on Enter or leaving the field (empty: none), Esc keeps the old one
+    b.ondblclick = () => {
+      const field = Object.assign(document.createElement('input'), { value: v.name ?? '', placeholder: 'Name', spellcheck: false });
+      head.replaceChildren(field);
+      field.focus();
+      const done = (keep: boolean) => {
+        if (!field.isConnected) return;
+        if (keep) named(v, field.value.trim());
+        head.textContent = v.name ? `${v.name} · ${when}` : when;
+      };
+      field.onkeydown = (e) => {
+        e.stopPropagation(); // not the panel's Enter / Esc
+        if (e.key === 'Enter' || e.key === 'Escape') done(e.key === 'Enter');
+      };
+      field.onblur = () => done(true);
+    };
     const drop = deleteButton('Click: Delete this version', () => remove(v, line));
     const line = Object.assign(document.createElement('div'), { className: 'version-row' });
     line.append(b, drop);
     return line;
   };
-  // gone from the file at once when it can be written in place, else with the next save
+  // written at once when the file can be written in place, else with the next save
+  const writeVersions = (versions: Version[]) => {
+    file = { ...file, versions };
+    if (file.handle) void run(() => saveFile(pack(withViews(file.saved), versions, kernel.cached()), file.name, file.handle!));
+  };
   const remove = (v: Version, line: HTMLElement) => {
     if (shown === v) show(null, now);
     line.remove();
-    file = { ...file, versions: file.versions.filter((x) => x !== v) };
-    const { versions, handle } = file;
-    if (handle) void run(() => saveFile(pack(withViews(file.saved), versions), file.name, handle));
+    writeVersions(file.versions.filter((x) => x !== v));
+  };
+  const named = (v: Version, name: string) => {
+    if ((v.name ?? '') === name) return;
+    if (name) v.name = name;
+    else delete v.name;
+    writeVersions([...file.versions]);
   };
   const show = (v: Version | null, el: HTMLElement) => {
     if (v === shown) return;
@@ -7128,7 +7703,7 @@ function versionsPanel() {
   box.append(head, note, list, keep);
   document.body.append(box);
   const keys = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || (!pressed(e, 'cancel') && !(pressed(e, 'confirm') && shown))) return;
+    if (e.defaultPrevented || e.target instanceof HTMLInputElement || (!pressed(e, 'cancel') && !(pressed(e, 'confirm') && shown))) return; // a name being typed: its own Enter / Esc
     e.stopImmediatePropagation();
     e.preventDefault();
     close(pressed(e, 'confirm'));
@@ -7196,6 +7771,7 @@ function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string, linked = f
     plane: 'body' in s.plane ? { ...s.plane, body: renamed(s.plane.body), feature: renamed(s.plane.feature) } : s.plane, // on a copied body's face: on the copy's
     groups: s.groups.map((g) => ({ ...g, id: fresh(g.id), parent: g.parent && fresh(g.parent) })),
     shapes: s.shapes.map((q) => ({ ...structuredClone(q), id: fresh(q.id), group: q.group && fresh(q.group) })),
+    ...(s.patterns ? { patterns: s.patterns.map((p) => ({ ...structuredClone(p), id: fresh(p.id), of: p.of.map(renamed), copies: p.copies.map((c) => c.map(renamed)) })) } : {}),
   }));
   const bodyCopies = bodies.map((p): Body => ({
     ...structuredClone(p),
@@ -7255,9 +7831,12 @@ function withOwnTools(doc: Doc, ids: string[]): Doc {
 }
 
 /** Adds copies (see `copiesOf`), selects them and opens the move fields at `start` (mm), to type where they go. */
-function placeCopies({ bodies, sketches, pairs }: ReturnType<typeof copiesOf>, start: Vec3, made?: { sources: string[]; copies: string[] }, doc = history.current) {
+function placeCopies({ bodies, sketches, pairs }: ReturnType<typeof copiesOf>, start: Vec3, made?: { sources: string[]; copies: string[] }, doc = history.current, joints = doc.joints) {
   selected = [...bodies, ...sketches].map((c) => c.id);
-  commit(listedAfter(withOwnTools({ ...doc, bodies: [...doc.bodies, ...bodies], sketches: [...doc.sketches, ...sketches] }, bodies.map((b) => b.id)), pairs));
+  // a joint whose parent and moving parts all were copied joins the copies (its axis counts from its parent: it goes along)
+  const to = new Map(pairs);
+  const copiedJoints = joints.filter((j) => to.has(j.parent) && j.children.every((c) => to.has(c))).map((j) => ({ ...structuredClone(j), id: newId(), parent: to.get(j.parent)!, children: j.children.map((c) => to.get(c)!) }));
+  commit(listedAfter(withOwnTools({ ...doc, bodies: [...doc.bodies, ...bodies], sketches: [...doc.sketches, ...sketches], joints: [...doc.joints, ...copiedJoints] }, bodies.map((b) => b.id)), pairs));
   if (selected.length) moveAlong(0, true, start, made);
 }
 
@@ -7439,17 +8018,15 @@ function render() {
     sweepTool,
     planeTool,
     drawOn(id) {
-      const doc = history.current;
-      const sketch: Sketch = { id: newId(), name: `Sketch ${doc.sketches.length + 1}`, group: null, plane: { kind: 'work', plane: id }, shapes: [], groups: [], visible: true };
-      commit({ ...doc, sketches: [...doc.sketches, sketch] });
-      enterSketch(sketch.id, null, true);
+      const { doc, result } = runCommand(history.current, 'sketch', { on: id });
+      commit(doc);
+      enterSketch(result as string, null, true);
     },
     offsetTool,
     clashTool,
     coatTool,
     sectionAxis,
-    coatEdit: (body, feature) => coatPanel(body, feature),
-    coatHeld: (feature) => (coatHeld?.feature === feature ? coatHeld.thickness : null),
+    showSectionAxis,
     mirrorTool,
     patternTool: () => patternTool(),
     threadTool,
@@ -7499,7 +8076,6 @@ function render() {
     editPlane: (id) => planePanel(id),
     measureTool: () => measureTool(),
     fingerJoint,
-    editBulge: bulgePanel,
     editFingers: fingersPanel,
     lightBodies: (ids) => viewer.lightBodies(ids ? contents(history.current, ids) : []),
     unlinkCopy,
@@ -7512,8 +8088,7 @@ function render() {
     loftTool,
     bulgeTool,
     draftTool,
-    editDraft: draftPanel,
-    editThread: (body: string, id: string) => threadPanel(body, id),
+    editStep,
     groupSelected: selected.length === 1 && doc.groups.some((g) => g.id === selected[0]),
     arrange,
     select,
@@ -7521,7 +8096,7 @@ function render() {
     selectStep: (body, feature) => (selectStep(feature ? { body, feature } : null), render()),
     foldTool,
     foldAll,
-    bodyMenu,
+    bodyMenu: (id, x, y) => bodyMenu(id, x, y, true),
     sketchMenu,
     revealInList,
     removeStep: (body, feature) => removeStep({ body, feature }),
@@ -7566,6 +8141,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
+    drawings: { open: !!drawings.open, toggle: () => (drawings.toggle(), render()) },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;
@@ -7597,7 +8173,7 @@ function render() {
       versions: (id) => run(() => showVersions(id)),
       live(id) {
         const shot = history.current.renders.find((r) => r.id === id);
-        if (shot) viewer.showLive(shot.camera, shot.background, id);
+        if (shot) viewer.showLive(shot.camera, viewer.backdropColours(), id, shot.aspect ?? '16:9');
       },
       folder: { to: history.current.renderTo, lost: renderFolderLost, can: canUseFolders(), saved: !!file.handle },
       pickFolder: (to, pick) => run(() => pickRenderFolder(to, pick)),
@@ -7609,15 +8185,15 @@ function render() {
     renderImage: () => run(snapshot),
     openSettings: () => settingsDialog(),
     terminal: { toggle: () => terminal.toggle(), open: terminal.isOpen() },
+    reportBug: () => void reportBug(),
     openRenderLight: () => settingsDialog('light-render'),
-    photos: allPhotos,
     duplicate: () => (shapeSel.length ? duplicateShapes() : selected.length ? duplicate() : pickFor('duplicate', duplicate)),
     remove,
     newDoc: () => run(newDesign),
     open: () => run(openDesign),
     save: () => run(save),
     saveAs: () => run(() => save(true)),
-    recent: canUseFolders() ? recentFiles().map((h) => ({ name: h.name, open: () => run(() => openHandle(h)) })) : null,
+    recent: canUseFolders() ? recentFiles().map((r) => ({ name: r.handle.name, at: r.at, open: () => run(() => openHandle(r.handle)) })) : null,
     clearRecent: () => void clearRecent().then(render),
     undo: () => undo(),
     redo: () => undo(true),
@@ -7650,8 +8226,8 @@ function meshesLeft() {
 const nothingToExport = () =>
   !selected.length && !history.current.bodies.some((b) => b.visible) ? 'No objects visible, toggle them on' : `Nothing to export: select bodies that build (tool bodies are part of their owner)${meshesLeft()}`;
 
-/** Exports bodies (default: `exportable`) as files (`extra`: a laser face and kerf per body; `around`: bodies laser cuts stay out of besides them). */
-async function exportBodies(format: ExportFormat, bodies = exportable(), extra: (b: Body) => Partial<ExportBody> = () => ({}), around: Body[] = []) {
+/** Exports bodies (default: `exportable`) as files (`extra`: a laser face and kerf per body). */
+async function exportBodies(format: ExportFormat, bodies = exportable(), extra: (b: Body) => Partial<ExportBody> = () => ({})) {
   if (!bodies.length) return fail(nothingToExport());
   const taken = new Map<string, number>();
   const nameOf = (b: Body) => {
@@ -7662,7 +8238,7 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
   };
   const names = bodies.map(nameOf);
   const sheet = format === 'svg' || format === 'dxf';
-  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), around.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), sheet && exportChoice.apart);
+  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && settings.filesApart, bodies.map((b) => b.id));
   const type = { stl: 'model/stl', '3mf': 'model/3mf', step: 'model/step', svg: 'image/svg+xml', dxf: 'image/vnd.dxf' }[format];
   // laser: one sheet of all (named after the body when it is one), or a file per piece in a ZIP
   if (sheet && files.length === 1) download(new Blob([files[0].data], { type }), `${bodies.length === 1 ? names[0] : project()}.${format}`);
@@ -7673,7 +8249,7 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
 }
 
 /** The export panels' choices, remembered in this browser (kerf and Max stretch: in the design, `Doc.cutting`). */
-const exportChoice = { laser: 'svg' as 'svg' | 'dxf', unwrap: 'svg' as 'svg' | 'dxf', print: 'stl' as 'stl' | '3mf', key: true, apart: false, ...(JSON.parse(localStorage.getItem('makermaker.export') ?? '{}') as object) };
+const exportChoice = { laser: 'svg' as 'svg' | 'dxf', unwrap: 'svg' as 'svg' | 'dxf', print: 'stl' as 'stl' | '3mf', ...(JSON.parse(localStorage.getItem('makermaker.export') ?? '{}') as object) };
 /** The design's kerf and Max stretch as typed (see `Doc.cutting`). */
 const sheetValues = () => ({ kerf: '0', stretch: '5', ...history.current.cutting });
 /** A kerf or Max stretch typed: into the design, no undo step of its own. */
@@ -7710,19 +8286,18 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     if (kind === 'print') return void run(() => exportBodies(exportChoice.print, chosen));
     if (kind === 'unwrap')
       return void run(async () => {
-        // the key drawing too (one piece needs none; switched off: none), waited for if it is still being drawn
+        // the key drawing too (of the keyed bodies; none keyed: none), waited for if it is still being drawn
         const pieces = unwrappedPieces(chosen);
-        const key = pieces.length > 1 && exportChoice.key ? await unwrapKey(chosen).piece : null;
+        const key = chosen.some(keyed) ? await unwrapKey(chosen).piece : null;
         const format = exportChoice.unwrap;
-        const files = cutFiles([...pieces, ...(key ? [key] : [])], format, exportChoice.apart);
+        const files = cutFiles([...pieces, ...(key ? [key] : [])], format, settings.filesApart);
         const name = `${chosen.length === 1 ? chosen[0].name.replace(/[^\w.-]+/g, '_') || 'body' : project()}_unwrapped`;
         if (files.length === 1) download(new Blob([files[0].text], { type: format === 'svg' ? 'image/svg+xml' : 'image/vnd.dxf' }), `${name}.${format}`);
         else download(new Blob([zipSync(Object.fromEntries(files.map((f) => [`${f.name}.${format}`, strToU8(f.text)])))]), `${name}.zip`);
         notify(`Exported ${pieces.length} flat piece${pieces.length === 1 ? '' : 's'} of ${chosen.length} bod${chosen.length === 1 ? 'y' : 'ies'}${key ? ' and a key drawing' : ''} as ${files.length === 1 ? `one ${format.toUpperCase()} file` : `${files.length} ${format.toUpperCase()} files in a ZIP`}`);
       });
     const kerf = length(sheetValues().kerf) ?? 0;
-    // the ones switched off still stand by them
-    void run(() => exportBodies(exportChoice.laser, chosen, (b) => ({ face: faces.get(b.id), kerf }), bodies.filter((b) => !on.has(b.id))));
+    void run(() => exportBodies(exportChoice.laser, chosen, (b) => ({ face: faces.get(b.id), kerf })));
   };
   const keys = (e: KeyboardEvent) => {
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
@@ -7749,7 +8324,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const todo = bodies.filter((b) => on.has(b.id) && unwrapAsked.get(b.id) !== askedFor(b.id));
     if (!todo.length) return;
     for (const b of todo) unwrapAsked.set(b.id, askedFor(b.id)), unwraps.delete(b.id);
-    void kernel.unwrap(todo.map((b) => ({ name: b.id, features: built.get(b.id)!, side: sides.get(b.id), limit: limit() }))).then((results) => {
+    void kernel.unwrap(todo.map((b) => ({ name: b.id, features: built.get(b.id)!, side: sides.get(b.id), limit: limit() })), todo.map((b) => b.id)).then((results) => {
       for (const r of results) {
         if (unwrapAsked.get(r.name) !== askedFor(r.name)) continue; // asked again since
         unwraps.set(r.name, r);
@@ -7767,15 +8342,21 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         return { ...p, name: `${p.body.name}${all.length > 1 ? ` ${i + 1}` : ''}${most > 0.0005 ? ` · stretch ${fmt(+(most * 100).toFixed(1))} %` : ''}` };
       });
   const unwrappedSheet = (of: Body[]) => sheetOf(unwrappedPieces(of));
-  // the key drawing of the ones switched on, with each piece's number on its face: asked once per set (all unwrapped)
+  // in the key drawing: a body of two or more pieces needs it; the checkbox overrides that (while the panel is open)
+  const keyOn = new Map<string, boolean>();
+  const keyed = (b: Body) => keyOn.get(b.id) ?? (unwraps.get(b.id)?.pieces.length ?? 0) > 1;
+  // the key drawing of the keyed ones of those switched on, each piece's number (as on the sheet) on its face: asked once per set (all unwrapped)
   let keyAsked: { key: string; piece: Promise<Piece | null>; done?: Piece | null } = { key: '', piece: Promise.resolve(null) };
   const unwrapKey = (chosen: Body[]) => {
-    const key = JSON.stringify(chosen.map((b) => [b.id, unwraps.get(b.id)?.side]));
+    const drawn = chosen.filter(keyed);
+    const key = JSON.stringify([chosen.map((b) => [b.id, unwraps.get(b.id)?.side]), drawn.map((b) => b.id)]);
     if (key === keyAsked.key || chosen.some((b) => !unwraps.has(b.id))) return keyAsked;
-    const at = new Map(chosen.map((b, i) => [b.id, i]));
+    const at = new Map(drawn.map((b, i) => [b.id, i]));
     // a body's inside alone: all its numbers hidden, dotting them tells nothing (Both: dotted ones are the inside's)
-    const anchors = unwrappedPieces(chosen).map((p, i) => ({ n: i + 1, body: at.get(p.body.id)!, ...p.anchor, solid: unwraps.get(p.body.id)?.side === 'inside' }));
-    const asked: typeof keyAsked = { key, piece: kernel.legend(chosen.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), anchors) };
+    const anchors = unwrappedPieces(chosen)
+      .map((p, i) => ({ n: i + 1, body: at.get(p.body.id)!, ...p.anchor, solid: unwraps.get(p.body.id)?.side === 'inside' }))
+      .filter((a) => a.body !== undefined);
+    const asked: typeof keyAsked = { key, piece: kernel.legend(drawn.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), anchors, drawn.map((b) => b.id)) };
     void asked.piece.then((piece) => {
       asked.done = piece;
       if (keyAsked === asked && box.isConnected) showPreview();
@@ -7793,8 +8374,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     laserKey = key;
     if (!chosen.length) return (lasered = null), showPreview();
     const kerf = length(sheetValues().kerf) ?? 0;
-    const off = bodies.filter((b) => !on.has(b.id)).map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) }));
-    void kernel.laser(chosen.map((b) => ({ name: b.id, label: b.name, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id), face: faces.get(b.id), kerf })), off).then((r) => {
+    void kernel.laser(chosen.map((b) => ({ name: b.id, label: b.name, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id), face: faces.get(b.id), kerf })), chosen.map((b) => b.id)).then((r) => {
       if (key !== laserKey || !box.isConnected) return;
       lasered = r;
       showPreview();
@@ -7803,10 +8383,10 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   // what comes out, below the rows: the pieces of the ones switched on as they will lie on the sheet
   const preview = Object.assign(document.createElement('div'), { className: 'sheet-preview' });
   const showPreview = () => {
-    // unwrapped faces are shaded by their stretch; laser pieces have none; the key drawing last, once it is there (one piece needs none)
+    // unwrapped faces are shaded by their stretch; laser pieces have none; the key drawing last, once it is there (none keyed: none)
     const shown = bodies.filter((b) => on.has(b.id));
     const unwrapped = kind === 'unwrap' ? unwrappedPieces(shown) : [];
-    const key = kind === 'unwrap' && unwrapped.length > 1 && exportChoice.key ? unwrapKey(shown) : null;
+    const key = kind === 'unwrap' && shown.some(keyed) ? unwrapKey(shown) : null;
     const pieces = kind === 'laser' ? (lasered?.pieces ?? []) : [...unwrapped, ...(key?.done ? [key.done] : [])];
     const sheet = sheetOf(pieces);
     preview.hidden = !sheet.length && !lasered?.failed.length;
@@ -7874,15 +8454,18 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         '# Max stretch\nThe most a face may stretch flat (%). A face stretching more is cut into gores (narrow pieces), at best down to what its mesh allows. Lower: more pieces that lie truer; empty: no gores.\n\nAs a guide:\n- **Paper, card** 1–2 %\n- **Leather, felt** about 5 %\n- **Woven cloth** 5–10 %\n- **Stretchy fabric** (jersey, lycra) 10–20 %',
       oninput: () => (setSheetValues({ stretch: stretch.value }), clearTimeout(stretchTimer), (stretchTimer = window.setTimeout(draw, 400))),
     });
-    // the key drawing on the sheet or not (remembered)
+    // the key drawing: on by itself for bodies of two or more pieces; all on, all off, or half (some); a click sets all
+    const chosen = bodies.filter((b) => on.has(b.id));
+    const keyedCount = chosen.filter(keyed).length;
+    const allKeyed = !!chosen.length && keyedCount === chosen.length;
     const keyToggle = Object.assign(document.createElement('label'), {
       className: 'export-toggle',
-      title: exportChoice.key ? 'Click: Leave the key drawing out' : "Click: Add a key drawing, the bodies seen from two sides with each piece's number on it",
+      title: allKeyed ? 'Click: Leave the key drawing out' : "Click: Add a key drawing of all of them, the bodies seen from two sides with each piece's number on it (on by itself for bodies of two or more pieces)",
     });
-    keyToggle.append(Object.assign(document.createElement('input'), { type: 'checkbox', checked: exportChoice.key, onchange: () => ((exportChoice.key = !exportChoice.key), draw()) }), document.createTextNode('Include key visual'));
-    // one sheet, or a file per piece (in a ZIP)
-    const apart = segmented([['one', 'One file'], ['apart', 'One per piece']], () => (exportChoice.apart ? 'apart' : 'one'), (v) => (exportChoice.apart = v === 'apart'));
-    apart.title = 'One file: all pieces on one sheet · One per piece: each piece (and the key) a file of its own, in a ZIP';
+    keyToggle.append(
+      Object.assign(document.createElement('input'), { type: 'checkbox', checked: allKeyed, indeterminate: !!keyedCount && !allKeyed, onchange: () => (chosen.forEach((b) => keyOn.set(b.id, !allKeyed)), draw()) }),
+      document.createTextNode('Include key visual'),
+    );
     const formats =
       kind === 'print' ? segmented([['stl', 'STL'], ['3mf', '3MF']], () => exportChoice.print, (v) => (exportChoice.print = v)) : segmented([['svg', 'SVG'], ['dxf', 'DXF']], () => exportChoice[kind], (v) => (exportChoice[kind] = v));
     // its title centred, the close button at the right; "Available objects" over the rows; a footer: Kerf left, the formats and Export right
@@ -7897,8 +8480,8 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const kerfLabel = scrubbed(kerf, Object.assign(document.createElement('span'), { textContent: 'Kerf' }), doc.units, 0.01); // tenths of a mm: 0.01 per px
     const stretchLabel = scrubbed(stretch, Object.assign(document.createElement('span'), { textContent: 'Max stretch', title: stretch.title }), 'mm', 0.1); // per cent, 0.1 per px
     foot.append(
-      ...(kind === 'laser' ? [cell(kerfLabel, kerf), apart] : []),
-      ...(kind === 'unwrap' ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' })), keyToggle, apart] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', 'Export the ones switched on (Enter)', go), { className: 'primary' }));
+      ...(kind === 'laser' ? [cell(kerfLabel, kerf)] : []),
+      ...(kind === 'unwrap' ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' })), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', `Export the ones switched on (Enter)${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary' }));
     const typing = box.querySelector<HTMLInputElement>('input.stretch');
     const caret = typing && typing === document.activeElement ? typing.selectionStart : null;
     box.replaceChildren(head, Object.assign(document.createElement('h4'), { className: 'export-sub', textContent: 'Available objects' }), Object.assign(document.createElement('div'), { className: 'export-rows' }), foot);
@@ -7921,7 +8504,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   render();
   addEventListener('keydown', keys, { capture: true });
   if (kind === 'print') {
-    const results = await kernel.check(bodies.map((b) => ({ name: b.id, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id) })));
+    const results = await kernel.check(bodies.map((b) => ({ name: b.id, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id) })), bodies.map((b) => b.id));
     for (const r of results) checks.set(r.name, r);
     if (box.isConnected) draw();
   }
@@ -7980,6 +8563,7 @@ viewer.liveHost = {
   },
   queueBusy: () => [...jobs.values()].some((j) => j.state === 'rendering'),
   save: saveLive,
+  aspect: (shot) => history.current.renders.find((r) => r.id === shot)?.aspect ?? '16:9',
 };
 
 /** Render nice: a new render of the view, queued. */
@@ -8022,7 +8606,7 @@ async function renderQueue() {
       render();
       let shown = -1;
       try {
-        const image = await viewer.renderNice(shotCamera(shot.camera, shot.aspect), shot.background, renderLight(), docRenderLight(), 256, {
+        const image = await viewer.renderNice(shotCamera(shot.camera, shot.aspect), viewer.backdropColours(), renderLight(), docRenderLight(), 256, {
           show: (canvas) => ((job.canvas = canvas), render()),
           progress(done) {
             job.done = done;
@@ -8214,14 +8798,19 @@ function importMesh(name: string, parts: MeshPart[], unit: Unit = 'mm', known = 
     }
     return parent;
   };
-  // a texture: a material of the file with its picture, one per picture
+  // a texture: a material of the file with its picture, one per picture (see-through as its first part)
   const looks = new Map<string, Material>();
   for (const p of parts)
-    if (p.picture && !looks.has(p.picture.url)) looks.set(p.picture.url, { ...plainLook('#ffffff'), id: newId(), name: p.picture.name || `${title} texture ${looks.size + 1}`, image: p.picture.url });
+    if (p.picture && !looks.has(p.picture.url)) looks.set(p.picture.url, { ...plainLook('#ffffff'), id: newId(), name: p.picture.name || `${title} texture ${looks.size + 1}`, image: p.picture.url, ...(p.translucency ? { translucency: p.translucency } : {}) });
+  // see-through without a texture: a material of the file per colour and how see-through, as a STEP file's
+  const clear = (p: MeshPart) => `${p.color} ${p.translucency}`;
+  for (const p of parts)
+    if (!p.picture && p.translucency && !looks.has(clear(p))) looks.set(clear(p), { ...plainLook(p.color ?? '#d8c3a0'), id: newId(), name: `See-through ${p.color ?? ''}`.trim(), translucency: p.translucency });
   const bodies = parts.map((p, k) => {
     const mesh: Feature = { id: newId(), type: 'mesh', source: name, vertices: toBase64(p.vertices), triangles: toBase64(p.triangles), ...(p.uvs ? { uvs: toBase64(p.uvs) } : {}), scale: ex(fmt(UNITS[unit])) };
     const body = newBody(doc.bodies.length + k, [mesh], placeOf(p));
-    return { ...body, name: group ? p.name || `Part ${k + 1}` : title, ...(p.color ? { color: p.color } : {}), ...(p.picture ? { material: looks.get(p.picture.url)!.id } : {}) };
+    const look = p.picture ? looks.get(p.picture.url) : p.translucency ? looks.get(clear(p)) : undefined;
+    return { ...body, name: group ? p.name || `Part ${k + 1}` : title, ...(p.color ? { color: p.color } : {}), ...(look ? { material: look.id } : {}) };
   });
   [selected, shapeSel] = [group ? [group.id] : [bodies[0].id], []];
   commit({ ...doc, groups: group ? [...doc.groups, group, ...subs.values()] : doc.groups, bodies: [...doc.bodies, ...bodies], materials: [...doc.materials, ...looks.values()] });
@@ -8354,9 +8943,10 @@ const IMPORTS = ['.step', '.stp', '.stl', '.obj', '.3mf', '.glb', '.skp', '.svg'
 /**
  * Imports a file by its extension; false: not one it takes. STEP, native CAD files (through STEP) and meshes become bodies; SVG and DXF a sketch,
  * 1:1, and pictures an image to calibrate: on what lies at client point `at` (a work plane, a flat face, else the
- * ground; none: the ground at the origin), a drawing centred there.
+ * ground; none: the ground at the origin), a drawing centred there. `along`: the files dropped or picked with it: an
+ * OBJ takes its .mtl files from them (those it names, else all) and the pictures those name.
  */
-function importFile(f: File, at?: { x: number; y: number }) {
+function importFile(f: File, at?: { x: number; y: number }, along: File[] = []) {
   const ext = f.name.toLowerCase().match(/\.[^.]*$/)?.[0] ?? '';
   if (!IMPORTS.includes(ext)) return false;
   const ground = { placement: { kind: 'base', axis: 'xy', offset: 0 } as const, frame: { o: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], n: [0, 0, 1] } as Frame, body: null, name: 'the ground', point: null };
@@ -8390,14 +8980,26 @@ function importFile(f: File, at?: { x: number; y: number }) {
     if (ext === '.glb') return importMesh(f.name, await parseGlb(await f.arrayBuffer()), 'm', true);
     if (ext === '.skp') return importMesh(f.name, await parseSkp(await f.arrayBuffer()), 'm', true);
     if (ext === '.3mf') {
-      const { parts, unit } = parse3mf(await f.arrayBuffer());
+      const { parts, unit } = await parse3mf(await f.arrayBuffer());
       return importMesh(f.name, parts, unit, true);
     }
     if (ext !== '.obj') return importStep(f.name, await f.text());
     const text = await f.text();
     const kind = objKind(text);
-    importMesh(f.name, plain(parseObj(text, kind.zUp)), kind.unit);
+    const mtls = along.filter((m) => /\.mtl$/i.test(m.name));
+    const named = mtls.filter((m) => mtlFiles(text).includes(m.name.toLowerCase()));
+    const mtl = (await Promise.all((named.length ? named : mtls).map((m) => m.text()))).join('\n');
+    const pictures = await Promise.all(along.filter((p) => mtlPictures(mtl).includes(p.name.toLowerCase())).map(async (p) => [p.name.toLowerCase(), `data:${p.type || 'image/png'};base64,${toBase64(new Uint8Array(await p.arrayBuffer()))}`]));
+    importMesh(f.name, parseObj(text, kind.zUp, mtl || undefined, Object.fromEntries(pictures)), kind.unit);
   }
+}
+
+/** Of files dropped or picked together, those an OBJ among them takes along (see `importFile`): not imported on their own. */
+async function objCompanions(files: File[]): Promise<Set<File>> {
+  if (!files.some((f) => /\.obj$/i.test(f.name))) return new Set();
+  const mtls = files.filter((f) => /\.mtl$/i.test(f.name));
+  const named = (await Promise.all(mtls.map((f) => f.text()))).flatMap(mtlPictures);
+  return new Set([...mtls, ...files.filter((f) => named.includes(f.name.toLowerCase()))]);
 }
 
 /** A drawing's shapes as a new sketch on `target`, 1:1, its middle at `target.point` (none: its own origin there). */
@@ -8445,6 +9047,8 @@ function calibrate(id: string) {
     const p = viewer.pointer();
     return p && viewer.pointOnPlane({ clientX: p.x, clientY: p.y } as MouseEvent, o, n);
   };
+  // a snap point or edge (a picture's corner …): onto the picture's plane; else the pointer there, along the guides
+  const aimed = (at: Vector3 | undefined, what: string | undefined) => (at && what && !what.startsWith('on face') && what !== 'on picture' ? at.clone().addScaledVector(n, -at.clone().sub(o).dot(n)) : snapped(onPicture()));
   const pts: Vector3[] = [];
   const u = doc0.units;
   const [fx, fy] = [new Vector3(...im.frame.x), new Vector3(...im.frame.y)];
@@ -8476,7 +9080,7 @@ function calibrate(id: string) {
   addEventListener('keydown', skip, { capture: true });
   const pick = () =>
     viewer.pickFace((face) => {
-      const p = face && snapped(onPicture());
+      const p = face && aimed(face.snap, face.what);
       if (!face) return end(), (toolHint = null), render();
       if (!p) return pick();
       pts.push(p);
@@ -8493,7 +9097,7 @@ function calibrate(id: string) {
           if (!real || real <= 0) return;
           const k = real / now;
           const next = { ...im, width: im.width * k, frame: { ...im.frame, o: pts[0].clone().add(o.clone().sub(pts[0]).multiplyScalar(k)).toArray() as Vec3 } };
-          const doc = setIn(history.current, ['images', String(i)], next);
+          const doc = withResizedImage(doc0, next);
           if (history.current === doc0) history.push(doc);
           else history.replace(doc);
           update();
@@ -8502,11 +9106,11 @@ function calibrate(id: string) {
         'Calibrate: the real distance between the two points · [Enter] Finalize · [Esc] Abort',
       );
     }, true);
-  viewer.aiming = () => {
-    viewer.aimAt(null);
-    const p = snapped(onPicture());
+  viewer.aiming = (a) => {
+    if (a?.what.startsWith('on face')) viewer.aimAt(null); // the point lies on the picture, not on that face
+    const p = aimed(a?.at, a?.what);
     viewer.showMeasureLine(pts[0] ?? p, pts[0] ? p : null);
-    tips.cursorTip(pts.length ? 'Click the second point' : 'Click a point on the picture whose distance to another you know');
+    tips.cursorTip([a && a.what !== 'on picture' && !a.what.startsWith('on face') ? a.what : null, pts.length ? 'Click the second point' : 'Click a point on the picture whose distance to another you know'].filter(Boolean).join('\n'));
   };
   toolHint = 'Calibrate: click two points on the picture whose distance you know · then type it · [Enter] skips, it stays as it is';
   render();
@@ -8544,6 +9148,7 @@ function moveImages(by: Vec3 = [0, 0, 0]) {
     'Move the picture: X, Y, Z · [Enter] Finalize · [Esc] Abort · or drag it in the view',
   );
   if (by.some(Boolean)) panel.inputs[0].dispatchEvent(new Event('input'));
+  return panel;
 }
 
 /** Rotate on images: each turns about its middle, in its plane, the angle shown as for a line. */
@@ -8569,10 +9174,15 @@ function turnImages() {
   angles.arm();
 }
 
-/** Asks for a file to import. */
+/** Asks for files to import (an OBJ with its .mtl and pictures). */
 function pickImport() {
-  const input = Object.assign(document.createElement('input'), { type: 'file', accept: IMPORTS.join(',') });
-  input.onchange = () => input.files?.[0] && importFile(input.files[0]);
+  const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: [...IMPORTS, '.mtl'].join(',') });
+  input.onchange = () =>
+    run(async () => {
+      const files = [...(input.files ?? [])];
+      const taken = await objCompanions(files);
+      for (const f of files) if (!taken.has(f)) importFile(f, undefined, files);
+    });
   input.click();
 }
 
@@ -8588,6 +9198,7 @@ function download(blob: Blob, name: string) {
 
 /** A note in the top bar (`error`: something was refused or failed, shown in red; `action`: what a click on it does). */
 function notify(message: string, error = false, action: (() => void) | null = null) {
+  noteActivity(error ? 'error' : 'note', message);
   status = message;
   statusError = error;
   statusGood = false;
@@ -8603,11 +9214,7 @@ let hintShown = '';
 const hintPanel = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel hint-only' });
 // its ×: the Cancel key (Esc unless set otherwise), sent from the page itself: every tool ends as on that key
 hintPanel.append(
-  closeButton('Close: as Esc, the tool ends', () => {
-    const c = keysOf('cancel')[0];
-    const key = c.key === 'escape' ? 'Escape' : c.key;
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: !!c.mod, altKey: !!c.alt, shiftKey: !!c.shift, bubbles: true, cancelable: true }));
-  }),
+  closeButton('Close: as Esc, the tool ends', () => send('cancel')),
 );
 
 const noteHtml = (t: string) => axisHtml(t).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>');
@@ -8619,7 +9226,12 @@ const noteHtml = (t: string) => axisHtml(t).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>
 function showNote() {
   const el = document.querySelector<HTMLElement>('#topbar .status');
   if (!el) return;
-  showHint([toolHint, pointerNote].filter(Boolean).join(' · '));
+  // a tool waiting for a face: Tab reaches the faces behind the one lit
+  const tab = keysOf('cycle')[0];
+  const behind = toolHint && tab && viewer.picksFace ? `[${comboText(tab)}] Face behind` : null;
+  // on a drawing sheet with no tool running: what can be done there
+  const paper = drawings.open && !viewer.activeTool ? drawings.hint : null;
+  showHint([toolHint ?? paper, behind, pointerNote].filter(Boolean).join(' · '));
   const [text, kind] = statusError && status ? [status, 'error'] : statusGood && status ? [status, 'note'] : [status, ''];
   const [head, ...rest] = kind === 'note' ? text.split(' · ') : [text];
   const action = !kind && statusAction;
@@ -8642,6 +9254,7 @@ function showHint(text: string) {
   if (!text) return hintRow.remove(), hintPanel.remove();
   const changed = text !== hintShown;
   if (changed) {
+    noteActivity('tool', text);
     hintRow.innerHTML = `<b>${noteHtml(head)}</b>`;
     hintShown = text;
   }
@@ -8677,7 +9290,9 @@ async function run(task: () => Promise<unknown>) {
   }
 }
 
-function load(doc: Doc, f: Omit<typeof file, 'saved'>) {
+function load(opened: Doc, f: Omit<typeof file, 'saved'>) {
+  // a design without its own background keeps the one last chosen from now on (a later choice does not change it)
+  const doc = opened.background ? opened : { ...opened, background: settings.background };
   history.reset(doc);
   file = { ...f, saved: doc };
   void remember('lastDesign', f.handle); // opened again on the next start (`reopenLast`); a new design: none
@@ -8698,7 +9313,8 @@ function load(doc: Doc, f: Omit<typeof file, 'saved'>) {
 
 function loadFile({ name, bytes, handle }: OpenedFile) {
   try {
-    const { doc, versions } = unpack(bytes);
+    const { doc, versions, meshes } = unpack(bytes);
+    kernel.useCache(meshes);
     load(doc, { name, handle, versions });
   } catch (err) {
     throw new Error(`${name} could not be opened: ${(err as Error).message}`);
@@ -8771,7 +9387,7 @@ const withViews = (doc: Doc): Doc => ({ ...doc, views: viewer.viewsState() });
 async function save(as = false) {
   const doc = history.current;
   const versions = addVersion(file.versions, doc);
-  const saved = await saveFile(pack(withViews(doc), versions), file.name, as ? undefined : file.handle);
+  const saved = await saveFile(pack(withViews(doc), versions, kernel.cached()), file.name, as ? undefined : file.handle);
   if (!saved) return;
   // saved under another name: its picked render folder goes along, its folder if it is still the one it is in
   if (saved.name !== file.name) {
@@ -8810,6 +9426,7 @@ addEventListener('keydown', (e) => {
   if (pressed(e, 'save')) run(save);
   else if (pressed(e, 'saveAs')) run(() => save(true));
   else if (pressed(e, 'open')) run(openDesign);
+  else if (pressed(e, 'reportBug')) e.preventDefault(), void reportBug();
   else if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
   else if (pressed(e, 'commandBox')) e.repeat || viewer.holdNav(true); // opens when let go (`keyup` below)
   else if (pressed(e, 'newDoc')) run(newDesign);
@@ -8824,6 +9441,7 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'fit')) fit();
   else if (pressed(e, 'home')) viewer.home();
   else if (pressed(e, 'lookAtFace')) viewer.lookAtFace();
+  else if (pressed(e, 'noLight')) saveSettings((settings = { ...settings, noLight: !settings.noLight })), applySettings();
   else if (tool) startTool(tool);
   else if (pressed(e, 'construction')) toggleConstruction();
   else if (pressed(e, 'extrude')) extrude();
@@ -8859,7 +9477,7 @@ addEventListener('keydown', (e) => {
 
 // the command box's key let go: the box opens, unless the pointer moved the view meanwhile
 addEventListener('keyup', (e) => {
-  if (!viewer.navHeld || keyOf(e) !== keysOf('commandBox')[0].key) return;
+  if (!viewer.navHeld || keyOf(e) !== keysOf('commandBox')[0]?.key) return;
   e.preventDefault();
   if (!viewer.holdNav(false)) openCommandBox(commands());
 });
@@ -8896,9 +9514,10 @@ const terminal = pythonTerminal(
   {
     doc: () => history.current,
     selection: cad.selection,
-    apply(start, { doc, selection, moves }) {
+    async apply(start, { doc, selection, moves }, join) {
+      await letGo();
       if (history.current !== start) return false;
-      if (doc) commit(shared(start, doc));
+      if (doc) commit(shared(start, doc), join);
       for (let k = 0; k < Math.abs(moves); k++) undo(moves > 0);
       if (selection) cad.select(selection);
       render();
@@ -8929,7 +9548,8 @@ const terminal = pythonTerminal(
       await kernel.idle();
       const doc = history.current;
       const { ask } = clashAsk(doc, ids, clearance, joints, []);
-      const { hits } = ask.of.length ? await kernel.clash(ask) : { hits: [] };
+      const { hits, error } = ask.of.length ? await kernel.clash(ask) : { hits: [], error: undefined };
+      if (error) throw new Error(`check: not all checked (${error})`); // a partial list would pass for the whole
       const name = (id?: string) => [...doc.bodies, ...doc.joints].find((o) => o.id === id)?.name;
       return hits.map((h) => ({ a: h.a, b: h.b, a_name: name(h.a), b_name: name(h.b), volume: h.volume, closest: h.closest ?? null, joint: h.joint ?? null, joint_name: name(h.joint) ?? null, value: h.value ?? null }));
     },
@@ -8990,15 +9610,18 @@ addEventListener('drop', (e) => {
   const at = { x: e.clientX, y: e.clientY };
   run(async () => {
     const scripts: FileSystemFileHandle[] = [];
+    const files = dropped.flatMap((d) => (d.file && !d.folder ? [d.file] : []));
+    const taken = await objCompanions(files);
     for (const { folder, file: f, handle } of dropped) {
       const name = f?.name ?? 'That';
+      if (f && taken.has(f)) continue;
       if (folder) fail(`"${name}" is a folder, and a folder cannot be opened or imported here. Drop files, or drop a folder of Python scripts on the Scripts list in the terminal.`);
       else if (!f) fail(`${name} could not be read.`);
       else if (/\.py$/i.test(f.name)) {
         const h = await handle;
         if (h instanceof FileSystemFileHandle) scripts.push(h);
         else fail(`${f.name}: Python scripts as files need Chrome or Edge.`);
-      } else if (importFile(f, at)) continue;
+      } else if (importFile(f, at, files)) continue;
       else if (f.name.toLowerCase().endsWith(EXTENSION)) {
         if (!(await mayReplace())) continue;
         await loading(f.name, async () => {

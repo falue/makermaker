@@ -32,6 +32,7 @@ export const KEYS = {
   save: { chapter: 'File', name: 'Save', order: 10, default: [{ key: 's', mod: true, shift: false }], hint: 'Save the design (a new version in the file)' },
   saveAs: { chapter: 'File', name: 'Save as', order: 10.5, default: [{ key: 's', mod: true, shift: true }], hint: 'Save the design into a new file' },
   open: { chapter: 'File', name: 'Open', order: 11, default: [{ key: 'o', mod: true }], hint: 'Open a design, or a file to import into a new design' },
+  reportBug: { chapter: 'File', name: 'Report a bug', order: 12, default: [{ key: 'b', mod: true }], hint: 'Your comment, screenshots, the design and the last things done, saved for fixing' },
   commandBox: { chapter: 'Edit', name: 'Command box', order: 19, default: [{ key: ' ' }], hint: 'Tapped: type a command by its name (typos allowed), Enter runs it. Held: moving the mouse pans the view, with Shift orbits it' },
   undo: { chapter: 'Edit', name: 'Undo', order: 20, default: [{ key: 'z', mod: true, shift: false }], hint: 'Undo the last step' },
   redo: { chapter: 'Edit', name: 'Redo', order: 21, default: [{ key: 'z', mod: true, shift: true }, { key: 'y', mod: true }], hint: 'Redo the step undone' },
@@ -39,6 +40,7 @@ export const KEYS = {
   fit: { chapter: 'View', name: 'Fit', order: 30, default: [{ key: 'f' }], hint: 'Move the camera back or forth, as it looks now, until everything is in view' },
   home: { chapter: 'View', name: 'Home', order: 30.5, default: [{ key: 'h' }], hint: 'Everything framed from the front-right corner' },
   lookAtFace: { chapter: 'View', name: 'Look at face', order: 30.7, default: [], hint: 'The camera looks straight at the face last clicked on a selected body, else at the face clicked next (no key by default)' },
+  noLight: { chapter: 'View', name: 'No light', order: 30.8, default: [], hint: 'Switch the 3D view\'s light off (faces flat in their colours, unshaded) or on again; also in Settings → Light (no key by default)' },
   cycle: { chapter: 'View', name: 'Next object under the pointer', order: 31, default: [{ key: 'tab', shift: false }], hint: 'Select the next body, work plane, image or sketch under the pointer (a tool picking a face: the next face under it, behind the one lit; typing a size: Tab switches the side instead)' },
   cycleBack: { chapter: 'View', name: 'Previous object under the pointer', order: 32, default: [{ key: 'tab', shift: true }], hint: 'Select the previous body, work plane, image or sketch under the pointer (a tool picking a face: the previous face under it)' },
   rect: { chapter: 'Draw', name: 'Rectangle', order: 40, default: [{ key: 'r' }], hint: 'Draw a rectangle (and pull it up, or keep it flat)' },
@@ -201,8 +203,9 @@ export const toggles = (e: MouseEvent) => role(e, 'add') || mod(e);
 export const picksFace = (e: MouseEvent) => role(e, 'parts');
 const NAMES: Record<string, string> = { escape: 'Esc', enter: '↵', tab: 'Tab', backspace: '⌫', delete: 'Del', arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓', ' ': 'Space' };
 
-/** A key combination as shown to people: ⇧⌘Z on a Mac, Ctrl+Shift+Z elsewhere. */
-export function comboText(c: Combo) {
+/** A key combination as shown to people: ⇧⌘Z on a Mac, Ctrl+Shift+Z elsewhere; none (all its keys dropped in Settings): "no key". */
+export function comboText(c: Combo | undefined) {
+  if (!c) return 'no key';
   const key = NAMES[c.key] ?? c.key.toUpperCase();
   return MAC ? `${c.alt ? '⌥' : ''}${c.shift ? '⇧' : ''}${c.mod ? '⌘' : ''}${key}` : [c.mod && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', key].filter(Boolean).join('+');
 }
