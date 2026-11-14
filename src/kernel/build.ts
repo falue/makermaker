@@ -993,12 +993,13 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
   // a sound result as big as the body: the walls fill it
   let full = false;
   const near = nearOf(shape);
+  const slack = MARGIN + 2 * near;
   const [lo, hi] = meshBox(shape, near);
   const smaller = (out: Shape3D | null) => {
     const v = out ? Math.abs(measureVolume(out)) : 0;
     const [a, b] = out ? meshBox(out, near) : [[], []];
     // the walls stay within the body's box (OpenCascade can hand back a sound but wrong solid)
-    const within = [0, 1, 2].every((k) => a[k] > lo[k] - MARGIN + 2 * near && b[k] < hi[k] + MARGIN + 2 * near);
+    const within = [0, 1, 2].every((k) => a[k] > lo[k] - slack && b[k] < hi[k] + slack);
     if (v > 1e-9 && v < before - 1e-6 && within) return out;
     full ||= v >= before - 1e-6 && within;
     out?.delete();
@@ -1120,10 +1121,11 @@ function grownSolid(shape: Shape3D, by: number, round: boolean, slow = 5000): Sh
   const before = measureVolume(base);
   // bigger, and reaching at least `by` past the body's box every way (OpenCascade can hand back a sound but wrong solid)
   const near = nearOf(base);
+  const slack = MARGIN + 2 * near;
   const [lo, hi] = meshBox(base, near);
   const bigger = (out: Shape3D | null) => {
     const [a, b] = out ? meshBox(out, near) : [[], []];
-    if (out && measureVolume(out) > before && [0, 1, 2].every((k) => a[k] < lo[k] - by + MARGIN + 2 * near && b[k] > hi[k] + by - MARGIN + 2 * near)) return out;
+    if (out && measureVolume(out) > before && [0, 1, 2].every((k) => a[k] < lo[k] - by + slack && b[k] > hi[k] + by - slack)) return out;
     out?.delete();
     return null;
   };
@@ -1238,10 +1240,11 @@ function shrunk(shape: Shape3D, t: number, round: boolean): Shape3D | null {
   // all faces against all with sharp grooves hung OpenCascade (a 3 mm plate with countersunk holes): not tried
   // inside the body's box less `t` every way, as an inside must be (OpenCascade can hand back a sound but wrong one)
   const near = nearOf(shape);
+  const slack = MARGIN + 2 * near;
   const [lo, hi] = meshBox(shape, near);
   const fits = (out: Shape3D | null) => {
     const [a, b] = out ? meshBox(out, near) : [[], []];
-    if (out && [0, 1, 2].every((k) => a[k] > lo[k] + t - MARGIN + 2 * near && b[k] < hi[k] - t + MARGIN + 2 * near)) return out;
+    if (out && [0, 1, 2].every((k) => a[k] > lo[k] + t - slack && b[k] < hi[k] - t + slack)) return out;
     out?.delete();
     return null;
   };
