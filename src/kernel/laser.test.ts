@@ -154,6 +154,24 @@ describe('curved outlines', () => {
     expect(outline([plate, fillet('f', 1.5, 'top'), fillet('g', 1.5, 'bottom')]).area).toBeCloseTo(6000, 3);
     expect(outline([plate, fillet('f', r, 'vertical'), fillet('g', 1.5, 'top')]).area).toBeCloseTo(corners.area, 3);
   });
+
+  it('torus sides: whole where all of them looks that way, else their seen part by the mesh silhouette', () => {
+    const areas = (features: BuildFeature[], face?: { at: V3; n: V3 }) => laserCuts(features, face).filter((k) => !k.mark).map((k) => ({ hole: k.hole, area: area({ kind: 'polygon', pts: k.pts, curves: k.curves, r: 0, rot: 0 }) }));
+    // a 100 × 60 block 10 high, its upright corners round (r 10), its top rim filleted 3: tori at the corners, all of
+    // each looking at its front side; their outlines round the top corners by 3, exact
+    const block: BuildFeature[] = [
+      { id: 'p', type: 'extrude', plane: ground, profiles: [{ id: 'r', kind: 'rect', x: 0, y: 0, w: 100, h: 60, r: 10, rot: 0 }], depth: 10, mode: 'add', through: false },
+      { id: 'f', type: 'finish', mode: 'fillet', size: 3, edges: 'top', enabled: true, baked: false, skip: [] },
+    ];
+    expect(areas(block, { at: [0, -30, 3], n: [0, -1, 0] })).toEqual([{ hole: false, area: expect.closeTo(1000 - 2 * (9 - (9 * Math.PI) / 4), 3) }]);
+    // a ring: a circle r 5, 20 out, cut flat 3 above its middle, turned around the y axis; seen from the flat top its
+    // torus turns away at its widest: a ring r 15 to 25 (mesh 0.01 mm, grown 0.015: within 0.3 %)
+    const ring: BuildFeature[] = [{ id: 'r', type: 'revolve', plane: ground, profiles: [{ id: 'q', kind: 'polygon', pts: [[16, 3], [24, 3]], curves: [null, { mid: [20, -5] }], r: 0, rot: 0 }], axis: { at: [0, 0], dir: [0, 1] }, angle: 360, mode: 'add' }];
+    const [outline, hole] = areas(ring);
+    expect(outline.hole || !hole.hole).toBe(false);
+    expect(Math.abs(outline.area / (625 * Math.PI) - 1)).toBeLessThan(3e-3);
+    expect(Math.abs(hole.area / (225 * Math.PI) - 1)).toBeLessThan(3e-3);
+  });
 });
 
 describe('loops', () => {
