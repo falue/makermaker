@@ -294,7 +294,8 @@ export function checker(solids: Map<string, Solid>, ask: ClashAsk, memo: ClashMe
       m.grown?.shape?.delete();
       let shape: Shape3D | null = null;
       try {
-        shape = grownShape(solids.get(id)!.shape, ask.clearance, true);
+        // no solid in it (faces only): it cannot grow, and trying took minutes on some STEP files
+        if (solids.get(id)!.shape.solids.length) shape = grownShape(solids.get(id)!.shape, ask.clearance, true);
       } catch {
         // it cannot grow by it
       }
