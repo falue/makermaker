@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
-import { basicFaceExtrusion, makeBox, makePolygon, measureVolume, setOC, Vector, type Shape3D } from 'replicad';
+import { basicFaceExtrusion, drawRectangle, drawRoundedRectangle, makeBox, makePolygon, measureVolume, setOC, Vector, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STILL } from '../doc/frames';
 import { areasOf, buildBody, dropBase, FeatureError, grownShape, hollowedByOffset, meshBody, type BaseCache, type BooleanBuild, type BuildFeature, type Finishing } from './build';
@@ -1083,6 +1083,15 @@ describe('coat', () => {
     const l = () => makeBox([0, 0, 0], [20, 20, 5]).fuse(makeBox([0, 0, 0], [5, 20, 20]));
     const rounded = l().fillet(0.5, (e) => e.inDirection('Y').containsPoint([5, 10, 5]));
     for (const round of [true, false]) expect(measureVolume(grownShape(rounded, 1, round))).toBeCloseTo(measureVolume(grownShape(l(), 1, round)), 2);
+  });
+  it('concave rounds ending on a slanted floor: as if the corners were sharp', () => {
+    // a pocket with round corners (R 0.5), its floor sloping 0.3 along x
+    const pocketed = (r: number) => {
+      const prism = (r ? drawRoundedRectangle(20, 20, r) : drawRectangle(20, 20)).sketchOnPlane('XY').extrude(25) as Shape3D;
+      const floor = makeBox([-30, -30, -30], [30, 30, 8]).rotate((-Math.atan(0.3) * 180) / Math.PI, [0, 0, 8], [0, 1, 0]);
+      return makeBox([-20, -20, 0], [20, 20, 20]).cut(prism.cut(floor));
+    };
+    for (const round of [true, false]) expect(measureVolume(grownShape(pocketed(0.5), 1, round))).toBeCloseTo(measureVolume(grownShape(pocketed(0), 1, round)), 3);
   });
 });
 

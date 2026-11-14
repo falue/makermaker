@@ -1007,17 +1007,39 @@ function withoutSmallHollows(shape: Shape3D, by: number): Shape3D {
     let next: Shape3D;
     if (span >= Math.PI - 1e-6) next = out.fuse(rod); // a hole or a slot's end: filled
     else {
-      // a round in a corner: the corner (where its sides' tangents meet) back, what lies between it and the round goes
+      // a round in a corner: the corner (where its sides' tangents meet) back, what lies between it and the round goes,
+      // on its side of its flat neighbours (an end cut at an angle keeps what lies beyond it)
       const u = (uMin + uMax) / 2;
       const corner = base.add(x.multiply(Math.cos(u)).add(y.multiply(Math.sin(u))).multiply(r / Math.cos(span / 2)));
       const wedge = basicFaceExtrusion(makePolygon([corner.toTuple(), at(uMin, vMin).toTuple(), base.toTuple(), at(uMax, vMin).toTuple()]), d.multiply(vMax - vMin)) as Shape3D;
-      const fill = wedge.cut(rod);
+      const fill = withinFlatNeighbours(shape, f, wedge.cut(rod));
       next = out.cut(fill);
       wedge.delete();
       fill.delete();
     }
     rod.delete();
     if (out !== shape) out.delete();
+    out = next;
+  }
+  return out;
+}
+
+/** `solid` (used up) on the side of each flat neighbour of `shape`'s face `f` (across an edge) that `f` lies on. */
+function withinFlatNeighbours(shape: Shape3D, f: BRepFace, solid: Shape3D): Shape3D {
+  const b = shape.boundingBox;
+  const far = 2 * Math.hypot(b.width, b.height, b.depth) + 10;
+  const mid = f.pointOnSurface(0.5, 0.5);
+  let out = solid;
+  for (const g of shape.faces) {
+    if (g.geomType !== 'PLANE' || !g.edges.some((e) => f.edges.some((h) => h.isSame(e)))) continue;
+    const c = g.center;
+    const n = g.normalAt(c).normalized();
+    const m = mid.sub(c).dot(n) < 0 ? n.multiply(-1) : n;
+    const x = Math.abs(m.z) < 0.9 ? new Vector([0, 0, 1]).cross(m).normalized() : new Vector([1, 0, 0]).cross(m).normalized();
+    const side = drawRectangle(2 * far, 2 * far).sketchOnPlane(new Plane(c.toTuple(), x.toTuple(), m.toTuple())).extrude(far) as Shape3D;
+    const next = out.intersect(side);
+    side.delete();
+    out.delete();
     out = next;
   }
   return out;
