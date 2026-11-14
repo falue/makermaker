@@ -38,6 +38,12 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - Bodies that are not boxes and meet only along an edge (no shared face) are refused. "The thinner one" behind a shared face is measured to its nearest flat back face over that face (by boxes), else to its farthest point.
 - A batch's shorter joints get their finger count from the overlap boxes' longest sides (mesh boxes, not the kernel's slanted edge).
 
+## Drawings
+- Not tried by hand yet (2026-11-14; headless: auto views of Cut block and Plate, moving with alignment, corner scale, typed scale, hidden lines, a text, a line drawn on the paper, PDF opened by Ghostscript at A3).
+- Views are built anew from the bodies' steps in the worker for every change of them (as the key drawing is): slow for big STEP designs; imported meshes are left out of views.
+- Title block texts are the sheet's own texts, not sketch shapes: sketch tools do not pick them (dragging on the paper does). A sheet sketch's lines show twice on screen: black on the paper, its sketch colour over them.
+- A hidden edge lying right behind a seen one is drawn too (dashed under the solid line: printed it looks solid).
+
 ## Laser export
 - A round face turning away from the view: tori, splines, cones and other rounds by their mesh, so where one makes the outline it is a polyline up to ~0.015 mm off. Where OpenCascade breaks fusing those (a torus cut at a slant) they are left out (the outline too small there) and that body takes 7–35 s instead of ~1 s. Green lines come only where flat faces as modelled meet, not at fillets or chamfers.
 

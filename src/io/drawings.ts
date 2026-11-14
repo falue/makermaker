@@ -88,7 +88,7 @@ function pdfPath(c: Cut): string {
 const pdfText = (t: string) => [...t].map((ch) => (ch.charCodeAt(0) < 256 ? ch : '?')).join('').replace(/[\\()]/g, '\\$&');
 
 /** Pages as one PDF, each at true size when printed at 100 % (mm; built-in Helvetica, no fonts embedded). */
-export function pagesPdf(pages: Page[]): Uint8Array {
+export function pagesPdf(pages: Page[]): Uint8Array<ArrayBuffer> {
   const objects: string[] = [];
   const add = (body: string) => objects.push(body);
   add('<< /Type /Catalog /Pages 2 0 R >>');

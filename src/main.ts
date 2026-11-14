@@ -33,6 +33,9 @@ import { alignedFrames, jointValue, lengthBy, localPlaces, originTo, ownOrigins,
 import { carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, within } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature } from './doc/types';
+import { drawingsUI } from './ui/drawings';
+import { EYES } from './doc/sheets';
+import { stepsKey } from './kernel/key';
 import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
 import { addVersion, EXTENSION, pack, unpack, versionDate, type Version } from './io/design';
@@ -509,6 +512,58 @@ const renderSoon = () => (renderFrame ||= requestAnimationFrame(() => ((renderFr
 
 kernel.setTolerance(settings.meshDetail);
 
+/** The camera before a sheet was opened, back when the model is. */
+let modelCamera: CameraState | null = null;
+/** The Drawings workspace (src/ui/drawings.ts): a sheet shown instead of the model while one is open. */
+const drawings = drawingsUI({
+  doc: () => history.current,
+  commit,
+  project(of, dir, hidden) {
+    const doc = history.current;
+    const tools = new Set(ownersOf(doc).keys());
+    const ids = contents(doc, of).filter((id) => built.has(id) && !tools.has(id) && !meshOnly(id));
+    if (!ids.length) return null;
+    const bodies = ids.map((id) => ({ features: built.get(id)!, place: bodyPlace(id) }));
+    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place]), dir, hidden]), lines: () => kernel.project(bodies, EYES[dir], hidden, ids) };
+  },
+  sheetShapes: (id) => [...viewer.sketches, ...viewer.hiddenSketches].filter((s) => s.placement.kind === 'sheet' && s.placement.sheet === id).flatMap((s) => s.shapes),
+  selection: () => selected.filter((id) => history.current.bodies.some((b) => b.id === id) || history.current.groups.some((g) => g.id === id)),
+  newSheet() {
+    const doc = history.current;
+    const of = exportable().map((b) => b.id);
+    const chosen = contents(doc, selected).some((id) => of.includes(id)) ? selected.filter((id) => contents(doc, [id]).some((b) => of.includes(b))) : of;
+    const boxes = of.map((id) => worldBox(doc, id)).filter((b) => !!b);
+    if (!boxes.length) return fail(nothingToExport()), null;
+    const box = boxes.reduce((a, b) => a.union(b), new Box3());
+    const made = runCommand(doc, 'drawing', { of: chosen, box: [box.min.toArray(), box.max.toArray()], name: chosen.length === 1 ? [...doc.bodies, ...doc.groups].find((o) => o.id === chosen[0])!.name : project() });
+    commit(made.doc);
+    return made.result as string;
+  },
+  viewer,
+  enter([w, h]) {
+    if (sketching) exitSketch();
+    stopTool();
+    [selected, shapeSel] = [[], []];
+    modelCamera = viewer.cameraState();
+    viewer.setOrthographic(true);
+    update();
+    viewer.lookAlong(new Vector3(0, 0, 1), new Vector3(w / 2, h / 2, 0), new Box3(new Vector3(0, 0, 0), new Vector3(w, h, 0)));
+  },
+  leave() {
+    if (sketching) exitSketch();
+    stopTool();
+    [selected, shapeSel] = [[], []];
+    update();
+    if (modelCamera) viewer.setCameraState(modelCamera);
+    modelCamera = null;
+    render();
+  },
+  place: (box) => atTop(box),
+  download: (blob, name) => download(blob, name),
+  name: () => project(),
+  notify: (text, bad) => notify(text, bad),
+});
+
 /** Whether a mouse button or finger is down (a drag may be under way), and what waits for it to come up. */
 let pressing = false;
 const onLetGo: (() => void)[] = [];
@@ -644,7 +699,7 @@ function update() {
       return [w.id, frame] as const;
     }),
   );
-  viewer.setWorkPlanes(doc.planes.filter((w) => w.visible).map((w) => ({ id: w.id, name: w.name, frame: workFrames.get(w.id)!, rect: workRects.get(w.id)!, selected: selected.includes(w.id) })));
+  viewer.setWorkPlanes(doc.planes.filter((w) => w.visible && !drawings.open).map((w) => ({ id: w.id, name: w.name, frame: workFrames.get(w.id)!, rect: workRects.get(w.id)!, selected: selected.includes(w.id) })));
   showImages();
   /** A placement's frame in the world; undefined while its body is not built (or its face is gone). */
   const worldFrame = (p: Resolved<SketchPlacement>): Frame | undefined => {
@@ -773,7 +828,9 @@ function update() {
     const r = sketches.get(s.id);
     const p = r?.plane;
     if (!r || !p) return [];
-    const visible = s.visible && !(hideAll.sketches && s.id !== sketching) && shownIn(s.group);
+    // a sheet's sketches only while it is open, the model's only while none is
+    const onPaper = p.kind === 'sheet' ? p.sheet === drawings.open : !drawings.open;
+    const visible = onPaper && s.visible && !(hideAll.sketches && s.id !== sketching) && shownIn(s.group);
     // a sketch moves with the body that extrudes it (its extrusion lies in that body's coordinates), else a base-plane one with its group
     const carrier = carrierOf(doc, s.id);
     const world = worldFrame(p);
@@ -808,7 +865,7 @@ function update() {
   // sphere centres snap like corners; their outlines give guides
   viewer.setSpheres(
     doc.bodies.flatMap((b) =>
-      b.visible && !hideAll.objects && shownIn(b.group) ? (resolvedOf.get(b.id) ?? []).flatMap((f) => (f.type === 'sphere' ? [{ center: new Vector3(...inWorld(bodyPlace(b.id), [f.x, f.y, f.z])), r: f.d / 2, body: b.id }] : [])) : [],
+      b.visible && !hideAll.objects && shownIn(b.group) && !drawings.open ? (resolvedOf.get(b.id) ?? []).flatMap((f) => (f.type === 'sphere' ? [{ center: new Vector3(...inWorld(bodyPlace(b.id), [f.x, f.y, f.z])), r: f.d / 2, body: b.id }] : [])) : [],
     ),
   );
   viewer.setPhotos([...BUILT_IN_PHOTOS, ...allPhotos()]);
@@ -819,7 +876,7 @@ function update() {
     const [p, c] = [contents(doc, [j.parent]), contents(doc, j.children)];
     for (const [from, to] of j.kind === 'attach' ? [[[...p, ...c], [...p, ...c]]] : [[p, c]]) for (const id of from) viewer.carried.set(id, [...(viewer.carried.get(id) ?? []), ...to.filter((x) => x !== id)]);
   }
-  viewer.setLooks(doc.bodies.map((b) => ({ ...b, look: lookOf(doc, b), visible: b.visible && !hideAll.objects && shownIn(b.group), owner: owner.get(b.id), cutter: owner.has(b.id), outlined: !b.folded && b.visible && !hideAll.objects && shownIn(b.group) && doc.bodies.some((o) => o.features.some((f) => f.type === 'boolean' && f.body === b.id && f.free)) })));
+  viewer.setLooks(doc.bodies.map((b) => ({ ...b, look: lookOf(doc, b), visible: b.visible && !hideAll.objects && shownIn(b.group) && !drawings.open, owner: owner.get(b.id), cutter: owner.has(b.id), outlined: !b.folded && b.visible && !hideAll.objects && shownIn(b.group) && doc.bodies.some((o) => o.features.some((f) => f.type === 'boolean' && f.body === b.id && f.free)) })));
   selectInView(doc);
   viewer.setSketches(shown, activeSketch(), shapeSel);
   const drawn = shown.find((s) => s.id === sketching);
@@ -838,6 +895,7 @@ function update() {
   viewer.liveChanged();
   scheduleAutosave();
   offerAutosave();
+  drawings.changed();
   render();
 }
 
@@ -1252,7 +1310,7 @@ function isolate(id: string) {
   });
 }
 
-const showImages = () => viewer.setImages(history.current.images.filter((im) => im.visible).map((im) => ({ ...im, selected: selected.includes(im.id) })));
+const showImages = () => viewer.setImages(history.current.images.filter((im) => im.visible && !drawings.open).map((im) => ({ ...im, selected: selected.includes(im.id) })));
 
 function showSelection() {
   clashAgain?.();
@@ -8065,6 +8123,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
+    drawings: { open: !!drawings.open, toggle: () => (drawings.toggle(), render()) },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;
@@ -9152,7 +9211,9 @@ function showNote() {
   // a tool waiting for a face: Tab reaches the faces behind the one lit
   const tab = keysOf('cycle')[0];
   const behind = toolHint && tab && viewer.picksFace ? `[${comboText(tab)}] Face behind` : null;
-  showHint([toolHint, behind, pointerNote].filter(Boolean).join(' · '));
+  // on a drawing sheet with no tool running: what can be done there
+  const paper = drawings.open && !viewer.activeTool ? drawings.hint : null;
+  showHint([toolHint ?? paper, behind, pointerNote].filter(Boolean).join(' · '));
   const [text, kind] = statusError && status ? [status, 'error'] : statusGood && status ? [status, 'note'] : [status, ''];
   const [head, ...rest] = kind === 'note' ? text.split(' · ') : [text];
   const action = !kind && statusAction;

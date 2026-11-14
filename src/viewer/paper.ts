@@ -1,0 +1,108 @@
+import * as THREE from 'three';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { arcOf } from '../doc/profiles';
+import type { Cut } from '../io/cutfile';
+import { PENS, type Page, type Pen } from '../io/drawings';
+
+type P2 = [number, number];
+
+/** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's half size (px). */
+const LOOK = { px: { seen: 1.8, hidden: 1, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4 };
+
+/** A cut's polyline (arcs and curves in short pieces), for the screen only. */
+function polyline(c: Cut, steps = 48): P2[] {
+  if (c.circle) {
+    const { c: m, r } = c.circle;
+    return Array.from({ length: steps + 1 }, (_, i) => [m[0] + r * Math.cos((i / steps) * 2 * Math.PI), m[1] + r * Math.sin((i / steps) * 2 * Math.PI)]);
+  }
+  const out: P2[] = c.pts.length ? [c.pts[0]] : [];
+  (c.open ? c.pts.slice(0, -1) : c.pts).forEach((a, i) => {
+    const [b, q] = [c.pts[(i + 1) % c.pts.length], c.curves[i]];
+    const arc = q && 'mid' in q ? arcOf(a, q.mid, b) : null;
+    const n = q ? steps / 2 : 1;
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      if (arc) out.push(k === n ? b : [arc.c[0] + arc.r * Math.cos(arc.a0 + (arc.a1 - arc.a0) * t), arc.c[1] + arc.r * Math.sin(arc.a0 + (arc.a1 - arc.a0) * t)]);
+      else if (q && 'c1' in q) out.push([0, 1].map((m) => (1 - t) ** 3 * a[m] + 3 * (1 - t) ** 2 * t * q.c1[m] + 3 * (1 - t) * t ** 2 * q.c2[m] + t ** 3 * b[m]) as P2);
+      else out.push(b);
+    }
+  });
+  return out;
+}
+
+/** A text as a flat picture on the paper, its baseline's left end at `at`. */
+function textPlane(t: Page['texts'][number]) {
+  const canvas = document.createElement('canvas');
+  const g = canvas.getContext('2d')!;
+  const px = t.size * LOOK.textPx;
+  const font = `${px}px Helvetica, Arial, sans-serif`;
+  g.font = font;
+  const w = Math.min(4096, Math.ceil(g.measureText(t.text).width) + 4);
+  const h = Math.ceil(px * 1.3);
+  Object.assign(canvas, { width: w, height: h });
+  g.font = font;
+  g.fillStyle = '#000';
+  g.textBaseline = 'alphabetic';
+  g.fillText(t.text, 0, px);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const [mw, mh] = [w / LOOK.textPx, h / LOOK.textPx];
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
+  // the canvas' baseline lies `px` down from its top
+  mesh.position.set(t.at[0] + mw / 2, t.at[1] + t.size - mh / 2, 0.02);
+  return mesh;
+}
+
+/**
+ * A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its lines, its texts;
+ * `mark` (x0, y0, x1, y1) outlined orange a little outside, with grips at its `corners` (`mmPerPx`: their size).
+ */
+export function paperGroup(page: Page, w: number, h: number, mark: [number, number, number, number] | null = null, corners = false, mmPerPx = 0.2): THREE.Group {
+  const group = new THREE.Group();
+  const [pw, ph] = page.size;
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  sheet.position.set(pw / 2, ph / 2, -0.05);
+  // a soft edge around it, as paper lying on a desk
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(pw + 2, ph + 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 }));
+  shade.position.set(pw / 2 + 0.8, ph / 2 - 0.8, -0.1);
+  group.add(shade, sheet);
+  for (const pen of Object.keys(PENS) as Pen[]) {
+    const segs = page.lines.filter((l) => l.pen === pen).flatMap((l) => {
+      const pts = polyline(l.cut);
+      return pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.01, b[0], b[1], 0.01]);
+    });
+    if (!segs.length) continue;
+    const p = PENS[pen];
+    const material = new LineMaterial({ color: 0x000000, linewidth: LOOK.px[pen], ...('dash' in p ? { dashed: true, dashSize: p.dash[0], gapSize: p.dash[1] } : {}) });
+    material.resolution.set(w, h);
+    const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(segs), material);
+    if ('dash' in p) lines.computeLineDistances();
+    group.add(lines);
+  }
+  for (const t of page.texts) if (t.text) group.add(textPlane(t));
+  if (mark) {
+    const m = 3 * mmPerPx;
+    const [x0, y0, x1, y1] = [mark[0] - m, mark[1] - m, mark[2] + m, mark[3] + m];
+    const g = LOOK.grip * mmPerPx;
+    const squares = corners ? [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].flatMap(([x, y]) => [[x - g, y - g], [x + g, y - g], [x + g, y + g], [x - g, y + g]].flatMap((p, i, q) => [...p, 0.03, ...q[(i + 1) % 4], 0.03])) : [];
+    const material = new LineMaterial({ color: 0xff8c1a, linewidth: 1.5 });
+    material.resolution.set(w, h);
+    group.add(new LineSegments2(new LineSegmentsGeometry().setPositions([x0, y0, 0.03, x1, y0, 0.03, x1, y0, 0.03, x1, y1, 0.03, x1, y1, 0.03, x0, y1, 0.03, x0, y1, 0.03, x0, y0, 0.03, ...squares]), material));
+  }
+  return group;
+}
+
+/** Frees what `paperGroup` made. */
+export function disposePaper(group: THREE.Group) {
+  group.traverse((o) => {
+    if (o instanceof THREE.Mesh || o instanceof LineSegments2) {
+      o.geometry.dispose();
+      const m = o.material as THREE.MeshBasicMaterial;
+      m.map?.dispose();
+      m.dispose();
+    }
+  });
+}

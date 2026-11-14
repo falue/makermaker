@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { disposePaper, paperGroup } from './paper';
+import type { Page } from '../io/drawings';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -767,7 +769,7 @@ export class Viewer implements ToolView {
     upright.onchange = () => (upright.blur(), this.tiltUp());
 
     this.setLight(DEFAULT_LIGHT);
-    this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.crossGuides, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark, this.creases.group);
+    this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.paperView, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.crossGuides, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark, this.creases.group);
     // grid first, then the origin lines over it; neither hides bodies
     this.applyTheme();
     this.dark.addEventListener('change', this.applyTheme);
@@ -1034,9 +1036,9 @@ export class Viewer implements ToolView {
 
   /** While a tool runs it takes the left button: right-drag turns the view, middle-drag pans. */
   private toolButtons(on: boolean) {
-    this.controls.mouseButtons = on
-      ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
-      : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    // on a sheet: dragging pans where it would turn
+    const turn = this.sheet ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    this.controls.mouseButtons = on ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: turn } : { LEFT: turn, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
   }
 
   /** The last face clicked on a body (front side), for tools picked after it. */
@@ -1183,6 +1185,30 @@ export class Viewer implements ToolView {
 
   /** The images shown (see `setImages`): where they lie and how big (mm). */
   images: { id: string; name: string; frame: Frame; w: number; h: number }[] = [];
+  /** The Drawings workspace's sheet shown (paper mm on the xy plane, bottom left at the origin; sketch tools draw on it); null: the model. */
+  sheet: { id: string; w: number; h: number } | null = null;
+  private paperView = new THREE.Group();
+  /** Whether the grid and origin were shown before a sheet was. */
+  private modelHelpers = [true, true];
+
+  /** Shows a sheet instead of the model's surroundings (grid, origin), or (null) the model again. */
+  /** `mark`: a box on it outlined orange (paper mm: x0, y0, x1, y1), with `corners` to drag. */
+  setPaper(id: string | null, page: Page | null, mark: [number, number, number, number] | null = null, corners = false) {
+    for (const g of this.paperView.children.splice(0)) disposePaper(g as THREE.Group);
+    const was = !!this.sheet;
+    this.sheet = id && page ? { id, w: page.size[0], h: page.size[1] } : null;
+    if (id && page) this.paperView.add(paperGroup(page, this.el.clientWidth, this.el.clientHeight, mark, corners, 1 / this.pixelsPerMm(new THREE.Vector3())));
+    if (was !== !!this.sheet) {
+      // grid and origin as they were switched before; on paper the view only pans and zooms (no view cube, no perspective)
+      if (this.sheet) this.modelHelpers = [this.grid.visible, this.axes.visible];
+      [this.grid.visible, this.axes.visible] = this.sheet ? [false, false] : this.modelHelpers;
+      this.controls.enableRotate = !this.sheet;
+      document.body.classList.toggle('on-paper', !!this.sheet);
+      this.toolButtons(!!this.tool);
+    }
+    this.render();
+  }
+
   /** Their corners, edge middles, centres and edges to snap to. */
   imageSnaps = pictureSnaps([]);
   private imageList: { id: string; name: string; data: string; frame: Frame; width: number; opacity: number; key: string | null; tolerance: number; selected: boolean }[] = [];
@@ -3697,6 +3723,7 @@ export class Viewer implements ToolView {
     for (const m of [this.lineEdges, this.allEdges, this.creaseEdges]) m.resolution.set(w, h);
     for (const l of this.measureLegs) l.line.material.resolution.set(w, h);
     linesFor(this.sectionView, w, h);
+    linesFor(this.paperView, w, h);
     this.updateFrustums(w / h);
     this.render();
   }

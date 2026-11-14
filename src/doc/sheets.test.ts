@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoLayout, filled, FRAME, nearestScale, newSheet, paperSize, parseScale, scaleText } from './sheets';
+import { autoLayout, autoSheet, boxSizes, filled, movedViews, scaledViews, FRAME, nearestScale, newSheet, paperSize, parseScale, scaleText } from './sheets';
 
 describe('sheets', () => {
   it('writes and reads scales', () => {
@@ -37,5 +37,32 @@ describe('sheets', () => {
     expect(texts).toContain('1 / 1');
     expect(texts).toContain('2026-11-14');
     expect(sketch.plane).toEqual({ kind: 'sheet', sheet: sheet.id });
+  });
+  it('sizes the auto views from a box, and the angled one from its corners', () => {
+    const s = boxSizes([0, 0, 0], [100, 60, 40]);
+    expect(s.front).toEqual([100, 40]);
+    expect(s.top).toEqual([100, 60]);
+    expect(s.left).toEqual([60, 40]);
+    // a cube's angled view: √2 wide, √3·… high: its hexagon
+    const c = boxSizes([0, 0, 0], [10, 10, 10]).iso;
+    expect(c[0]).toBeCloseTo(10 * Math.SQRT2, 9);
+    expect(c[1]).toBeCloseTo((10 * 4) / Math.sqrt(6), 9);
+    const { sheet } = autoSheet('Box', ['b'], [0, 0, 0], [100, 60, 40]);
+    expect(sheet.views.map((v) => v.dir)).toEqual(['front', 'top', 'left', 'iso']);
+    expect(sheet.views.every((v) => v.scale === 1)).toBe(true);
+  });
+  it('keeps projected views in line with the front view', () => {
+    const { sheet } = autoSheet('Box', ['b'], [0, 0, 0], [100, 60, 40]);
+    const [front, top, left, iso] = sheet.views;
+    const moved = movedViews(sheet.views, front.id, [front.at[0] + 10, front.at[1] + 5]);
+    expect(moved.map((v) => v.at)).toEqual([[front.at[0] + 10, front.at[1] + 5], [top.at[0] + 10, top.at[1] + 5], [left.at[0] + 10, left.at[1] + 5], iso.at]);
+    expect(movedViews(sheet.views, top.id, [0, 0])[1].at).toEqual([top.at[0], 0]);
+    expect(movedViews(sheet.views, left.id, [0, 0])[2].at).toEqual([0, left.at[1]]);
+    expect(movedViews(sheet.views, iso.id, [1, 2])[3].at).toEqual([1, 2]);
+  });
+  it('scales projected views together, the angled one alone', () => {
+    const { sheet } = autoSheet('Box', ['b'], [0, 0, 0], [100, 60, 40]);
+    expect(scaledViews(sheet.views, sheet.views[1].id, 0.5).map((v) => v.scale)).toEqual([0.5, 0.5, 0.5, 1]);
+    expect(scaledViews(sheet.views, sheet.views[3].id, 2).map((v) => v.scale)).toEqual([1, 1, 1, 2]);
   });
 });
