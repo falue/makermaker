@@ -4,7 +4,7 @@ import init from 'replicad-opencascadejs';
 import { basicFaceExtrusion, draw, drawRectangle, drawRoundedRectangle, makeBox, makePolygon, makeSphere, measureVolume, setOC, Vector, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STILL } from '../doc/frames';
-import { areasOf, buildBody, dropBase, FeatureError, grownShape, hollowedByOffset, meshBody, type BaseCache, type BooleanBuild, type BuildFeature, type Finishing } from './build';
+import { areasOf, buildBody, dropBase, FeatureError, offsetShape, hollowedByOffset, meshBody, type BaseCache, type BooleanBuild, type BuildFeature, type Finishing } from './build';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 
@@ -1091,10 +1091,10 @@ describe('coat', () => {
   });
   it('a gap it closes, a concave round smaller than it: as if they were not there', () => {
     const slotted = makeBox([0, 0, 0], [20, 20, 10]).cut(makeBox([5, -1, 2], [5.3, 21, 11]));
-    expect(measureVolume(grownShape(slotted, 1, false))).toBeCloseTo(22 * 22 * 12, 2);
+    expect(measureVolume(offsetShape(slotted, 1, false))).toBeCloseTo(22 * 22 * 12, 2);
     const l = () => makeBox([0, 0, 0], [20, 20, 5]).fuse(makeBox([0, 0, 0], [5, 20, 20]));
     const rounded = l().fillet(0.5, (e) => e.inDirection('Y').containsPoint([5, 10, 5]));
-    for (const round of [true, false]) expect(measureVolume(grownShape(rounded, 1, round))).toBeCloseTo(measureVolume(grownShape(l(), 1, round)), 2);
+    for (const round of [true, false]) expect(measureVolume(offsetShape(rounded, 1, round))).toBeCloseTo(measureVolume(offsetShape(l(), 1, round)), 2);
   });
   it('torus and ball corners, a dent and a spline round smaller than it: as if the corners were sharp and no dent there', () => {
     const box = () => makeBox([-20, -20, 0], [20, 20, 20]);
@@ -1104,10 +1104,10 @@ describe('coat', () => {
     // the pocket's floor and corners filleted at once (R 1: balls in the corners)
     const balls = sharp.clone().fillet(1, (e) => e.inBox([-10.1, -10.1, 9.9], [10.1, 10.1, 19]));
     for (const round of [false, true]) {
-      const whole = measureVolume(grownShape(sharp, 3, round));
+      const whole = measureVolume(offsetShape(sharp, 3, round));
       if (!round) expect(whole).toBeCloseTo(46 * 46 * 26 - 14 * 14 * 10, 3);
       for (const body of [tori, balls]) {
-        const grown = grownShape(body, 3, round);
+        const grown = offsetShape(body, 3, round);
         expect(grown.boundingBox.bounds.flat().map((v) => +v.toFixed(3))).toEqual([-23, -23, -3, 23, 23, 23]);
         expect(measureVolume(grown)).toBeCloseTo(whole, 3);
       }
@@ -1117,7 +1117,7 @@ describe('coat', () => {
       const pen = draw([0, 0]).lineTo([20, 0]).lineTo([20, 5]);
       return (k ? pen.lineTo([5.5, 5]).cubicBezierCurveTo([5, 5.5], [5.5 - k, 5], [5, 5.5 - k]) : pen.lineTo([5, 5])).lineTo([5, 20]).lineTo([0, 20]).close().sketchOnPlane('XZ').extrude(10) as Shape3D;
     };
-    for (const round of [false, true]) expect(measureVolume(grownShape(l(0.28), 1, round))).toBeCloseTo(measureVolume(grownShape(l(0), 1, round)), 3);
+    for (const round of [false, true]) expect(measureVolume(offsetShape(l(0.28), 1, round))).toBeCloseTo(measureVolume(offsetShape(l(0), 1, round)), 3);
   }, 60000);
   it('concave rounds ending on a slanted floor: as if the corners were sharp', () => {
     // a pocket with round corners (R 0.5), its floor sloping 0.3 along x
@@ -1126,7 +1126,7 @@ describe('coat', () => {
       const floor = makeBox([-30, -30, -30], [30, 30, 8]).rotate((-Math.atan(0.3) * 180) / Math.PI, [0, 0, 8], [0, 1, 0]);
       return makeBox([-20, -20, 0], [20, 20, 20]).cut(prism.cut(floor));
     };
-    for (const round of [true, false]) expect(measureVolume(grownShape(pocketed(0.5), 1, round))).toBeCloseTo(measureVolume(grownShape(pocketed(0), 1, round)), 3);
+    for (const round of [true, false]) expect(measureVolume(offsetShape(pocketed(0.5), 1, round))).toBeCloseTo(measureVolume(offsetShape(pocketed(0), 1, round)), 3);
   });
 });
 

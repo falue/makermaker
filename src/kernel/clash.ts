@@ -1,6 +1,6 @@
 import { getOC, makeVertex, measureDistanceBetween, measureVolume, type Face, type Shape3D } from 'replicad';
 import { turned, type Place, type V3 } from '../doc/frames';
-import { grownShape, moveBy, placeShape, swept, type Sweep } from './build';
+import { offsetShape, moveBy, placeShape, swept, type Sweep } from './build';
 import type { Solid } from './measure';
 
 /**
@@ -295,7 +295,7 @@ export function checker(solids: Map<string, Solid>, ask: ClashAsk, memo: ClashMe
       let shape: Shape3D | null = null;
       try {
         // no solid in it (faces only): it cannot grow, and trying took minutes on some STEP files
-        if (solids.get(id)!.shape.solids.length) shape = grownShape(solids.get(id)!.shape, ask.clearance, true);
+        if (solids.get(id)!.shape.solids.length) shape = offsetShape(solids.get(id)!.shape, ask.clearance, true);
       } catch {
         // it cannot grow by it
       }

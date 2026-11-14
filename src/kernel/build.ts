@@ -698,7 +698,7 @@ function addCircles(p: Resolved<Profile>, f: Frame, circles: Circle[]) {
 function boolean(shape: Shape3D | null, s: Of<'boolean'>): Shape3D {
   let built = buildBody(s.features);
   if (s.grow) {
-    const wider = grownShape(built, s.grow, true);
+    const wider = offsetShape(built, s.grow, true);
     built.delete();
     built = wider;
   }
@@ -1026,14 +1026,15 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
   }
   const out =
     smaller(sound(attempt(() => hollowedByOffset(shape, t, open)))) ??
-    smaller(sound(attempt(() => withRolled(shape, t, false, open, (band) => combined(shape, band, 'intersect')))));
+    // closed, the inside tried that already (`offsetSolid`)
+    (open.length ? smaller(sound(attempt(() => withRolled(shape, t, false, open, (band) => combined(shape, band, 'intersect'))))) : null);
   if (out) return out;
-  throw new Error(`walls ${t} mm thick do not fit: ${full ? 'they would fill the whole body' : 'try thinner ones'}`);
+  throw new Error(`walls ${t} mm thick do not fit: ${full ? 'they would fill the whole body' : (why(shape) ?? 'try thinner ones')}`);
 }
 
 /**
  * The other way (OpenCascade's shell fails on some lofts): `shape` less its inside, `t` in from its faces (see
- * `shrunk`). The open (flat) faces open through the inside of the body mirrored across each of them in turn: its walls
+ * `offsetSolid`). The open (flat) faces open through the inside of the body mirrored across each of them in turn: its walls
  * meet on each plane, intersected, so the opening ends flush along them, slanted ones too. A face whose plane the body
  * (so far mirrored) reaches past or has other faces in has the inside's face across pushed out straight instead (a
  * slanted wall there keeps a lip of `t` times its slope). All cut away one after the other (fused first, the faces they
@@ -1041,7 +1042,7 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
  */
 export function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
   if (open.some((f) => f.geomType !== 'PLANE')) return null;
-  const inside = shrunk(shape, t, true);
+  const inside = attempt(() => offsetSolid(shape, -t, true, true));
   if (!inside) return null;
   const cuts: Shape3D[] = [inside];
   let body = shape.clone();
@@ -1099,52 +1100,82 @@ function mirroredAcross(body: Shape3D, shape: Shape3D, f: BRepFace, c: Vector, n
   return null;
 }
 
-/**
- * `shape` grown by `by` (`round`: rounded edges, else sharp). Holes and concave rounds `by` or less in radius go first (see
- * `withoutSmallHollows`); then adjacent faces only are intersected, failing that all against all (a gap that closes). A
- * broken result, or one no bigger than before, does not count.
- */
-export function grownShape(shape: Shape3D, by: number, round: boolean): Shape3D {
-  return perSolid(shape, (solid) => grownSolid(solid, by, round));
+/** `shape` offset by `d` (above 0: grown, below: shrunk), edges `round` (else sharp; `either`: the other edges too), each solid alone (see `offsetSolid`). */
+export function offsetShape(shape: Shape3D, d: number, round: boolean, either = false): Shape3D {
+  return perSolid(shape, (solid) => offsetSolid(solid, d, round, either));
 }
 
-/** `slow`: ms the adjacent faces' offset may take before the costlier ways are skipped (they can run for minutes then). */
-function grownSolid(shape: Shape3D, by: number, round: boolean, slow = 5000): Shape3D {
+/**
+ * Solid `shape` offset by `d` (above 0: grown, below: shrunk), the same ways both ways, the first that works:
+ * - hollow inside: its outside offset, less each cavity offset the other way (`offsetHollow`);
+ * - faces a hair wide sewn shut (`withoutSlivers`), and what the offset swallows anyway taken away: grown, holes and
+ *   concave rounds up to `|d|` in radius first (`withoutSmallHollows`); shrunk, such convex rounds once all failed
+ *   without (`withoutSmallRounds`); each then through `offsetWays`:
+ *   - OpenCascade's offset of adjacent faces, then with the other edges where they may (`either`, or where round and
+ *     sharp are the same: no ridges to grow, no grooves to shrink); past `slow` ms no further way;
+ *   - all faces against all (shrunk sharp, that hung OpenCascade: round then where it may, else not at all);
+ *   - a ball rolled over its faces (`rolled`), joined to it or cut from it: when round, or where it may be.
+ * A broken result, one not bigger (smaller), or one whose box does not reach `|d|` past (lie `|d|` within) the body's
+ * every way, does not count: OpenCascade can hand back a sound but wrong solid.
+ */
+function offsetSolid(shape: Shape3D, d: number, round: boolean, either = false, slow = 5000): Shape3D {
+  const [t, grow] = [Math.abs(d), d > 0];
+  const verb = grow ? 'grow' : 'shrink';
+  if (!grow && t >= halfThinnest(shape)) throw new Error(`it vanishes shrunk by ${t} mm`);
   const [outer, ...hollows] = skins(shape);
   try {
-    const out = hollows.length ? attempt(() => grownHollow(outer, hollows, by, round)) : null;
+    const out = hollows.length ? attempt(() => offsetHollow(outer, hollows, d, round, either)) : null;
     if (out) return out;
   } finally {
     for (const s of [outer, ...hollows]) s.delete();
   }
   const clean = withoutSlivers(shape);
-  const base = withoutSmallHollows(clean, by);
-  if (base !== clean && clean !== shape) clean.delete();
+  const filled = (grow ? withoutSmallHollows : withoutSmallRounds)(clean, t);
+  // grown, the offset gets those wrong as often as it fails on them: filled first; shrunk, filled only once it failed
+  const bases = grow || filled === clean ? [filled] : [clean, filled];
+  try {
+    for (const base of bases) {
+      const out = offsetWays(base, d, round, either, slow);
+      if (out === 'slow') throw new Error(`it cannot ${verb} by ${t} mm: ${why(base) ?? 'the offset alone took too long to try further ways'}`);
+      if (out) return out;
+    }
+    throw new Error(`it cannot ${verb} by ${t} mm: ${why(filled) ?? (grow ? 'try less (corners may meet)' : 'try less')}`);
+  } finally {
+    for (const b of new Set([clean, filled])) if (b !== shape) b.delete();
+  }
+}
+
+/** The offset ways of `offsetSolid` on `base`, the first that counts; 'slow': the first took over `slow` ms. */
+function offsetWays(base: Shape3D, d: number, round: boolean, either: boolean, slow: number): Shape3D | null | 'slow' {
+  const [t, grow] = [Math.abs(d), d > 0];
   const before = measureVolume(base);
-  // bigger, and reaching at least `by` past the body's box every way (OpenCascade can hand back a sound but wrong solid)
   const near = nearOf(base);
   const slack = MARGIN + 2 * near;
   const [lo, hi] = meshBox(base, near);
-  const bigger = (out: Shape3D | null) => {
+  // `inset`: how far within the body's box a shrunk one lies
+  const counts = (got: Shape3D | null, inset = t) => {
+    // shrunk, OpenCascade hands back some inside out
+    const out = got && !grow && measureVolume(got) < 0 ? rightWayOut(got) : got;
     const [a, b] = out ? meshBox(out, near) : [[], []];
-    if (out && measureVolume(out) > before && [0, 1, 2].every((k) => a[k] < lo[k] - by + slack && b[k] > hi[k] + by - slack)) return out;
+    const v = out ? measureVolume(out) : 0;
+    const ok = grow
+      ? v > before && [0, 1, 2].every((k) => a[k] < lo[k] - t + slack && b[k] > hi[k] + t - slack)
+      : v > 1e-9 && v < before && [0, 1, 2].every((k) => a[k] > lo[k] + inset - slack && b[k] < hi[k] - inset + slack);
+    if (ok) return out;
     out?.delete();
     return null;
   };
-  try {
-    const start = performance.now();
-    const first = bigger(offset(base, by, false, round));
-    if (first) return first;
-    if (performance.now() - start > slow) throw new Error(`it cannot grow by ${by} mm: ${why(base) ?? 'the offset alone took too long to try further ways'}`);
-    const out =
-      bigger(offset(base, by, true, round)) ??
-      // a ball rolled over it: round, or sharp where all its faces meet smoothly (the same then)
-      (round || smooth(base) ? bigger(sound(attempt(() => withRolled(base, by, true, [], (band) => combined(base, band, 'union'))))) : null);
-    if (out) return out;
-    throw new Error(`it cannot grow by ${by} mm: ${why(base) ?? 'try less (corners may meet)'}`);
-  } finally {
-    if (base !== shape) base.delete();
-  }
+  // the other edges too when they may: asked so, or the same here (no ridges to grow, no grooves to shrink)
+  const other = either || smooth(base, grow);
+  const start = performance.now();
+  const first = counts(offset(base, d, false, round)) ?? (other ? counts(offset(base, d, false, !round)) : null);
+  if (first) return first;
+  if (performance.now() - start > slow) return 'slow';
+  return (
+    (grow || round || other ? counts(offset(base, d, true, grow ? round : true)) : null) ??
+    // exact as made, but the mesh box of its pipe faces can reach past the shrunk box: only within the body's then
+    (round || other ? counts(sound(attempt(() => withRolled(base, t, grow, [], (band) => combined(base, band, grow ? 'union' : 'subtract')))), 0) : null)
+  );
 }
 
 /** Why an offset of `shape` may fail: its narrowest face if a sliver (`width` mm or less across, area over half its rim). */
@@ -1186,16 +1217,16 @@ function withoutSlivers(shape: Shape3D, width = 1e-4): Shape3D {
   }
 }
 
-/** A solid hollow inside grown (OpenCascade's offset fails on that): its `outer` skin grown, less each of its `hollows` shrunk as much. */
-function grownHollow(outer: Shape3D, hollows: Shape3D[], by: number, round: boolean): Shape3D {
-  let out = grownSolid(outer, by, round);
+/** A solid hollow inside offset by `d` (OpenCascade's offset fails on that): its `outer` skin, less each of its `hollows` offset by -`d` (one grown shut left out). */
+function offsetHollow(outer: Shape3D, hollows: Shape3D[], d: number, round: boolean, either: boolean): Shape3D {
+  let out = offsetSolid(outer, d, round, either);
   for (const h of hollows) {
-    if (by >= halfThinnest(h)) continue; // it closes
-    const smaller = shrunk(h, by, round);
-    if (!smaller) throw (out.delete(), new Error('a cavity cannot shrink'));
-    const next = combined(out, smaller, 'subtract');
+    if (d >= halfThinnest(h)) continue; // it closes
+    const cavity = attempt(() => offsetSolid(h, -d, round, either));
+    if (!cavity) throw (out.delete(), new Error('a cavity cannot be offset'));
+    const next = combined(out, cavity, 'subtract');
     out.delete();
-    smaller.delete();
+    cavity.delete();
     out = next;
   }
   return out;
@@ -1213,53 +1244,6 @@ function skins(solid: Shape3D): Shape3D[] {
   }
   explorer.delete();
   return out.sort((a, b) => Math.abs(measureVolume(b)) - Math.abs(measureVolume(a)));
-}
-
-/**
- * `shape` offset `t` inwards, grooves `round` first (else sharp first); failing that with its convex rounds no bigger
- * than `t` squared first (inside it is the same). Null: OpenCascade cannot.
- */
-function shrunk(shape: Shape3D, t: number, round: boolean): Shape3D | null {
-  // hollow inside: its outside shrunk, less each cavity grown as much
-  const [outer, ...hollows] = skins(shape);
-  if (hollows.length) {
-    try {
-      let out = shrunk(outer, t, round);
-      for (const h of hollows) {
-        if (!out) break;
-        const bigger = attempt(() => grownSolid(h, t, round));
-        const next = bigger && combined(out, bigger, 'subtract');
-        bigger?.delete();
-        out.delete();
-        out = next;
-      }
-      return out;
-    } finally {
-      for (const s of [outer, ...hollows]) s.delete();
-    }
-  }
-  for (const s of [outer, ...hollows]) s.delete();
-  // all faces against all with sharp grooves hung OpenCascade (a 3 mm plate with countersunk holes): not tried
-  // inside the body's box less `t` every way, as an inside must be (OpenCascade can hand back a sound but wrong one)
-  const near = nearOf(shape);
-  const slack = MARGIN + 2 * near;
-  const [lo, hi] = meshBox(shape, near);
-  const fits = (out: Shape3D | null) => {
-    const [a, b] = out ? meshBox(out, near) : [[], []];
-    if (out && [0, 1, 2].every((k) => a[k] > lo[k] + t - slack && b[k] < hi[k] - t + slack)) return out;
-    out?.delete();
-    return null;
-  };
-  const inner = (s: Shape3D) => fits(offset(s, -t, false, round)) ?? fits(offset(s, -t, false, !round)) ?? fits(offset(s, -t, true, true));
-  const out = inner(shape);
-  if (out) return out;
-  const square = withoutSmallRounds(shape, t);
-  if (square === shape) return null;
-  try {
-    return inner(square);
-  } finally {
-    square.delete();
-  }
 }
 
 /** `shape` offset by `d` (below 0: inwards), `all` faces intersected against each other (else adjacent ones), edges `round` (else sharp); null: OpenCascade failed or handed back something unsound. */
@@ -1584,7 +1568,8 @@ function edgeFaces(solid: Shape3D) {
       byHash.set(e.hashCode, same);
       const known = same.find((k) => k.edge.isSame(e));
       if (known) known.faces.push(f);
-      else same.push({ edge: e, faces: [f] });
+      // a seam is listed once among its face's edges
+      else same.push({ edge: e, faces: getOC().BRep_Tool.IsClosed(e.wrapped, f.wrapped) ? [f, f] : [f] });
     }
   return [...byHash.values()].flat();
 }
@@ -1592,7 +1577,7 @@ function edgeFaces(solid: Shape3D) {
 /** Whether the two faces at edge `e` meet smoothly (at its middle). */
 function tangent(e: Edge, [a, b]: BRepFace[]) {
   const mid = e.pointAt(0.5);
-  return !!b && a.normalAt(mid).dot(b.normalAt(mid)) > 1 - 1e-6;
+  return !!b && a.normalAt(mid).normalized().dot(b.normalAt(mid).normalized()) > 1 - 1e-6; // not always unit long
 }
 
 /** Whether the two faces at edge `e` (as the first face holds it) meet at a ridge, not in a groove (at its middle). */
@@ -1603,8 +1588,8 @@ function convex(e: Edge, [a, b]: BRepFace[]) {
   return a.normalAt(mid).cross(along).dot(b.normalAt(mid)) < 0;
 }
 
-/** Whether `solid` has no ridges (its faces meet smoothly or in grooves): grown sharp or round, it is the same. */
-const smooth = (solid: Shape3D) => edgeFaces(solid).every(({ edge, faces }) => !!faces[1] && (tangent(edge, faces) || !convex(edge, faces)));
+/** Whether `solid` has no ridges (`outside`, else no grooves): offset that way, sharp or round is the same. */
+const smooth = (solid: Shape3D, outside: boolean) => edgeFaces(solid).every(({ edge, faces }) => !!faces[1] && (tangent(edge, faces) || convex(edge, faces) !== outside));
 
 /** Face `f` thickened by `d` to one side (`outside`, else inside); null: not sound (a round face more curved than `d`). */
 function thickened(f: BRepFace, d: number, outside: boolean): Shape3D | null {
@@ -1719,7 +1704,7 @@ function coat(shape: Shape3D | null, s: Of<'coat'>, before: BuildFeature[] = [])
   const round = s.corners === 'round';
   let out: Shape3D;
   try {
-    out = grownShape(shape, s.thickness, round);
+    out = offsetShape(shape, s.thickness, round);
   } catch (err) {
     const parts = round ? attempt(() => roundByParts(before, s.thickness)) : null;
     if (!parts) throw err;
@@ -1758,7 +1743,7 @@ function roundByParts(features: BuildFeature[], t: number): Shape3D | null {
   try {
     for (const [k, p] of [...parts.entries()].reverse()) if (thin(p)) parts.splice(k, 1), p.delete();
     if (parts.length < 2) return null;
-    for (const p of parts) coats.push(grownShape(p, t, true));
+    for (const p of parts) coats.push(offsetShape(p, t, true));
     // in one go; that can lose parts among many touching ones (no bigger than the biggest then), or come out empty:
     // then one by one
     const most = Math.max(...coats.map((c) => measureVolume(c))) * (1 - 1e-6);
@@ -1804,7 +1789,7 @@ function joinedParts(features: BuildFeature[]): Shape3D[] | null {
     parts.push(...(joinedParts(join.features) ?? [buildBody(join.features)]));
     for (let k = from; k < parts.length; k++) {
       if (join.grow) {
-        const grown = grownShape(parts[k], join.grow, true);
+        const grown = offsetShape(parts[k], join.grow, true);
         parts[k].delete();
         parts[k] = grown;
       }

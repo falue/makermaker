@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
 import { getOC, measureVolume, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildBody, grownShape, type BuildFeature } from './build';
+import { buildBody, offsetShape, type BuildFeature } from './build';
 import { STILL } from '../doc/frames';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
@@ -95,6 +95,15 @@ describe('shell and coat on hard forms', { timeout: 60_000 }, () => {
     expect(v).toBeLessThan(v0 / 2);
   });
 
+  it('coats a shelled cup round: its cavity, smooth, shrinks sharp as round (its seams no ridges), kept right way out', () => {
+    const cup = [f({ id: 'r', type: 'revolve', plane: ground, profiles: [{ id: 'q', kind: 'polygon', pts: [[0, 0], [20, 0], [25, 30], [0, 30]], r: 0, rot: 0 }], axis: { at: [0, 0], dir: [0, 1] }, angle: 360, mode: 'add' }), fin('fillet', 2, 'all')];
+    const [, shelled] = volumes(cup, [shell(1)]);
+    const [, solid] = volumes(cup, [coat(1, 'round')]);
+    const [, both] = volumes(cup, [shell(1), coat(1, 'round')]);
+    expect(both).toBeGreaterThan(shelled);
+    expect(both).toBeLessThan(solid - 1000); // the cavity stays
+  });
+
   it('refuses walls that would fill the whole body at once', () => {
     expect(() => buildBody([...tray, shell(8)])).toThrow(/fill the whole body/);
   });
@@ -112,7 +121,7 @@ describe('round coat of a joined body, part by part', { timeout: 60_000 }, () =>
 
   it('grows each block alone and joins the coats', () => {
     const body = buildBody(lens);
-    expect(() => grownShape(body, 4, true)).toThrow(); // the whole body fails
+    expect(() => offsetShape(body, 4, true)).toThrow(); // the whole body fails
     body.delete();
     expect(volumes(lens, [coat(4, 'round')])[1]).toBeCloseTo(grown(v, area, edges), 0);
   });
