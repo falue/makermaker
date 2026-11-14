@@ -14,7 +14,7 @@ import { EXACT_BOXED, EXACT_MOST } from './kernel/limits';
 import { closeButton, deleteButton, icon } from './ui/icons';
 import { contextMenu, type MenuItem } from './ui/menu';
 import { noteActivity, watchActivity } from './ui/activity';
-import { bugReport } from './ui/bugReport';
+import { bugReport, resumeBugReport } from './ui/bugReport';
 import { axisHtml, sizeHtml } from './ui/axes';
 import { jointed, jointsWithout, turning } from './doc/joints';
 import { workFrame } from './doc/workplane';
@@ -522,11 +522,14 @@ watchActivity();
  * selected and named, the tool and its note, errors, the camera), the design and the last 50 things done.
  */
 async function reportBug() {
+  if (resumeBugReport() || document.querySelector('.bug-report')) return;
   const doc = history.current;
   const names = new Map([...doc.bodies, ...doc.sketches, ...doc.groups].map((o) => [o.id, o.name]));
   const where = await bugReport({
     view: () => viewer.snapshot(),
     design: () => pack(withViews(doc), []),
+    park: (text, resume) => notify(text, false, resume),
+    unpark: () => status.startsWith('Bug report put aside') && ((status = ''), (statusAction = null), render()),
     state: () => ({
       app: document.getElementById('version')?.textContent,
       at: new Date().toString(),
@@ -9264,7 +9267,7 @@ addEventListener('keydown', (e) => {
   if (pressed(e, 'save')) run(save);
   else if (pressed(e, 'saveAs')) run(() => save(true));
   else if (pressed(e, 'open')) run(openDesign);
-  else if (pressed(e, 'reportBug')) e.preventDefault(), document.querySelector('.bug-report') || void reportBug();
+  else if (pressed(e, 'reportBug')) e.preventDefault(), void reportBug();
   else if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
   else if (pressed(e, 'commandBox')) e.repeat || viewer.holdNav(true); // opens when let go (`keyup` below)
   else if (pressed(e, 'newDoc')) run(newDesign);
