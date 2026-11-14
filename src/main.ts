@@ -8092,7 +8092,7 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
   };
   const names = bodies.map(nameOf);
   const sheet = format === 'svg' || format === 'dxf';
-  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && exportChoice.apart, bodies.map((b) => b.id));
+  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && settings.filesApart, bodies.map((b) => b.id));
   const type = { stl: 'model/stl', '3mf': 'model/3mf', step: 'model/step', svg: 'image/svg+xml', dxf: 'image/vnd.dxf' }[format];
   // laser: one sheet of all (named after the body when it is one), or a file per piece in a ZIP
   if (sheet && files.length === 1) download(new Blob([files[0].data], { type }), `${bodies.length === 1 ? names[0] : project()}.${format}`);
@@ -8103,7 +8103,7 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
 }
 
 /** The export panels' choices, remembered in this browser (kerf and Max stretch: in the design, `Doc.cutting`). */
-const exportChoice = { laser: 'svg' as 'svg' | 'dxf', unwrap: 'svg' as 'svg' | 'dxf', print: 'stl' as 'stl' | '3mf', key: true, apart: false, ...(JSON.parse(localStorage.getItem('makermaker.export') ?? '{}') as object) };
+const exportChoice = { laser: 'svg' as 'svg' | 'dxf', unwrap: 'svg' as 'svg' | 'dxf', print: 'stl' as 'stl' | '3mf', key: true, ...(JSON.parse(localStorage.getItem('makermaker.export') ?? '{}') as object) };
 /** The design's kerf and Max stretch as typed (see `Doc.cutting`). */
 const sheetValues = () => ({ kerf: '0', stretch: '5', ...history.current.cutting });
 /** A kerf or Max stretch typed: into the design, no undo step of its own. */
@@ -8144,7 +8144,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         const pieces = unwrappedPieces(chosen);
         const key = pieces.length > 1 && exportChoice.key ? await unwrapKey(chosen).piece : null;
         const format = exportChoice.unwrap;
-        const files = cutFiles([...pieces, ...(key ? [key] : [])], format, exportChoice.apart);
+        const files = cutFiles([...pieces, ...(key ? [key] : [])], format, settings.filesApart);
         const name = `${chosen.length === 1 ? chosen[0].name.replace(/[^\w.-]+/g, '_') || 'body' : project()}_unwrapped`;
         if (files.length === 1) download(new Blob([files[0].text], { type: format === 'svg' ? 'image/svg+xml' : 'image/vnd.dxf' }), `${name}.${format}`);
         else download(new Blob([zipSync(Object.fromEntries(files.map((f) => [`${f.name}.${format}`, strToU8(f.text)])))]), `${name}.zip`);
@@ -8308,9 +8308,6 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
       title: exportChoice.key ? 'Click: Leave the key drawing out' : "Click: Add a key drawing, the bodies seen from two sides with each piece's number on it",
     });
     keyToggle.append(Object.assign(document.createElement('input'), { type: 'checkbox', checked: exportChoice.key, onchange: () => ((exportChoice.key = !exportChoice.key), draw()) }), document.createTextNode('Include key visual'));
-    // one sheet, or a file per piece (in a ZIP)
-    const apart = segmented([['one', 'One file'], ['apart', 'One per piece']], () => (exportChoice.apart ? 'apart' : 'one'), (v) => (exportChoice.apart = v === 'apart'));
-    apart.title = 'One file: all pieces on one sheet · One per piece: each piece (and the key) a file of its own, in a ZIP';
     const formats =
       kind === 'print' ? segmented([['stl', 'STL'], ['3mf', '3MF']], () => exportChoice.print, (v) => (exportChoice.print = v)) : segmented([['svg', 'SVG'], ['dxf', 'DXF']], () => exportChoice[kind], (v) => (exportChoice[kind] = v));
     // its title centred, the close button at the right; "Available objects" over the rows; a footer: Kerf left, the formats and Export right
@@ -8325,8 +8322,8 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const kerfLabel = scrubbed(kerf, Object.assign(document.createElement('span'), { textContent: 'Kerf' }), doc.units, 0.01); // tenths of a mm: 0.01 per px
     const stretchLabel = scrubbed(stretch, Object.assign(document.createElement('span'), { textContent: 'Max stretch', title: stretch.title }), 'mm', 0.1); // per cent, 0.1 per px
     foot.append(
-      ...(kind === 'laser' ? [cell(kerfLabel, kerf), apart] : []),
-      ...(kind === 'unwrap' ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' })), keyToggle, apart] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', 'Export the ones switched on (Enter)', go), { className: 'primary' }));
+      ...(kind === 'laser' ? [cell(kerfLabel, kerf)] : []),
+      ...(kind === 'unwrap' ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' })), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', `Export the ones switched on (Enter)${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary' }));
     const typing = box.querySelector<HTMLInputElement>('input.stretch');
     const caret = typing && typing === document.activeElement ? typing.selectionStart : null;
     box.replaceChildren(head, Object.assign(document.createElement('h4'), { className: 'export-sub', textContent: 'Available objects' }), Object.assign(document.createElement('div'), { className: 'export-rows' }), foot);
