@@ -1,4 +1,4 @@
-import { assembleWire, basicFaceExtrusion, cast, Face, makeBox, makeVertex, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Shell, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
+import { assembleWire, basicFaceExtrusion, cast, makeBox, makeCompound, makeVertex, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Shell, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
 import { add, cross, cutPlane, dot, extent, frames, norm, scale, sub, toWorld, type Frame, type Place } from '../doc/frames';
 import type { DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
@@ -1028,77 +1028,109 @@ function coat(shape: Shape3D | null, s: Of<'coat'>): Shape3D {
   if (s.thickness === 0) return shape.clone(); // while its faces are being picked
   positive(s.thickness, 'thickness');
   let out = grownShape(shape, s.thickness, s.corners === 'round');
-  for (const { at: p, n } of s.exclude) {
-    // the flat face under the click: facing that way, the point on it or a thickness out from it
-    const face = shape.faces.find((f) => {
-      if (f.geomType !== 'PLANE') return false;
-      const c = f.center;
-      const m = f.normalAt(c);
-      const off = (p[0] - c.x) * m.x + (p[1] - c.y) * m.y + (p[2] - c.z) * m.z;
-      const [[x0, y0, z0], [x1, y1, z1]] = f.boundingBox.bounds;
-      const reach = s.thickness + 1e-3;
-      const over = p[0] > x0 - reach && p[0] < x1 + reach && p[1] > y0 - reach && p[1] < y1 + reach && p[2] > z0 - reach && p[2] < z1 + reach;
-      return m.x * n[0] + m.y * n[1] + m.z * n[2] > 0.999 && (Math.abs(off) < 1e-3 || Math.abs(off - s.thickness) < 1e-3) && over;
-    });
-    const margin = s.thickness * 1.5 + 0.1;
-    if (!face) {
-      // a curved face (and those of its kind running on smoothly, as a round side's halves): what grew out of each over
-      // its surface, a margin past it
-      const round = curvedAt(shape, p, s.thickness);
-      if (!round) throw new Error('no face of the body there: click it again to take it back');
-      for (const f of smoothKin(shape, round)) {
-        const grown = grownOver(f, s.thickness + 0.01, margin);
-        const cut = out.cut(grown);
-        out.delete();
-        grown.delete();
-        out = cut;
-      }
-      continue;
+  for (const { at, n } of s.exclude)
+    for (const f of excludedAt(shape, at, n, s.thickness)) {
+      const next = withoutGrownOf(out, f, s.thickness);
+      out.delete();
+      out = next;
     }
-    // over the face and as far as the coat reaches around it, what grew out of it goes
-    const c = face.center;
-    const m = face.normalAt(c);
-    const x = Math.abs(m.z) < 0.9 ? new Vector([0, 0, 1]).cross(m).normalized() : new Vector([1, 0, 0]).cross(m).normalized();
-    const y = m.cross(x);
-    // points along the edges at most `margin` apart: an arc bulges less than that between two
-    const around = (f: typeof face) => f.edges.flatMap((e) => {
-      const n = Math.max(4, Math.ceil(e.length / margin));
-      return Array.from({ length: n + 1 }, (_, k) => e.pointAt(k / n));
-    });
-    const rim = around(face);
-    // a round corner running on smoothly from it grows past it too: its reach counts
-    const smooth = shape.faces.filter((f) => f.geomType !== 'PLANE' && around(f).some((q) => rim.some((r) => r.sub(q).Length < 1e-4 && Math.abs(f.normalAt(q).dot(m)) > 0.999)));
-    const pts = [...rim, ...smooth.flatMap(around)];
-    const [us, vs] = [pts.map((q) => q.sub(c).dot(x)), pts.map((q) => q.sub(c).dot(y))];
-    const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
-    const middle = c.add(x.multiply((u0 + u1) / 2)).add(y.multiply((v0 + v1) / 2));
-    const slab = drawRectangle(u1 - u0 + 2 * margin, v1 - v0 + 2 * margin).sketchOnPlane(new Plane(middle.toTuple(), x.toTuple(), m.toTuple())).extrude(s.thickness + 0.01) as Shape3D;
-    const cut = out.cut(slab);
-    out.delete();
-    slab.delete();
-    out = cut;
-  }
   if (!s.skin) return out;
   const skin = out.cut(shape);
   out.delete();
   return skin;
 }
 
+/**
+ * The faces of `shape` left out by a click at `p` (on a face or `t` out from it, facing `n`): the flat face facing that
+ * way, else the curved face there with those of its kind running on smoothly (a round side's halves).
+ */
+function excludedAt(shape: Shape3D, p: V3, n: V3, t: number): BRepFace[] {
+  const flat = shape.faces.find((f) => {
+    if (f.geomType !== 'PLANE') return false;
+    const c = f.center;
+    const m = f.normalAt(c);
+    const off = (p[0] - c.x) * m.x + (p[1] - c.y) * m.y + (p[2] - c.z) * m.z;
+    const [[x0, y0, z0], [x1, y1, z1]] = f.boundingBox.bounds;
+    const reach = t + 1e-3;
+    const over = p[0] > x0 - reach && p[0] < x1 + reach && p[1] > y0 - reach && p[1] < y1 + reach && p[2] > z0 - reach && p[2] < z1 + reach;
+    return m.x * n[0] + m.y * n[1] + m.z * n[2] > 0.999 && (Math.abs(off) < 1e-3 || Math.abs(off - t) < 1e-3) && over;
+  });
+  if (flat) return [flat];
+  const round = curvedAt(shape, p, t);
+  if (!round) throw new Error('no face of the body there: click it again to take it back');
+  return smoothKin(shape, round);
+}
+
+/**
+ * `grown` (a body grown by `t`) less exactly what grew out of its `face`: the layer `t` thick over the face's surface
+ * (run on as far as it goes) is cut apart along the surfaces of the grown faces beside the face's own grown faces, run
+ * on too, and the parts under those own faces go. So the coat of a face rising beside it stays, down to its surface,
+ * and what grew past its edges goes, flush with it. `grown` as it was when nothing of it is left there.
+ */
+function withoutGrownOf(grown: Shape3D, face: BRepFace, t: number): Shape3D {
+  const oc = getOC();
+  const b = grown.boundingBox;
+  const far = Math.hypot(b.width, b.height, b.depth) + 10;
+  // its own grown faces: where its points land moved `t` out
+  const steps = [0.1, 0.3, 0.5, 0.7, 0.9];
+  const landed = steps.flatMap((u) => steps.map((v) => face.pointOnSurface(u, v))).filter((q) => gap(q, face) < 1e-7).map((q) => q.add(face.normalAt(q).normalized().multiply(t)));
+  const own = grown.faces.filter((g) => {
+    const [lo, hi] = g.boundingBox.bounds;
+    return landed.some((q) => q.toTuple().every((x, i) => x > lo[i] - 1e-6 && x < hi[i] + 1e-6) && gap(q, g) < 1e-6);
+  });
+  if (!own.length) return grown.clone();
+  const beside = grown.faces.filter((g) => !own.some((o) => o.isSame(g)) && g.edges.some((e) => own.some((o) => o.edges.some((h) => h.isSame(e)))));
+  const layer = grownOver(face, t + 0.01, far);
+  const over = grown.intersect(layer);
+  layer.delete();
+  const [args, tools] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape()];
+  args.Append(over.wrapped);
+  const blades = beside.map((g) => extended(g, far));
+  for (const g of blades) tools.Append(g.wrapped);
+  const splitter = new oc.BRepAlgoAPI_Splitter();
+  splitter.SetArguments(args);
+  splitter.SetTools(tools);
+  splitter.Build();
+  const parts = splitter.HasErrors() ? [] : (cast(splitter.Shape()) as Shape3D).solids;
+  [splitter, args, tools, over, ...blades].forEach((x) => x.delete());
+  if (!parts.length) throw new Error('this face cannot be excluded');
+  // under its own grown faces: the parts reaching into those faces thickened half a thickness either way
+  const skins = own.flatMap((o) => [thick(o, t / 2), thick(o, -t / 2)]);
+  const meets = (p: Shape3D, s: Shape3D) => {
+    const both = p.intersect(s);
+    const v = Math.abs(measureVolume(both));
+    both.delete();
+    return v > 1e-9;
+  };
+  const under = parts.filter((p) => skins.some((s) => meets(p, s)));
+  try {
+    return under.length ? grown.cut(makeCompound(under) as unknown as Shape3D) : grown.clone();
+  } finally {
+    [...parts, ...skins].forEach((x) => x.delete());
+  }
+}
+
+/** The distance between point `p` and `shape`. */
+function gap(p: Vector | V3, shape: { wrapped: TopoDS_Shape }): number {
+  const oc = getOC();
+  const point = makeVertex(p instanceof Vector ? p.toTuple() : p);
+  const tool = new oc.BRepExtrema_DistShapeShape();
+  tool.LoadS1(point.wrapped);
+  tool.LoadS2(shape.wrapped);
+  tool.Perform();
+  const d = tool.IsDone() ? tool.Value() : Infinity;
+  tool.delete();
+  point.delete();
+  return d;
+}
+
 /** The curved face of `shape` with point `p` on it or `t` out from it (the nearest), if any. */
 function curvedAt(shape: Shape3D, p: V3, t: number): BRepFace | undefined {
-  const oc = getOC();
-  const point = makeVertex(p);
   const far = (f: BRepFace) => {
-    const tool = new oc.BRepExtrema_DistShapeShape();
-    tool.LoadS1(point.wrapped);
-    tool.LoadS2(f.wrapped);
-    tool.Perform();
-    const d = tool.IsDone() ? tool.Value() : Infinity;
-    tool.delete();
+    const d = gap(p, f);
     return Math.min(d, Math.abs(d - t));
   };
   const near = shape.faces.filter((f) => f.geomType !== 'PLANE').map((f) => [f, far(f)] as const).filter(([, d]) => d < 1e-3).sort((a, b) => a[1] - b[1]);
-  point.delete();
   return near[0]?.[0];
 }
 
@@ -1116,11 +1148,8 @@ function smoothKin(shape: Shape3D, face: BRepFace): BRepFace[] {
   return out;
 }
 
-/**
- * What grows `t` out of curved `face`: its surface over the face's parameter box, `margin` wider all round (as far as
- * the surface goes; a closed one once round), thickened outward by `t`.
- */
-function grownOver(face: BRepFace, t: number, margin: number): Shape3D {
+/** `face`'s surface over the face's parameter box `margin` wider all round (as far as the surface goes; a closed one once round). */
+function extended(face: BRepFace, margin: number): BRepFace {
   const oc = getOC();
   const surface = oc.BRep_Tool.Surface(face.wrapped);
   const { uMin, uMax, vMin, vMax } = face.UVBounds;
@@ -1140,26 +1169,39 @@ function grownOver(face: BRepFace, t: number, margin: number): Shape3D {
   const [u0, u1] = widen(uMin, uMax, step(h, 0), U1, U2, surface.IsUPeriodic() ? surface.UPeriod() : null);
   const [v0, v1] = widen(vMin, vMax, step(0, h), V1, V2, surface.IsVPeriodic() ? surface.VPeriod() : null);
   const maker = new oc.BRepBuilderAPI_MakeFace(surface, u0, u1, v0, v1, 1e-6);
-  const thick = new oc.BRepOffsetAPI_MakeThickSolid();
   try {
     if (!maker.IsDone()) throw new Error('this face cannot be excluded');
-    const patch = new Face(maker.Face());
-    // outward: the way the face looks (the patch may look the other way)
-    const mid = new Vector(at(u, v));
-    const sign = patch.normalAt(mid).dot(face.normalAt(mid)) > 0 ? 1 : -1;
-    thick.MakeThickSolidBySimple(patch.wrapped, sign * t);
-    patch.delete();
-    if (!thick.IsDone()) throw new Error('this face cannot be excluded');
-    const solid = cast(thick.Shape()) as Shape3D;
+    return cast(maker.Face()) as BRepFace;
+  } finally {
+    maker.delete();
+    surface.delete();
+  }
+}
+
+/** What grows `t` out of `face`, its surface run on `margin` past it (see `extended`): that thickened the way the face looks. */
+function grownOver(face: BRepFace, t: number, margin: number): Shape3D {
+  const patch = extended(face, margin);
+  // the patch may look the other way
+  const mid = face.pointOnSurface(0.5, 0.5);
+  const out = thick(patch, patch.normalAt(mid).dot(face.normalAt(mid)) > 0 ? t : -t);
+  patch.delete();
+  return out;
+}
+
+/** `face` thickened by `t` along its normal (negative: against it), not inside out. */
+function thick(face: BRepFace, t: number): Shape3D {
+  const maker = new (getOC().BRepOffsetAPI_MakeThickSolid)();
+  try {
+    maker.MakeThickSolidBySimple(face.wrapped, t);
+    if (!maker.IsDone()) throw new Error('this face cannot be excluded');
+    const solid = cast(maker.Shape()) as Shape3D;
     if (measureVolume(solid) >= 0) return solid;
-    // inside out when offset against the patch's own way
+    // inside out when offset against the face's own way
     const flipped = cast(solid.wrapped.Reversed()) as Shape3D;
     solid.delete();
     return flipped;
   } finally {
     maker.delete();
-    thick.delete();
-    surface.delete();
   }
 }
 

@@ -1047,6 +1047,19 @@ describe('coat', () => {
       s.delete();
     }
   });
+  it('a flat face excluded beside a part rising from it: that part keeps its coat down to the face', () => {
+    // an L, 10 deep: its lower step's top excluded
+    const l = { ...cube, plane: { kind: 'base', axis: 'xz', offset: 0 }, profiles: [{ id: 'p', kind: 'polygon', pts: [[0, 0], [20, 0], [20, 5], [5, 5], [5, 20], [0, 20]], r: 0, rot: 0 }], depth: 10 } as BuildFeature;
+    const left = (s: Shape3D, a: [number, number, number], b: [number, number, number]) => measureVolume(s.intersect(makeBox(a, b)));
+    for (const corners of ['sharp', 'round']) {
+      const s = buildBody([l, coat({ corners, exclude: [{ at: [12, -5, 5], n: [0, 0, 1] }] })]);
+      expect(left(s, [5, -10, 5], [6, 0, 6])).toBeCloseTo(10, 3); // the riser's coat at its foot
+      expect(left(s, [6, -12, 5], [22, 2, 7])).toBeCloseTo(0, 3); // nothing over the step from there on
+      // sharp: the L grown by 1, less the layer over the step from the riser's coat on
+      if (corners === 'sharp') expect(measureVolume(s)).toBeCloseTo(22 * 12 * 7 + 7 * 12 * 15 - 15 * 12, 3);
+      s.delete();
+    }
+  });
   it('a curved face excluded stays where it is: a cylinder coated on its ends only, flush with its side', () => {
     const rod: BuildFeature = { ...cube, profiles: [{ id: 'q', kind: 'circle', x: 0, y: 0, d: 20 }], depth: 20 } as BuildFeature;
     for (const corners of ['sharp', 'round']) {
