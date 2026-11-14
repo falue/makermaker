@@ -2373,6 +2373,9 @@ const editingText = () => {
   return a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement || (a instanceof HTMLElement && a.isContentEditable);
 };
 
+/** A field focused with all its text selected (as a pointer turn leaves the angle's): not typed in yet. */
+const untyped = (input: HTMLInputElement) => document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+
 /** What angle steps a pointer turn has, for hints. */
 const angleKeys = () => `[Shift] ${SketchTool.angleStep}° steps, [A] / [Shift A] finer / coarser, [Ctrl] ${settings.minAngle}°`;
 
@@ -2472,6 +2475,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
     const step = role(e, 'constrain') ? SketchTool.angleStep : role(e, 'precise') ? settings.minAngle : 1;
     const text = fmt(Math.round(whole / step) * step);
     if (text !== input.value) change(text);
+    if (document.activeElement === input) input.select(); // typing still replaces it
     show();
   };
   const keys = (e: KeyboardEvent) => {
@@ -2483,7 +2487,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
       return;
     }
     stopped = null;
-    const typing = document.activeElement instanceof HTMLInputElement || editingText();
+    const typing = (document.activeElement instanceof HTMLInputElement && !untyped(input)) || editingText(); // its own field untyped: the keys still work
     const stop = () => (e.preventDefault(), e.stopImmediatePropagation());
     if (o.axis() && (document.activeElement === input ? wantsT(e, input) : !typing && pressed(e, 'toObject'))) return stop(), aim();
     if (!typing && o.axis() && /^[\d.-]$/.test(e.key) && !e.metaKey && !e.ctrlKey) return disarm(), (input.value = ''), input.focus(); // the key lands there
@@ -4963,7 +4967,11 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const turnPick = () => {
     mode = 'turn';
     lightAxis();
-    if (!typed) angles.arm(false);
+    if (!typed) {
+      angles.arm(false);
+      input.focus(); // selected: typing replaces the angle
+      input.select();
+    }
     turnHint();
     viewer.pickFace((face) => {
       if (ended || mode !== 'turn') return;
@@ -5058,7 +5066,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     if (axis >= 0 && !frame) along(axis);
     else if (pressed(e, 'confirm')) finish(true);
     else if (pressed(e, 'cancel')) (mode === 'turn' || !pivot ? finish(false) : viewer.cancelFacePick());
-    else if (pressed(e, 'undo') && !(document.activeElement instanceof HTMLInputElement)) finish(false); // the turn so far, not the step before it
+    else if (pressed(e, 'undo') && (untyped(input) || !(document.activeElement instanceof HTMLInputElement))) finish(false); // the turn so far, not the step before it
     else return;
     e.preventDefault();
     e.stopImmediatePropagation();
