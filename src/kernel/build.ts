@@ -798,6 +798,28 @@ function shell(shape: Shape3D | null, s: Of<'shell'>): Shape3D {
   return hollowed(shape, s.thickness, s.open);
 }
 
+/**
+ * `shape`'s box from a mesh `near` mm close to its faces (it may come out up to that much smaller), for checks: OpenCascade's
+ * own box of a trimmed spline face can reach mm past it (a bulged box's walls: 3 mm below the body).
+ */
+function meshBox(shape: Shape3D, near: number): [V3, V3] {
+  const oc = getOC();
+  new oc.BRepMesh_IncrementalMesh(shape.wrapped, near, false, 0.5, false).delete();
+  const box = new oc.Bnd_Box();
+  try {
+    oc.BRepBndLib.AddOptimal(shape.wrapped, box, true, false);
+    return [
+      [box.GetXMin(), box.GetYMin(), box.GetZMin()],
+      [box.GetXMax(), box.GetYMax(), box.GetZMax()],
+    ];
+  } finally {
+    box.delete();
+  }
+}
+
+/** How close (mm) `meshBox` meshes `shape` for checks: 0.01 mm, coarser on big bodies (a ten-thousandth of their size). */
+const nearOf = (shape: Shape3D) => Math.max(0.01, 1e-4 * Math.hypot(...shape.boundingBox.bounds[1].map((v, k) => v - shape.boundingBox.bounds[0][k])));
+
 /** Half the smallest size of `shape`'s tightest box, turned any way: walls that thick (or a cavity shrunk that much) fill it. */
 function halfThinnest(shape: Shape3D) {
   const box = new (getOC().Bnd_OBB)();
@@ -874,7 +896,11 @@ function perSolid(shape: Shape3D, make: (solid: Shape3D) => Shape3D): Shape3D {
  * result, or one not smaller, does not count.
  */
 function hollowed(shape: Shape3D, t: number, open: V3[]): Shape3D {
-  return perSolid(shape, (solid) => hollowedSolid(solid, t, open.length ? new FaceFinder().either(open.map((p) => (g: FaceFinder) => g.near(p, ON_FACE))).find(solid) : []));
+  // of several solids, one the walls would fill stays whole (all wall); all of them: an error as for one
+  const solids = solidsOf(shape);
+  const many = solids.length > 1 && solids.some((s) => t < halfThinnest(s));
+  for (const s of solids) s.delete();
+  return perSolid(shape, (solid) => (many && t >= halfThinnest(solid) ? solid.clone() : hollowedSolid(solid, t, open.length ? new FaceFinder().either(open.map((p) => (g: FaceFinder) => g.near(p, ON_FACE))).find(solid) : [])));
 }
 
 function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
@@ -883,14 +909,15 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
   const before = Math.abs(measureVolume(shape)); // an inside-out solid (a loft picked backwards) counts negative
   // a sound result as big as the body: the walls fill it
   let full = false;
-  const [lo, hi] = shape.boundingBox.bounds;
+  const near = nearOf(shape);
+  const [lo, hi] = meshBox(shape, near);
   const smaller = (out: Shape3D | null) => {
     const v = out ? Math.abs(measureVolume(out)) : 0;
-    const [a, b] = out ? out.boundingBox.bounds : [[], []];
+    const [a, b] = out ? meshBox(out, near) : [[], []];
     // the walls stay within the body's box (OpenCascade can hand back a sound but wrong solid)
-    const within = [0, 1, 2].every((k) => a[k] > lo[k] - 1e-3 && b[k] < hi[k] + 1e-3);
+    const within = [0, 1, 2].every((k) => a[k] > lo[k] - 2 * near && b[k] < hi[k] + 2 * near);
     if (v > 1e-9 && v < before - 1e-6 && within) return out;
-    full ||= v > 1e-9;
+    full ||= v >= before - 1e-6 && within;
     out?.delete();
     return null;
   };
@@ -968,10 +995,11 @@ function grownSolid(shape: Shape3D, by: number, round: boolean, slow = 5000): Sh
   if (base !== clean && clean !== shape) clean.delete();
   const before = measureVolume(base);
   // bigger, and reaching at least `by` past the body's box every way (OpenCascade can hand back a sound but wrong solid)
-  const [lo, hi] = base.boundingBox.bounds;
+  const near = nearOf(base);
+  const [lo, hi] = meshBox(base, near);
   const bigger = (out: Shape3D | null) => {
-    const [a, b] = out ? out.boundingBox.bounds : [[], []];
-    if (out && measureVolume(out) > before && [0, 1, 2].every((k) => a[k] < lo[k] - by + 1e-3 && b[k] > hi[k] + by - 1e-3)) return out;
+    const [a, b] = out ? meshBox(out, near) : [[], []];
+    if (out && measureVolume(out) > before && [0, 1, 2].every((k) => a[k] < lo[k] - by + 2 * near && b[k] > hi[k] + by - 2 * near)) return out;
     out?.delete();
     return null;
   };
@@ -1082,10 +1110,11 @@ function shrunk(shape: Shape3D, t: number, round: boolean): Shape3D | null {
   for (const s of [outer, ...hollows]) s.delete();
   // all faces against all with sharp grooves hung OpenCascade (a 3 mm plate with countersunk holes): not tried
   // inside the body's box less `t` every way, as an inside must be (OpenCascade can hand back a sound but wrong one)
-  const [lo, hi] = shape.boundingBox.bounds;
+  const near = nearOf(shape);
+  const [lo, hi] = meshBox(shape, near);
   const fits = (out: Shape3D | null) => {
-    const [a, b] = out ? out.boundingBox.bounds : [[], []];
-    if (out && [0, 1, 2].every((k) => a[k] > lo[k] + t - 1e-3 && b[k] < hi[k] - t + 1e-3)) return out;
+    const [a, b] = out ? meshBox(out, near) : [[], []];
+    if (out && [0, 1, 2].every((k) => a[k] > lo[k] + t - 2 * near && b[k] < hi[k] - t + 2 * near)) return out;
     out?.delete();
     return null;
   };
