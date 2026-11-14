@@ -25,6 +25,8 @@ export type { DrawnProfile };
 export interface Cap {
   body: string;
   feature: string;
+  /** The extrusion's start face (else its end). */
+  start?: true;
   frame: Frame;
 }
 

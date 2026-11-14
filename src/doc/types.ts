@@ -12,7 +12,8 @@ export interface Expr {
 export type BasePlane = 'xy' | 'xz' | 'yz';
 
 /** Where an extrusion's shapes lie (body-local): a base plane of the body, or the end face of an earlier extrude feature. */
-export type SketchPlane = { kind: 'base'; axis: BasePlane; offset: Expr } | { kind: 'cap'; feature: string };
+/** `start`: an extrusion's start face (at its plane, or as far back as it reaches), not its end. */
+export type SketchPlane = { kind: 'base'; axis: BasePlane; offset: Expr } | { kind: 'cap'; feature: string; start?: true };
 
 /**
  * Where a sketch object lies: a base plane (world); the end face of a body's extrude feature, or the side face made by
@@ -23,7 +24,7 @@ export type SketchPlane = { kind: 'base'; axis: BasePlane; offset: Expr } | { ki
  */
 export type SketchPlacement =
   | { kind: 'base'; axis: BasePlane; offset: Expr }
-  | { kind: 'cap'; body: string; feature: string }
+  | { kind: 'cap'; body: string; feature: string; start?: true }
   | { kind: 'side'; body: string; feature: string; shape: string; edge: number; flip: boolean }
   /** `group`: o, x, y and n count in that group's frame (moving and turning with it), else in the world. */
   | { kind: 'plane'; o: [number, number, number]; x: [number, number, number]; y: [number, number, number]; n: [number, number, number]; group?: string }

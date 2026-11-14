@@ -5,7 +5,7 @@ import { evalLength, evalQuantity, fmt, inName, isPlain, negated, UNITS } from '
 import { followSizes, sideNow, sizedAround } from './doc/sizes';
 import { followPatterns } from './doc/sketchPattern';
 import { toBuild } from './doc/expand';
-import { add, BASE, capFrame, cross, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, stepsOn, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
+import { add, BASE, capFrame, cross, startFrame, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, stepsOn, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
 import { History } from './doc/history';
 import { alignment, area, beside, bounds, lifted, movedLine, outlineLength, segments, segPoints, centre, bakeTurn, closedLoop, cornerLimits, curved, flattened, grown, mapPoints, offsetPath, roundable, type Align } from './doc/profiles';
 import { pieces } from './doc/arrangement';
@@ -206,8 +206,8 @@ const built = new Map<string, BuildFeature[]>();
 let frameOf: (p: Resolved<SketchPlacement>) => Frame | undefined = () => undefined;
 
 /**
- * Where shapes drawn on a body face go: an extrusion's end face or straight side face (they follow it), else, if the
- * face is flat (its start face too: a cap placement means the end), a fixed plane on it (x as level as possible).
+ * Where shapes drawn on a body face go: an extrusion's end or start face or straight side face (they follow it), else, if
+ * the face is flat, a fixed plane on it (x as level as possible).
  */
 function placeOn(face: PickedFace, flat: boolean): Omit<Target, 'sketch'> | null {
   const features = built.get(face.body ?? '');
@@ -216,7 +216,7 @@ function placeOn(face: PickedFace, flat: boolean): Omit<Target, 'sketch'> | null
   const hit = features && faceAt(features, unplaced(pl, face.point.toArray()), unplaced(pl, out, true));
   const owner = hit && history.current.bodies.find((b) => b.features.some((f) => f.id === hit.feature))?.id;
   const placement: Resolved<SketchPlacement> | null =
-    !hit || !owner ? null : hit.kind === 'cap' ? (hit.back ? null : { kind: 'cap', body: owner, feature: hit.feature }) : hit.edge >= 0 ? { kind: 'side', body: owner, feature: hit.feature, shape: hit.shape, edge: hit.edge, flip: hit.rate < 0 } : null;
+    !hit || !owner ? null : hit.kind === 'cap' ? { kind: 'cap', body: owner, feature: hit.feature, ...(hit.back ? { start: true as const } : {}) } : hit.edge >= 0 ? { kind: 'side', body: owner, feature: hit.feature, shape: hit.shape, edge: hit.edge, flip: hit.rate < 0 } : null;
   const frame = placement && frameOf(placement);
   if (placement && frame) return { placement, frame, body: face.body ?? null, name: 'this face' };
   if (!flat) return null;
@@ -712,7 +712,7 @@ function update() {
     if (p.kind === 'work') return workFrames.get(p.plane);
     if (p.kind === 'image') return doc.images.find((im) => im.id === p.image)?.frame;
     if (p.kind === 'sheet') return BASE.xy; // its paper, seen in the Drawings workspace only
-    if (p.kind === 'cap') return caps.find((c) => c.body === p.body && c.feature === p.feature)?.frame;
+    if (p.kind === 'cap') return caps.find((c) => c.body === p.body && c.feature === p.feature && !c.start === !p.start)?.frame;
     const parts = own.get(p.body);
     const f = parts && sideFrame([...parts.values()], p.feature, p.shape, p.edge, p.flip);
     return f && placeFrame(bodyPlace(p.body), f);
@@ -756,7 +756,7 @@ function update() {
       const plan = frames(list);
       for (const s of list) {
         const f = plan.get(s.id);
-        if (s.type === 'extrude' && f && !s.through) caps.push({ body: id, feature: s.id, frame: placeFrame(at, capFrame(f, s.depth)) });
+        if (s.type === 'extrude' && f && !s.through) caps.push({ body: id, feature: s.id, frame: placeFrame(at, capFrame(f, s.depth)) }, { body: id, feature: s.id, start: true, frame: placeFrame(at, startFrame(f, s.depth, s.back)) });
       }
       return false;
     });
@@ -3954,7 +3954,7 @@ function extrudeEdit(id: string) {
     // unlinking copies the shapes and the plane into the step: the sketch no longer changes the body (only planes a
     // step can hold: a base plane or this body's own end face)
     const p = sketch.plane;
-    const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === body.id ? ({ kind: 'cap', feature: p.feature } as const) : null;
+    const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === body.id ? ({ kind: 'cap' as const, feature: p.feature, ...(p.start ? { start: true as const } : {}) }) : null;
     const shapes = src.shapes.flatMap((s) => sketch.shapes.filter((q) => q.id === s));
     const unlink = () => {
       const own = backInto({ ...(getIn(history.current, stepPath(history.current, id)!) as typeof f), source: { kind: 'own', plane: plane!, profiles: structuredClone(shapes), areas: src.areas } });
@@ -6400,7 +6400,7 @@ function shapesKept(bodies: Body[], sketches: Sketch[]): { bodies: Body[]; users
       const k = byId.get(f.source.sketch)!;
       const p = k.plane;
       const at = p.kind !== 'base' && !(p.kind === 'cap' && p.body === b.id) && frameOf(p as Resolved<SketchPlacement>);
-      const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === b.id ? ({ kind: 'cap', feature: p.feature } as const) : at && { kind: 'frame' as const, ...placeFrame(toPlace(parentPlace(b.id)), at, true) };
+      const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === b.id ? ({ kind: 'cap' as const, feature: p.feature, ...(p.start ? { start: true as const } : {}) }) : at && { kind: 'frame' as const, ...placeFrame(toPlace(parentPlace(b.id)), at, true) };
       if (!plane) return (missing = `${k.name} stays: where it lies is not built yet`), f;
       const ids = f.source.shapes;
       users.add(b.name);
