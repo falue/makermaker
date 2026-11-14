@@ -101,6 +101,17 @@ function coatTests(): Body[] {
   return [coated(solid('Coat: cube, sharp', '#9fd0c0', [-60, 110, 0], [rect(5, 5)], 5), 'sharp'), coated(solid('Coat: cube, round', '#9fd0c0', [-40, 110, 0], [rect(5, 5)], 5), 'round'), rounded(solid('Coat me: block with a hole', '#9fd0c0', [0, 110, 0], [rect(30, 20), circle(0, 0, 8)], 10), 3)];
 }
 
+/** Stress pieces for Shell and Coat: three fillets at every corner, 1 mm walls with round inside corners, no flat face. */
+function shellCoatTests(): Body[] {
+  const box = solid('Shell me: box rounded all over', '#c8b4d8', [-60, 480, 0], [rect(40, 30)], 20);
+  const fillets = { ...(newFinish('mm') as Extract<Feature, { type: 'finish' }>), size: ex(3), edges: 'all' as const };
+  const tray = solid('Coat me: thin tray', '#c8b4d8', [0, 480, 0], [rect(50, 40)], 15);
+  const pocket: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'base', axis: 'xy', offset: ex(15) }, profiles: [{ id: newId(), kind: 'rect', x: ex(0), y: ex(0), w: ex(48), h: ex(38), r: ex(3), rot: ex(0) }] }, depth: ex(-13), mode: 'cut', through: false };
+  const ring = solid('Shell me: ring', '#c8b4d8', [70, 480, 0], [], 0);
+  const turn: Feature = { id: newId(), type: 'revolve', source: { kind: 'own', plane: { kind: 'base', axis: 'xz', offset: ex(0) }, profiles: [circle(20, 5, 10)] }, axis: { at: [0, 0], dir: [0, 1] }, angle: ex(360), mode: 'add' };
+  return [{ ...box, features: [...box.features, fillets] }, { ...tray, features: [...tray.features, pocket] }, { ...ring, features: [turn] }];
+}
+
 /** Test pieces for Entangle: a cap and its post, moving as one. */
 function attachTest(): { bodies: Body[]; joint: Joint } {
   const post = solid('Entangle: post', '#d6b98c', [50, 110, 0], [rect(10, 10)], 20);
@@ -312,7 +323,7 @@ export function sampleDoc(): Doc {
     schema: 32,
     units: 'mm',
     params: { $ply: ex('4mm') },
-    bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest()],
+    bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...shellCoatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest()],
     sketches: [
       outline,
       {
