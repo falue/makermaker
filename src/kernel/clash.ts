@@ -19,8 +19,11 @@ export type ClashAsk = {
 export type ClashHit = { a: string; b: string; volume: number; joint?: string; value?: number; closest?: number; vertices: Float32Array; indices: Uint32Array };
 /** The clearance zone around a body, in the world. */
 export type ClashZone = { id: string; vertices: Float32Array; indices: Uint32Array };
-/** `sweeps`: the space what a joint moves goes through; `failed`: bodies that could not grow (no zone; their distances measured instead, on a joint's way only overlaps). */
-export type ClashResult = { hits: ClashHit[]; zones: ClashZone[]; sweeps: ClashZone[]; failed: string[]; stopped?: boolean };
+/**
+ * `sweeps`: the space what a joint moves goes through; `failed`: bodies that could not grow (no zone; their distances
+ * measured instead, on a joint's way only overlaps); `unchecked`: pairs OpenCascade's boolean failed at (nothing found).
+ */
+export type ClashResult = { hits: ClashHit[]; zones: ClashZone[]; sweeps: ClashZone[]; failed: string[]; unchecked?: number; stopped?: boolean };
 
 export const pairKey = (a: string, b: string) => [a, b].sort().join(' ');
 
@@ -66,6 +69,16 @@ const STOP = Symbol('stop');
 /** `stopped` is asked at pauses, when other messages get their turn: what was found so far comes back. */
 export async function clashes(solids: Map<string, Solid>, ask: ClashAsk, stopped: () => boolean = () => false): Promise<ClashResult> {
   const out: ClashResult = { hits: [], zones: [], sweeps: [], failed: [] };
+  const unchecked = new Set<string>();
+  /** `shared`, for bodies `a` and `b`: a boolean that fails finds nothing, the pair noted. */
+  const common = (u: Shape3D, v: Shape3D, a: string, b: string) => {
+    try {
+      return shared(u, v);
+    } catch {
+      unchecked.add(pairKey(a, b));
+      return null;
+    }
+  };
   const of = new Set(ask.of);
   const known = ask.bodies.filter((b) => solids.has(b.id));
   const seen = new Set(ask.ignore);
@@ -126,7 +139,7 @@ export async function clashes(solids: Map<string, Solid>, ask: ClashAsk, stopped
     const [real, other] = [at(solids.get(g)!.shape, pg), at(solids.get(o)!.shape, po)];
     const wide = local ? at(local, pg) : real;
     try {
-      const hit = shared(wide, other);
+      const hit = common(wide, other, a, b);
       // not grown (it could not be): the real distance tells, with only an overlap to show
       const closest = !(ask.clearance > 0) ? undefined : hit ? (local ? measureDistanceBetween(real, other) : 0) : local ? Infinity : measureDistanceBetween(real, other);
       if (!hit && !(closest! < ask.clearance)) return;
@@ -165,7 +178,7 @@ export async function clashes(solids: Map<string, Solid>, ask: ClashAsk, stopped
           let volume = 0;
           for (const piece of pieces) {
             await pause();
-            const hit = shared(piece, other);
+            const hit = common(piece, other, m.id, b.id);
             if (!hit) continue;
             parts.push(meshed(hit.common));
             volume = Math.max(volume, hit.volume);
@@ -177,7 +190,7 @@ export async function clashes(solids: Map<string, Solid>, ask: ClashAsk, stopped
           for (const [k, step] of steps.entries()) {
             if (!near(worldBox(m.id, step.places[m.id]), box, ask.clearance + 1e-6)) continue;
             const moved = hold(at(solids.get(m.id)!.shape, step.places[m.id]));
-            const hit = shared(moved, other);
+            const hit = common(moved, other, m.id, b.id);
             if (!hit) {
               drop(moved);
               continue;
@@ -191,7 +204,7 @@ export async function clashes(solids: Map<string, Solid>, ask: ClashAsk, stopped
               await pause();
               const mid = (lo + hi) / 2;
               const there = hold(moveBy(moved.clone(), sweep, mid - step.value));
-              const touch = shared(there, other);
+              const touch = common(there, other, m.id, b.id);
               touch?.common.delete();
               if (!touch) {
                 drop(there);
@@ -236,5 +249,6 @@ export async function clashes(solids: Map<string, Solid>, ask: ClashAsk, stopped
   } finally {
     held.forEach((s) => s.delete());
   }
+  if (unchecked.size) out.unchecked = unchecked.size;
   return out;
 }

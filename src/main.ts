@@ -4122,6 +4122,7 @@ function clashTool() {
     note.textContent = [
       result.stopped ? `Stopped: ${hits.length} found so far` : !of.length ? 'Select the bodies to check, or check Everything.' : hits.length ? `${hits.length} found` : c ? `All clear: nothing within ${distance(c)}` : 'All clear: no overlaps',
       left ? `${left} left out (hidden, or a mesh)` : '',
+      result.unchecked ? `${result.unchecked} pair${result.unchecked > 1 ? 's' : ''} could not be checked (OpenCascade failed)` : '',
     ].filter(Boolean).join(' · ');
     problem.hidden = !result.failed.length;
     problem.textContent = `${result.failed.map(name).join(', ')} cannot grow by ${distance(c)}: no zone shown, its distances measured instead${ask.motions.length ? ' (on a joint\'s way only overlaps count)' : ''}`;
