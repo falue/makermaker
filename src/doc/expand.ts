@@ -76,7 +76,7 @@ export function toBuild(
   const profiles = found.filter((s) => !s!.construction && (lined || s!.kind !== 'line'));
   if (!profiles.length) return 'its shapes are all construction or open lines';
   const p = sketch.plane;
-  const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === body ? ({ kind: 'cap', feature: p.feature } as const) : faceOf(p);
+  const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === body ? ({ kind: 'cap' as const, feature: p.feature, ...(p.start ? { start: true as const } : {}) }) : faceOf(p);
   if (!plane) return null;
   return { ...rest, plane: 'kind' in plane ? plane : { kind: 'frame', ...plane }, profiles: profiles as Resolved<Sketch>['shapes'], areas: source.areas };
 }

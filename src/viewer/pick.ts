@@ -14,3 +14,11 @@ export function fastRaycast(this: THREE.Mesh, raycaster: THREE.Raycaster, hits: 
   g.boundsTree ??= new MeshBVH(g, { indirect: true });
   acceleratedRaycast.call(this, raycaster, hits);
 }
+
+/** A ray through screen point (x, y) (-1 to 1); an ortho camera's starts at its near plane, so what is drawn behind the camera is picked too. */
+export function castFrom(camera: THREE.Camera, x: number, y: number) {
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(x, y), camera);
+  if (camera instanceof THREE.OrthographicCamera) ray.ray.origin.addScaledVector(ray.ray.direction, Math.min(camera.near, 0));
+  return ray;
+}

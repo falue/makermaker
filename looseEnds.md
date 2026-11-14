@@ -16,6 +16,9 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## Cut and sections
 - Coming apart: bodies sharing steps by a link stay whole. A boolean's pieces share its tool bodies: moving a tool reshapes all of them. If an edit changes how many pieces there are or their order, a Piece step can point at another piece or none (it shows an error). `cad.boolean` and Python cuts do not split.
 
+## Rotate and the angle control
+- Reminder for the user (2026-11-14): sweeps and lofts now move by their own position and turn; in hugelshofen spiegelschrank.mmk "spout" had both changed while it stayed on its sketches, so it now sits off by them: set its Position and Rotation to 0 (or move it where it belongs).
+
 ## Pattern
 - Sketch pattern copies cannot be cut loose (only by deleting the original); typing into a copy or dragging it is undone at once. A second pattern of the same shapes needs them selected with another shape (else the first pattern opens). Copies carry no side formulas. Around a line in the sketch's plane turns around its start point.
 
@@ -80,6 +83,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - A curved polygon's corner radius shows only on the extruded body, not in the sketch.
 
 ## Extrude
+- A sketch on the end face of an extrusion that grows against its plane's normal (flipped or negative depth) has its normal pointing into the body (`capFrame` keeps the plane's); changing it would also turn cuts already made from such end faces outward, so it waits for a decision.
 - Seen once by hand (2026-11-08): "Extrude: memory access out of bounds" (a WebAssembly error out of the kernel). Steps to reproduce unknown.
 
 ## Combining shapes
@@ -91,7 +95,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## View
 - The file name in the top bar cannot show its folder (File System Access gives none); a desktop wrapper could.
 - After the view cube went over the top, the camera glides upright on a cube side, corner, Home or orbit: not tried in the app.
-- The line view types (Important, Visible, All lines) with a section: the cut copies draw every thin edge, also those behind (copies are made from the bodies' thin edges; their wide lines, contours and creases are not copied), in the main view and in extra views.
+- The line view types with a section: Important lines hide edges behind other bodies as Visible lines do (the cut copies have no per-body depth pass, `ownLines`); creases are not drawn in the cut.
 - All lines: the ground grid draws over the edges (they test no depth, so they write none).
 
 ## Copy and paste between tabs
@@ -137,6 +141,7 @@ Answers assumed where a request left a question open.
 - Deleting a tool body removes its cut too, also when it is listed elsewhere, since the cut is built from it. Keeping the cut would need a Flatten step (see CAD goals).
 - Dragging a tool body right under its owner, or among that owner's other tool bodies, lists it under the owner again; anywhere else lists it there.
 - Tab goes through on line / on edge / a point along it only before anything is drawn; while drawing Tab keeps its other uses (a size's other field, a line's angle), so the nearest wins there.
+- A work plane selected alone shows its green grips (as its panel does) and stays green with a stronger fill, not selection blue: the user asked for the look of drawing it.
 - The list's boolean colours reuse the joint's two colours: the body it cuts as "stays", tool bodies as "moves".
 - A tool body's eye: off hides it until selected, on shows its red outlines at all times. Only tool bodies listed elsewhere have it; those under their body keep just the red icon.
 - A joint's sweep shows in see-through orange for the bodies being checked. Interference and clearance are one tool: Clearance 0 is interference. A row's Cut A | Cut B | Ignore control shows on the row the pointer is on, or the part clicked in the view; Ignore lasts while the panel is open.

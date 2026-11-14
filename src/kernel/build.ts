@@ -116,7 +116,7 @@ export function dropBase(cache: BaseCache) {
 /**
  * Features run in order, except unbaked finishes: one on picked edges waits for the pushes and drafts after it (it
  * follows the faces they move) and runs before the next other step; one by a rule (all, top, ...) runs last, so it also
- * finishes edges of later steps. A baked finish stays in place. A shell, coat or mirror takes the unbaked finishes
+ * finishes edges of later steps. A baked finish stays in place. A shell, coat, mirror or join takes the unbaked finishes
  * before it along (a mirror also the modeled threads). `finishing` gets what the unbaked ones did and is checked for broken solids; `cache`: see `BaseCache`.
  * `slow`: told when a shell or coat starts (its id) and ends (null): OpenCascade can work on one for minutes.
  */
@@ -158,8 +158,10 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
   // unbaked finishes wait (see above; their edges picked on the body before them), except those before a shell, coat
   // or mirror: they run before it, so it hollows or mirrors them too (a mirror: the modeled threads before it too)
   const early = new Set<string>();
-  const before = (types: BuildFeature['type'][]) => new Set(features.flatMap((s, n) => (types.includes(s.type) ? features.slice(0, n).map((f) => f.id) : [])));
-  const [shelled, mirrored] = [before(['shell', 'coat', 'mirror']), before(['mirror'])];
+  // a join keeps the finishes before it on what was there: the joined body's edges stay as they are
+  const takesFinishes = (s: BuildFeature) => s.type === 'shell' || s.type === 'coat' || s.type === 'mirror' || (s.type === 'boolean' && s.op === 'union');
+  const before = (is: (s: BuildFeature) => boolean) => new Set(features.flatMap((s, n) => (is(s) ? features.slice(0, n).map((f) => f.id) : [])));
+  const [shelled, mirrored] = [before(takesFinishes), before((s) => s.type === 'mirror')];
   const unbaked = (s: BuildFeature): s is Of<'finish'> => s.type === 'finish' && s.enabled && !s.baked && !shelled.has(s.id);
   const waits = (s: BuildFeature) => s.type === 'push' || s.type === 'draft' || (s.type === 'finish' && !(s.enabled && s.baked));
   // picked edges' finishes with another step to come: they run before it, one run (`queue`) at a time
@@ -190,7 +192,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
           finishAll(queue);
           queue = [];
         }
-        if (s.type === 'shell' || s.type === 'coat' || s.type === 'mirror') {
+        if (takesFinishes(s)) {
           const run = features.slice(0, n).filter((f): f is Of<'finish'> => f.type === 'finish' && f.enabled && !f.baked && !early.has(f.id));
           finishAll(run);
           for (const f of run) early.add(f.id);

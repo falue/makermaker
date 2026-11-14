@@ -52,7 +52,7 @@ export function frames(features: Resolved<BuildIn>[]): Map<string, Frame> {
     }
     const of = features.find((t) => t.id === p.feature);
     const f = out.get(p.feature);
-    if (f && of?.type === 'extrude' && !of.through) out.set(s.id, { ...f, o: add(f.o, scale(f.n, of.depth)) });
+    if (f && of?.type === 'extrude' && !of.through) out.set(s.id, p.start ? startFrame(f, of.depth, of.back) : capFrame(f, of.depth));
   }
   return out;
 }
@@ -65,6 +65,13 @@ export function extent(depth: number, back = 0): [number, number] {
 
 /** End face of an extrude feature: its frame moved along the normal by its depth. */
 export const capFrame = (f: Frame, depth: number): Frame => ({ ...f, o: add(f.o, scale(f.n, depth)) });
+
+/** Start face of an extrusion (`depth` signed, `back` behind its plane): its normal out of the body. */
+export function startFrame(f: Frame, depth: number, back = 0): Frame {
+  const way = Math.sign(depth) || 1;
+  const o = add(f.o, scale(f.n, -way * back));
+  return way > 0 ? { o, x: f.x, y: scale(f.y, -1), n: scale(f.n, -1) } : { ...f, o };
+}
 
 /** A rigid placement: turned by `angle` degrees around `axis` (unit, through the origin), then moved by `offset`. */
 export interface Place {

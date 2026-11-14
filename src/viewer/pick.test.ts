@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
-import { fastRaycast } from './pick';
+import { castFrom, fastRaycast } from './pick';
 
 it('hits what three\'s own raycast hits, and leaves the index in order', () => {
   const geometry = new THREE.TorusKnotGeometry(10, 3, 120, 24);
@@ -30,4 +30,14 @@ it('a ray that misses builds no tree', () => {
   mesh.updateMatrixWorld();
   expect(new THREE.Raycaster(new THREE.Vector3(0, 50, 0), new THREE.Vector3(1, 0, 0)).intersectObject(mesh)).toEqual([]);
   expect(geometry.boundsTree).toBeUndefined();
+});
+
+it('an ortho ray picks what is drawn behind the camera', () => {
+  const camera = new THREE.OrthographicCamera(-100, 100, 100, -100, -50000, 50000);
+  camera.position.set(0, 0, 10);
+  camera.updateMatrixWorld();
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  plate.position.z = 500; // behind the camera, within its depth range
+  plate.updateMatrixWorld();
+  expect(castFrom(camera, 0.1, 0.2).intersectObject(plate)[0]?.point.distanceTo(new THREE.Vector3(10, 20, 500))).toBeLessThan(1e-6);
 });

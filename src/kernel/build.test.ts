@@ -51,6 +51,18 @@ describe('buildBody', () => {
     }
   });
 
+  it('a rule finish before a join rounds what was there, not the joined body', () => {
+    // the plate's 4 upright corners rounded, then a 1 mm thin pad joined to its side
+    const pad: BuildFeature = { id: 'j', type: 'boolean', op: 'union', features: [{ ...base(1), id: 'p', profiles: [{ id: 'r', kind: 'rect', x: 0, y: 0, w: 1, h: 20, r: 0, rot: 0 }] } as BuildFeature], place: { ...STILL, offset: [50.5, 0, 0] } };
+    const rounded = built([base(100), corners]);
+    const joined = built([base(100), corners, pad]);
+    // the pad adds 4 sharp faces (its upright edges rounded too would add 4 more)
+    expect(joined.faces).toBe(rounded.faces + 4);
+    expect(joined.box.width).toBeCloseTo(101, 3);
+    rounded.done();
+    joined.done();
+  });
+
   it('lists each body corner once', async () => {
     const { meshBody } = await import('./build');
     const shape = buildBody([base(100)]);

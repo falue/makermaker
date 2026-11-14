@@ -5,7 +5,7 @@ import { evalLength, evalQuantity, fmt, inName, isPlain, negated, UNITS } from '
 import { followSizes, sideNow, sizedAround } from './doc/sizes';
 import { followPatterns } from './doc/sketchPattern';
 import { toBuild } from './doc/expand';
-import { add, BASE, capFrame, cross, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, stepsOn, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
+import { add, BASE, capFrame, cross, startFrame, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, stepsOn, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
 import { History } from './doc/history';
 import { alignment, area, beside, bounds, lifted, movedLine, outlineLength, segments, segPoints, centre, bakeTurn, closedLoop, cornerLimits, curved, flattened, grown, mapPoints, offsetPath, roundable, type Align } from './doc/profiles';
 import { pieces } from './doc/arrangement';
@@ -206,8 +206,8 @@ const built = new Map<string, BuildFeature[]>();
 let frameOf: (p: Resolved<SketchPlacement>) => Frame | undefined = () => undefined;
 
 /**
- * Where shapes drawn on a body face go: an extrusion's end face or straight side face (they follow it), else, if the
- * face is flat, a fixed plane on it (x as level as possible).
+ * Where shapes drawn on a body face go: an extrusion's end or start face or straight side face (they follow it), else, if
+ * the face is flat, a fixed plane on it (x as level as possible).
  */
 function placeOn(face: PickedFace, flat: boolean): Omit<Target, 'sketch'> | null {
   const features = built.get(face.body ?? '');
@@ -216,7 +216,7 @@ function placeOn(face: PickedFace, flat: boolean): Omit<Target, 'sketch'> | null
   const hit = features && faceAt(features, unplaced(pl, face.point.toArray()), unplaced(pl, out, true));
   const owner = hit && history.current.bodies.find((b) => b.features.some((f) => f.id === hit.feature))?.id;
   const placement: Resolved<SketchPlacement> | null =
-    !hit || !owner ? null : hit.kind === 'cap' ? { kind: 'cap', body: owner, feature: hit.feature } : hit.edge >= 0 ? { kind: 'side', body: owner, feature: hit.feature, shape: hit.shape, edge: hit.edge, flip: hit.rate < 0 } : null;
+    !hit || !owner ? null : hit.kind === 'cap' ? { kind: 'cap', body: owner, feature: hit.feature, ...(hit.back ? { start: true as const } : {}) } : hit.edge >= 0 ? { kind: 'side', body: owner, feature: hit.feature, shape: hit.shape, edge: hit.edge, flip: hit.rate < 0 } : null;
   const frame = placement && frameOf(placement);
   if (placement && frame) return { placement, frame, body: face.body ?? null, name: 'this face' };
   if (!flat) return null;
@@ -343,6 +343,10 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
       set: (by) => (panel.inputs.forEach((f, k) => (f.value = fmt(by[k] / UNITS[u]))), panel.inputs[0].dispatchEvent(new Event('input'))),
       cancel: () => panel.end(false),
     };
+  },
+  resizePlane(id, rect) {
+    const i = history.current.planes.findIndex((w) => w.id === id);
+    if (i >= 0) commit(setIn(history.current, ['planes', String(i), 'rect'], rect));
   },
   bodyMenu: (id, x, y) => void bodyMenu(id, x, y),
   facePicking: () => showNote(),
@@ -699,7 +703,7 @@ function update() {
       return [w.id, frame] as const;
     }),
   );
-  viewer.setWorkPlanes(doc.planes.filter((w) => w.visible && !drawings.open).map((w) => ({ id: w.id, name: w.name, frame: workFrames.get(w.id)!, rect: workRects.get(w.id)!, selected: selected.includes(w.id) })));
+  viewer.setWorkPlanes(doc.planes.filter((w) => w.visible && !drawings.open).map((w) => ({ id: w.id, name: w.name, frame: workFrames.get(w.id)!, rect: workRects.get(w.id)! })));
   showImages();
   /** A placement's frame in the world; undefined while its body is not built (or its face is gone). */
   const worldFrame = (p: Resolved<SketchPlacement>): Frame | undefined => {
@@ -708,7 +712,7 @@ function update() {
     if (p.kind === 'work') return workFrames.get(p.plane);
     if (p.kind === 'image') return doc.images.find((im) => im.id === p.image)?.frame;
     if (p.kind === 'sheet') return BASE.xy; // its paper, seen in the Drawings workspace only
-    if (p.kind === 'cap') return caps.find((c) => c.body === p.body && c.feature === p.feature)?.frame;
+    if (p.kind === 'cap') return caps.find((c) => c.body === p.body && c.feature === p.feature && !c.start === !p.start)?.frame;
     const parts = own.get(p.body);
     const f = parts && sideFrame([...parts.values()], p.feature, p.shape, p.edge, p.flip);
     return f && placeFrame(bodyPlace(p.body), f);
@@ -752,7 +756,7 @@ function update() {
       const plan = frames(list);
       for (const s of list) {
         const f = plan.get(s.id);
-        if (s.type === 'extrude' && f && !s.through) caps.push({ body: id, feature: s.id, frame: placeFrame(at, capFrame(f, s.depth)) });
+        if (s.type === 'extrude' && f && !s.through) caps.push({ body: id, feature: s.id, frame: placeFrame(at, capFrame(f, s.depth)) }, { body: id, feature: s.id, start: true, frame: placeFrame(at, startFrame(f, s.depth, s.back)) });
       }
       return false;
     });
@@ -1333,6 +1337,9 @@ function selectedGroup(doc: Doc) {
   return g && !sketching && objects.length === selected.length && objects.every((o) => o.group === g) ? g : null;
 }
 
+/** Grid, origin and view cube stay as they are (Rotate turning a group: the view turns once it is kept). */
+let frameHeld = false;
+
 /** The selection to the view: inside a group its grid, origin and view cube follow that group's origin. */
 function selectInView(doc: Doc) {
   const named = [...doc.bodies, ...doc.sketches, ...doc.groups, ...doc.planes, ...doc.images].filter((o) => selected.includes(o.id)).map((o) => ('name' in o && o.name) || o.id);
@@ -1341,7 +1348,7 @@ function selectInView(doc: Doc) {
   const g = selectedGroup(doc);
   // a group itself selected too: grid, origin axes and view cube follow its origin
   const own = !g && selected.length === 1 && doc.groups.some((x) => x.id === selected[0]) ? selected[0] : null;
-  viewer.setFrame(g || own ? groupPlace(g ?? own!) : null);
+  if (!frameHeld) viewer.setFrame(g || own ? groupPlace(g ?? own!) : null);
 }
 
 /** What stays solid while a group's objects are selected: its contents and the bodies whose eye showed them fully (they reset when it ends). */
@@ -1600,10 +1607,10 @@ function finishSize(doc: Doc, path: string[], value: Expr): Doc {
 /** V: the selected bodies, sketches and groups switch between hidden and shown, a body's linked copies as it goes (one step). */
 function toggleVisible() {
   const doc = history.current;
-  const to = new Map([...doc.bodies, ...doc.sketches, ...doc.groups].filter((o) => selected.includes(o.id)).map((o) => [o.id, !o.visible]));
+  const to = new Map([...doc.bodies, ...doc.sketches, ...doc.groups, ...doc.planes, ...doc.images].filter((o) => selected.includes(o.id)).map((o) => [o.id, !o.visible]));
   for (const b of doc.bodies) if (b.link && to.has(b.link)) to.set(b.id, to.get(b.link)!);
   const set = <T extends { id: string; visible: boolean }>(list: T[]) => list.map((o) => (to.has(o.id) ? { ...o, visible: to.get(o.id)! } : o));
-  commit({ ...doc, bodies: set(doc.bodies), sketches: set(doc.sketches), groups: set(doc.groups) });
+  commit({ ...doc, bodies: set(doc.bodies), sketches: set(doc.sketches), groups: set(doc.groups), planes: set(doc.planes), images: set(doc.images) });
 }
 
 /**
@@ -1779,8 +1786,12 @@ function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: {
     if (copy.checked) copyMoved(b, linked.checked);
     else moveBy(b);
   };
-  // focus moving between the fields (or into the view) stays; to another field or button elsewhere it cancels
-  box.addEventListener('focusout', (e) => (!e.relatedTarget || box.contains(e.relatedTarget as Node) ? undefined : close()));
+  // focus moving between the fields, into the view or onto its controls (section sliders and buttons; `refocus` brings
+  // it back) stays; to a text field there or a field or button elsewhere it cancels
+  box.addEventListener('focusout', ({ relatedTarget: t }) => {
+    const stays = !t || box.contains(t as Node) || (viewer.el.contains(t as Node) && !(t instanceof HTMLInputElement && t.type !== 'range'));
+    if (!stays) close();
+  });
   const toObject = toObjectButton(() => {
     target = true;
     before = last?.value ?? '';
@@ -2392,6 +2403,7 @@ function cutPanel(bodies: string[], cutters: Map<string, SplitFeature['cutter']>
     cutTool(missed ? `Not crossed, left as ${missed === 1 ? 'it was' : 'they were'}: ${missed === 1 ? 'one body' : `${missed} bodies`} · ` : '');
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return; // the view's Esc ending a pick
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -2537,16 +2549,26 @@ function revolveEdit(id: string, fresh = false) {
   angles.show();
 }
 
+/** Whether keys go to text edited outside the tools' fields: a text area (a dialog's, the terminal's), select or editable element. */
+const editingText = () => {
+  const a = document.activeElement;
+  return a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement || (a instanceof HTMLElement && a.isContentEditable);
+};
+
+/** A field focused with all its text selected (as a pointer turn leaves the angle's): not typed in yet. */
+const untyped = (input: HTMLInputElement) => document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+
 /** What angle steps a pointer turn has, for hints. */
 const angleKeys = () => `[Shift] ${SketchTool.angleStep}° steps, [A] / [Shift A] finer / coarser, [Ctrl] ${settings.minAngle}°`;
 
 /**
  * The one way to change an angle, around `axis` (null: none now; `zero`: where 0° lies, else where the pointer starts):
  * the orange arc and value, the steps as rays (Shift, a while after A / Shift A), digits into `input` from anywhere,
- * T: two clicks give the angle. `arm`: the pointer turns it until a click (Esc: back to before; `click` false: the tool
- * takes the click itself). `change` applies a text (default: as if typed); `idle` false: a pick of the tool's is on.
+ * T: two clicks give the angle (`aims` as they start, `aimed` once done). `arm`: the pointer turns it until a click (Esc:
+ * back to before; `click` false: the tool takes the click itself). `change` applies a text (default: as if typed);
+ * `idle` false: a pick of the tool's is on.
  */
-function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; dir: Vector3; zero?: Vector3 } | null; change?: (text: string) => void; idle?: () => boolean; stepped?: () => void; aimed?: () => void }) {
+function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; dir: Vector3; zero?: Vector3 } | null; change?: (text: string) => void; idle?: () => boolean; stepped?: () => void; aims?: () => void; aimed?: () => void }) {
   const { input } = o;
   input.dataset.noMeasure = ''; // an angle, not a length
   const change = o.change ?? ((text: string) => ((input.value = text), input.dispatchEvent(new Event('input', { bubbles: true }))));
@@ -2589,6 +2611,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
   const aim = () => {
     const t = o.axis();
     if (!t) return;
+    o.aims?.(); // before ending the tool's own pick
     disarm();
     viewer.cancelFacePick();
     const picked: Vector3[] = [];
@@ -2634,6 +2657,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
     const step = role(e, 'constrain') ? SketchTool.angleStep : role(e, 'precise') ? settings.minAngle : 1;
     const text = fmt(Math.round(whole / step) * step);
     if (text !== input.value) change(text);
+    if (document.activeElement === input) input.select(); // typing still replaces it
     show();
   };
   const keys = (e: KeyboardEvent) => {
@@ -2645,7 +2669,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
       return;
     }
     stopped = null;
-    const typing = document.activeElement instanceof HTMLInputElement;
+    const typing = (document.activeElement instanceof HTMLInputElement && !untyped(input)) || editingText(); // its own field untyped: the keys still work
     const stop = () => (e.preventDefault(), e.stopImmediatePropagation());
     if (o.axis() && (document.activeElement === input ? wantsT(e, input) : !typing && pressed(e, 'toObject'))) return stop(), aim();
     if (!typing && o.axis() && /^[\d.-]$/.test(e.key) && !e.metaKey && !e.ctrlKey) return disarm(), (input.value = ''), input.focus(); // the key lands there
@@ -2755,6 +2779,7 @@ function valuePanel(fields: { label: string; value: string; reach?: (p: Vector3)
     finish(ok);
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return; // the view's Esc ending a pick
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -3929,7 +3954,7 @@ function extrudeEdit(id: string) {
     // unlinking copies the shapes and the plane into the step: the sketch no longer changes the body (only planes a
     // step can hold: a base plane or this body's own end face)
     const p = sketch.plane;
-    const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === body.id ? ({ kind: 'cap', feature: p.feature } as const) : null;
+    const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === body.id ? ({ kind: 'cap' as const, feature: p.feature, ...(p.start ? { start: true as const } : {}) }) : null;
     const shapes = src.shapes.flatMap((s) => sketch.shapes.filter((q) => q.id === s));
     const unlink = () => {
       const own = backInto({ ...(getIn(history.current, stepPath(history.current, id)!) as typeof f), source: { kind: 'own', plane: plane!, profiles: structuredClone(shapes), areas: src.areas } });
@@ -4002,7 +4027,7 @@ function offsetTool() {
   const shellId = newId();
   commit(setIn(doc0, ['bodies', String(i), 'features'], [...doc0.bodies[i].features, { id: shellId, type: 'shell' as const, thickness: len(2), open }]));
   let ended = false;
-  const keys = (e: KeyboardEvent) => pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), walls());
+  const keys = (e: KeyboardEvent) => !editingText() && pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), walls());
   const stop = () => ((ended = true), removeEventListener('keydown', keys, { capture: true }), viewer.cancelFacePick());
   const next = () => {
     toolHint = `Shell: click the faces to leave open · ${open.length} so far; none: closed, hollow inside · [Enter] then the wall thickness · [Esc] Abort`;
@@ -4244,6 +4269,7 @@ function clashTool() {
     light(k);
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (!pressed(e, 'cancel')) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -4731,6 +4757,7 @@ function measureTool(use?: (mm: number) => void, done?: () => void) {
   const refreshParts = () => box.isConnected && (edges.length || faces.length) && (showParts(), place());
   // Esc ends this only, not what waits for it; so does its own key, outside a field
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (!pressed(e, 'cancel') && (!pressed(e, 'measureValue') || e.target instanceof HTMLInputElement)) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -5255,7 +5282,7 @@ function loftTool() {
       next();
     }, false, 'inside');
   };
-  const keys = (e: KeyboardEvent) => pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), finish(picked.length > 1));
+  const keys = (e: KeyboardEvent) => !editingText() && pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), finish(picked.length > 1));
   addEventListener('keydown', keys, { capture: true });
   if (picked.length > 1) return show(), finish(true); // all selected first: done at once
   next();
@@ -5278,6 +5305,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     return render();
   }
   const doc0 = history.current;
+  frameHeld = true;
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
   const flat = !!frame && shapeSel.length > 0; // only shapes turn: in their plane
@@ -5404,7 +5432,8 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     axis: () => pivot && { at: pivot, dir },
     change: (text) => fromField(text),
     stepped: () => mode === 'turn' && turnHint(),
-    aimed: () => turnPick(),
+    aims: () => (mode = 'aim'), // the turn's pick then does nothing
+    aimed: () => !ended && turnPick(),
   });
   const label = Object.assign(document.createElement('span'), { textContent: 'Turn °' });
   scrub(label, input, () => input.value, 'mm', settings.minAngle, (text) => ((typed = true), angles.disarm(), (input.value = text), fromField(text)), () => (input.focus(), input.select()));
@@ -5419,7 +5448,11 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const turnPick = () => {
     mode = 'turn';
     lightAxis();
-    if (!typed) angles.arm(false);
+    if (!typed) {
+      angles.arm(false);
+      input.focus(); // selected: typing replaces the angle
+      input.select();
+    }
     turnHint();
     viewer.pickFace((face) => {
       if (ended || mode !== 'turn') return;
@@ -5439,12 +5472,6 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const turnHint = () => {
     toolHint = `Move around the axis to turn, or type degrees · ${angleKeys()}${point ? ' · click its point again: the next axis' : ''} · click or [Enter] Finalize · [Esc] Abort`;
     render();
-  };
-  /** To object: two clicks; their angle around the axis goes into Turn ° (to calculate on). */
-  const aimAngle = () => {
-    if (!pivot) return;
-    mode = 'aim'; // before ending the turn's pick: that pick then does nothing
-    angles.aim();
   };
   /** The next click sets the axis (in a sketch: the point it turns around). */
   const setAxis = () => {
@@ -5508,17 +5535,20 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     viewer.tagEntangled(null);
     tips.cursorTip(null);
     toolHint = null;
+    frameHeld = false;
+    selectInView(history.current);
     if (!ok && history.current !== doc0) return undo();
     if (!copy.checked || history.current === doc0) return render();
     [selected, shapeSel] = madeShapes ? [selected, made] : [made, []];
     showSelection();
   };
   const keys = (e: KeyboardEvent) => {
-    if (e.defaultPrevented) return; // the view's Esc ending a pick
+    if (e.defaultPrevented || editingText()) return; // the view's Esc ending a pick; a dialog's text
     const axis = (['moveX', 'moveY', 'moveZ'] as const).findIndex((a) => pressed(e, a));
     if (axis >= 0 && !flat) along(axis);
     else if (pressed(e, 'confirm')) finish(true);
     else if (pressed(e, 'cancel')) (mode === 'turn' || !pivot ? finish(false) : viewer.cancelFacePick());
+    else if (pressed(e, 'undo') && (untyped(input) || !(document.activeElement instanceof HTMLInputElement))) finish(false); // the turn so far, not the step before it
     else return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -5535,7 +5565,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const copyBox = checkbox('Copy', 'Leave the selection where it is and turn a copy of it', false, (on) => ((linked.hidden = !on || !!frame), again()));
   const copy = copyBox.querySelector('input')!;
   box.append(
-    cell(label, input, toObjectButton(aimAngle, 'Click where something is now, then where it should go: their angle goes into Turn °')),
+    cell(label, input, toObjectButton(() => angles.aim(), 'Click where something is now, then where it should go: their angle goes into Turn °')),
     switcher,
     ...(flat ? [] : [button('Set bodies', 'Click: Pick again what turns (a second click drops it); the axis stays', setBodies)]),
     copyBox,
@@ -5980,6 +6010,7 @@ function jointPanel(id: string, fresh: boolean, reach = 50) {
     render();
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented) return; // the view's Esc ending a pick
     if (!pressed(e, 'confirm') && !pressed(e, 'cancel')) return;
     e.stopImmediatePropagation();
@@ -6055,6 +6086,7 @@ function attachPanel(id: string) {
     render();
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -6368,7 +6400,7 @@ function shapesKept(bodies: Body[], sketches: Sketch[]): { bodies: Body[]; users
       const k = byId.get(f.source.sketch)!;
       const p = k.plane;
       const at = p.kind !== 'base' && !(p.kind === 'cap' && p.body === b.id) && frameOf(p as Resolved<SketchPlacement>);
-      const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === b.id ? ({ kind: 'cap', feature: p.feature } as const) : at && { kind: 'frame' as const, ...placeFrame(toPlace(parentPlace(b.id)), at, true) };
+      const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === b.id ? ({ kind: 'cap' as const, feature: p.feature, ...(p.start ? { start: true as const } : {}) }) : at && { kind: 'frame' as const, ...placeFrame(toPlace(parentPlace(b.id)), at, true) };
       if (!plane) return (missing = `${k.name} stays: where it lies is not built yet`), f;
       const ids = f.source.shapes;
       users.add(b.name);
@@ -6600,6 +6632,7 @@ function alignOriginsPanel(ids: string[]) {
     commit(runCommand(history.current, 'align-origins', { ids, axes: axes.map((k) => 'xyz'[k]).join(''), ...(to ? { at: to.at, turn: [to.turn.rx, to.turn.ry, to.turn.rz] } : {}) }).doc);
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -7685,6 +7718,7 @@ function versionsPanel() {
   box.append(head, note, list, keep);
   document.body.append(box);
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || e.target instanceof HTMLInputElement || (!pressed(e, 'cancel') && !(pressed(e, 'confirm') && shown))) return; // a name being typed: its own Enter / Esc
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -8282,6 +8316,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     void run(() => exportBodies(exportChoice.laser, chosen, (b) => ({ face: faces.get(b.id), kerf })));
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -8817,7 +8852,7 @@ function meshUnits(bodies: string[], size: Vec3, unit: Unit, known: boolean) {
     if (mm && mm > 0 && size[k] > 0) scaleTo(mm / size[k], k);
   }));
   const close = () => (box.remove(), removeEventListener('keydown', keys, { capture: true }));
-  const keys = (e: KeyboardEvent) => (pressed(e, 'confirm') || pressed(e, 'cancel')) && (e.stopImmediatePropagation(), e.preventDefault(), close());
+  const keys = (e: KeyboardEvent) => !editingText() && (pressed(e, 'confirm') || pressed(e, 'cancel')) && (e.stopImmediatePropagation(), e.preventDefault(), close());
   /** Scales the body by `s` (mm per file unit); the sizes show, but not in the field typed into (`typed`). */
   const scaleTo = (s: number, typed?: number) => {
     const doc = history.current;
@@ -9052,6 +9087,7 @@ function calibrate(id: string) {
   };
   // Enter: this step is done, the picture stays as it is
   const skip = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (!pressed(e, 'confirm')) return;
     e.stopImmediatePropagation();
     e.preventDefault();
