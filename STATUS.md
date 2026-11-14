@@ -470,8 +470,8 @@ Not built yet. Technical drawings of the design: sheets of paper with views of t
 
 - A new **Drawings** workspace beside the 3D view. It holds any number of sheets, kept in the `.mmk` file.
 - **A sheet** has a paper size (A4 to A0, Letter, Tabloid, custom), portrait or landscape, and a title block.
-- **Title block**: one simple preset, with fields for title, part number, drawn by, date, material, sheet n of m and the main scale. Most are filled in automatically. Blocks can be switched off.
-- **Views** are placed on a sheet. Each has its own **scale** (1:1, 1:2, 2:1 or typed), so several scales fit on one page. Each view shows chosen bodies or a group from a direction: front, back, left, right, top, bottom, angled, or the current 3D view.
+- **Title block**: a regular sketch on the sheet; the default has fields for title, part number, drawn by, date, material, sheet n of m and the main scale, most filled in automatically.
+- **Views** are placed on a sheet. Each has its own **scale** (1:1, 1:2, 2:1 or typed), so several scales fit on one page. Each view shows chosen bodies or a group from a direction: front, back, left, right, top, bottom, angled, or the current 3D view. Placed automatically at first (see Decided).
 - **Views stay live**: when the model changes, the views update. Hand-added lines and notes stay where they are.
 - **Editing on the sheet** works like the sketch tools, with the same keys and handles:
   - Move, resize (changes the view's scale) and rotate views.
@@ -481,7 +481,7 @@ Not built yet. Technical drawings of the design: sheets of paper with views of t
 
 #### How it works
 
-- **Projection**: replicad already has `drawProjection` / `makeProjectedEdges` (OpenCascade's hidden line removal), which return exact visible and hidden edges, curves included, as vectors. It runs in the existing kernel worker, one view at a time, and results are cached by the body's recipe and the direction, so a sheet stays fast (see the 50-60 fps goal).
+- **Projection**: OpenCascade's hidden line removal (see What to build on). It runs in the existing kernel worker, one view at a time, and results are cached by the body's recipe and the direction, so a sheet stays fast (see the 50-60 fps goal).
 - **Sheet display**: an SVG element in the page, not WebGL. Paper millimetres are the coordinates; zoom and pan change only the viewBox. Line weights stay true on paper.
 - **Document**: `doc.drawings: Sheet[]`, plain data like everything else, one schema step up.
   ```
@@ -507,12 +507,21 @@ Each step is usable on its own.
 5. **Dimensions on the sheet**: pick two points or an edge, the real size is read from the model and follows it. Waits for Dimensions and constraints only if they should share a look; it can be built first. (medium)
 6. **Later**: section views, detail views (a circled area at a larger scale), centre lines, hole callouts, parts list.
 
-#### Open questions
+#### Decided (user, 2026-11-14)
 
-1. The request's sentence ended at "move and drawing lines and resizing and rotating should …". This plan assumes it meant: they work on the sheet just as they do in a sketch. Is that right?
-2. Should resizing a view always change its scale? This plan says yes, and a scale can also be typed.
-3. Only one title block preset for now, with your own name or logo as a setting?
-4. Should dimensions (step 5) come in the first usable version? A drawing without sizes is of limited use, so this plan would do steps 1 to 3, then 5, then 4.
+- **Auto placement** is the main way in: the selected bodies get front, top and side views plus an angled one in the free corner, laid out in **first-angle** projection (ISO: the top view below the front, the left view to its right), at the **largest standard scale** (1:1, 1:2, 1:5, 1:10, 2:1 …) that fits the paper; changed afterwards as wanted.
+- **Front** is the world's front (looking along +Y, Z up), as the 3D view's Front button.
+- **Hidden edges** are off at first, switched on per view.
+- **The sheet is a sketch**: a flat plane in paper mm where the existing sketch tools, snaps, keys and in-place editing work; views sit on it and can be snapped to. The **title block is a regular sketch** on it, editable like any drawing; the default one has the preset fields above.
+- **Resizing a view** changes its scale, snapping to standard scales (a modifier for any scale); typing works too.
+- **Order**: steps 1, 2, 3, then 5 (dimensions), then 4 (comes mostly with the sheet being a sketch).
+
+#### What to build on
+
+- **Projection**: `view()` in src/kernel/legend.ts already runs OpenCascade's hidden line removal (`HLRBRep_Algo`) in the worker for any direction (the unwrap key uses it). For drawings it should keep circles and arcs exact instead of 24-step polylines, and hand back the hidden edges (thin dashed) too. Bodies projected together give the lines where they cross by themselves.
+- **Export**: src/io/cutfile.ts already writes real-mm SVG and DXF with true arcs and splines fitted as arcs; only the PDF writer is new. The key drawing's numbered circles and leaders are the pattern for balloons and a parts list later.
+- **Dimensions**: the Distance measure's exact picks and values.
+- **Not as geometry**: the viewer's line views (Visible / Important / All lines, creases) come from the mesh on screen: approximate. At most a quick preview while the projection runs; their idea maps to the per-view hidden switch. An extra view's camera could be a way to place a view later.
 
 ### Fabric pattern plan
 
