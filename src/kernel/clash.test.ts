@@ -107,4 +107,13 @@ describe('clashes', () => {
     expect(r.hits).toHaveLength(1);
     expect(Math.abs(r.hits[0].value! - touch)).toBeLessThan(0.1);
   });
+  it('a long slider keeps 1 mm steps: a thin wall far along is found where it starts', async () => {
+    const pin = new Solid(makeCylinder(1, 10, [0, 0, 0], [0, 0, 1]) as Shape3D);
+    const wall = new Solid(makeBox([148.2, -5, 0], [148.7, 5, 10]) as Shape3D); // between two of 60 steps (3.67 mm)
+    const n = stepsOn(false, 220);
+    const steps = Array.from({ length: n + 1 }, (_, k) => (220 * k) / n).map((value) => ({ value, places: { a: place(value) } }));
+    const r = await clashes(new Map([['a', pin], ['w', wall]]), { bodies: [{ id: 'a', place: place() }, { id: 'w', place: place() }], of: ['a'], clearance: 0, motions: [{ joint: 'j', sweep: along(220), steps }], ignore: [] });
+    expect(r.hits).toHaveLength(1);
+    expect(Math.abs(r.hits[0].value! - 147.2)).toBeLessThan(0.1);
+  });
 });
