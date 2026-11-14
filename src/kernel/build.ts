@@ -947,8 +947,11 @@ function grownSolid(shape: Shape3D, by: number, round: boolean, slow = 5000): Sh
   const base = withoutSmallHollows(clean, by);
   if (base !== clean && clean !== shape) clean.delete();
   const before = measureVolume(base);
+  // bigger, and reaching at least `by` past the body's box every way (OpenCascade can hand back a sound but wrong solid)
+  const [lo, hi] = base.boundingBox.bounds;
   const bigger = (out: Shape3D | null) => {
-    if (out && measureVolume(out) > before) return out;
+    const [a, b] = out ? out.boundingBox.bounds : [[], []];
+    if (out && measureVolume(out) > before && [0, 1, 2].every((k) => a[k] < lo[k] - by + 1e-3 && b[k] > hi[k] + by - 1e-3)) return out;
     out?.delete();
     return null;
   };
