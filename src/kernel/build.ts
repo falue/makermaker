@@ -884,14 +884,7 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
  * `t` times its slope). Null: no inside, or an open face without one across.
  */
 function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
-  const inner = (s: Shape3D) => offset(s, -t, true, true) ?? offset(s, -t, false, true) ?? offset(s, -t, true, false) ?? offset(s, -t, false, false);
-  let inside = inner(shape);
-  if (!inside) {
-    // its convex rounds no bigger than the walls squared first: inside it is the same
-    const square = withoutSmallHollows(shape, t, true);
-    if (square !== shape) inside = inner(square);
-    if (square !== shape) square.delete();
-  }
+  const inside = shrunk(shape, t, true);
   if (!inside) return null;
   let hole = inside;
   for (const f of open) {
@@ -952,11 +945,11 @@ function grownHollow(outer: Shape3D, hollows: Shape3D[], by: number, round: bool
   for (const h of hollows) {
     const box = h.boundingBox;
     if (by >= Math.min(box.width, box.height, box.depth) / 2) continue; // it closes
-    const shrunk = offset(h, -by, false, round) ?? offset(h, -by, true, round);
-    if (!shrunk) throw (out.delete(), new Error('a cavity cannot shrink'));
-    const next = combined(out, shrunk, 'subtract');
+    const smaller = shrunk(h, by, round);
+    if (!smaller) throw (out.delete(), new Error('a cavity cannot shrink'));
+    const next = combined(out, smaller, 'subtract');
     out.delete();
-    shrunk.delete();
+    smaller.delete();
     out = next;
   }
   return out;
@@ -972,6 +965,23 @@ function skins(solid: Shape3D): Shape3D[] {
   explorer.delete();
   fix.delete();
   return out.sort((a, b) => Math.abs(measureVolume(b)) - Math.abs(measureVolume(a)));
+}
+
+/**
+ * `shape` offset `t` inwards, grooves `round` first (else sharp first); failing that with its convex rounds no bigger
+ * than `t` squared first (inside it is the same). Null: OpenCascade cannot.
+ */
+function shrunk(shape: Shape3D, t: number, round: boolean): Shape3D | null {
+  const inner = (s: Shape3D) => offset(s, -t, true, round) ?? offset(s, -t, false, round) ?? offset(s, -t, true, !round) ?? offset(s, -t, false, !round);
+  const out = inner(shape);
+  if (out) return out;
+  const square = withoutSmallHollows(shape, t, true);
+  if (square === shape) return null;
+  try {
+    return inner(square);
+  } finally {
+    square.delete();
+  }
 }
 
 /** `shape` offset by `d` (below 0: inwards), `all` faces intersected against each other (else adjacent ones), edges `round` (else sharp); null: OpenCascade failed or handed back something unsound. */
