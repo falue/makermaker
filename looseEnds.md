@@ -135,3 +135,4 @@ Answers assumed where a request left a question open.
 ## Bug reports
 - The first picture is the 3D view only; the whole tab needs the browser's share prompt (a picture without it would need html2canvas: not approved).
 - Typed text shows only as a field's value when it changes; keys typed into a field do not, except Enter, Esc, Tab and shortcuts.
+- + Screenshot hiding the dialog first (2026-11-14): not checked in a real browser (headless Chrome cannot capture a tab).
