@@ -12,9 +12,9 @@ const nothing = (): ClashPart => ({ hits: [], sweeps: [], failed: [], unchecked:
 
 /**
  * Interference checks in a few workers of their own, so building goes on meanwhile: each keeps the bodies' solids (and
- * what checks work out about them) by key between checks, and takes the check's tasks as it gets free: the joints,
- * pairs in rows (boxes and meshes: no boolean yet), then each pair that needs a boolean, the zones. What pairs and zones
- * came to is kept by key here too: a check again works out only what changed.
+ * what checks work out about them: meshes, made once for all, grown shapes) by key between checks, and takes the
+ * check's tasks as it gets free: the joints, pairs in rows (boxes and meshes: no boolean yet), then each pair that needs
+ * a boolean, the zones. What pairs and zones came to is kept by key here too: a check again works out only what changed.
  */
 export class ClashPool {
   /** Workers: at most one fewer than the cores, at most 6 (more hardly helps: one long boolean is the floor). */
@@ -166,8 +166,10 @@ export class ClashPool {
     if (over() && !result.stopped) result.stopped = true;
     // what this check came to is kept; a check that did not end keeps the rest too
     const now = new Map(result.stopped || result.error ? this.kept : []);
-    for (const o of parts.flatMap((part) => [...part.pairs, ...part.zones])) if (!o.cached) now.set(o.key, o);
-    for (const o of parts.flatMap((part) => [...part.pairs, ...part.zones])) if (o.cached && this.kept.has(o.key)) now.set(o.key, this.kept.get(o.key)!);
+    for (const o of parts.flatMap((part) => [...part.pairs, ...part.zones])) {
+      const kept = o.cached ? this.kept.get(o.key) : o;
+      if (kept) now.set(o.key, kept);
+    }
     this.kept = now;
     return result;
   }
