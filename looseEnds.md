@@ -3,7 +3,7 @@
 Only what is still open: limits of finished work, things not tried yet, ideas waiting. Done work goes to STATUS.md (decisions kept so: its "Left aside on purpose"; failed tries: "Tried and dropped"; numbers: "Speed, measured"). The goal is an empty file: a loose end that comes up is fixed right away where it can be; what still has to stay is listed here, never left unmentioned.
 
 ## To do (user list)
-- Reminder for the user (2026-11-14, asked to be reminded): test by hand that Explode (an extra view's Section view drawer) moves a picture lying on a body's face along with its body.
+- Reminder for the user (2026-11-14, asked to be reminded): check the laser export of ZOO "Miter board A" and "B" for correctness, from both faces: from the narrow face a green line should mark where the miter starts; from the wide face the miter is hidden behind it (no green line).
 - Reminder for the user (2026-11-12): in testdata/türkartenleser-2.mmk delete "montage block wand mirrored" (made before copies got their own tool bodies, so it does not build), then mirror, move and join again.
 
 ## Lines and polygons
@@ -12,6 +12,9 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - A polygon's reference point (the diamond in its card) is not saved: after reopening it is the centre again. An unturned polygon keeps its first point whatever the diamond.
 - Tangent lines: none tangent to two curves (a line ends tangent only from a corner in the plane); no lasting link to the curve; not in bezier or arc mode; a typed angle no tangent of a short arc runs at is ignored. A body's elliptic or spline edge only on an exact body lying in the plane.
 - 3D lines: no point handles yet; a typed length or angle without an axis lock lands on the plane; switched to bezier or arc mode they stay flat; their own points snap only on the plane while drawing; sketch Offset, Mirror and laser / DXF use their plane projection; in one-line mode a click on a snap off the plane keeps the mesh point. To talk through with the wire tool (user, 2026-11-13).
+
+## Pictures
+- A sketch on a picture follows its middle when the picture moves or turns, but is not scaled when the picture is resized or calibrated again: a sketch traced before calibrating shifts instead of scaling. Waiting for the user's call (scale with it or not).
 
 ## Cut and sections
 - Coming apart: bodies sharing steps by a link stay whole. A boolean's pieces share its tool bodies: moving a tool reshapes all of them. If an edit changes how many pieces there are or their order, a Piece step can point at another piece or none (it shows an error). `cad.boolean` and Python cuts do not split.
@@ -82,6 +85,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 
 ## File menu
 - Firefox and Safari cannot open files again by themselves: Open recent stays greyed there. Tested in Chromium with the open picker stubbed, not with files on disk.
+- Autosave on a file opened from disk (2026-11-14): a note asks for a click to allow writing (the browser grants a picked file read only); not tried in a real browser (headless files are always writable).
 
 ## Terminal
 - A drawing tool between clicks (no button down) does not hold off a script's result.
@@ -135,4 +139,3 @@ Answers assumed where a request left a question open.
 ## Bug reports
 - The first picture is the 3D view only; the whole tab needs the browser's share prompt (a picture without it would need html2canvas: not approved).
 - Typed text shows only as a field's value when it changes; keys typed into a field do not, except Enter, Esc, Tab and shortcuts.
-- + Screenshot hiding the dialog first (2026-11-14): not checked in a real browser (headless Chrome cannot capture a tab).

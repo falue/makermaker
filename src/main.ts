@@ -14,7 +14,7 @@ import { EXACT_BOXED, EXACT_MOST } from './kernel/limits';
 import { closeButton, deleteButton, icon } from './ui/icons';
 import { contextMenu, type MenuItem } from './ui/menu';
 import { noteActivity, watchActivity } from './ui/activity';
-import { bugReport } from './ui/bugReport';
+import { bugReport, resumeBugReport } from './ui/bugReport';
 import { axisHtml, sizeHtml } from './ui/axes';
 import { jointed, jointsWithout, turning } from './doc/joints';
 import { workFrame } from './doc/workplane';
@@ -523,11 +523,14 @@ watchActivity();
  * selected and named, the tool and its note, errors, the camera), the design and the last 50 things done.
  */
 async function reportBug() {
+  if (resumeBugReport() || document.querySelector('.bug-report')) return;
   const doc = history.current;
   const names = new Map([...doc.bodies, ...doc.sketches, ...doc.groups].map((o) => [o.id, o.name]));
   const where = await bugReport({
     view: () => viewer.snapshot(),
     design: () => pack(withViews(doc), []),
+    park: (text, resume) => notify(text, false, resume),
+    unpark: () => status.startsWith('Bug report put aside') && ((status = ''), (statusAction = null), render()),
     state: () => ({
       app: document.getElementById('version')?.textContent,
       at: new Date().toString(),
@@ -647,6 +650,7 @@ function update() {
     if (p.kind === 'base') return { ...BASE[p.axis], o: scale(BASE[p.axis].n, p.offset) };
     if (p.kind === 'plane') return p.group ? placeFrame(toPlace(groupPlace(p.group)), { o: p.o, x: p.x, y: p.y, n: p.n }) : { o: p.o, x: p.x, y: p.y, n: p.n };
     if (p.kind === 'work') return workFrames.get(p.plane);
+    if (p.kind === 'image') return doc.images.find((im) => im.id === p.image)?.frame;
     if (p.kind === 'cap') return caps.find((c) => c.body === p.body && c.feature === p.feature)?.frame;
     const parts = own.get(p.body);
     const f = parts && sideFrame([...parts.values()], p.feature, p.shape, p.edge, p.flip);
@@ -1973,7 +1977,7 @@ function cutTool(note = '') {
   const face = viewer.pickedFaceItems()[0];
   const sketch = doc.sketches.find((k) => selected.includes(k.id));
   const shape = sketch && (sketch.shapes.find((q) => shapeSel.includes(q.id)) ?? sketch.shapes.find((q) => !q.construction) ?? sketch.shapes[0]);
-  const plane = viewer.workPlanes.find((w) => selected.includes(w.id));
+  const plane = viewer.workPlanes.find((w) => selected.includes(w.id)) ?? viewer.images.find((im) => selected.includes(im.id));
   // groups as their bodies; a face's own body cut only when nothing else is
   let bodies = contents(doc, selected).filter((id) => doc.bodies.some((b) => b.id === id));
   if (face && bodies.length > 1) bodies = bodies.filter((b) => b !== face.body);
@@ -4800,13 +4804,13 @@ function measureTool(use?: (mm: number) => void, done?: () => void) {
 }
 
 /** What a click on a work plane's first pick makes, by what it lands on. */
-const planeAim = (what: string) => (what === 'on face' || what === 'on work plane' ? 'a plane on this face' : alongEdge(what) ? 'a plane along this edge (a straight one)' : 'a plane through this point and two more');
+const planeAim = (what: string) => (what === 'on face' || what === 'on work plane' ? 'a plane on this face' : what === 'on picture' ? 'a plane on this picture' : alongEdge(what) ? 'a plane along this edge (a straight one)' : 'a plane through this point and two more');
 
 /**
  * Work plane: the first thing picked sets how it is made (selected before, or clicked after; hovering marks the snap
  * a click takes): a face (Alt-picked, or clicked inside it): on it; a straight edge: along it, then a point it passes
  * through or a turn around it; a point (a corner, an edge's middle, a sketch point …): through it and two more; a
- * sketch selected: on its plane; empty space: the base plane facing you. Then its panel (see `planePanel`).
+ * work plane or picture: on it; a sketch selected: on its plane; empty space: the base plane facing you. Then its panel (see `planePanel`).
  */
 function planeTool() {
   const sketch = viewer.sketches.find((v) => v.id === activeSketch());
@@ -4835,9 +4839,10 @@ function planeTool() {
   }, true, false, 'lit', true);
 }
 
-/** A work plane on another one: its frame as it lies now, covering its rectangle. */
+/** A work plane on another one or on a picture: its frame as it lies now, covering its rectangle. */
 function onPlane(id: string) {
-  const w = viewer.workPlanes.find((x) => x.id === id);
+  const im = viewer.images.find((x) => x.id === id);
+  const w = im ? { frame: im.frame, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2] } : viewer.workPlanes.find((x) => x.id === id);
   if (!w) return;
   const [u0, v0, u1, v1] = w.rect;
   newPlane({ ...w.frame }, 'face', [toWorld(w.frame, u0, v0), toWorld(w.frame, u1, v1)]);
@@ -7455,6 +7460,15 @@ function scheduleAutosave(delay = 1500, every = 5 * 60_000) {
   autosaveTimer = window.setTimeout(
     () =>
       run(async () => {
+        // a file opened (not saved) here may only be read: writing needs a click first
+        const handle = file.handle!;
+        if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted')
+          return notify(`Autosave: click to allow writing to ${handle.name}`, false, async () => {
+            status = '';
+            statusAction = null;
+            if ((await handle.requestPermission({ mode: 'readwrite' })) === 'granted') scheduleAutosave(0);
+            else render();
+          });
         const doc = history.current;
         const last = file.versions.at(-1);
         const versions = !last || Date.now() - versionDate(last).getTime() > every ? addVersion(file.versions, doc) : file.versions;
@@ -7870,10 +7884,9 @@ function render() {
     sweepTool,
     planeTool,
     drawOn(id) {
-      const doc = history.current;
-      const sketch: Sketch = { id: newId(), name: `Sketch ${doc.sketches.length + 1}`, group: null, plane: { kind: 'work', plane: id }, shapes: [], groups: [], visible: true };
-      commit({ ...doc, sketches: [...doc.sketches, sketch] });
-      enterSketch(sketch.id, null, true);
+      const { doc, result } = runCommand(history.current, 'sketch', { on: id });
+      commit(doc);
+      enterSketch(result as string, null, true);
     },
     offsetTool,
     clashTool,
@@ -8090,7 +8103,7 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
   };
   const names = bodies.map(nameOf);
   const sheet = format === 'svg' || format === 'dxf';
-  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && exportChoice.apart, bodies.map((b) => b.id));
+  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && settings.filesApart, bodies.map((b) => b.id));
   const type = { stl: 'model/stl', '3mf': 'model/3mf', step: 'model/step', svg: 'image/svg+xml', dxf: 'image/vnd.dxf' }[format];
   // laser: one sheet of all (named after the body when it is one), or a file per piece in a ZIP
   if (sheet && files.length === 1) download(new Blob([files[0].data], { type }), `${bodies.length === 1 ? names[0] : project()}.${format}`);
@@ -8101,7 +8114,7 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
 }
 
 /** The export panels' choices, remembered in this browser (kerf and Max stretch: in the design, `Doc.cutting`). */
-const exportChoice = { laser: 'svg' as 'svg' | 'dxf', unwrap: 'svg' as 'svg' | 'dxf', print: 'stl' as 'stl' | '3mf', key: true, apart: false, ...(JSON.parse(localStorage.getItem('makermaker.export') ?? '{}') as object) };
+const exportChoice = { laser: 'svg' as 'svg' | 'dxf', unwrap: 'svg' as 'svg' | 'dxf', print: 'stl' as 'stl' | '3mf', ...(JSON.parse(localStorage.getItem('makermaker.export') ?? '{}') as object) };
 /** The design's kerf and Max stretch as typed (see `Doc.cutting`). */
 const sheetValues = () => ({ kerf: '0', stretch: '5', ...history.current.cutting });
 /** A kerf or Max stretch typed: into the design, no undo step of its own. */
@@ -8138,11 +8151,11 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     if (kind === 'print') return void run(() => exportBodies(exportChoice.print, chosen));
     if (kind === 'unwrap')
       return void run(async () => {
-        // the key drawing too (one piece needs none; switched off: none), waited for if it is still being drawn
+        // the key drawing too (of the keyed bodies; none keyed: none), waited for if it is still being drawn
         const pieces = unwrappedPieces(chosen);
-        const key = pieces.length > 1 && exportChoice.key ? await unwrapKey(chosen).piece : null;
+        const key = chosen.some(keyed) ? await unwrapKey(chosen).piece : null;
         const format = exportChoice.unwrap;
-        const files = cutFiles([...pieces, ...(key ? [key] : [])], format, exportChoice.apart);
+        const files = cutFiles([...pieces, ...(key ? [key] : [])], format, settings.filesApart);
         const name = `${chosen.length === 1 ? chosen[0].name.replace(/[^\w.-]+/g, '_') || 'body' : project()}_unwrapped`;
         if (files.length === 1) download(new Blob([files[0].text], { type: format === 'svg' ? 'image/svg+xml' : 'image/vnd.dxf' }), `${name}.${format}`);
         else download(new Blob([zipSync(Object.fromEntries(files.map((f) => [`${f.name}.${format}`, strToU8(f.text)])))]), `${name}.zip`);
@@ -8194,15 +8207,21 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         return { ...p, name: `${p.body.name}${all.length > 1 ? ` ${i + 1}` : ''}${most > 0.0005 ? ` · stretch ${fmt(+(most * 100).toFixed(1))} %` : ''}` };
       });
   const unwrappedSheet = (of: Body[]) => sheetOf(unwrappedPieces(of));
-  // the key drawing of the ones switched on, with each piece's number on its face: asked once per set (all unwrapped)
+  // in the key drawing: a body of two or more pieces needs it; the checkbox overrides that (while the panel is open)
+  const keyOn = new Map<string, boolean>();
+  const keyed = (b: Body) => keyOn.get(b.id) ?? (unwraps.get(b.id)?.pieces.length ?? 0) > 1;
+  // the key drawing of the keyed ones of those switched on, each piece's number (as on the sheet) on its face: asked once per set (all unwrapped)
   let keyAsked: { key: string; piece: Promise<Piece | null>; done?: Piece | null } = { key: '', piece: Promise.resolve(null) };
   const unwrapKey = (chosen: Body[]) => {
-    const key = JSON.stringify(chosen.map((b) => [b.id, unwraps.get(b.id)?.side]));
+    const drawn = chosen.filter(keyed);
+    const key = JSON.stringify([chosen.map((b) => [b.id, unwraps.get(b.id)?.side]), drawn.map((b) => b.id)]);
     if (key === keyAsked.key || chosen.some((b) => !unwraps.has(b.id))) return keyAsked;
-    const at = new Map(chosen.map((b, i) => [b.id, i]));
+    const at = new Map(drawn.map((b, i) => [b.id, i]));
     // a body's inside alone: all its numbers hidden, dotting them tells nothing (Both: dotted ones are the inside's)
-    const anchors = unwrappedPieces(chosen).map((p, i) => ({ n: i + 1, body: at.get(p.body.id)!, ...p.anchor, solid: unwraps.get(p.body.id)?.side === 'inside' }));
-    const asked: typeof keyAsked = { key, piece: kernel.legend(chosen.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), anchors, chosen.map((b) => b.id)) };
+    const anchors = unwrappedPieces(chosen)
+      .map((p, i) => ({ n: i + 1, body: at.get(p.body.id)!, ...p.anchor, solid: unwraps.get(p.body.id)?.side === 'inside' }))
+      .filter((a) => a.body !== undefined);
+    const asked: typeof keyAsked = { key, piece: kernel.legend(drawn.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), anchors, drawn.map((b) => b.id)) };
     void asked.piece.then((piece) => {
       asked.done = piece;
       if (keyAsked === asked && box.isConnected) showPreview();
@@ -8229,10 +8248,10 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   // what comes out, below the rows: the pieces of the ones switched on as they will lie on the sheet
   const preview = Object.assign(document.createElement('div'), { className: 'sheet-preview' });
   const showPreview = () => {
-    // unwrapped faces are shaded by their stretch; laser pieces have none; the key drawing last, once it is there (one piece needs none)
+    // unwrapped faces are shaded by their stretch; laser pieces have none; the key drawing last, once it is there (none keyed: none)
     const shown = bodies.filter((b) => on.has(b.id));
     const unwrapped = kind === 'unwrap' ? unwrappedPieces(shown) : [];
-    const key = kind === 'unwrap' && unwrapped.length > 1 && exportChoice.key ? unwrapKey(shown) : null;
+    const key = kind === 'unwrap' && shown.some(keyed) ? unwrapKey(shown) : null;
     const pieces = kind === 'laser' ? (lasered?.pieces ?? []) : [...unwrapped, ...(key?.done ? [key.done] : [])];
     const sheet = sheetOf(pieces);
     preview.hidden = !sheet.length && !lasered?.failed.length;
@@ -8300,15 +8319,18 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         '# Max stretch\nThe most a face may stretch flat (%). A face stretching more is cut into gores (narrow pieces), at best down to what its mesh allows. Lower: more pieces that lie truer; empty: no gores.\n\nAs a guide:\n- **Paper, card** 1–2 %\n- **Leather, felt** about 5 %\n- **Woven cloth** 5–10 %\n- **Stretchy fabric** (jersey, lycra) 10–20 %',
       oninput: () => (setSheetValues({ stretch: stretch.value }), clearTimeout(stretchTimer), (stretchTimer = window.setTimeout(draw, 400))),
     });
-    // the key drawing on the sheet or not (remembered)
+    // the key drawing: on by itself for bodies of two or more pieces; all on, all off, or half (some); a click sets all
+    const chosen = bodies.filter((b) => on.has(b.id));
+    const keyedCount = chosen.filter(keyed).length;
+    const allKeyed = !!chosen.length && keyedCount === chosen.length;
     const keyToggle = Object.assign(document.createElement('label'), {
       className: 'export-toggle',
-      title: exportChoice.key ? 'Click: Leave the key drawing out' : "Click: Add a key drawing, the bodies seen from two sides with each piece's number on it",
+      title: allKeyed ? 'Click: Leave the key drawing out' : "Click: Add a key drawing of all of them, the bodies seen from two sides with each piece's number on it (on by itself for bodies of two or more pieces)",
     });
-    keyToggle.append(Object.assign(document.createElement('input'), { type: 'checkbox', checked: exportChoice.key, onchange: () => ((exportChoice.key = !exportChoice.key), draw()) }), document.createTextNode('Include key visual'));
-    // one sheet, or a file per piece (in a ZIP)
-    const apart = segmented([['one', 'One file'], ['apart', 'One per piece']], () => (exportChoice.apart ? 'apart' : 'one'), (v) => (exportChoice.apart = v === 'apart'));
-    apart.title = 'One file: all pieces on one sheet · One per piece: each piece (and the key) a file of its own, in a ZIP';
+    keyToggle.append(
+      Object.assign(document.createElement('input'), { type: 'checkbox', checked: allKeyed, indeterminate: !!keyedCount && !allKeyed, onchange: () => (chosen.forEach((b) => keyOn.set(b.id, !allKeyed)), draw()) }),
+      document.createTextNode('Include key visual'),
+    );
     const formats =
       kind === 'print' ? segmented([['stl', 'STL'], ['3mf', '3MF']], () => exportChoice.print, (v) => (exportChoice.print = v)) : segmented([['svg', 'SVG'], ['dxf', 'DXF']], () => exportChoice[kind], (v) => (exportChoice[kind] = v));
     // its title centred, the close button at the right; "Available objects" over the rows; a footer: Kerf left, the formats and Export right
@@ -8323,8 +8345,8 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const kerfLabel = scrubbed(kerf, Object.assign(document.createElement('span'), { textContent: 'Kerf' }), doc.units, 0.01); // tenths of a mm: 0.01 per px
     const stretchLabel = scrubbed(stretch, Object.assign(document.createElement('span'), { textContent: 'Max stretch', title: stretch.title }), 'mm', 0.1); // per cent, 0.1 per px
     foot.append(
-      ...(kind === 'laser' ? [cell(kerfLabel, kerf), apart] : []),
-      ...(kind === 'unwrap' ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' })), keyToggle, apart] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', 'Export the ones switched on (Enter)', go), { className: 'primary' }));
+      ...(kind === 'laser' ? [cell(kerfLabel, kerf)] : []),
+      ...(kind === 'unwrap' ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' })), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', `Export the ones switched on (Enter)${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary' }));
     const typing = box.querySelector<HTMLInputElement>('input.stretch');
     const caret = typing && typing === document.activeElement ? typing.selectionStart : null;
     box.replaceChildren(head, Object.assign(document.createElement('h4'), { className: 'export-sub', textContent: 'Available objects' }), Object.assign(document.createElement('div'), { className: 'export-rows' }), foot);
@@ -8890,6 +8912,8 @@ function calibrate(id: string) {
     const p = viewer.pointer();
     return p && viewer.pointOnPlane({ clientX: p.x, clientY: p.y } as MouseEvent, o, n);
   };
+  // a snap point or edge (a picture's corner …): onto the picture's plane; else the pointer there, along the guides
+  const aimed = (at: Vector3 | undefined, what: string | undefined) => (at && what && !what.startsWith('on face') && what !== 'on picture' ? at.clone().addScaledVector(n, -at.clone().sub(o).dot(n)) : snapped(onPicture()));
   const pts: Vector3[] = [];
   const u = doc0.units;
   const [fx, fy] = [new Vector3(...im.frame.x), new Vector3(...im.frame.y)];
@@ -8921,7 +8945,7 @@ function calibrate(id: string) {
   addEventListener('keydown', skip, { capture: true });
   const pick = () =>
     viewer.pickFace((face) => {
-      const p = face && snapped(onPicture());
+      const p = face && aimed(face.snap, face.what);
       if (!face) return end(), (toolHint = null), render();
       if (!p) return pick();
       pts.push(p);
@@ -8947,11 +8971,11 @@ function calibrate(id: string) {
         'Calibrate: the real distance between the two points · [Enter] Finalize · [Esc] Abort',
       );
     }, true);
-  viewer.aiming = () => {
-    viewer.aimAt(null);
-    const p = snapped(onPicture());
+  viewer.aiming = (a) => {
+    if (a?.what.startsWith('on face')) viewer.aimAt(null); // the point lies on the picture, not on that face
+    const p = aimed(a?.at, a?.what);
     viewer.showMeasureLine(pts[0] ?? p, pts[0] ? p : null);
-    tips.cursorTip(pts.length ? 'Click the second point' : 'Click a point on the picture whose distance to another you know');
+    tips.cursorTip([a && a.what !== 'on picture' && !a.what.startsWith('on face') ? a.what : null, pts.length ? 'Click the second point' : 'Click a point on the picture whose distance to another you know'].filter(Boolean).join('\n'));
   };
   toolHint = 'Calibrate: click two points on the picture whose distance you know · then type it · [Enter] skips, it stays as it is';
   render();
@@ -9265,7 +9289,7 @@ addEventListener('keydown', (e) => {
   if (pressed(e, 'save')) run(save);
   else if (pressed(e, 'saveAs')) run(() => save(true));
   else if (pressed(e, 'open')) run(openDesign);
-  else if (pressed(e, 'reportBug')) e.preventDefault(), document.querySelector('.bug-report') || void reportBug();
+  else if (pressed(e, 'reportBug')) e.preventDefault(), void reportBug();
   else if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
   else if (pressed(e, 'commandBox')) e.repeat || viewer.holdNav(true); // opens when let go (`keyup` below)
   else if (pressed(e, 'newDoc')) run(newDesign);

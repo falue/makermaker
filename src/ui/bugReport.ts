@@ -1,14 +1,27 @@
 import { strToU8, zipSync } from 'fflate';
 import { recentActivity, type Activity } from './activity';
 import { closeButton } from './icons';
-import { pressed } from './keys';
+import { comboText, keysOf, pressed } from './keys';
 
 /** What a bug report takes from the app: the 3D view as a picture, the app's state now, the design as a file (without history or stored meshes: small). */
 export type BugHost = {
   view(): Promise<Blob>;
   state(): Record<string, unknown>;
   design(): Uint8Array;
+  /** A note that stays until `unpark` (a click on it: `resume`). */
+  park(text: string, resume: () => void): void;
+  unpark(): void;
 };
+
+/** A report put aside for a screenshot: brings it back with the shot. */
+let parked: (() => void) | null = null;
+
+/** Takes the screenshot of a report put aside and shows it again (false: none waits). */
+export function resumeBugReport(): boolean {
+  const resume = parked;
+  resume?.();
+  return !!resume;
+}
 
 /** Where the dev server (vite.config.ts) writes reports: bug-reports/ in the project, not in git. */
 const ENDPOINT = '__bug-report';
@@ -33,7 +46,7 @@ async function tabShot(stream: MediaStream) {
 }
 
 /** A report readable at a glance (for whoever fixes it): the comment, the state, the last things done. */
-function summary(comment: string, state: Record<string, unknown>, activity: Activity[], shots: number) {
+function summary(comment: string, state: Record<string, unknown>, activity: Activity[], shots: number, design: boolean) {
   const end = activity.at(-1)?.at ?? 0;
   const lines = activity.map((a) => `- ${((a.at - end) / 1000).toFixed(1)} s · ${a.kind} · ${a.text}`);
   return [
@@ -41,7 +54,7 @@ function summary(comment: string, state: Record<string, unknown>, activity: Acti
     '',
     comment ? `> ${comment.replace(/\n/g, '\n> ')}` : '_No comment._',
     '',
-    `Screenshots: ${Array.from({ length: shots }, (_, i) => `shot-${i + 1}.png`).join(', ') || 'none'} · the design: design.mmk · everything: report.json`,
+    `Screenshots: ${Array.from({ length: shots }, (_, i) => `shot-${i + 1}.png`).join(', ') || 'none'} · the design: ${design ? 'design.mmk' : 'not attached'} · everything: report.json`,
     '',
     '## State',
     '',
@@ -79,20 +92,28 @@ export async function bugReport(host: BugHost): Promise<string | null> {
           return make('div', { className: 'shot' }, img, closeButton('Click: Leave this screenshot out', () => (shots.splice(i, 1), drawShots())));
         }),
       );
-    const more = make('button', { textContent: '+ Screenshot', title: 'Click: Take the whole tab as it is now (the browser asks to share it the first time)' });
+    const key = comboText(keysOf('reportBug')[0]);
+    const more = make('button', { textContent: '+ Screenshot', title: `Click: Put the report aside: move the view or use a tool, then ${key} takes the whole tab and brings the report back (the browser asks to share the tab the first time)` });
     more.onclick = async () => {
-      dialog.style.display = 'none'; // its own display wins over `hidden`
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       try {
         stream ??= await navigator.mediaDevices.getDisplayMedia({ video: true, preferCurrentTab: true } as DisplayMediaStreamOptions);
-        shots.push(await tabShot(stream));
       } catch {
-        shots.push(await host.view()); // not shared: the 3D view
+        // not shared: the 3D view instead
       }
-      dialog.style.display = '';
-      drawShots();
-      comment.focus();
+      dialog.style.display = 'none'; // its own display wins over `hidden`
+      host.park(`Bug report put aside: set up what to show, then ${key} (or a click here) adds the screenshot`, () => void resumeBugReport());
+      parked = async () => {
+        parked = null;
+        host.unpark();
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        shots.push(await (stream ? tabShot(stream) : host.view()));
+        dialog.style.display = '';
+        drawShots();
+        comment.focus();
+      };
     };
+    const attach = make('input', { type: 'checkbox', checked: true });
+    const withDesign = make('label', { className: 'check', title: 'Off: the report without the design file (smaller; for general notes)' }, attach, 'Attach the design');
     const send = make('button', { textContent: 'Send', className: 'primary', title: 'Click: Save the report (⌘ / Ctrl + Enter)' });
     const end = (to: string | null) => {
       stream?.getTracks().forEach((t) => t.stop());
@@ -104,15 +125,16 @@ export async function bugReport(host: BugHost): Promise<string | null> {
       send.disabled = true;
       const text = comment.value.trim();
       const files: Record<string, Uint8Array> = {
-        'report.md': strToU8(summary(text, state, activity, shots.length)),
+        'report.md': strToU8(summary(text, state, activity, shots.length, attach.checked)),
         'report.json': strToU8(JSON.stringify({ comment: text, state, activity }, null, 2)),
-        'design.mmk': host.design(),
+        ...(attach.checked ? { 'design.mmk': host.design() } : {}),
       };
       for (const [i, b] of shots.entries()) files[`shot-${i + 1}.png`] = new Uint8Array(await b.arrayBuffer());
       const name = `${new Date().toISOString().replace(/[:.]/g, '-')}${text ? `-${text.slice(0, 40).replace(/[^\w]+/g, '-').replace(/-+$/, '')}` : ''}`;
       end(await saved(name, files));
     };
     const keys = (e: KeyboardEvent) => {
+      if (dialog.style.display) return; // put aside: keys are the app's
       const sending = e.key === 'Enter' && (e.metaKey || e.ctrlKey);
       if (!sending && !pressed(e, 'cancel')) return;
       e.stopImmediatePropagation();
@@ -122,7 +144,7 @@ export async function bugReport(host: BugHost): Promise<string | null> {
     };
     const head = make('div', { className: 'head' }, make('h2', {}, 'Report a bug'), closeButton('Close: send nothing (Esc)', () => end(null)));
     const about = make('p', { className: 'hint' }, 'Sends your comment, the screenshots, the design, what is selected and the last 50 things done.');
-    const box: HTMLDivElement = make('div', { className: 'box' }, head, about, comment, strip, make('div', { className: 'answers' }, more, send));
+    const box: HTMLDivElement = make('div', { className: 'box' }, head, about, comment, strip, make('div', { className: 'answers' }, withDesign, more, send));
     const dialog: HTMLDivElement = make('div', { className: 'settings bug-report' }, box);
     addEventListener('keydown', keys, { capture: true });
     document.body.append(dialog);

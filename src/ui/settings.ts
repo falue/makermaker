@@ -34,12 +34,14 @@ export interface Settings {
   speeds: { zoom: number; pan: number; orbit: number };
   /** Two-finger swipes pan (Shift: orbit), pinching zooms; off: the wheel zooms. */
   trackpad: boolean;
+  /** Laser and unwrap exports: a file per piece (and the key), in a ZIP; off: all pieces on one sheet. */
+  filesApart: boolean;
 }
 
 export type Surroundings = 'xray' | 'dim' | 'none';
 
 const KEY = 'makermaker.settings';
-const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false };
+const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false };
 
 export function loadSettings(): Settings {
   const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
@@ -289,6 +291,20 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
           haze('fog', 'Real fog', 'A fog in the path tracer: light scatters in it, the sun can make beams. For people with time: slower, and grainier', 10, 0.05),
         ];
       },
+    ],
+    [
+      'Export',
+      () => [
+        make('h3', {}, 'Laser and unwrap files'),
+        make('p', { className: 'hint' }, 'How the laser and unwrap exports write their pieces.'),
+        make(
+          'span',
+          { className: 'segmented' },
+          ...([[false, 'One file', 'All pieces on one sheet'], [true, 'One per piece', 'Each piece (and the key) a file of its own, in a ZIP']] as const).map(([v, label, title]) =>
+            make('button', { className: s.filesApart === v ? 'on' : '', textContent: label, title, onclick: () => set({ ...s, filesApart: v }) }),
+          ),
+        ),
+      ],
     ],
     [
       'Hotkeys',
