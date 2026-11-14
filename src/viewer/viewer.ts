@@ -4418,6 +4418,7 @@ export class Viewer implements ToolView {
 
   /** Lights `segs` (world) as the picked or hovered edge; none: clears it. */
   private markEdge(segs?: [THREE.Vector3, THREE.Vector3][], mark = this.edgeMark, color = 0xff8c1a) {
+    if (!segs && !mark.children.length) return; // none before either: nothing to draw again
     for (const o of mark.children) ((o as LineSegments2).geometry.dispose(), ((o as LineSegments2).material as THREE.Material).dispose());
     mark.clear();
     if (segs) mark.add(Object.assign(new LineSegments2(new LineSegmentsGeometry().setPositions(segs.flat().flatMap((v) => v.toArray())), new LineMaterial({ color, linewidth: 4, depthTest: false })), { renderOrder: 1e6 }));
@@ -4709,6 +4710,7 @@ export class Viewer implements ToolView {
 
   /** Lights B-rep faces `faces` of body mesh `mesh`, replacing mark `old` (none: only removes it). */
   private replaceMark(old: THREE.Mesh | null, mesh: THREE.Mesh | undefined, faces: number[], color: number) {
+    if (!old && !faces.length) return null; // none before either: nothing to draw again
     if (old) {
       old.removeFromParent();
       old.geometry.dispose();
