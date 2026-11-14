@@ -5,7 +5,7 @@ import { extent, toWorld, type Frame, type V3 } from '../doc/frames';
 import type { Area } from '../doc/types';
 import { area, inside, type DrawnProfile } from '../doc/profiles';
 import type { AreaMesh } from '../kernel/build';
-import { aimInto, FRONT, onBody, OP_HINT, planeHit, pullBy, pullCuts, pullName, pulled, pullKey, pullOp, pullTap, reachInto, sizeLabel, typeInto, uvOf, type PullOp, type Pulling, type Target, type Tool, type ToolHost, type ToolView } from './sketch';
+import { aimInto, FRONT, onBody, OP_HINT, planeHit, pullBy, pullCuts, pullName, pulled, pullKey, pullOp, pullTap, reachInto, shownNumber, sizeLabel, typeInto, uvOf, type PullOp, type Pulling, type Target, type Tool, type ToolHost, type ToolView } from './sketch';
 import { pressed, role, roleKeyName, toggles } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 
@@ -487,7 +487,7 @@ export class ExtrudeTool implements Tool {
       if (back || p.side) shown.push(['Back', p.typedBack, back, -(Math.sign(depth) || 1) * back, !!p.side]);
       for (const [name, typed, mm, along, active] of shown) {
         const op = name !== 'Back' && this.switches() ? this.op() : undefined; // what it does to the body
-        const el = sizeLabel(`${name} ${typed === undefined ? mm.toFixed(2) : caret(typed, active)}`, active, active && !this.reaching, op);
+        const el = sizeLabel(`${name} ${typed === undefined ? shownNumber(this.host, mm) : caret(typed, active)}`, active, active && !this.reaching, op);
         this.labels.append(el);
         keepInside(el, ...this.view.toScreen(at.clone().addScaledVector(n, along)), true, undefined, 4, this.view.overlays());
       }
