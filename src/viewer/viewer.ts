@@ -269,7 +269,7 @@ function normalsLike(m: THREE.Material) {
   return n;
 }
 
-/** Faint (20 % black) diagonal stripes on white, one per tile; tiles seamlessly. */
+/** Faint (20 % black) diagonal stripes on white, one per tile of `px` screen pixels whatever the zoom (see screenHatch). */
 function hatchTexture(px = 16) {
   const c = Object.assign(document.createElement('canvas'), { width: px, height: px });
   const g = c.getContext('2d')!;
@@ -287,6 +287,15 @@ function hatchTexture(px = 16) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+/** Makes `m`'s map (the hatch) tile in screen pixels instead of along its uv: one tile per `px` pixels. */
+function screenHatch<M extends THREE.Material>(m: M, px = 16) {
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace('texture2D( map, vMapUv )', `texture2D( map, gl_FragCoord.xy / ${px.toFixed(1)} )`);
+  };
+  m.customProgramCacheKey = () => `screenHatch${px}`;
+  return m;
 }
 
 /** A move of bodies or sketch shapes. */
@@ -5198,7 +5207,7 @@ export class Viewer implements ToolView {
   }
 
   /** Builds a section into `group` (emptied first): its boxes, and the exact planes of each. `size`: what its lines are drawn on. */
-  private buildSection(group: THREE.Group, cut: SectionCut, custom: THREE.Plane[], size: HTMLElement, mode = this.viewMode, cap = 1e4 /* mm, cap plane size */, hatchMm = 4, shade = 0.6, eps = 1e-3, line = 0x1d1f24) {
+  private buildSection(group: THREE.Group, cut: SectionCut, custom: THREE.Plane[], size: HTMLElement, mode = this.viewMode, cap = 1e4 /* mm, cap plane size */, shade = 0.6, eps = 1e-3, line = 0x1d1f24) {
     const retired: THREE.Material[] = (group.userData.retired ??= []);
     for (const m of retired.splice(0)) m.dispose();
     group.traverse((o) => {
@@ -5217,7 +5226,6 @@ export class Viewer implements ToolView {
     const boxes: Span[][] = active ? spans('x').flatMap((x) => spans('y').flatMap((y) => spans('z').map((z) => [x, y, z]))) : [];
     if (!boxes.length) return { boxes, planes: cutPlanes };
 
-    this.hatch.repeat.set(cap / hatchMm, cap / hatchMm);
     let order = 0;
     for (const box of boxes) {
       // where it cuts (picked and outlined there); clipped `eps` further in
@@ -5277,7 +5285,7 @@ export class Viewer implements ToolView {
           // the cut face in the visual style: shaded its colour, grey grey, both hatched; important and visible lines no colour, only hiding what lies behind; All lines none (its outline only)
           const colour = mode === 'grey' ? new THREE.Color(0xb4b4b4) : (this.materialOf(id) as THREE.MeshStandardMaterial).color.clone();
           const look = { color: colour.multiplyScalar(shade), map: this.hatch, clippingPlanes: others };
-          const capOf = (p: THREE.MeshBasicMaterialParameters) => (this.unlit ? new THREE.MeshBasicMaterial(p) : new THREE.MeshStandardMaterial({ ...p, roughness: 0.9 })); // No light: flat too
+          const capOf = (p: THREE.MeshBasicMaterialParameters) => screenHatch(this.unlit ? new THREE.MeshBasicMaterial(p) : new THREE.MeshStandardMaterial({ ...p, roughness: 0.9 })); // No light: flat too
           if (mode === 'important' || mode === 'visible') sheet(new THREE.MeshBasicMaterial({ colorWrite: false, clippingPlanes: others, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
           else if (mode !== 'wire') {
             sheet(capOf({ ...look, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
