@@ -1059,7 +1059,7 @@ function sound(shape: Shape3D | null): Shape3D | null {
 }
 
 /**
- * `shape` without its holes and concave rounds (cylinders, tori) of radius `by` or less: holes filled, rounds cut back to
+ * `shape` without its holes and concave rounds (cylinders) of radius `by` or less: holes filled, rounds cut back to
  * their corner. Grown by `by` they fill up anyway, so the grown shape stays the same, but OpenCascade's offset fails on
  * them or gets them wrong. `convex`: its convex rounds instead, filled out to their corner (shrunk by `by` they vanish
  * the same), only those ending square to their axis (else the corner would stick out). `shape` itself when it has none.
@@ -1068,7 +1068,7 @@ function withoutSmallHollows(shape: Shape3D, by: number, convex = false): Shape3
   let out = shape;
   for (const f of shape.faces) {
     if (convex && f.edges.some((e) => e.geomType !== 'LINE' && e.geomType !== 'CIRCLE')) continue;
-    const fill = attempt(() => (f.geomType === 'CYLINDRE' ? cylinderFill(f, by, convex) : f.geomType === 'TORUS' ? torusFill(f, by, convex) : null));
+    const fill = f.geomType === 'CYLINDRE' ? attempt(() => cylinderFill(f, by, convex)) : null;
     if (!fill) continue;
     // a hole (a cylinder half round or more) filled, else what lies between the round and its corner
     const hole = !convex && f.geomType === 'CYLINDRE' && f.UVBounds.uMax - f.UVBounds.uMin >= Math.PI - 1e-6;
@@ -1115,43 +1115,6 @@ function cylinderFill(f: BRepFace, by: number, convex: boolean): Shape3D | null 
     wedge.delete();
     rod.delete();
   }
-}
-
-/**
- * The same for torus face `f` (a fillet along an arc, its tube `by` or less in radius): the corner region of its cross
- * section turned along it. Axis and radii come from points on it (OpenCascade's torus is not reachable from here).
- */
-function torusFill(f: BRepFace, by: number, convex: boolean): Shape3D | null {
-  const { vMin, vMax, uMin, uMax } = f.UVBounds;
-  if (vMax - vMin >= Math.PI - 1e-6) return null;
-  // the tube's middle at three places along it (each through three points across it), then the circle through those
-  const rings = [0, 0.5, 1].map((u) => circleThrough(f.pointOnSurface(u, 0), f.pointOnSurface(u, 0.5), f.pointOnSurface(u, 1)));
-  const r = rings[0].r;
-  const middle = f.pointOnSurface(0.5, 0.5);
-  if (r > by + 1e-9 || f.normalAt(middle).dot(rings[1].c.sub(middle)) > 0 === convex) return null;
-  const spine = circleThrough(rings[0].c, rings[1].c, rings[2].c);
-  const angle = ((uMax - uMin) * 180) / Math.PI;
-  // the axis turning the start's ring onto the end's
-  const miss = (axis: Vector) => rings[0].c.sub(spine.c).rotate(angle, [0, 0, 0], axis.toTuple()).add(spine.c).sub(rings[2].c).Length;
-  const axis = miss(spine.n) < miss(spine.n.multiply(-1)) ? spine.n : spine.n.multiply(-1);
-  const [c, a, b] = [rings[0].c, f.pointOnSurface(0, 0), f.pointOnSurface(0, 1)];
-  const corner = c.add(a.sub(c).add(b.sub(c)).normalized().multiply(r / Math.cos((vMax - vMin) / 2)));
-  const wedge = revolution(makePolygon([corner.toTuple(), a.toTuple(), c.toTuple(), b.toTuple()]), spine.c.toTuple(), axis.toTuple(), angle);
-  const tube = revolution(makeFace(assembleWire([makeCircle(r, c.toTuple(), axis.cross(c.sub(spine.c)).normalized().toTuple())])), spine.c.toTuple(), axis.toTuple(), angle);
-  try {
-    return wedge.cut(tube);
-  } finally {
-    wedge.delete();
-    tube.delete();
-  }
-}
-
-/** The circle through three points: its middle, radius and normal. */
-function circleThrough(p: Vector, q: Vector, s: Vector) {
-  const [a, b] = [q.sub(p), s.sub(p)];
-  const n = a.cross(b);
-  const c = p.add(b.multiply(a.dot(a)).cross(n).add(n.cross(a).multiply(b.dot(b))).multiply(1 / (2 * n.dot(n))));
-  return { c, r: c.sub(p).Length, n: n.normalized() };
 }
 
 /**
@@ -1273,10 +1236,13 @@ function tube(e: Edge, r: number): Shape3D {
   }
 }
 
-/** `make` given what a ball `t` in radius sweeps rolled over `solid`'s faces (see `rolled`), as one solid; null: no such solid. */
-function withRolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[], make: (band: Shape3D) => Shape3D): Shape3D | null {
+/**
+ * `make` given what a ball `t` in radius sweeps rolled over `solid`'s faces (see `rolled`), as one solid; null: no such
+ * solid, or more than `most` parts (their fuse then takes a minute or more and mostly fails).
+ */
+function withRolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[], make: (band: Shape3D) => Shape3D, most = 60): Shape3D | null {
   const parts = rolled(solid, t, outside, skip);
-  if (!parts) return null;
+  if (!parts || parts.length > most) return parts?.forEach((p) => p.delete()), null;
   const band = fusedAll(parts);
   try {
     // the fuse can lose parts among many touching ones: then it is no bigger than its biggest part, or broken
