@@ -833,10 +833,11 @@ function isSolid(shape: Shape3D) {
   }
 }
 
-/** `make` run on each solid of `shape` alone, the results fused. */
+/** `make` run on each solid of `shape` alone (each the right way out), the results fused. */
 function perSolid(shape: Shape3D, make: (solid: Shape3D) => Shape3D): Shape3D {
-  const solids = solidsOf(shape);
-  if (!solids.length) throw new Error('it is not a solid');
+  if (!isSolid(shape)) throw new Error('it is not all closed solids (an open surface?)');
+  // an inside-out one (a STEP file's, a loft picked backwards) turned right way out
+  const solids = solidsOf(shape).map((s) => (measureVolume(s) < 0 ? cast(s.wrapped.Reversed()) as Shape3D : s));
   try {
     return solids.map(make).reduce((a, b) => {
       try {
