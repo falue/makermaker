@@ -1031,10 +1031,8 @@ function skins(solid: Shape3D): Shape3D[] {
   const oc = getOC();
   const out: Shape3D[] = [];
   const explorer = new oc.TopExp_Explorer(solid.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
-  const fix = new oc.ShapeFix_Solid();
-  for (; explorer.More(); explorer.Next()) out.push(cast(fix.SolidFromShell(oc.TopoDS.Shell(explorer.Current()))) as Shape3D);
+  for (; explorer.More(); explorer.Next()) out.push(solidOf(explorer.Current()));
   explorer.delete();
-  fix.delete();
   return out.sort((a, b) => Math.abs(measureVolume(b)) - Math.abs(measureVolume(a)));
 }
 
@@ -1082,12 +1080,24 @@ function offset(shape: Shape3D, d: number, all: boolean, round: boolean): Shape3
   const progress = new oc.Message_ProgressRange();
   try {
     maker.PerformByJoin(shape.wrapped, d, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, all, false, round ? oc.GeomAbs_JoinType.GeomAbs_Arc : oc.GeomAbs_JoinType.GeomAbs_Intersection, false, progress);
-    return sound(cast(maker.Shape()) as Shape3D);
+    const out = maker.Shape();
+    // a closed shell now and then instead of a solid: the solid it bounds
+    return sound(out.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_SHELL ? solidOf(out) : (cast(out) as Shape3D));
   } catch {
     return null;
   } finally {
     maker.delete();
     progress.delete();
+  }
+}
+
+/** The solid closed shell `shell` bounds, its faces turned outwards. */
+function solidOf(shell: TopoDS_Shape): Shape3D {
+  const fix = new (getOC().ShapeFix_Solid)();
+  try {
+    return cast(fix.SolidFromShell(getOC().TopoDS.Shell(shell))) as Shape3D;
+  } finally {
+    fix.delete();
   }
 }
 
