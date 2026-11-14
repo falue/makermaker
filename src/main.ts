@@ -1425,10 +1425,10 @@ function finishSize(doc: Doc, path: string[], value: Expr): Doc {
 /** V: the selected bodies, sketches and groups switch between hidden and shown, a body's linked copies as it goes (one step). */
 function toggleVisible() {
   const doc = history.current;
-  const to = new Map([...doc.bodies, ...doc.sketches, ...doc.groups].filter((o) => selected.includes(o.id)).map((o) => [o.id, !o.visible]));
+  const to = new Map([...doc.bodies, ...doc.sketches, ...doc.groups, ...doc.planes, ...doc.images].filter((o) => selected.includes(o.id)).map((o) => [o.id, !o.visible]));
   for (const b of doc.bodies) if (b.link && to.has(b.link)) to.set(b.id, to.get(b.link)!);
   const set = <T extends { id: string; visible: boolean }>(list: T[]) => list.map((o) => (to.has(o.id) ? { ...o, visible: to.get(o.id)! } : o));
-  commit({ ...doc, bodies: set(doc.bodies), sketches: set(doc.sketches), groups: set(doc.groups) });
+  commit({ ...doc, bodies: set(doc.bodies), sketches: set(doc.sketches), groups: set(doc.groups), planes: set(doc.planes), images: set(doc.images) });
 }
 
 /**
