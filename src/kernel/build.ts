@@ -958,7 +958,8 @@ function why(shape: Shape3D, width = 0.01): string | null {
     .sort((a, b) => a.across - b.across)[0];
   if (!thin || thin.across > width) return null;
   const at = thin.f.center.toTuple().map((v) => +v.toFixed(2)).join(', ');
-  return `a sliver face only ${+thin.across.toPrecision(2)} mm across near ${at} (two faces almost meeting) is in the way`;
+  const across = thin.across < 1e-6 ? 'under 0.000001' : `only ${+thin.across.toPrecision(2)}`;
+  return `a sliver face ${across} mm across near ${at} (two faces almost meeting) is in the way`;
 }
 
 /**
