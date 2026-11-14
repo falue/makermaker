@@ -268,12 +268,52 @@ Survey of 2026-11-07; steps 1–6 built the same day. The solid itself (OpenCasc
 
 - Settings → 3D view → Surroundings: how everything else looks while a group's objects are selected (Group view: X-ray first, see-through all through each other) and while drawing in a sketch (Sketch view: Reduced opacity first, faded but hiding each other), or No effect; `surroundings` in the settings, `setSurroundings` in the view.
 
+- Background and photo sphere are the design's (`Doc.background`, Settings → 3D view; its 3D view and every render): a design opened without one takes the background last chosen; choosing one also makes it the one new designs start with. Renders have no background of their own (their card's Background opens Settings); a render's stored background is only its thumbnail's. A render saved from a live view gets its preview as thumbnail and the live view's camera at its size on screen. "See in live render" cuts the live picture to the render's Aspect (dark bars beside it); before its first render a render's thumbnail is the view in its Aspect.
+- Size labels (drawing, pulling, pushing a face), the turn label (∠) and the move label move off the view's own controls (view cube, breadcrumb, buttons) the shortest way that still fits; the move fields sit at the top, beside the view cube. Dragging a body, sketch shapes or an image opens the move fields at the first step; the drag writes them, Enter moves.
+- Moving the view without a button: the command box opens when Space is let go; Space-pan and -orbit reach a view while the pointer is over its canvas and no field has the focus. Trackpad mode is a setting (browsers cannot tell a trackpad from a wheel); with it on a mouse wheel pans too.
+- A custom section's turn axis shows while it is picked and while the pointer is on its Turn ° row; × beside Set axis turns it around its own line again. The extra views' Section view drawer is remembered open or closed for all of them together. Explode (extra views): a sketch on a body's face (cap or side) and a picture lying on a body's face (a short ray finds it) go with their body, also in its live render; free sketches, work planes and pictures stay.
+- Sketch export: the list's right-click, the sketch card's export button and a right-click on its shape in the view.
+- A group origin change keeps the group's free sketches with it: written as a fixed plane in the group's new coordinates (`plane.group`), they move and turn with the group later.
+- Folded tool bodies count as tool bodies wherever those are told apart (`ownersOf`): Interference, Select all, the exports and the view skip them; `cad.measure` gives every body. A body's right-click in the list offers Duplicate, Show alone, Hide and Delete besides Fold / Unfold / Break links; in the view a right-click keeps its face menu and the Fold items.
+- Unwrap: each face and gore is relaxed toward true lengths after LSCM (ARAP, `relax`, 2026-11-14): a ball r 15: 8 gores, 2.2 % (LSCM alone: 16); a half ball r 20: 5 pieces, 1.5 % (9); a torus 20 / 5: 8 pieces, 4.8 % (32); a dome uncut 25.7 % → 18 %; about 5–30 % more unwrap time. Faces flattened with stretch join a neighbour only where their shared edge still matches within 0.05 mm + 0.5 % of its length. 8 or more bodies: asked first, then all rows start off.
+- Extrude: a round face pulled with T reaches the point clicked (its radius: the point's distance from the axis); several round faces pulled at once move by the first one's offset. A round edge picked (Alt-click) and E pulls the face just past its centre along its axis; a hole through pulls its circle from the flat face beside it as a new sketch ("Nothing to pull along this edge" without one).
+- Negative sizes: H typed below 0 flips the extrude's direction and shows positive (a body's own first extrude on its base plane moves the body instead). Scrubbing: L / W stop above 0, H goes on below 0; only typed values flip.
+- Imports: parts a file marks hidden come in hidden (STEP INVISIBILITY, also cadmpeg's for Fusion files; seen on testdata/test.f3z). Hasi.f3z (cadmpeg) lands where Fusion's own STEP export puts it (320 solids within 0.01 mm, checked 2026-11-12); solids without a name take their group's.
+- Bug reports: a report's design.mmk leaves the history and the stored meshes out (its STEP bodies build when opened).
+
 ## Left aside on purpose
 
 Known and decided against; not loose ends.
 
 - SketchUp material names are not read: an imported texture's material is named after the file.
 - Spotlights (a cone with a direction): not planned; a glow shines all around.
+- Kept so by the user (each with its date in git history): an extra view's Look at a face uses a face clicked there or Alt-picked in the main view, ignoring the main view's section; extra views' sections have axis sliders only (they pick nothing); Explode with a section on rebuilds it each frame, slow with many bodies but live; the view's own orbit stops at the poles (only the view cube goes over the top); the unwrap key is black like the names; one light per glowing body in the 3D view (renders: up to 8 lamps; no shadow from a glowing body); the laser sheet is rows of boxes, no nesting, no bed size; the command box holds app actions only, no aliases.
+- No fitting in the laser export (user, 2026-11-14): every board is cut exactly as modelled; where a slanted side's straight cut pushes into another board (a miter) the overlap stays, to fix by hand. Test pieces: Miter board A and B in the ZOO.
+- Hollow bodies unwrap their inside first (user's choice), Outside / Inside / Both in their row.
+- No InstancedMesh for linked copies: 1000 linked candles orbit at 60 fps drawn one by one (2026-11-14).
+
+## Tried and dropped
+
+What was tried and did not work, so it is not tried blindly again.
+
+- Thread as an exact sweep along `makeHelix` (`genericSweep`, 2026-11-07): this OpenCascade build cuts it wrongly (an M10 inside thread cut nothing, an M20 × 30 emptied the body).
+- Fillet size search with the quick box alone (`quickBox`): a spline face's reaches up to 18 mm out, a thin plate's R 32 came out 3.8 instead of 19.9; it now decides only where it is sure.
+- Interference: a direct distance test between solids was slower than the boolean on LIO (up to 67 s a pair) and misses a body nested in a compound; clipping both bodies to their shared box first gave mixed results.
+- Meshing face by face to keep memory small: neighbouring faces' edges do not always meet (cracks).
+- Laser outlines of tori and splines by exact edge projection: GeomProjLib is not in this OpenCascade build.
+
+## Speed, measured
+
+Numbers behind changes already made; headless Chrome unless said.
+
+- Drawing over LIO (364 bodies, 1600×1000, 2026-11-13): a pointer move away from the model ~80 → ~16 ms median, over it ~80 → ~22 ms (p90 ~165 → ~95 ms); over the dense middle ~27 → ~15.5 ms median, p90 ~82 → ~25 ms, the snap part ~23 → ~5.4 ms; the slowest move ~0.7 → ~0.19 s; the same snaps everywhere.
+- Clicks on LIO (2026-11-13): a list row ~11 ms median (was ~23–40), a body in the view ~12–16 ms (was ~22–43). LIO and blowout orbit at 60 fps in Shaded, Lines and Soft shadows (2026-11-10).
+- Live render on LIO: a camera or size restart reuses the BVH, no main-thread task over 50 ms (was ~1.1 s); a changed model ~1.1 s → ~0.23 + 0.12 s main thread (BVH in a worker, 2026-11-14).
+- Meshing "LIO v110mm.step" as one body: worker peak 1.9 → 0.5 GB, 5.2 → 4.5 s (a solid at a time, 2026-11-14).
+- Fillet size search (Node, 2026-11-14): a bulged block 2.0–2.3 → 0.5 s, a plate 1.6–1.9 → 1.3 s, the same sizes and volumes.
+- Unwrap net joining (Node, 2026-11-13): 774 faces 3.0 → 0.11 s, 306 faces 0.33 → 0.03 s.
+- 1000 linked candles orbit at 60 fps (16.7 ms median, 2026-11-14).
+- Stored meshes compact: LIO's file 15.2 → 8.6 MB (2026-11-14).
 
 ## CAD goals
 
@@ -287,6 +327,10 @@ What a basic, fully working CAD tool still needs, most important first (revolve,
 6. **Any body as a cutter** in the Cut tool (now: planes, sketch lines and shapes, balls, cylinders).
 
 ## Planned, not built yet
+- **Wire tool** (decided 2026-11-08): after the 3D sweep; two face clicks, a round wire between them solved in 3D (stiffness, min bend radius, gravity world -Z, also in a turned group; rests on bodies only, starts taut). Colours in turn: red, black, blue, white, yellow, green, orange, … (about 10), shiny. Ends follow their bodies. Plug ends: a hidden part of the wire; with both, the typed length includes them. Can't reach: the target as a red ghost, the closest reachable as the solid. Drag an end to move it, the middle to add a guide. No default keys; a clash-check button; its centre line's length in the Info panel. 3D lines to be talked through with it.
+- **Field of view** as a setting (user, 2026-11-13; pushed back): 3D view and renders each their own, a snap tick at today's 35°, ideally a focal length on a sensor size (built-in list, or Lensfun / openMVG: a new dependency, research first).
+- **Laser and unwrap outlines**: true arcs (not mesh polylines), seam allowance, glue tabs (user, 2026-11-13).
+- **Online bug reports** (user, 2026-11-13): as GitHub issues with comment, screenshots and design, asking before the design is sent.
 - **Cross browser**: usable in Firefox and Safari too, with the drawbacks being file handling (no saving in place, no script folder: downloads and uploads instead).
 - **Drawings**: sheets with live views at several scales, title block, multipage, vector PDF and SVG; dimensions and sections later. The plan: "Drawings plan" below.
 
