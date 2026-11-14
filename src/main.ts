@@ -5199,7 +5199,8 @@ function loftTool() {
 /**
  * Rotate (W): the selection (or what is clicked next) turns around an axis clicked next: an edge or line (around it),
  * a circle or round edge (around its centre, square to it), or a point (Z through it; clicking it again: X, then Y);
- * in a sketch the click only sets the point it turns around (in its plane). Then the pointer turns it as the line tool
+ * selected sketch shapes turn in their plane (the click only sets the point); a whole sketch takes any axis (around its
+ * normal its shapes turn, else its plane: a fixed one then, or its carrying body turns). Then the pointer turns it as the line tool
  * turns a line (1° steps, Shift the angle step shown as ticks, A / Shift A finer / coarser, Ctrl the minimum angle); a
  * click keeps it. A panel at the top middle of the view: Turn ° (typed or scrubbed; typed, the pointer leaves it),
  * X / Y / Z (that world axis through the point), Set axis, Set bodies (`keep`: the axis then). Enter or ✓ keeps it (one undo step), Esc puts it back.
@@ -5214,16 +5215,25 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const doc0 = history.current;
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
+  const flat = !!frame && shapeSel.length > 0; // only shapes turn: in their plane
   const spans = [0, 1, 2].map((k) => extentAlong(k));
   const middle = spans.every(Boolean) ? new Vector3(...spans.map((r) => (r![0] + r![1]) / 2)) : new Vector3();
   // none until clicked: nothing turns before
   let pivot: Vector3 | null = null;
   let dir = frame ? new Vector3(...frame.n) : new Vector3(0, 0, 1);
   let point = false; // the axis goes through a clicked point: clicking it again takes the next world axis
-  // what turns: in a sketch its shapes (all, or the selected ones), else bodies with their tool bodies and groups, not twice inside a turned group
+  // what turns: in a sketch its shapes (all, or the selected ones), else bodies with their tool bodies, groups and sketches, not twice inside a turned group
   const owner = ownersOf(doc0);
   const inTurned = (group: string | null): boolean => !!group && (selected.includes(group) || inTurned(doc0.groups.find((g) => g.id === group)?.parent ?? null));
-  const ids = selected.filter((id) => !doc0.bodies.some((b) => b.id === id && inTurned(b.group)) && !doc0.groups.some((g) => g.id === id && inTurned(g.parent)));
+  const grouped = (s: Sketch) => s.plane.kind === 'base' || (s.plane.kind === 'plane' && !!s.plane.group); // placed in its group's coordinates
+  const ids = selected.filter((id) => !doc0.bodies.some((b) => b.id === id && inTurned(b.group)) && !doc0.groups.some((g) => g.id === id && inTurned(g.parent)) && !doc0.sketches.some((s) => s.id === id && grouped(s) && inTurned(s.group)));
+  // a sketch extruded by the body it lies on stays on its face; one carried by a body turns it
+  const stuck = ({ id, plane: p }: Sketch) => (p.kind === 'cap' || p.kind === 'side') && !carrierOf(doc0, id) && doc0.bodies.some((b) => b.id === p.body && b.features.some((f) => sourceSketch(f) === id));
+  const turnedSketches = doc0.sketches.filter((s) => ids.includes(s.id));
+  for (const s of turnedSketches) {
+    const c = carrierOf(doc0, s.id);
+    if (c && !ids.includes(c)) ids.push(c);
+  }
   // a joint's parent takes what it moves along (and they their tool bodies)
   // an attach: a part takes its parent along (and so the other parts)
   for (const j of doc0.joints) if (j.kind === 'attach' && j.children.some((c) => ids.includes(c)) && !ids.includes(j.parent)) ids.push(j.parent);
@@ -5232,10 +5242,13 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const start = new Map(ids.map((id) => [id, (bodyPlaces.get(id) ?? groupPlace(id)).clone()]));
   const parents = new Map(ids.map((id) => [id, parentPlace(id)]));
   const shapes = sketch && frame ? viewer.sketches.find((v) => v.id === sketch)!.shapes.filter((q) => !shapeSel.length || shapeSel.includes(q.id)) : [];
-  /** The document turned `angle` degrees. */
-  const turned = (angle: number): Doc => {
+  const normal = frame && new Vector3(...frame.n).normalize();
+  /** Shapes turn in their sketch's plane: only they are selected, or the axis is its normal. */
+  const inPlane = () => flat || (!!normal && Math.abs(dir.dot(normal)) > 0.9999);
+  /** The document turned `angle` degrees (`copies`: for Copy, every sketch whose body is not copied as well gets its turned plane). */
+  const turned = (angle: number, copies = false): Doc => {
     const at = pivot ?? middle;
-    if (frame && sketch) {
+    if (frame && sketch && inPlane()) {
       const [pu, pv] = uvOf(frame, at);
       const [c, s] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
       const around = ([u, v]: [number, number]): [number, number] => [pu + (u - pu) * c - (v - pv) * s, pv + (u - pu) * s + (v - pv) * c];
@@ -5254,29 +5267,46 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
       const g = next.groups.findIndex((x) => x.id === id);
       if (g >= 0) next = setIn(next, ['groups', String(g), 'origin'], { kind: 'custom', position, rotation });
     }
+    // sketches not going with a body: a fixed plane, turned (in their group's coordinates when placed in them)
+    for (const s of turnedSketches) {
+      const p = s.plane;
+      const carrier = carrierOf(doc0, s.id);
+      const host = carrier ?? (p.kind === 'cap' || p.kind === 'side' ? p.body : null);
+      if (host && (copies ? selected.includes(host) : carrier || stuck(s) || ids.includes(host))) continue;
+      const f = [...viewer.sketches, ...viewer.hiddenSketches].find((v) => v.id === s.id)?.frame;
+      if (!f) continue;
+      const along = (v: V3) => new Vector3(...v).transformDirection(turn).toArray();
+      const w: Frame = { o: new Vector3(...f.o).applyMatrix4(turn).toArray(), x: along(f.x), y: along(f.y), n: along(f.n) };
+      const group = p.kind === 'plane' ? p.group : p.kind === 'base' ? (s.group ?? undefined) : undefined;
+      next = setIn(next, ['sketches', String(doc0.sketches.indexOf(s)), 'plane'], { kind: 'plane', ...placeFrame(toPlace(groupPlace(group ?? null)), w, true), ...(group ? { group } : {}) });
+    }
     return next;
   };
   let made: string[] = []; // Copy: the copies (in a sketch its shapes), selected once kept
-  /** Copy: the selection stays, turned copies of it (bodies, or the shapes) are added. */
+  let madeShapes = false;
+  /** Copy: the selection stays, turned copies of it (bodies and sketches, or the shapes) are added. */
   const copied = (angle: number): Doc => {
-    const t = turned(angle);
-    if (frame && sketch) {
+    const t = turned(angle, true);
+    madeShapes = !!frame && !!sketch && inPlane();
+    if (madeShapes) {
       const k = doc0.sketches.findIndex((s) => s.id === sketch);
       const copies = t.sketches[k].shapes.filter((q) => shapes.some((p) => p.id === q.id)).map((q) => ({ ...q, id: newId() }));
       made = copies.map((q) => q.id);
       return setIn(doc0, ['sketches', String(k), 'shapes'], [...doc0.sketches[k].shapes, ...copies]);
     }
-    const { bodies, pairs } = copiesOf(t.bodies.filter((b) => selected.includes(b.id)), [], ' copy', linkedCopies, t);
-    made = bodies.map((b) => b.id);
-    return listedAfter(withOwnTools({ ...doc0, bodies: [...doc0.bodies, ...bodies] }, made), pairs);
+    const { bodies, sketches, pairs } = copiesOf(t.bodies.filter((b) => selected.includes(b.id)), t.sketches.filter((s) => selected.includes(s.id)), ' copy', linkedCopies, t);
+    made = [...bodies, ...sketches].map((c) => c.id);
+    return listedAfter(withOwnTools({ ...doc0, bodies: [...doc0.bodies, ...bodies], sketches: [...doc0.sketches, ...sketches] }, bodies.map((b) => b.id)), pairs);
   };
   let angle = 0;
   let typed = false; // a typed angle: the pointer no longer turns it
   let mode: 'turn' | 'axis' | 'aim' = 'axis';
   let ended = false;
+  let warned = false;
   if (!frame) viewer.tagEntangled(selected); // from the start, also while the axis is picked
   const apply = (a: number) => {
     angle = a;
+    if (!warned && !copy.checked && !inPlane() && turnedSketches.some(stuck)) (warned = true), fail('A sketch extruded by the body it lies on only turns in its plane');
     input.value = fmt(a);
     const next = copy.checked ? copied(a) : turned(a);
     if (history.current !== doc0) history.replace(next);
@@ -5332,7 +5362,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
       const r = viewer.el.getBoundingClientRect();
       const [x, y] = viewer.toScreen(pivot!);
       // its point clicked again: Z, then X, then Y through it
-      if (face && point && !frame && at && Math.hypot(at.x - r.left - x, at.y - r.top - y) < 14) {
+      if (face && point && !flat && at && Math.hypot(at.x - r.left - x, at.y - r.top - y) < 14) {
         dir = new Vector3().setComponent((dir.z ? 0 : dir.x ? 1 : 2), 1);
         typed = false;
         apply(0);
@@ -5358,7 +5388,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     viewer.cancelFacePick();
     viewer.showTicks(null);
     lightAxis();
-    toolHint = frame
+    toolHint = flat
       ? 'Rotate: click the point it turns around · a corner, a circle: its centre · [Esc] ' + (pivot ? 'keeps the axis' : 'cancels')
       : 'Rotate: click the axis · an edge or line, a circle (its centre), or a point (Z through it; again: X, then Y) · [Esc] ' + (pivot ? 'keeps the axis' : 'cancels');
     render();
@@ -5368,10 +5398,10 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
         if (!a && !pivot) return finish(false);
         if (a) {
           point = a.what.includes('Z through');
-          // in a sketch: the point only (it turns in its plane)
-          if (frame) pivot = new Vector3(...toWorld(frame, ...uvOf(frame, a.at)));
+          // sketch shapes: the point only (they turn in its plane)
+          if (flat) pivot = new Vector3(...toWorld(frame!, ...uvOf(frame!, a.at)));
           else [pivot, dir] = [a.at.clone().addScaledVector(a.dir, middle.clone().sub(a.at).dot(a.dir)), a.dir.clone()];
-          if (point && !frame) pivot = a.at.clone();
+          if (point && !flat) pivot = a.at.clone();
         }
         apply(angle);
         turnPick();
@@ -5415,13 +5445,13 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     toolHint = null;
     if (!ok && history.current !== doc0) return undo();
     if (!copy.checked || history.current === doc0) return render();
-    [selected, shapeSel] = frame ? [selected, made] : [made, []];
+    [selected, shapeSel] = madeShapes ? [selected, made] : [made, []];
     showSelection();
   };
   const keys = (e: KeyboardEvent) => {
     if (e.defaultPrevented) return; // the view's Esc ending a pick
     const axis = (['moveX', 'moveY', 'moveZ'] as const).findIndex((a) => pressed(e, a));
-    if (axis >= 0 && !frame) along(axis);
+    if (axis >= 0 && !flat) along(axis);
     else if (pressed(e, 'confirm')) finish(true);
     else if (pressed(e, 'cancel')) (mode === 'turn' || !pivot ? finish(false) : viewer.cancelFacePick());
     else return;
@@ -5430,7 +5460,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   };
   const axisButton = (a: number) => Object.assign(button('', `Around the world ${'XYZ'[a]} axis through its point (${'XYZ'[a]})`, () => along(a)), { innerHTML: axisHtml('XYZ'[a]) });
   // one of them is the axis: Set axis (one picked) or X / Y / Z
-  const axisSwitch = [button('Set axis', 'Click an edge or line, a circle (its centre) or a point (Z through it; again: X, then Y)', setAxis), ...(frame ? [] : [0, 1, 2].map(axisButton))];
+  const axisSwitch = [button('Set axis', 'Click an edge or line, a circle (its centre) or a point (Z through it; again: X, then Y)', setAxis), ...(flat ? [] : [0, 1, 2].map(axisButton))];
   const switcher = Object.assign(document.createElement('span'), { className: 'segmented' });
   switcher.append(...axisSwitch);
   const again = () => pivot && apply(angle);
@@ -5442,7 +5472,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   box.append(
     cell(label, input, toObjectButton(aimAngle, 'Click where something is now, then where it should go: their angle goes into Turn °')),
     switcher,
-    ...(frame ? [] : [button('Set bodies', 'Click: Pick again what turns (a second click drops it); the axis stays', setBodies)]),
+    ...(flat ? [] : [button('Set bodies', 'Click: Pick again what turns (a second click drops it); the axis stays', setBodies)]),
     copyBox,
     linked,
     button('✓', 'Keep it (Enter or a click in the view); Esc: Abort', () => finish(true)),
@@ -5451,7 +5481,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   atTop(box);
   addEventListener('keydown', keys, { capture: true });
   // an edge Alt-picked first is the axis: turning at once
-  const picked = frame || keep ? null : pickedAxis();
+  const picked = flat || keep ? null : pickedAxis();
   if (keep) [pivot, dir, point] = [keep.pivot, keep.dir, keep.point];
   else if (picked) {
     viewer.dropPicked();
