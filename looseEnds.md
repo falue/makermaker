@@ -1,6 +1,6 @@
 # Loose ends
 
-Only what is still open: limits of finished work, things not tried yet, ideas waiting. Done work goes to STATUS.md (decisions kept so: its "Left aside on purpose"; failed tries: "Tried and dropped"; numbers: "Speed, measured"). The goal is an empty file.
+Only what is still open: limits of finished work, things not tried yet, ideas waiting. Done work goes to STATUS.md (decisions kept so: its "Left aside on purpose"; failed tries: "Tried and dropped"; numbers: "Speed, measured"). The goal is an empty file: a loose end that comes up is fixed right away where it can be; what still has to stay is listed here, never left unmentioned.
 
 ## To do (user list)
 - Reminder for the user (2026-11-14, asked to be reminded): test by hand that Explode (an extra view's Section view drawer) takes a sketch on a body's face along with its body, and a picture lying on a body's face: ZOO sketch "On the plate’s top" on Plate; a picture dropped onto a face. Not checked by eye yet.
