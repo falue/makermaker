@@ -63,8 +63,11 @@ export function extent(depth: number, back = 0): [number, number] {
   return [Math.min(0, depth, behind), Math.max(0, depth, behind)];
 }
 
-/** End face of an extrude feature: its frame moved along the normal by its depth. */
-export const capFrame = (f: Frame, depth: number): Frame => ({ ...f, o: add(f.o, scale(f.n, depth)) });
+/** End face of an extrude feature: its frame moved along the normal by its depth, its normal out of the body. */
+export function capFrame(f: Frame, depth: number): Frame {
+  const o = add(f.o, scale(f.n, depth));
+  return depth < 0 ? { o, x: f.x, y: scale(f.y, -1), n: scale(f.n, -1) } : { ...f, o };
+}
 
 /** Start face of an extrusion (`depth` signed, `back` behind its plane): its normal out of the body. */
 export function startFrame(f: Frame, depth: number, back = 0): Frame {

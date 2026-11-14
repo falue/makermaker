@@ -783,7 +783,7 @@ describe('buildBody', () => {
     } catch (err) {
       expect(err).toBeInstanceOf(FeatureError);
       expect((err as FeatureError).featureId).toBe('f1');
-      expect((err as Error).message).toMatch(/do not fit this body/); // a plain message, not OpenCascade's
+      expect((err as Error).message).toMatch(/do not fit: they would fill the whole body/); // a plain message, not OpenCascade's
     }
   });
 });

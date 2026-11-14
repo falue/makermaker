@@ -83,7 +83,6 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - A curved polygon's corner radius shows only on the extruded body, not in the sketch.
 
 ## Extrude
-- A sketch on the end face of an extrusion that grows against its plane's normal (flipped or negative depth) has its normal pointing into the body (`capFrame` keeps the plane's); changing it would also turn cuts already made from such end faces outward, so it waits for a decision.
 - Seen once by hand (2026-11-08): "Extrude: memory access out of bounds" (a WebAssembly error out of the kernel). Steps to reproduce unknown.
 
 ## Combining shapes
