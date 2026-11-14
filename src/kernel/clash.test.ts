@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
 import { makeBox, makeCylinder, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { stepsOn } from '../doc/frames';
 import { clashes, pairKey } from './clash';
 import { Solid } from './measure';
 
@@ -40,11 +41,12 @@ describe('clashes', () => {
     const r = await clashes(three, { bodies: [...bodies, { id: 'c', place: place(5, 5) }], of: ['c'], clearance: 0, motions: [], ignore: [] });
     expect(r.hits.map((h) => pairKey(h.a, h.b)).sort()).toEqual([pairKey('a', 'c'), pairKey('b', 'c')].sort());
   });
-  it('a joint moving: found at the first position it hits, what moves together not against itself', async () => {
+  it('a joint moving: found where it starts hitting, between steps, what moves together not against itself', async () => {
     const steps = [0, 10, 20, 30].map((value) => ({ value, places: { a: place(value) } }));
     const r = await clashes(world(), { bodies: [{ id: 'a', place: place() }, { id: 'b', place: place(25) }], of: ['a'], clearance: 0, motions: [{ joint: 'j', sweep: along(30), steps }], ignore: [] });
     expect(r.hits).toHaveLength(1);
-    expect(r.hits[0]).toMatchObject({ joint: 'j', value: 20 });
+    expect(r.hits[0].joint).toBe('j');
+    expect(Math.abs(r.hits[0].value! - 15)).toBeLessThan(0.1);
     expect(r.hits[0].indices.length).toBeGreaterThan(0);
     expect(r.sweeps.map((z) => z.id)).toEqual(['a']);
   });
@@ -93,5 +95,16 @@ describe('clashes', () => {
     expect(r.hits).toHaveLength(1);
     const zs = r.hits[0].vertices.filter((_, k) => k % 3 === 2);
     expect(Math.max(...zs)).toBeCloseTo(6, 3); // as high as the arm, up the post
+  });
+  it('a hinge: the first touch found between two steps, within 0.1°', async () => {
+    const arm = new Solid(makeBox([20, -3, 0], [60, 3, 6]) as Shape3D);
+    const post = new Solid(makeBox([25, 10, 0], [35, 20, 30]) as Shape3D);
+    // the post's corner (35, 10) meets the arm's leading side (y = 3 turned): 10 cos θ - 35 sin θ = 3
+    const touch = (Math.acos(3 / Math.hypot(10, 35)) - Math.atan2(35, 10)) * (180 / Math.PI);
+    const steps = Array.from({ length: stepsOn(true, 90) + 1 }, (_, k) => k * 3).map((value) => ({ value, places: { a: place(0, 0, value) } }));
+    const sweep = { kind: 'hinge' as const, at: [0, 0, 0] as [number, number, number], dir: [0, 0, 1] as [number, number, number], amount: 90 };
+    const r = await clashes(new Map([['a', arm], ['p', post]]), { bodies: [{ id: 'a', place: place() }, { id: 'p', place: place() }], of: ['a'], clearance: 0, motions: [{ joint: 'j', sweep, steps }], ignore: [] });
+    expect(r.hits).toHaveLength(1);
+    expect(Math.abs(r.hits[0].value! - touch)).toBeLessThan(0.1);
   });
 });

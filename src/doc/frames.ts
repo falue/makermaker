@@ -73,6 +73,9 @@ export interface Place {
   offset: V3;
 }
 
+/** How many steps a joint's way of `amount` takes: 3° or 1 mm each, at most 60. */
+export const stepsOn = (hinge: boolean, amount: number) => Math.min(60, Math.ceil(amount / (hinge ? 3 : 1)));
+
 export const STILL: Place = { axis: [0, 0, 1], angle: 0, offset: [0, 0, 0] };
 
 /** `v` turned by `deg` degrees around unit `axis` (Rodrigues). */

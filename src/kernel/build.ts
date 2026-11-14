@@ -1,5 +1,5 @@
 import { assembleWire, basicFaceExtrusion, cast, Face, makeBox, makeVertex, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
-import { add, cross, cutPlane, dot, extent, frames, norm, scale, sub, toWorld, type Frame, type Place } from '../doc/frames';
+import { add, cross, cutPlane, dot, extent, frames, norm, scale, stepsOn, sub, toWorld, type Frame, type Place } from '../doc/frames';
 import type { DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
 import type { TopoDS_Shape } from 'replicad-opencascadejs';
@@ -658,7 +658,7 @@ function boolean(shape: Shape3D | null, s: Of<'boolean'>): Shape3D {
 /**
  * The space a shape goes through on `way`, as overlapping solids. OpenCascade sweeps faces, not solids. A flat face sliding
  * sweeps exactly; a curved one can cancel itself out (front against back) and a turning one can fold, so with those the
- * shape itself also stands at each step (3°, 1 mm, at most 60): ridges between them stay tiny. What stays inside the
+ * shape itself also stands at each step (`stepsOn`): ridges between them stay tiny. What stays inside the
  * shape all along is its own at the start: the caller's.
  */
 export function swept(shape: Shape3D, way: Sweep): Shape3D[] {
@@ -686,14 +686,15 @@ export function swept(shape: Shape3D, way: Sweep): Shape3D[] {
   }
   [dir, pnt, axis, by].forEach((x) => x.delete());
   if (hinge || curved) {
-    const n = Math.min(60, Math.ceil(way.amount / (hinge ? 3 : 1)));
-    for (let k = 1; k <= n; k++) {
-      const t = (way.amount * k) / n;
-      out.push(hinge ? shape.clone().rotate(t, way.at, way.dir) : shape.clone().translate(way.dir[0] * t, way.dir[1] * t, way.dir[2] * t));
-    }
+    const n = stepsOn(hinge, way.amount);
+    for (let k = 1; k <= n; k++) out.push(moveBy(shape.clone(), way, (way.amount * k) / n));
   }
   return out;
 }
+
+/** `shape` moved `t` along `way` (degrees or mm; consumed as in `placeShape`). */
+export const moveBy = (shape: Shape3D, way: Sweep, t: number) =>
+  way.kind === 'hinge' ? shape.rotate(t, way.at, way.dir) : shape.translate(way.dir[0] * t, way.dir[1] * t, way.dir[2] * t);
 
 /** `shape` moved and turned back by `pl` (into the coordinates it places; consumed as in `placeShape`). */
 export function unplaceShape(shape: Shape3D, pl: Place): Shape3D {

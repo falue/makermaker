@@ -5,7 +5,7 @@ import { evalLength, evalQuantity, fmt, inName, isPlain, negated, UNITS } from '
 import { followSizes, sideNow, sizedAround } from './doc/sizes';
 import { followPatterns } from './doc/sketchPattern';
 import { toBuild } from './doc/expand';
-import { add, BASE, capFrame, cross, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
+import { add, BASE, capFrame, cross, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, stepsOn, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
 import { History } from './doc/history';
 import { alignment, area, beside, bounds, lifted, movedLine, outlineLength, segments, segPoints, centre, bakeTurn, closedLoop, cornerLimits, curved, flattened, grown, mapPoints, offsetPath, roundable, type Align } from './doc/profiles';
 import { pieces } from './doc/arrangement';
@@ -3969,7 +3969,7 @@ function jointWay(doc: Doc, j: Joint) {
   const at = (v: number) => jointed(doc, ownPlaces, (x) => (x === j ? v : jointValue(x, lookup))).placed;
   const [from, half] = [at(lo), at((lo + hi) / 2)];
   const parent = from.get(j.parent) ?? new Matrix4();
-  const sweep = { kind, at: new Vector3(...j.axis.at).applyMatrix4(parent).toArray(), dir: new Vector3(...j.axis.dir).transformDirection(parent).toArray(), amount: hi - lo };
+  const sweep = { kind, at: new Vector3(...j.axis.at).applyMatrix4(parent).toArray(), dir: turning(j, new Vector3(...j.axis.dir).transformDirection(parent)).toArray(), amount: hi - lo };
   return { lo, hi, at, from, half, sweep };
 }
 
@@ -3989,7 +3989,7 @@ function clashAsk(doc: Doc, ids: string[] | null, clearance: number, joints: boo
         const { lo, hi, at, from, half, sweep } = way;
         const movers = usable.filter((b) => from.get(b.id) && half.get(b.id) && !from.get(b.id)!.equals(half.get(b.id)!));
         if (!movers.length) return [];
-        const n = Math.min(60, Math.max(2, Math.ceil((hi - lo) / (turns(j) ? 3 : 1))));
+        const n = Math.max(2, stepsOn(turns(j), hi - lo));
         const steps = Array.from({ length: n + 1 }, (_, k) => lo + ((hi - lo) * k) / n).map((v) => {
           const placed = at(v);
           return { value: v, places: Object.fromEntries(movers.map((b) => [b.id, toPlace(placed.get(b.id)!)])) };

@@ -1,6 +1,6 @@
 import { measureDistanceBetween, measureVolume, type Shape3D } from 'replicad';
 import type { Place } from '../doc/frames';
-import { grownShape, placeShape, swept, type Sweep } from './build';
+import { grownShape, moveBy, placeShape, swept, type Sweep } from './build';
 import type { Solid } from './measure';
 
 /**
@@ -171,27 +171,46 @@ export async function clashes(solids: Map<string, Solid>, ask: ClashAsk, stopped
             volume = Math.max(volume, hit.volume);
             hit.common.delete();
           }
-          // where it starts on the way
+          // where it starts on the way: the first step that hits, then between it and the step before down to 0.1° / 0.1 mm
           let start: { value: number; closest?: number } | null = null;
           const box = worldBox(b.id, b.place);
-          for (const step of steps) {
+          for (const [k, step] of steps.entries()) {
             if (!near(worldBox(m.id, step.places[m.id]), box, ask.clearance + 1e-6)) continue;
-            const moved = at(solids.get(m.id)!.shape, step.places[m.id]);
+            const moved = hold(at(solids.get(m.id)!.shape, step.places[m.id]));
             const hit = shared(moved, other);
-            if (hit) {
-              let closest: number | undefined;
-              if (ask.clearance > 0) {
-                const real = at(solids.get(b.id)!.shape, b.place);
-                closest = measureDistanceBetween(moved, real);
-                real.delete();
-              }
-              start = { value: step.value, closest };
-              if (!parts.length) parts.push(meshed(hit.common)); // what stays inside it all along: nothing sweeps past it
-              volume = Math.max(volume, hit.volume);
-              hit.common.delete();
+            if (!hit) {
+              drop(moved);
+              continue;
             }
-            moved.delete();
-            if (hit) break;
+            if (!parts.length) parts.push(meshed(hit.common)); // what stays inside it all along: nothing sweeps past it
+            volume = Math.max(volume, hit.volume);
+            hit.common.delete();
+            let [lo, hi] = [steps[k - 1]?.value ?? step.value, step.value];
+            let earliest = moved;
+            while (hi - lo > 0.1) {
+              await pause();
+              const mid = (lo + hi) / 2;
+              const there = hold(moveBy(moved.clone(), sweep, mid - step.value));
+              const touch = shared(there, other);
+              touch?.common.delete();
+              if (!touch) {
+                drop(there);
+                lo = mid;
+                continue;
+              }
+              if (earliest !== moved) drop(earliest);
+              [earliest, hi] = [there, mid];
+            }
+            let closest: number | undefined;
+            if (ask.clearance > 0) {
+              const real = at(solids.get(b.id)!.shape, b.place);
+              closest = measureDistanceBetween(earliest, real);
+              real.delete();
+            }
+            if (earliest !== moved) drop(earliest);
+            drop(moved);
+            start = { value: hi, closest };
+            break;
           }
           drop(other);
           if (!parts.length) continue;
