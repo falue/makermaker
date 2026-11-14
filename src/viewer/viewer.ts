@@ -2647,7 +2647,8 @@ export class Viewer implements ToolView {
     const fill = mode === 'wire' ? this.noFill : line ? this.depthOnly : mode === 'grey' ? this.greyFill : this.materialOf(id);
     // faded (a group's or sketch's surroundings) in the visual style too: grey faded grey, the line modes no fill (faint edges only)
     const fadedFill = line ? this.noFill : mode === 'grey' ? this.fadedGrey : this.fadedOf(id);
-    (solid as THREE.Mesh).material = cutter ? this.ghost : dropped ? this.droppedFill : faded ? fadedFill : fill;
+    const material = cutter ? this.ghost : dropped ? this.droppedFill : faded ? fadedFill : fill;
+    (solid as THREE.Mesh).material = this.unlit ? this.flatOf(material) : material;
     (lines as THREE.LineSegments).material = cutter ? this.cutterEdge : faded ? (line ? this.fadedLineEdges : this.fadedEdges) : this.edgeMaterial; // selected: a red silhouette
     lines.visible = cutter || faded || !line; // line modes: its wide copy instead (`drawContours`)
     return { cutter, dropped, missed, faded, around };
@@ -3320,7 +3321,7 @@ export class Viewer implements ToolView {
     // the AO pass takes the camera's near and far anew each frame: no new composer for them
     if (this.camera === this.perspective) fitDepth(this.perspective, this.controls.target);
     else fitOrthoDepth(this.orthographic, this.shownBox());
-    this.drawBodies(this.renderer, this.camera, this.viewMode, () => (this.ao.on && !lined(this.viewMode) ? this.renderAO() : this.renderer.render(this.scene, this.camera)));
+    this.drawBodies(this.renderer, this.camera, this.viewMode, () => (this.ao.on && !lined(this.viewMode) && !this.unlit ? this.renderAO() : this.renderer.render(this.scene, this.camera)));
     this.drawSilhouette();
     // picked edges and measures stay over the outline
     const autoClear = this.renderer.autoClear;
@@ -3748,6 +3749,27 @@ export class Viewer implements ToolView {
   setAO(on: boolean) {
     this.ao.on = on;
     this.render();
+  }
+
+  /** No light (settings): faces flat in their colours, unshaded; no ambient occlusion either. */
+  private unlit = false;
+  setUnlit(on: boolean) {
+    if (on === this.unlit) return;
+    this.unlit = on;
+    this.dressAll();
+  }
+
+  /** No light: `m` as an unlit copy, its colour (Grey: `grey`), picture, see-through and depth offset kept. */
+  private flat = new WeakMap<THREE.Material, THREE.MeshBasicMaterial>();
+  private flatOf(m: THREE.Material, grey = 0xa8a8a8) {
+    if (!(m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshMatcapMaterial)) return m;
+    let f = this.flat.get(m);
+    if (!f) this.flat.set(m, (f = new THREE.MeshBasicMaterial()));
+    const map = m instanceof THREE.MeshStandardMaterial ? m.map : null;
+    if (f.transparent !== m.transparent || !f.map !== !map) f.needsUpdate = true; // another program
+    f.color.set(m instanceof THREE.MeshStandardMaterial ? m.color : grey);
+    Object.assign(f, { map, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite, side: m.side, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits });
+    return f;
   }
 
   /** The view's background (settings). */
@@ -5214,12 +5236,13 @@ export class Viewer implements ToolView {
           }
           // the cut face in the visual style: shaded its colour, grey grey, both hatched; important and visible lines no colour, only hiding what lies behind; All lines none (its outline only)
           const colour = mode === 'grey' ? new THREE.Color(0xb4b4b4) : (this.materialOf(id) as THREE.MeshStandardMaterial).color.clone();
-          const look = { color: colour.multiplyScalar(shade), map: this.hatch, roughness: 0.9, clippingPlanes: others };
+          const look = { color: colour.multiplyScalar(shade), map: this.hatch, clippingPlanes: others };
+          const capOf = (p: THREE.MeshBasicMaterialParameters) => (this.unlit ? new THREE.MeshBasicMaterial(p) : new THREE.MeshStandardMaterial({ ...p, roughness: 0.9 })); // No light: flat too
           if (mode === 'important' || mode === 'visible') sheet(new THREE.MeshBasicMaterial({ colorWrite: false, clippingPlanes: others, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
           else if (mode !== 'wire') {
-            sheet(new THREE.MeshStandardMaterial({ ...look, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
+            sheet(capOf({ ...look, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
             // the canvas' alpha kept: else the page shows through
-            sheet(new THREE.MeshStandardMaterial({ ...look, opacity: 0.5, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, ...stencil(0x81, THREE.EqualStencilFunc) }), 0.3);
+            sheet(capOf({ ...look, opacity: 0.5, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, ...stencil(0x81, THREE.EqualStencilFunc) }), 0.3);
           }
           // where it lies now: bit 0x80 (its count cleared)
           last = sheet(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false, ...stencil(0x80, THREE.NotEqualStencilFunc, 0x7f, THREE.ReplaceStencilOp) }), 0.4);
