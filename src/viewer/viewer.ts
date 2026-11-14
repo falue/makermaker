@@ -21,7 +21,7 @@ import { sectionControls } from '../ui/sections';
 import { exploded, explodeDepth, type ExplodeNode } from './explode';
 import { marks } from './marks';
 import { borders, dragged, newViewLayout, panes, type ViewBorder, type ViewLayout } from './viewlayout';
-import { fastRaycast } from './pick';
+import { castFrom, fastRaycast } from './pick';
 import { MeshBVH } from 'three-mesh-bvh';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DEFAULT_LIGHT, lightDirections, plainLook, toLook, type Look } from '../doc/materials';
@@ -5605,9 +5605,7 @@ export class Viewer implements ToolView {
 
   private raycaster(e: MouseEvent) {
     const r = this.renderer.domElement.getBoundingClientRect();
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
-    return ray;
+    return castFrom(this.camera, ((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   }
 
   /**
@@ -6169,9 +6167,7 @@ export class Viewer implements ToolView {
     const release = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return; // it turned the view
       const r = canvas.getBoundingClientRect();
-      const ray = new THREE.Raycaster();
-      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera);
-      const hit = this.intersect(ray)[0];
+      const hit = this.intersect(castFrom(camera, ((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2))[0];
       if (hit?.face) (end(), done(hit.face.normal.clone(), hit.point));
     };
     const key = (e: KeyboardEvent) => e.key === 'Escape' && end();
