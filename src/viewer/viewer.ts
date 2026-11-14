@@ -745,7 +745,7 @@ export class Viewer implements ToolView {
     upright.onchange = () => (upright.blur(), this.tiltUp());
 
     this.setLight(DEFAULT_LIGHT);
-    this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark);
+    this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.crossGuides, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark);
     // grid first, then the origin lines over it; neither hides bodies
     this.applyTheme();
     this.dark.addEventListener('change', this.applyTheme);
@@ -1290,7 +1290,6 @@ export class Viewer implements ToolView {
   showCrossGuides(at: THREE.Vector3 | null, x?: THREE.Vector3, y?: THREE.Vector3, reach = 1e5) {
     for (const o of this.crossGuides.children) ((o as LineSegments2).geometry.dispose(), ((o as LineSegments2).material as THREE.Material).dispose());
     this.crossGuides.clear();
-    if (!this.crossGuides.parent) this.overlay.add(this.crossGuides);
     for (const d of at ? [x!, y!] : []) {
       const m = new LineMaterial({ color: 0xc14bd6, linewidth: 1, depthTest: false, dashed: true, transparent: true });
       m.resolution.set(this.el.clientWidth, this.el.clientHeight);
@@ -1299,7 +1298,8 @@ export class Viewer implements ToolView {
     }
     this.render();
   }
-  private crossGuides = new THREE.Group();
+  // its own group: tools clear `overlay` whole
+  private crossGuides = Object.assign(new THREE.Group(), { renderOrder: 2e6 });
 
   /** How far `px` screen pixels reach at world point `at`, in mm. */
   reachAt(at: THREE.Vector3, px = 8) {
@@ -2920,7 +2920,7 @@ export class Viewer implements ToolView {
     const size = this.renderer.getSize(new THREE.Vector2());
     const ratio = this.renderer.getPixelRatio();
     const cutters = [...this.cutters].flatMap((id) => this.bodies.get(id) ?? []);
-    const helpers = [this.grid, this.axes, this.sketchView, this.sketchGrid, this.overlay, this.wheel, this.centres, this.faceMark, ...this.pickedMarks, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.finishMark, this.workMark, this.crossMark, ...cutters].filter((o) => o?.visible) as THREE.Object3D[];
+    const helpers = [this.grid, this.axes, this.sketchView, this.sketchGrid, this.overlay, this.crossGuides, this.wheel, this.centres, this.faceMark, ...this.pickedMarks, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.finishMark, this.workMark, this.crossMark, ...cutters].filter((o) => o?.visible) as THREE.Object3D[];
     const selection = this.selection;
     helpers.forEach((o) => (o.visible = false));
     this.select([]);
@@ -3590,7 +3590,7 @@ export class Viewer implements ToolView {
   /** Dashed lines (construction lines, guides, axes) keep `px` long dashes and gaps on screen at any zoom. */
   private scaleDashes(px = 5) {
     const mm = px / this.pixelsPerMm(this.controls.target);
-    for (const g of [this.sketchView, this.overlay, this.axisMark])
+    for (const g of [this.sketchView, this.overlay, this.crossGuides, this.axisMark])
       g.traverse((o) => {
         const m = (o as LineSegments2).material;
         if (m instanceof LineMaterial && m.dashed) m.dashSize = m.gapSize = mm;
