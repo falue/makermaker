@@ -349,14 +349,17 @@ function greyMatcap(size = 128) {
   return Object.assign(new THREE.CanvasTexture(canvas), { colorSpace: THREE.SRGBColorSpace });
 }
 
-/** How bodies are drawn: shaded (their materials), grey, lines (each body hides only its own back edges), every line. */
-export type ViewMode = 'shaded' | 'grey' | 'lines' | 'wire';
+/** How bodies are drawn: shaded (their materials), grey, important lines (each body hides only its own back edges), visible lines (hidden lines removed), every line. */
+export type ViewMode = 'shaded' | 'grey' | 'important' | 'visible' | 'wire';
 const VIEW_MODES: [ViewMode, string, string][] = [
   ['shaded', 'Shaded', 'Shaded: the bodies in their colours and materials'],
   ['grey', 'Grey', 'Grey: every body plain grey, the shapes alone'],
-  ['lines', 'Lines', 'Lines: edges only; each body hides its own back edges, bodies behind others show through'],
+  ['important', 'Important lines', 'Important lines: edges only; each body hides its own back edges, bodies behind others show through'],
+  ['visible', 'Visible lines', 'Visible lines: only the edges you can see; bodies hide their own back edges and what lies behind them'],
   ['wire', 'All lines', 'All lines: every edge, also those behind'],
 ];
+/** Only lines, no faces drawn. */
+const lined = (mode: ViewMode) => mode === 'important' || mode === 'visible' || mode === 'wire';
 
 export class Viewer implements ToolView {
   /** The smallest step anything moves in (mm; Settings → General): precise moves (Ctrl) use it. */
@@ -657,13 +660,13 @@ export class Viewer implements ToolView {
   private looksHidden = new Set<string>();
   /** Body edges: their colours per point (see `setBody`). */
   private edgeMaterial = new THREE.LineBasicMaterial({ vertexColors: true });
-  /** How bodies are drawn (remembered per browser): their materials, all grey, lines (each body hides only its own back edges), or every line. */
-  viewMode: ViewMode = VIEW_MODES.some(([m]) => m === localStorage.getItem('makermaker.viewMode')) ? (localStorage.getItem('makermaker.viewMode') as ViewMode) : 'shaded';
+  /** How bodies are drawn (remembered per browser): see `ViewMode`. */
+  viewMode: ViewMode = VIEW_MODES.find(([m]) => m === localStorage.getItem('makermaker.viewMode'))?.[0] ?? 'shaded';
   /** Grey: shaded by a grey matcap (light from the upper left), not by the scene's coloured lights, so it stays grey. */
   private greyFill = new THREE.MeshMatcapMaterial({ matcap: greyMatcap(), polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   private fadedGrey = new THREE.MeshMatcapMaterial({ matcap: this.greyFill.matcap, transparent: true, opacity: 0.35, depthWrite: false });
   /**
-   * Lines and every line: no fill (lines: its depth only), the edges and contours as wide lines (`fat`, px) in the
+   * The line modes: no fill (important and visible lines: its depth only), the edges and contours as wide lines in the
    * theme's line colour (every line: through everything); a plain line is 1 px whatever is asked.
    */
   private noFill = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
@@ -2620,12 +2623,13 @@ export class Viewer implements ToolView {
     const outside = !cutter && around !== 'none' && (this.focus ? !this.focus.solid.has(id) : !!this.kept && !this.kept.has(id));
     const faded = dropped || missed || outside;
     const mode = this.viewMode;
-    const fill = mode === 'lines' ? this.depthOnly : mode === 'wire' ? this.noFill : mode === 'grey' ? this.greyFill : this.materialOf(id);
+    const line = lined(mode);
+    const fill = mode === 'wire' ? this.noFill : line ? this.depthOnly : mode === 'grey' ? this.greyFill : this.materialOf(id);
     // faded (a group's or sketch's surroundings) in the visual style too: grey faded grey, the line modes no fill (faint edges only)
-    const fadedFill = mode === 'lines' || mode === 'wire' ? this.noFill : mode === 'grey' ? this.fadedGrey : this.fadedOf(id);
+    const fadedFill = line ? this.noFill : mode === 'grey' ? this.fadedGrey : this.fadedOf(id);
     (solid as THREE.Mesh).material = cutter ? this.ghost : dropped ? this.droppedFill : faded ? fadedFill : fill;
-    (lines as THREE.LineSegments).material = cutter ? this.cutterEdge : faded ? (mode === 'lines' || mode === 'wire' ? this.fadedLineEdges : this.fadedEdges) : this.edgeMaterial; // selected: a red silhouette
-    lines.visible = cutter || faded || (mode !== 'lines' && mode !== 'wire'); // line modes: its wide copy instead (`drawContours`)
+    (lines as THREE.LineSegments).material = cutter ? this.cutterEdge : faded ? (line ? this.fadedLineEdges : this.fadedEdges) : this.edgeMaterial; // selected: a red silhouette
+    lines.visible = cutter || faded || !line; // line modes: its wide copy instead (`drawContours`)
     // reduced opacity (and the cut tool): see-through bodies hide each other, their depth drawn before the see-through
     // colours (sections and picking skip it); x-ray shows what lies inside
     const hides = faded && (dropped || missed || around === 'dim');
@@ -3297,12 +3301,12 @@ export class Viewer implements ToolView {
     if (this.camera === this.perspective) fitDepth(this.perspective, this.controls.target);
     else fitOrthoDepth(this.orthographic, this.shownBox());
     this.drawContours();
-    // lines: the bodies' own edges and contours drawn after the rest (`ownLines`)
+    // Important lines: the bodies' own edges and contours drawn after the rest (`ownLines`)
     const wide = (c: THREE.Object3D) => (c.userData.wide || c.userData.contour !== undefined) && c.visible;
-    const own = this.viewMode === 'lines' ? [...this.bodies.values()].filter((g) => g.visible && g.children.some(wide)) : [];
+    const own = this.viewMode === 'important' ? [...this.bodies.values()].filter((g) => g.visible && g.children.some(wide)) : [];
     const lines = own.map((g) => g.children.filter(wide));
     for (const l of lines.flat()) l.visible = false;
-    if (this.ao.on && this.viewMode !== 'lines' && this.viewMode !== 'wire') this.renderAO();
+    if (this.ao.on && !lined(this.viewMode)) this.renderAO();
     else this.renderer.render(this.scene, this.camera);
     for (const l of lines.flat()) l.visible = true;
     if (own.length) this.ownLines(own.map((g, k) => [g.children[0], ...lines[k]]));
@@ -3317,7 +3321,7 @@ export class Viewer implements ToolView {
   }
 
   /**
-   * Lines mode: each body's edges hidden only by its own surfaces (depth cleared before each body), so bodies behind
+   * Important lines: each body's edges hidden only by its own surfaces (depth cleared before each body), so bodies behind
    * others show through while their own back edges stay hidden; then all bodies' depth again for what is drawn after.
    */
   private ownLines(bodies: THREE.Object3D[][]) {
@@ -3376,18 +3380,19 @@ export class Viewer implements ToolView {
   }
 
   /**
-   * Lines modes: each shown body's contour, where its curved faces turn away from the camera (between a triangle facing
+   * Line modes: each shown body's contour, where its curved faces turn away from the camera (between a triangle facing
    * it and one facing away), as lines in the body (`userData.contour`); worked out anew when the camera or body moved.
    */
   private drawContours() {
-    const lined = this.viewMode === 'lines' || this.viewMode === 'wire';
-    if (lined) this.scene.updateMatrixWorld();
+    const on = lined(this.viewMode);
+    if (on) this.scene.updateMatrixWorld();
     const cam = this.camera;
     const persp = cam === this.perspective;
     const view = cam.matrixWorld.elements.join();
-    const material = this.viewMode === 'lines' ? this.lineEdges : this.allEdges;
+    const material = this.viewMode === 'wire' ? this.allEdges : this.lineEdges;
+    // after every body's depth (Visible lines: hidden by all of them)
     const wideLine = (key: 'wide' | 'contour') => {
-      const l = Object.assign(new LineSegments2(new LineSegmentsGeometry(), material), { raycast: () => {} });
+      const l = Object.assign(new LineSegments2(new LineSegmentsGeometry(), material), { raycast: () => {}, renderOrder: 1 });
       l.userData[key] = '';
       return l;
     };
@@ -3396,7 +3401,7 @@ export class Viewer implements ToolView {
       const solid = g.children[0] as THREE.Mesh | undefined;
       const thin = g.children[1] as THREE.LineSegments | undefined;
       // drawn wide only where its thin edges are hidden for it (not a tool body, not faded)
-      if (!lined || !g.visible || !solid || !thin || thin.visible || this.cutters.has(id)) {
+      if (!on || !g.visible || !solid || !thin || thin.visible || this.cutters.has(id)) {
         for (const l of [edges, line]) if (l) l.visible = false;
         continue;
       }
@@ -5162,11 +5167,11 @@ export class Viewer implements ToolView {
             mark.renderOrder = order;
             group.add(mark);
           }
-          // the cut face in the visual style: shaded its colour, grey grey, both hatched; Lines no colour, only hiding what lies behind; All lines none (its outline only)
+          // the cut face in the visual style: shaded its colour, grey grey, both hatched; important and visible lines no colour, only hiding what lies behind; All lines none (its outline only)
           const mode = this.viewMode;
           const colour = mode === 'grey' ? new THREE.Color(0xb4b4b4) : (this.materialOf(id) as THREE.MeshStandardMaterial).color.clone();
           const look = { color: colour.multiplyScalar(shade), map: this.hatch, roughness: 0.9, clippingPlanes: others };
-          if (mode === 'lines') sheet(new THREE.MeshBasicMaterial({ colorWrite: false, clippingPlanes: others, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
+          if (mode === 'important' || mode === 'visible') sheet(new THREE.MeshBasicMaterial({ colorWrite: false, clippingPlanes: others, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
           else if (mode !== 'wire') {
             sheet(new THREE.MeshStandardMaterial({ ...look, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
             // the canvas' alpha kept: else the page shows through
