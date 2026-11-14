@@ -1160,13 +1160,16 @@ function selectedGroup(doc: Doc) {
   return g && !sketching && objects.length === selected.length && objects.every((o) => o.group === g) ? g : null;
 }
 
+/** Grid, origin and view cube stay as they are (Rotate turning a group: the view turns once it is kept). */
+let frameHeld = false;
+
 /** The selection to the view: inside a group its grid, origin and view cube follow that group's origin. */
 function selectInView(doc: Doc) {
   viewer.select(contents(doc, selected), groupKept(doc));
   const g = selectedGroup(doc);
   // a group itself selected too: grid, origin axes and view cube follow its origin
   const own = !g && selected.length === 1 && doc.groups.some((x) => x.id === selected[0]) ? selected[0] : null;
-  viewer.setFrame(g || own ? groupPlace(g ?? own!) : null);
+  if (!frameHeld) viewer.setFrame(g || own ? groupPlace(g ?? own!) : null);
 }
 
 /** What stays solid while a group's objects are selected: its contents and the bodies whose eye showed them fully (they reset when it ends). */
@@ -4847,6 +4850,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     return render();
   }
   const doc0 = history.current;
+  frameHeld = true;
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
   const spans = [0, 1, 2].map((k) => extentAlong(k));
@@ -5041,6 +5045,8 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     viewer.showAxis(null);
     tips.cursorTip(null);
     toolHint = null;
+    frameHeld = false;
+    selectInView(history.current);
     if (!ok && history.current !== doc0) return undo();
     if (!copy.checked || history.current === doc0) return render();
     [selected, shapeSel] = frame ? [selected, made] : [made, []];
