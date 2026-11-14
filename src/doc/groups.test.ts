@@ -51,7 +51,8 @@ describe('groups', () => {
   it('keeps sketches out of the object list; a body knows its sketches', () => {
     const d = sampleDoc();
     expect(tree(d, new Set()).some((r) => d.sketches.some((s) => s.id === r.id))).toBe(false);
-    expect(sketchesOf(d, d.bodies[0].id).map((s) => s.name)).toEqual(['Plate outline']);
+    // the one it is pulled from, and the one drawn on its top face
+    expect(sketchesOf(d, d.bodies[0].id).map((s) => s.name)).toEqual(['Plate outline', 'On the plate’s top']);
   });
 
   it('expands groups into what is inside', () => {
