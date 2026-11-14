@@ -1786,8 +1786,12 @@ function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: {
     if (copy.checked) copyMoved(b, linked.checked);
     else moveBy(b);
   };
-  // focus moving between the fields (or into the view) stays; to another field or button elsewhere it cancels
-  box.addEventListener('focusout', (e) => (!e.relatedTarget || box.contains(e.relatedTarget as Node) ? undefined : close()));
+  // focus moving between the fields, into the view or onto its controls (section sliders and buttons; `refocus` brings
+  // it back) stays; to a text field there or a field or button elsewhere it cancels
+  box.addEventListener('focusout', ({ relatedTarget: t }) => {
+    const stays = !t || box.contains(t as Node) || (viewer.el.contains(t as Node) && !(t instanceof HTMLInputElement && t.type !== 'range'));
+    if (!stays) close();
+  });
   const toObject = toObjectButton(() => {
     target = true;
     before = last?.value ?? '';

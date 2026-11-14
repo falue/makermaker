@@ -3515,6 +3515,10 @@ export class Viewer implements ToolView {
       l.userData[key] = '';
       return l;
     };
+    // a section's clipped stand-ins (`buildSection`) draw this camera's contours of the bodies it shows
+    const section = cam === this.camera ? this.sectionView : this.views.find((v) => v.camera === cam)?.section.group;
+    const stands = new Map<string, LineSegments2[]>();
+    for (const c of section?.children ?? []) if (c.userData.contourOf) stands.set(c.userData.contourOf, [...(stands.get(c.userData.contourOf) ?? []), c as LineSegments2]);
     for (const [id, g] of this.bodies) {
       let edges = g.children.find((c) => c.userData.wide !== undefined) as LineSegments2 | undefined;
       let line: LineSegments2 | undefined;
@@ -3526,7 +3530,7 @@ export class Viewer implements ToolView {
       const solid = g.children[0] as THREE.Mesh | undefined;
       const thin = g.children[1] as THREE.LineSegments | undefined;
       // drawn wide only where its thin edges are hidden for it (not a tool body, not faded)
-      if (!on || !g.visible || !solid || !thin || thin.visible || this.cutters.has(id)) {
+      if (!on || !(g.visible || stands.has(id)) || !solid || !thin || thin.visible || this.cutters.has(id)) {
         if (edges) edges.visible = false;
         continue;
       }
@@ -3539,25 +3543,29 @@ export class Viewer implements ToolView {
       if (!line) g.add((line = wideLine('contour'))), (line.userData.cam = cam.uuid);
       for (const l of [edges, line]) Object.assign(l, { visible: true, material });
       const key = `${persp} ${view} ${solid.matrixWorld.elements.join()}`;
-      if (line.userData.contour === key) continue;
-      line.userData.contour = key;
-      // the camera in body coordinates: where it is (perspective) or which way it looks (orthographic)
-      const back = solid.matrixWorld.clone().invert();
-      const eye = cam.getWorldPosition(new THREE.Vector3()).applyMatrix4(back);
-      const look = cam.getWorldDirection(new THREE.Vector3()).transformDirection(back);
-      const { pairs, normals } = this.neighboursOf(solid.geometry);
-      const pos = solid.geometry.attributes.position.array;
-      const faces = (t: number, a: number) =>
-        persp ? normals[t * 3] * (eye.x - pos[a * 3]) + normals[t * 3 + 1] * (eye.y - pos[a * 3 + 1]) + normals[t * 3 + 2] * (eye.z - pos[a * 3 + 2]) > 0 : normals[t * 3] * look.x + normals[t * 3 + 1] * look.y + normals[t * 3 + 2] * look.z < 0;
-      const out: number[] = [];
-      for (let k = 0; k < pairs.length; k += 4) {
-        const [a, b] = [pairs[k], pairs[k + 1]];
-        if (faces(pairs[k + 2], a) !== faces(pairs[k + 3], a)) out.push(pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2], pos[b * 3], pos[b * 3 + 1], pos[b * 3 + 2]);
+      if (line.userData.contour !== key) {
+        line.userData.contour = key;
+        // the camera in body coordinates: where it is (perspective) or which way it looks (orthographic)
+        const back = solid.matrixWorld.clone().invert();
+        const eye = cam.getWorldPosition(new THREE.Vector3()).applyMatrix4(back);
+        const look = cam.getWorldDirection(new THREE.Vector3()).transformDirection(back);
+        const { pairs, normals } = this.neighboursOf(solid.geometry);
+        const pos = solid.geometry.attributes.position.array;
+        const faces = (t: number, a: number) =>
+          persp ? normals[t * 3] * (eye.x - pos[a * 3]) + normals[t * 3 + 1] * (eye.y - pos[a * 3 + 1]) + normals[t * 3 + 2] * (eye.z - pos[a * 3 + 2]) > 0 : normals[t * 3] * look.x + normals[t * 3 + 1] * look.y + normals[t * 3 + 2] * look.z < 0;
+        const out: number[] = [];
+        for (let k = 0; k < pairs.length; k += 4) {
+          const [a, b] = [pairs[k], pairs[k + 1]];
+          if (faces(pairs[k + 2], a) !== faces(pairs[k + 3], a)) out.push(pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2], pos[b * 3], pos[b * 3 + 1], pos[b * 3 + 2]);
+        }
+        // none before either: kept
+        if (out.length || !line.userData.empty) {
+          line.userData.empty = !out.length;
+          line.geometry.dispose(); // a new one: a replaced one would keep its buffers until then
+          line.geometry = new LineSegmentsGeometry().setPositions(out);
+        }
       }
-      if (!out.length && line.userData.empty) continue; // none before either
-      line.userData.empty = !out.length;
-      line.geometry.dispose(); // a new one: a replaced one would keep its buffers until then
-      line.geometry = new LineSegmentsGeometry().setPositions(out);
+      for (const s of stands.get(id) ?? []) s.geometry = line.geometry;
     }
   }
 
@@ -4007,11 +4015,13 @@ export class Viewer implements ToolView {
     this.render();
   }
 
-  /** Whether the pointer is on the gizmo (within its spokes' reach on screen). */
+  /** Whether the pointer is on the gizmo (within its spokes' reach on screen) or, not aiming nor Alt, on a selected body it moves. */
   private onGizmo(e: MouseEvent) {
     const [x, y] = this.toScreen(this.gizmo!.at);
     const r = this.el.getBoundingClientRect();
-    return Math.hypot(e.clientX - r.left - x, e.clientY - r.top - y) < this.wheelPx;
+    if (Math.hypot(e.clientX - r.left - x, e.clientY - r.top - y) < this.wheelPx) return true;
+    const hit = !this.aiming && !e.altKey && this.intersect(this.raycaster(e))[0];
+    return !!hit && this.selection.includes(hit.object.userData.bodyId);
   }
 
   /** A press on the gizmo: the move a body grab starts, from its middle; the move sets the axes' values. */
@@ -5364,19 +5374,33 @@ export class Viewer implements ToolView {
       // the bodies clipped to this box, drawn after the caps
       const far = new THREE.Vector3();
       const goneIn = ({ min, max }: THREE.Box3) => planes.some((p) => p.distanceToPoint(far.set(p.normal.x > 0 ? max.x : min.x, p.normal.y > 0 ? max.y : min.y, p.normal.z > 0 ? max.z : min.z)) < 0);
-      for (const [id, g] of this.bodies)
-        for (const c of this.hidden.has(id) || (around.has(id) && goneIn(around.get(id)!)) ? [] : g.children) {
+      for (const [id, g] of this.bodies) {
+        if (this.hidden.has(id) || (around.has(id) && goneIn(around.get(id)!))) continue;
+        for (const c of g.children) {
           const solid = c instanceof THREE.Mesh;
           if (!(solid || c instanceof THREE.LineSegments) || (solid && this.cutters.has(id)) || c.userData.outline) continue; // marks without a material of their own too
+          // contours belong to one camera: a stand-in below takes the drawing camera's
+          if (c.userData.contour !== undefined) continue;
           const material = ((c as THREE.Mesh).material as THREE.Material).clone();
           material.clippingPlanes = planes;
           const copy = solid ? new THREE.Mesh(c.geometry, material) : new THREE.LineSegments((c as THREE.LineSegments).geometry, material);
           copy.position.copy(g.position);
           copy.quaternion.copy(g.quaternion);
-          copy.renderOrder = 1e6;
+          // edges after every fill: in the line modes the fills only write depth, and must hide what lies behind
+          copy.renderOrder = c instanceof THREE.LineSegments || c instanceof LineSegments2 ? 1e6 + 1 : 1e6;
           copy.userData.bodyId = id; // its outline when selected
           group.add(copy);
         }
+        if (lined(mode) && !this.cutters.has(id) && g.children[0] instanceof THREE.Mesh) {
+          const m = (mode === 'wire' ? this.allEdges : this.lineEdges).clone();
+          m.clippingPlanes = planes;
+          const stand = Object.assign(new LineSegments2(new LineSegmentsGeometry(), m), { raycast: () => {}, renderOrder: 1e6 + 1 });
+          stand.userData.contourOf = id;
+          stand.position.copy(g.position);
+          stand.quaternion.copy(g.quaternion);
+          group.add(stand);
+        }
+      }
     }
     return { boxes, planes: cutPlanes };
   }
