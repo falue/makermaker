@@ -40,7 +40,7 @@ export function pack(doc: Doc, versions: Version[], meshes: Cached[] = [], longF
   const names = Object.fromEntries(versions.flatMap((v) => (v.name ? [[v.savedAt, v.name]] : [])));
   if (Object.keys(names).length) files['versions.json'] = strToU8(JSON.stringify(names));
   for (const [text, name] of blobs) files[`blobs/${name}`] = strToU8(text);
-  meshes.forEach((m, i) => (files[`meshes/${i}`] = [encodeCached(m), { level: 1 }]));
+  meshes.forEach((m, i) => (files[`meshes/${i}`] = encodeCached(m)));
   return zipSync(files);
 }
 
@@ -73,7 +73,7 @@ export function unpack(bytes: Uint8Array): { doc: Doc; versions: Version[]; mesh
     });
   const meshes = Object.keys(files)
     .filter((k) => k.startsWith('meshes/'))
-    .map((k) => decodeCached(files[k]));
+    .flatMap((k) => decodeCached(files[k]) ?? []);
   return { doc: read('document.json'), versions, meshes };
 }
 

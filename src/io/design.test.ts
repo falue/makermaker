@@ -60,16 +60,33 @@ describe('design file', () => {
     expect(() => unpack(pack({ ...sampleDoc(), schema: 9 as 32 }, []))).toThrow('schema');
   });
 
-  it('keeps cached meshes, typed arrays and all', () => {
+  it('keeps cached meshes: exact numbers as they are, points and normals within a hair', () => {
+    // two faces sharing an edge (their own vertices, normals apart); an edge point off the vertices
     const mesh = {
-      vertices: new Float32Array([0, 1.5, 2]), normals: new Float32Array([0, 0, 1]), indices: new Uint32Array([0, 0, 0]), edges: new Float32Array(0),
-      faces: new Uint32Array([0, 3]), corners: new Float64Array([Math.PI]), edgeGroups: new Uint32Array(0), finishEdges: new Uint8Array([1, 0, 1]),
-      finishFaces: new Int32Array([-1]), finishes: [], lostEdges: {}, capped: {}, pieces: 2,
-      exact: { faces: [{ kind: 'plane', at: [0, 0, 0], n: [0, 0, 1] }], edges: [], volume: 1 / 3, area: 2, box: null },
+      vertices: new Float32Array([0, 0, 0, 100, 0, 0, 0, 50, 0, 0, 0, 0, 0, 50, 0, 0, 0, -20.3]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, -1, 0, 0, -0.6, 0, -0.8, 0.36, -0.48, -0.8]),
+      indices: new Uint32Array([0, 1, 2, 3, 4, 5]),
+      edges: new Float32Array([0, 0, 0, 0, 50, 0, 0, 50, 0, 7.25, 3, -1]),
+      faces: new Uint32Array([0, 3, 3, 3]), corners: new Float64Array([Math.PI]), edgeGroups: new Uint32Array([0, 4]), finishEdges: new Uint8Array([1, 0, 1]),
+      finishFaces: new Int32Array([-1, 0]), finishes: [], lostEdges: {}, capped: {}, pieces: 2, steps: ['a', ''],
+      exact: { faces: [{ kind: 'plane', at: [0, 0.1 + 0.2, 0], n: [0, 0, 1] }, { kind: 'cylinder', at: [0, 0.1 + 0.2, 0], dir: [1, 0, 0], r: 1 / 3, shaft: false }], edges: [], volume: 1 / 3, area: 2, box: null },
     } satisfies BodyMesh;
-    const back = unpack(pack(sampleDoc(), [], [{ key: 'k', mesh }])).meshes;
-    expect(back).toEqual([{ key: 'k', mesh }]);
-    expect(back[0].mesh.corners).toBeInstanceOf(Float64Array);
+    const [back, ...more] = unpack(pack(sampleDoc(), [], [{ key: 'k', mesh }])).meshes;
+    expect(more).toEqual([]);
+    const { vertices, normals, edges, ...rest } = back.mesh;
+    const { vertices: v, normals: n, edges: e, ...own } = mesh;
+    expect({ key: back.key, ...rest }).toEqual({ key: 'k', ...own });
+    expect(back.mesh.corners).toBeInstanceOf(Float64Array);
+    const off = (a: Float32Array, b: Float32Array) => Math.max(...a.map((x, i) => Math.abs(x - b[i])));
+    expect(off(vertices, v)).toBeLessThan(0.001);
+    expect(off(edges, e)).toBeLessThan(0.001);
+    expect(off(normals, n)).toBeLessThan(1e-4);
+  });
+
+  it('keeps a cached mesh without exact numbers or points', () => {
+    const none = new Float32Array(0);
+    const mesh = { vertices: none, normals: none, indices: new Uint32Array(0), edges: none, faces: new Uint32Array(0), corners: new Float64Array(0), edgeGroups: new Uint32Array(0), finishEdges: new Uint8Array(0), finishFaces: new Int32Array(0), finishes: [], lostEdges: {}, capped: {}, exact: null } satisfies BodyMesh;
+    expect(unpack(pack(sampleDoc(), [], [{ key: 'k', mesh }])).meshes).toEqual([{ key: 'k', mesh }]);
   });
 
   it('keys a cached mesh by the STEP file and the mesh tolerance', () => {
