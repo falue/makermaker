@@ -3990,11 +3990,13 @@ export class Viewer implements ToolView {
     this.render();
   }
 
-  /** Whether the pointer is on the gizmo (within its spokes' reach on screen). */
+  /** Whether the pointer is on the gizmo (within its spokes' reach on screen) or, not aiming nor Alt, on a selected body it moves. */
   private onGizmo(e: MouseEvent) {
     const [x, y] = this.toScreen(this.gizmo!.at);
     const r = this.el.getBoundingClientRect();
-    return Math.hypot(e.clientX - r.left - x, e.clientY - r.top - y) < this.wheelPx;
+    if (Math.hypot(e.clientX - r.left - x, e.clientY - r.top - y) < this.wheelPx) return true;
+    const hit = !this.aiming && !e.altKey && this.intersect(this.raycaster(e))[0];
+    return !!hit && this.selection.includes(hit.object.userData.bodyId);
   }
 
   /** A press on the gizmo: the move a body grab starts, from its middle; the move sets the axes' values. */
