@@ -518,11 +518,11 @@ export interface Doc {
   background?: ViewBackground;
 }
 
-/** The main camera, the extra views beside it (each: from where, its camera, its own section: null ends open, its explode) and where their borders lie. */
+/** The main camera, the extra views beside it (each: from where, its visual style, its camera, its own section: null ends open, its explode) and where their borders lie. */
 export interface Views {
   camera: CameraState;
   layout: { x: number; rows: Record<number, number[]> };
-  views: { kind: string; look?: { n: [number, number, number]; at: [number, number, number] }; ortho: boolean; position: [number, number, number]; target: [number, number, number]; height: number; zoom: number; live?: boolean; section?: { sections: Record<'x' | 'y' | 'z', [number | null, number | null]>; inverted: Record<'x' | 'y' | 'z', boolean> }; explode?: { amount: [number, number, number]; axis: number; depth: number } }[];
+  views: { kind: string; mode: string; look?: { n: [number, number, number]; at: [number, number, number] }; ortho: boolean; position: [number, number, number]; target: [number, number, number]; height: number; zoom: number; live?: boolean; section?: { sections: Record<'x' | 'y' | 'z', [number | null, number | null]>; inverted: Record<'x' | 'y' | 'z', boolean> }; explode?: { amount: [number, number, number]; axis: number; depth: number } }[];
 }
 
 /** The light of renders (`same`: the 3D view's instead), and their haze: fast by depth (0 to 1), and real fog in the path tracer (0 to 10). */

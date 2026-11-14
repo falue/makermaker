@@ -360,6 +360,8 @@ const VIEW_MODES: [ViewMode, string, string][] = [
 ];
 /** Only lines, no faces drawn. */
 const lined = (mode: ViewMode) => mode === 'important' || mode === 'visible' || mode === 'wire';
+/** A view mode of the list, else Shaded. */
+const viewModeOf = (m: string | null | undefined): ViewMode => VIEW_MODES.find(([v]) => v === m)?.[0] ?? 'shaded';
 
 export class Viewer implements ToolView {
   /** The smallest step anything moves in (mm; Settings → General): precise moves (Ctrl) use it. */
@@ -531,8 +533,8 @@ export class Viewer implements ToolView {
   private tool: Tool | null = null;
   private toolPress = false;
   private projection = document.createElement('span');
-  /** Shaded, Grey, Lines, All lines: how bodies are drawn (in the view options). */
-  private viewModes = document.createElement('select');
+  /** The main view's visual style (in the view options; see `ViewMode`). */
+  private viewModes!: HTMLSelectElement;
   private wheel = axisWheel();
   private wheelPx = 70; // spoke length on screen
   /**
@@ -660,8 +662,8 @@ export class Viewer implements ToolView {
   private looksHidden = new Set<string>();
   /** Body edges: their colours per point (see `setBody`). */
   private edgeMaterial = new THREE.LineBasicMaterial({ vertexColors: true });
-  /** How bodies are drawn (remembered per browser): see `ViewMode`. */
-  viewMode: ViewMode = VIEW_MODES.find(([m]) => m === localStorage.getItem('makermaker.viewMode'))?.[0] ?? 'shaded';
+  /** How the main view draws bodies (remembered per browser; extra views have their own): see `ViewMode`. */
+  viewMode = viewModeOf(localStorage.getItem('makermaker.viewMode'));
   /** Grey: shaded by a grey matcap (light from the upper left), not by the scene's coloured lights, so it stays grey. */
   private greyFill = new THREE.MeshMatcapMaterial({ matcap: greyMatcap(), polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   private fadedGrey = new THREE.MeshMatcapMaterial({ matcap: this.greyFill.matcap, transparent: true, opacity: 0.35, depthWrite: false });
@@ -2615,21 +2617,7 @@ export class Viewer implements ToolView {
     if (!solid) return;
     const look = this.looks.get(id);
     if (look && needsUv(look)) boxUv((solid as THREE.Mesh).geometry);
-    const cutter = this.cutters.has(id);
-    const dropped = !cutter && this.dropped.has(id);
-    const missed = !cutter && this.missed.has(id);
-    // outside a sketch's focus or a group's objects: as the settings have it
-    const around = this.focus ? this.surroundings.sketch : this.surroundings.group;
-    const outside = !cutter && around !== 'none' && (this.focus ? !this.focus.solid.has(id) : !!this.kept && !this.kept.has(id));
-    const faded = dropped || missed || outside;
-    const mode = this.viewMode;
-    const line = lined(mode);
-    const fill = mode === 'wire' ? this.noFill : line ? this.depthOnly : mode === 'grey' ? this.greyFill : this.materialOf(id);
-    // faded (a group's or sketch's surroundings) in the visual style too: grey faded grey, the line modes no fill (faint edges only)
-    const fadedFill = line ? this.noFill : mode === 'grey' ? this.fadedGrey : this.fadedOf(id);
-    (solid as THREE.Mesh).material = cutter ? this.ghost : dropped ? this.droppedFill : faded ? fadedFill : fill;
-    (lines as THREE.LineSegments).material = cutter ? this.cutterEdge : faded ? (line ? this.fadedLineEdges : this.fadedEdges) : this.edgeMaterial; // selected: a red silhouette
-    lines.visible = cutter || faded || !line; // line modes: its wide copy instead (`drawContours`)
+    const { cutter, dropped, missed, faded, around } = this.fill(id);
     // reduced opacity (and the cut tool): see-through bodies hide each other, their depth drawn before the see-through
     // colours (sections and picking skip it); x-ray shows what lies inside
     const hides = faded && (dropped || missed || around === 'dim');
@@ -2643,6 +2631,38 @@ export class Viewer implements ToolView {
     if (depth) depth.visible = hides;
     lines.renderOrder = cutter ? 1e5 : 0;
     this.glowLamp(g, look, cutter);
+  }
+
+  /** A body's fill and edges as `mode` draws them (an extra view's own differs from the main view's). */
+  private fill(id: string, mode = this.viewMode) {
+    const [solid, lines] = this.bodies.get(id)!.children;
+    const cutter = this.cutters.has(id);
+    const dropped = !cutter && this.dropped.has(id);
+    const missed = !cutter && this.missed.has(id);
+    // outside a sketch's focus or a group's objects: as the settings have it
+    const around = this.focus ? this.surroundings.sketch : this.surroundings.group;
+    const outside = !cutter && around !== 'none' && (this.focus ? !this.focus.solid.has(id) : !!this.kept && !this.kept.has(id));
+    const faded = dropped || missed || outside;
+    const line = lined(mode);
+    const fill = mode === 'wire' ? this.noFill : line ? this.depthOnly : mode === 'grey' ? this.greyFill : this.materialOf(id);
+    // faded (a group's or sketch's surroundings) in the visual style too: grey faded grey, the line modes no fill (faint edges only)
+    const fadedFill = line ? this.noFill : mode === 'grey' ? this.fadedGrey : this.fadedOf(id);
+    (solid as THREE.Mesh).material = cutter ? this.ghost : dropped ? this.droppedFill : faded ? fadedFill : fill;
+    (lines as THREE.LineSegments).material = cutter ? this.cutterEdge : faded ? (line ? this.fadedLineEdges : this.fadedEdges) : this.edgeMaterial; // selected: a red silhouette
+    lines.visible = cutter || faded || !line; // line modes: its wide copy instead (`drawContours`)
+    return { cutter, dropped, missed, faded, around };
+  }
+
+  /** Runs `draw` with the bodies dressed as `mode` (an extra view's), then as the main view's again. */
+  private dressedAs<T>(mode: ViewMode, draw: () => T): T {
+    if (mode === this.viewMode) return draw();
+    const ids = [...this.bodies.keys()].filter((id) => this.bodies.get(id)!.children.length);
+    for (const id of ids) this.fill(id, mode);
+    try {
+      return draw();
+    } finally {
+      for (const id of ids) this.fill(id);
+    }
   }
 
   /** A glowing body lights its neighbours (`glowLight`, from its middle); under the standard light none do. */
@@ -3300,16 +3320,7 @@ export class Viewer implements ToolView {
     // the AO pass takes the camera's near and far anew each frame: no new composer for them
     if (this.camera === this.perspective) fitDepth(this.perspective, this.controls.target);
     else fitOrthoDepth(this.orthographic, this.shownBox());
-    this.drawContours();
-    // Important lines: the bodies' own edges and contours drawn after the rest (`ownLines`)
-    const wide = (c: THREE.Object3D) => (c.userData.wide || c.userData.contour !== undefined) && c.visible;
-    const own = this.viewMode === 'important' ? [...this.bodies.values()].filter((g) => g.visible && g.children.some(wide)) : [];
-    const lines = own.map((g) => g.children.filter(wide));
-    for (const l of lines.flat()) l.visible = false;
-    if (this.ao.on && !lined(this.viewMode)) this.renderAO();
-    else this.renderer.render(this.scene, this.camera);
-    for (const l of lines.flat()) l.visible = true;
-    if (own.length) this.ownLines(own.map((g, k) => [g.children[0], ...lines[k]]));
+    this.drawBodies(this.renderer, this.camera, this.viewMode, () => (this.ao.on && !lined(this.viewMode) ? this.renderAO() : this.renderer.render(this.scene, this.camera)));
     this.drawSilhouette();
     // picked edges and measures stay over the outline
     const autoClear = this.renderer.autoClear;
@@ -3321,21 +3332,35 @@ export class Viewer implements ToolView {
   }
 
   /**
+   * The scene by `draw`, its contours for `camera` first (line modes); Important lines: the bodies' own edges and
+   * contours after the rest (`ownLines`).
+   */
+  private drawBodies(r: THREE.WebGLRenderer, camera: THREE.Camera, mode: ViewMode, draw: () => void) {
+    this.drawContours(camera, mode);
+    const wide = (c: THREE.Object3D) => (c.userData.wide || c.userData.contour !== undefined) && c.visible;
+    const own = mode === 'important' ? [...this.bodies.values()].filter((g) => g.visible && g.children.some(wide)) : [];
+    const lines = own.map((g) => g.children.filter(wide));
+    for (const l of lines.flat()) l.visible = false;
+    draw();
+    for (const l of lines.flat()) l.visible = true;
+    if (own.length) this.ownLines(own.map((g, k) => [g.children[0], ...lines[k]]), r, camera);
+  }
+
+  /**
    * Important lines: each body's edges hidden only by its own surfaces (depth cleared before each body), so bodies behind
    * others show through while their own back edges stay hidden; then all bodies' depth again for what is drawn after.
    */
-  private ownLines(bodies: THREE.Object3D[][]) {
-    const r = this.renderer;
+  private ownLines(bodies: THREE.Object3D[][], r: THREE.WebGLRenderer, camera: THREE.Camera) {
     const autoClear = r.autoClear;
     r.autoClear = false;
     const clearDepth = () => (r.state.buffers.depth.setMask(true), r.clearDepth()); // a last material may have left depth writes off
     // each: its solid (depth only) first, then its edges and contour
     for (const parts of bodies) {
       clearDepth();
-      for (const o of parts) r.render(o, this.camera);
+      for (const o of parts) r.render(o, camera);
     }
     clearDepth();
-    for (const [solid] of bodies) r.render(solid, this.camera);
+    for (const [solid] of bodies) r.render(solid, camera);
     r.autoClear = autoClear;
   }
 
@@ -3380,16 +3405,16 @@ export class Viewer implements ToolView {
   }
 
   /**
-   * Line modes: each shown body's contour, where its curved faces turn away from the camera (between a triangle facing
-   * it and one facing away), as lines in the body (`userData.contour`); worked out anew when the camera or body moved.
+   * Line modes: each shown body's contour, where its curved faces turn away from `cam` (between a triangle facing it
+   * and one facing away), as lines in the body (`userData.contour`), one per camera (`userData.cam`: each view keeps
+   * its own); worked out anew when that camera or the body moved.
    */
-  private drawContours() {
-    const on = lined(this.viewMode);
+  private drawContours(cam: THREE.Camera, mode: ViewMode) {
+    const on = lined(mode);
     if (on) this.scene.updateMatrixWorld();
-    const cam = this.camera;
-    const persp = cam === this.perspective;
+    const persp = cam instanceof THREE.PerspectiveCamera;
     const view = cam.matrixWorld.elements.join();
-    const material = this.viewMode === 'wire' ? this.allEdges : this.lineEdges;
+    const material = mode === 'wire' ? this.allEdges : this.lineEdges;
     // after every body's depth (Visible lines: hidden by all of them)
     const wideLine = (key: 'wide' | 'contour') => {
       const l = Object.assign(new LineSegments2(new LineSegmentsGeometry(), material), { raycast: () => {}, renderOrder: 1 });
@@ -3397,12 +3422,18 @@ export class Viewer implements ToolView {
       return l;
     };
     for (const [id, g] of this.bodies) {
-      let [edges, line] = [g.children.find((c) => c.userData.wide !== undefined), g.children.find((c) => c.userData.contour !== undefined)] as (LineSegments2 | undefined)[];
+      let edges = g.children.find((c) => c.userData.wide !== undefined) as LineSegments2 | undefined;
+      let line: LineSegments2 | undefined;
+      for (const c of g.children)
+        if (c.userData.contour !== undefined) {
+          if (c.userData.cam === cam.uuid) line = c as LineSegments2;
+          c.visible = false; // other cameras' (this one's: again below)
+        }
       const solid = g.children[0] as THREE.Mesh | undefined;
       const thin = g.children[1] as THREE.LineSegments | undefined;
       // drawn wide only where its thin edges are hidden for it (not a tool body, not faded)
       if (!on || !g.visible || !solid || !thin || thin.visible || this.cutters.has(id)) {
-        for (const l of [edges, line]) if (l) l.visible = false;
+        if (edges) edges.visible = false;
         continue;
       }
       if (!edges) g.add((edges = wideLine('wide')));
@@ -3411,7 +3442,7 @@ export class Viewer implements ToolView {
         edges.geometry.dispose();
         edges.geometry = new LineSegmentsGeometry().setPositions(thin.geometry.attributes.position.array as Float32Array);
       }
-      if (!line) g.add((line = wideLine('contour')));
+      if (!line) g.add((line = wideLine('contour'))), (line.userData.cam = cam.uuid);
       for (const l of [edges, line]) Object.assign(l, { visible: true, material });
       const key = `${persp} ${view} ${solid.matrixWorld.elements.join()}`;
       if (line.userData.contour === key) continue;
@@ -3434,6 +3465,13 @@ export class Viewer implements ToolView {
       line.geometry.dispose(); // a new one: a replaced one would keep its buffers until then
       line.geometry = new LineSegmentsGeometry().setPositions(out);
     }
+  }
+
+  /** A visual style select: `mode` chosen, `pick` takes a new one. */
+  private viewModeSelect(mode: ViewMode, pick: (mode: ViewMode) => void) {
+    const select = Object.assign(document.createElement('select'), { title: 'Visual style: how the bodies are drawn', onchange: () => pick(select.value as ViewMode) });
+    select.append(...VIEW_MODES.map(([m, text, title]) => Object.assign(new Option(text, m, false, m === mode), { title })));
+    return select;
   }
 
   /** Draws the bodies as `mode` has it (see `viewMode`). */
@@ -5083,8 +5121,13 @@ export class Viewer implements ToolView {
     const main = this.buildSection(this.sectionView, { sections: this.sections, inverted: this.inverted }, this.custom, this.el);
     [this.cuts, this.cutPlanes, this.boxes] = [null, main.planes, main.boxes];
     this.showBodies(this.boxes);
-    for (const v of this.views) v.section.boxes = this.explodedFor(v, () => this.buildSection(v.section.group, v.section, [], v.renderer.domElement)).boxes;
+    for (const v of this.views) this.buildViewSection(v);
     this.render();
+  }
+
+  /** An extra view's own section, in its visual style and explode. */
+  private buildViewSection(v: Viewer['views'][number]) {
+    v.section.boxes = this.explodedFor(v, () => this.dressedAs(v.mode, () => this.buildSection(v.section.group, v.section, [], v.renderer.domElement, v.mode))).boxes;
   }
 
   /** The bodies themselves shown, unless a section (`boxes`) shows its copies instead. */
@@ -5093,7 +5136,7 @@ export class Viewer implements ToolView {
   }
 
   /** Builds a section into `group` (emptied first): its boxes, and the exact planes of each. `size`: what its lines are drawn on. */
-  private buildSection(group: THREE.Group, cut: SectionCut, custom: THREE.Plane[], size: HTMLElement, cap = 1e4 /* mm, cap plane size */, hatchMm = 4, shade = 0.6, eps = 1e-3, line = 0x1d1f24) {
+  private buildSection(group: THREE.Group, cut: SectionCut, custom: THREE.Plane[], size: HTMLElement, mode = this.viewMode, cap = 1e4 /* mm, cap plane size */, hatchMm = 4, shade = 0.6, eps = 1e-3, line = 0x1d1f24) {
     const retired: THREE.Material[] = (group.userData.retired ??= []);
     for (const m of retired.splice(0)) m.dispose();
     group.traverse((o) => {
@@ -5170,7 +5213,6 @@ export class Viewer implements ToolView {
             group.add(mark);
           }
           // the cut face in the visual style: shaded its colour, grey grey, both hatched; important and visible lines no colour, only hiding what lies behind; All lines none (its outline only)
-          const mode = this.viewMode;
           const colour = mode === 'grey' ? new THREE.Color(0xb4b4b4) : (this.materialOf(id) as THREE.MeshStandardMaterial).color.clone();
           const look = { color: colour.multiplyScalar(shade), map: this.hatch, roughness: 0.9, clippingPlanes: others };
           if (mode === 'important' || mode === 'visible') sheet(new THREE.MeshBasicMaterial({ colorWrite: false, clippingPlanes: others, ...stencil(0x01, THREE.EqualStencilFunc) }), 0.2);
@@ -5268,9 +5310,8 @@ export class Viewer implements ToolView {
       return b;
     };
     const more = button('+ View', 'Another view beside this one: its own camera (Top, Front, … or 3D), the same model; right-click a face: a view looking at it', () => this.addView('3d'));
-    this.viewModes.append(...VIEW_MODES.map(([mode, text, title]) => Object.assign(new Option(text, mode, false, mode === this.viewMode), { title })));
-    this.viewModes.title = 'Visual style: how the bodies are drawn';
-    this.viewModes.onchange = () => this.setViewMode(this.viewModes.value as ViewMode);
+    this.viewModes = this.viewModeSelect(this.viewMode, (mode) => this.setViewMode(mode));
+    this.viewModes.dataset.command = 'Visual style of the main view'; // its choices in the command box
     // the cog's floating panel: grid, origin, visual style
     const options = Object.assign(document.createElement('div'), { className: 'view-options', hidden: true });
     const style = Object.assign(document.createElement('label'), { className: 'style' });
@@ -5314,7 +5355,7 @@ export class Viewer implements ToolView {
   }
 
   /** Extra views beside this one (in #stage): each its own camera and controls on the same scene; editing stays here. */
-  private views: (Eye & { el: HTMLElement; renderer: THREE.WebGLRenderer; kind: ViewKind; look?: { n: THREE.Vector3; at: THREE.Vector3 }; live: LiveRender | null; setLive(on: boolean): void; section: ViewSection; explode: ViewExplode })[] = [];
+  private views: (Eye & { el: HTMLElement; renderer: THREE.WebGLRenderer; kind: ViewKind; look?: { n: THREE.Vector3; at: THREE.Vector3 }; mode: ViewMode; live: LiveRender | null; setLive(on: boolean): void; section: ViewSection; explode: ViewExplode })[] = [];
 
   /** What extra views explode: the document's groups and bodies (see `explodeTree`), set by the app. */
   explodeRoot: ExplodeNode | null = null;
@@ -5350,7 +5391,7 @@ export class Viewer implements ToolView {
     const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -50000, 50000);
     const persp = new THREE.PerspectiveCamera(35, 1, 1, 50000);
     for (const c of [ortho, persp]) c.up.set(0, 0, 1);
-    const view: Viewer['views'][number] = { el, renderer, ortho, persp, camera: ortho, controls: new OrbitControls(ortho as THREE.Camera, renderer.domElement), height: 400, kind, look, setOrtho: (on) => pick(on), live: null, setLive: (on) => live(on), section, size: renderer.domElement, cube: document.createElement('div'), cubeWrap: document.createElement('div'), autoOrtho: false, flat: false, angledView: null, explode: saved?.explode ? structuredClone(saved.explode) : { amount: [0, 0, 0], axis: 2, depth: 1 } };
+    const view: Viewer['views'][number] = { el, renderer, ortho, persp, camera: ortho, controls: new OrbitControls(ortho as THREE.Camera, renderer.domElement), height: 400, kind, look, mode: saved ? viewModeOf(saved.mode) : this.viewMode, setOrtho: (on) => pick(on), live: null, setLive: (on) => live(on), section, size: renderer.domElement, cube: document.createElement('div'), cubeWrap: document.createElement('div'), autoOrtho: false, flat: false, angledView: null, explode: saved?.explode ? structuredClone(saved.explode) : { amount: [0, 0, 0], axis: 2, depth: 1 } };
     // a 3D view's own view cube, as the main view's
     const cubeWrap = this.viewCube(view);
     cubeWrap.hidden = kind !== '3d';
@@ -5373,6 +5414,8 @@ export class Viewer implements ToolView {
       cubeWrap.hidden = view.kind !== '3d';
       this.aimView(view, view.kind, look);
     };
+    // its own visual style (its section's copies take it too)
+    const style = this.viewModeSelect(view.mode, (mode) => ((view.mode = mode), section.boxes.length ? rebuild() : this.renderView(view)));
     const button = (text: string, title: string, onclick: () => void) => Object.assign(document.createElement('button'), { textContent: text, title, onclick });
     const projection = Object.assign(document.createElement('span'), { className: 'segmented' });
     const pick = (on: boolean) => {
@@ -5432,6 +5475,7 @@ export class Viewer implements ToolView {
     middle.append(
       mode,
       side,
+      style,
       button('⇄', 'Edit here: this view and the main one swap cameras', () => this.swapView(view)),
     );
     const right = Object.assign(document.createElement('span'), { className: 'right' });
@@ -5446,7 +5490,7 @@ export class Viewer implements ToolView {
     );
     bar.append(projection, middle, right);
     el.append(bar, cubeWrap, renderer.domElement);
-    const rebuild = () => ((section.boxes = this.explodedFor(view, () => this.buildSection(section.group, section, [], renderer.domElement)).boxes), this.renderView(view));
+    const rebuild = () => (this.buildViewSection(view), this.renderView(view));
     const sliders = sectionControls(el, (axis, from, to, inverted) => ((section.sections[axis] = [from, to]), (section.inverted[axis] = inverted), rebuild()), undefined, s && section);
     section.bounds = sliders.bounds;
     // Explode under the section sliders: its label switches the axis (each keeps its amount), depth, reset, a slider for the axis shown
@@ -5506,6 +5550,9 @@ export class Viewer implements ToolView {
   /** An extra view gone: its live render, controls, renderer, section and element. */
   private dropView(view: Viewer['views'][number]) {
     view.setLive(false);
+    const cams = [view.ortho.uuid, view.persp.uuid];
+    for (const g of this.bodies.values())
+      for (const c of g.children.filter((c) => cams.includes(c.userData.cam))) (c.removeFromParent(), (c as LineSegments2).geometry.dispose());
     view.controls.dispose();
     view.renderer.dispose();
     view.el.remove();
@@ -5708,7 +5755,7 @@ export class Viewer implements ToolView {
       layout: this.viewLayout,
       views: this.views.map((v): SavedView => {
         const cam = v.camera as THREE.OrthographicCamera | THREE.PerspectiveCamera;
-        return { kind: v.kind, look: v.look && { n: v.look.n.toArray(), at: v.look.at.toArray() }, ortho: cam === v.ortho, position: cam.position.toArray(), target: v.controls.target.toArray(), height: v.height, zoom: v.ortho.zoom, ...(v.live ? { live: true } : {}), ...(v.section.boxes.length ? { section: { sections: Object.fromEntries(Object.entries(v.section.sections).map(([a, ends]) => [a, ends.map((e) => (Number.isFinite(e) ? e : null))])) as Record<Axis, [number | null, number | null]>, inverted: v.section.inverted } } : {}), ...(v.explode.amount.some(Boolean) ? { explode: v.explode } : {}) };
+        return { kind: v.kind, mode: v.mode, look: v.look && { n: v.look.n.toArray(), at: v.look.at.toArray() }, ortho: cam === v.ortho, position: cam.position.toArray(), target: v.controls.target.toArray(), height: v.height, zoom: v.ortho.zoom, ...(v.live ? { live: true } : {}), ...(v.section.boxes.length ? { section: { sections: Object.fromEntries(Object.entries(v.section.sections).map(([a, ends]) => [a, ends.map((e) => (Number.isFinite(e) ? e : null))])) as Record<Axis, [number | null, number | null]>, inverted: v.section.inverted } } : {}), ...(v.explode.amount.some(Boolean) ? { explode: v.explode } : {}) };
       }),
     };
   }
@@ -5780,10 +5827,18 @@ export class Viewer implements ToolView {
       this.showBodies(own ? view.section.boxes : this.boxes);
     };
     swap(true);
-    this.explodedFor(view, () => {
-      fitOrthoDepth(view.ortho, this.shownBox());
-      view.renderer.render(this.scene, view.camera);
-    });
+    // its visual style, its wide lines at its size, its own contours
+    const edges = [this.lineEdges, this.allEdges];
+    const main = this.lineEdges.resolution.clone();
+    for (const m of edges) m.resolution.set(w, h);
+    this.explodedFor(view, () =>
+      this.dressedAs(view.mode, () => {
+        fitOrthoDepth(view.ortho, this.shownBox());
+        this.drawBodies(view.renderer, view.camera, view.mode, () => view.renderer.render(this.scene, view.camera));
+      }),
+    );
+    for (const m of edges) m.resolution.copy(main);
+    this.drawContours(this.camera, this.viewMode); // the main view's lines shown again (kept, not worked out anew)
     this.keepPrograms(view.renderer);
     this.turnCube(view.cube, view.camera);
     swap(false);

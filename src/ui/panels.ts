@@ -800,6 +800,10 @@ export function commands(): Command[] {
     const box = label.querySelector('input');
     if (box) out.set(`switch ${label.textContent}`, { name: label.textContent!.trim(), hint: `${box.checked ? 'Switch off' : 'Switch on'} · ${label.title || label.dataset.tip}` /* a hovered title went to data-tip */, run: () => box.click() });
   }
+  // choices of a select named for it (the main view's visual style)
+  for (const select of document.querySelectorAll<HTMLSelectElement>('select[data-command]'))
+    for (const o of select.options)
+      if (!o.selected) out.set(`choice ${select.dataset.command} ${o.value}`, { name: o.text, hint: `${select.dataset.command} · ${o.title}`, run: () => ((select.value = o.value), select.dispatchEvent(new Event('change'))) });
   return [...out.values()];
 }
 
