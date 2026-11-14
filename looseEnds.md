@@ -88,7 +88,8 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## View
 - The file name in the top bar cannot show its folder (File System Access gives none); a desktop wrapper could.
 - After the view cube went over the top, the camera glides upright on a cube side, corner, Home or orbit: not tried in the app.
-- The line view types (Important, Visible, All lines) with a section: the cut copies draw every thin edge, also those behind (copies are made from the bodies' thin edges; their wide lines, contours and creases are not copied), in the main view and in extra views.
+- The line view types with a section: Important lines hide edges behind other bodies as Visible lines do (the cut copies have no per-body depth pass, `ownLines`); creases are not drawn in the cut.
+- Shaded, no section (seen headless on 2026-11-14 with the bug report design "hugelshofen spiegelschrank", camera from that report): the ground grid's lines show over the top and sides of the floor body "boden" (z 0 to 200 mm, standing on the grid); switching the grid off removes them, a 16 m ortho depth range changes nothing, the base before the Drawings merge (efc26b6) did not show it. Cause not found yet.
 - All lines: the ground grid draws over the edges (they test no depth, so they write none).
 
 ## Copy and paste between tabs
