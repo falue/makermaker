@@ -23,6 +23,10 @@ Smaller things left open by finished work. Kept up to date with each change; big
 - Explode (extra views only): sketches, work planes and images stay where they are; it is not saved with the view; a live render shows the bodies unexploded; with the view's section on, dragging the slider rebuilds that section each step (can be slow with many bodies).
 - An extra view's section has the axis sliders only: no custom (face) sections there, since extra views pick nothing. Its drawer shares the main one's open / closed memory. Its cut outlines take the line width of the view's size when built (not redone on resize).
 
+## Rotate and the angle control
+- Only Rotate ignores Enter / Esc typed into a text area (a dialog's, the terminal's); the other tools listening to keys window-wide (the plain angle panel and about a dozen more `addEventListener('keydown', keys, { capture: true })` in main.ts) still take them from it.
+- Reminder for the user (2026-11-14): sweeps and lofts now move by their own position and turn; in hugelshofen spiegelschrank.mmk "spout" had both changed while it stayed on its sketches, so it now sits off by them: set its Position and Rotation to 0 (or move it where it belongs).
+
 ## Pattern
 - In a sketch the copies are plain shapes: editing the original later does not change them. Around a line lying in the sketch's plane turns around its start point.
 
