@@ -3936,6 +3936,11 @@ export class Viewer implements ToolView {
   /** The ground grid, and while sketching the sketch's on its plane. */
   private drawGrid() {
     this.gridIn(this.grid, this.groupFrame, this.gridLook);
+    // a hair away from the camera (0.1 % of the way to the point seen): a face lying on the ground covers it
+    const n = new THREE.Vector3().setFromMatrixColumn(this.groupFrame, 2).normalize();
+    const o = new THREE.Vector3().setFromMatrixPosition(this.groupFrame);
+    const away = -Math.sign(this.camera.position.clone().sub(o).dot(n)) * 1e-3 * this.camera.position.distanceTo(this.controls.target);
+    Object.assign(this.grid, { matrixAutoUpdate: false, matrixWorldNeedsUpdate: true }).matrix.copy(this.groupFrame).multiply(new THREE.Matrix4().makeTranslation(0, 0, away));
     if (this.sketchGrid.visible) this.gridIn(this.sketchGrid, this.sketchGrid.matrix, this.sketchLook);
   }
 
