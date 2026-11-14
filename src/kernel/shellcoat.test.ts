@@ -76,6 +76,13 @@ describe('shell and coat on hard forms', () => {
     expect(v).toBeLessThan(solid / 2); // still hollow
   });
 
+  it('shells a rounded hex prism with walls nearly half its height: walls, not a sliver', () => {
+    const hex = [ext([{ id: 'n', kind: 'ngon', x: 0, y: 0, d: 30, sides: 6, rot: 0 }], 12), fin('fillet', 2, 'all')];
+    const [v0, v] = volumes(hex, [shell(5)]);
+    expect(v).toBeGreaterThan(v0 * 0.8); // a cavity 2 mm high inside
+    expect(v).toBeLessThan(v0);
+  });
+
   it('shells a hollow body: its walls hollow too', () => {
     const hollow = [ext([rect(40, 30)], 20), f({ ...shell(4), id: 'h0' })];
     const [v0, v] = volumes(hollow, [shell(1)]);
