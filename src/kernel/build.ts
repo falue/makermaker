@@ -1,4 +1,4 @@
-import { assembleWire, basicFaceExtrusion, cast, makeBox, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeCircle, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
+import { assembleWire, basicFaceExtrusion, cast, makeBox, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeCircle, makeFace, measureArea, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
 import { add, cross, cutPlane, dot, extent, frames, norm, scale, sub, toWorld, type Frame, type Place } from '../doc/frames';
 import type { DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
@@ -911,7 +911,8 @@ export function grownShape(shape: Shape3D, by: number, round: boolean): Shape3D 
   return perSolid(shape, (solid) => grownSolid(solid, by, round));
 }
 
-function grownSolid(shape: Shape3D, by: number, round: boolean): Shape3D {
+/** `slow`: ms the adjacent faces' offset may take before the costlier ways are skipped (they can run for minutes then). */
+function grownSolid(shape: Shape3D, by: number, round: boolean, slow = 2000): Shape3D {
   const [outer, ...hollows] = skins(shape);
   try {
     const out = hollows.length ? attempt(() => grownHollow(outer, hollows, by, round)) : null;
@@ -927,16 +928,29 @@ function grownSolid(shape: Shape3D, by: number, round: boolean): Shape3D {
     return null;
   };
   try {
+    const start = performance.now();
+    const first = bigger(offset(base, by, false, round));
+    if (first) return first;
+    if (performance.now() - start > slow) throw new Error(`it cannot grow by ${by} mm: ${why(base) ?? 'it is too complex to try further'}`);
     const out =
-      bigger(offset(base, by, false, round)) ??
       bigger(offset(base, by, true, round)) ??
       // a ball rolled over it: round, or sharp where all its faces meet smoothly (the same then)
       (round || smooth(base) ? bigger(sound(attempt(() => withRolled(base, by, true, [], (band) => combined(base, band, 'union'))))) : null);
     if (out) return out;
+    throw new Error(`it cannot grow by ${by} mm: ${why(base) ?? 'try less (corners may meet)'}`);
   } finally {
     if (base !== shape) base.delete();
   }
-  throw new Error(`it cannot grow by ${by} mm: try less (corners may meet)`);
+}
+
+/** Why an offset of `shape` may fail: its narrowest face if a sliver (`width` mm or less across, area over half its rim). */
+function why(shape: Shape3D, width = 0.01): string | null {
+  const thin = shape.faces
+    .map((f) => ({ f, across: (2 * measureArea(f)) / f.edges.reduce((n, e) => n + e.length, 0) }))
+    .sort((a, b) => a.across - b.across)[0];
+  if (!thin || thin.across > width) return null;
+  const at = thin.f.center.toTuple().map((v) => +v.toFixed(2)).join(', ');
+  return `a sliver face only ${+thin.across.toPrecision(2)} mm across near ${at} (two faces almost meeting) is in the way`;
 }
 
 /** A solid hollow inside grown (OpenCascade's offset fails on that): its `outer` skin grown, less each of its `hollows` shrunk as much. */
@@ -1008,49 +1022,21 @@ function sound(shape: Shape3D | null): Shape3D | null {
 }
 
 /**
- * `shape` without its holes and concave rounds (cylinders) of radius `by` or less: holes filled, rounds cut back to their
- * corner. Grown by `by` they fill up anyway, so the grown shape stays the same, but OpenCascade's offset fails on them
- * or gets them wrong. `convex`: its convex rounds instead, filled out to their corner (shrunk by `by` they vanish the
- * same), only those ending square to their axis (else the corner would stick out). `shape` itself when it has none.
+ * `shape` without its holes and concave rounds (cylinders, tori) of radius `by` or less: holes filled, rounds cut back to
+ * their corner. Grown by `by` they fill up anyway, so the grown shape stays the same, but OpenCascade's offset fails on
+ * them or gets them wrong. `convex`: its convex rounds instead, filled out to their corner (shrunk by `by` they vanish
+ * the same), only those ending square to their axis (else the corner would stick out). `shape` itself when it has none.
  */
 function withoutSmallHollows(shape: Shape3D, by: number, convex = false): Shape3D {
-  const oc = getOC();
   let out = shape;
   for (const f of shape.faces) {
-    if (f.geomType !== 'CYLINDRE') continue;
-    const surface = new oc.BRepAdaptor_Surface(f.wrapped, false);
-    const cyl = surface.Cylinder();
-    const r = cyl.Radius();
-    const ax = cyl.Position();
-    const [o, d, x, y] = [ax.Location(), ax.Direction(), ax.XDirection(), ax.YDirection()].map((p) => new Vector([p.X(), p.Y(), p.Z()]));
-    surface.delete();
-    const { uMin, uMax, vMin, vMax } = f.UVBounds;
-    const at = (u: number, v: number) => o.add(x.multiply(r * Math.cos(u))).add(y.multiply(r * Math.sin(u))).add(d.multiply(v));
-    const mid = at((uMin + uMax) / 2, (vMin + vMax) / 2);
-    // concave: its outward normal points to the axis
-    if (r > by + 1e-9 || f.normalAt(mid).dot(o.add(d.multiply((vMin + vMax) / 2)).sub(mid)) > 0 === convex) continue;
     if (convex && f.edges.some((e) => e.geomType !== 'LINE' && e.geomType !== 'CIRCLE')) continue;
-    const base = o.add(d.multiply(vMin));
-    const rod = makeCylinder(r, vMax - vMin, base.toTuple(), d.toTuple()) as Shape3D;
-    const span = uMax - uMin;
-    let next: Shape3D;
-    if (span >= Math.PI - 1e-6) {
-      if (convex) {
-        rod.delete();
-        continue;
-      }
-      next = combined(out, rod, 'union'); // a hole or a slot's end: filled
-    } else {
-      // a round in a corner: the corner (where its sides' tangents meet) back, what lies between it and the round goes
-      const u = (uMin + uMax) / 2;
-      const corner = base.add(x.multiply(Math.cos(u)).add(y.multiply(Math.sin(u))).multiply(r / Math.cos(span / 2)));
-      const wedge = basicFaceExtrusion(makePolygon([corner.toTuple(), at(uMin, vMin).toTuple(), base.toTuple(), at(uMax, vMin).toTuple()]), d.multiply(vMax - vMin)) as Shape3D;
-      const fill = wedge.cut(rod);
-      next = combined(out, fill, convex ? 'union' : 'subtract');
-      wedge.delete();
-      fill.delete();
-    }
-    rod.delete();
+    const fill = attempt(() => (f.geomType === 'CYLINDRE' ? cylinderFill(f, by, convex) : f.geomType === 'TORUS' ? torusFill(f, by, convex) : null));
+    if (!fill) continue;
+    // a hole (a cylinder half round or more) filled, else what lies between the round and its corner
+    const hole = !convex && f.geomType === 'CYLINDRE' && f.UVBounds.uMax - f.UVBounds.uMin >= Math.PI - 1e-6;
+    const next = combined(out, fill, hole || convex ? 'union' : 'subtract');
+    fill.delete();
     if (out !== shape) out.delete();
     out = next;
   }
@@ -1060,6 +1046,75 @@ function withoutSmallHollows(shape: Shape3D, by: number, convex = false): Shape3
   if (solids.length !== 1) return (solids.forEach((s) => s.delete()), out);
   out.delete();
   return solids[0];
+}
+
+/**
+ * For `withoutSmallHollows`: what lies between cylinder face `f` (radius `by` or less; concave, or `convex`) and its
+ * corner (where its sides' tangents meet); a hole (half round or more, concave only): the rod filling it. Null: none.
+ */
+function cylinderFill(f: BRepFace, by: number, convex: boolean): Shape3D | null {
+  const surface = new (getOC().BRepAdaptor_Surface)(f.wrapped, false);
+  const cyl = surface.Cylinder();
+  const r = cyl.Radius();
+  const ax = cyl.Position();
+  const [o, d, x, y] = [ax.Location(), ax.Direction(), ax.XDirection(), ax.YDirection()].map((p) => new Vector([p.X(), p.Y(), p.Z()]));
+  surface.delete();
+  const { uMin, uMax, vMin, vMax } = f.UVBounds;
+  const at = (u: number, v: number) => o.add(x.multiply(r * Math.cos(u))).add(y.multiply(r * Math.sin(u))).add(d.multiply(v));
+  const mid = at((uMin + uMax) / 2, (vMin + vMax) / 2);
+  // concave: its outward normal points to the axis
+  if (r > by + 1e-9 || f.normalAt(mid).dot(o.add(d.multiply((vMin + vMax) / 2)).sub(mid)) > 0 === convex) return null;
+  const span = uMax - uMin;
+  if (span >= Math.PI - 1e-6 && convex) return null;
+  const base = o.add(d.multiply(vMin));
+  const rod = makeCylinder(r, vMax - vMin, base.toTuple(), d.toTuple()) as Shape3D;
+  if (span >= Math.PI - 1e-6) return rod;
+  const u = (uMin + uMax) / 2;
+  const corner = base.add(x.multiply(Math.cos(u)).add(y.multiply(Math.sin(u))).multiply(r / Math.cos(span / 2)));
+  const wedge = basicFaceExtrusion(makePolygon([corner.toTuple(), at(uMin, vMin).toTuple(), base.toTuple(), at(uMax, vMin).toTuple()]), d.multiply(vMax - vMin)) as Shape3D;
+  try {
+    return wedge.cut(rod);
+  } finally {
+    wedge.delete();
+    rod.delete();
+  }
+}
+
+/**
+ * The same for torus face `f` (a fillet along an arc, its tube `by` or less in radius): the corner region of its cross
+ * section turned along it. Axis and radii come from points on it (OpenCascade's torus is not reachable from here).
+ */
+function torusFill(f: BRepFace, by: number, convex: boolean): Shape3D | null {
+  const { vMin, vMax, uMin, uMax } = f.UVBounds;
+  if (vMax - vMin >= Math.PI - 1e-6) return null;
+  // the tube's middle at three places along it (each through three points across it), then the circle through those
+  const rings = [0, 0.5, 1].map((u) => circleThrough(f.pointOnSurface(u, 0), f.pointOnSurface(u, 0.5), f.pointOnSurface(u, 1)));
+  const r = rings[0].r;
+  const middle = f.pointOnSurface(0.5, 0.5);
+  if (r > by + 1e-9 || f.normalAt(middle).dot(rings[1].c.sub(middle)) > 0 === convex) return null;
+  const spine = circleThrough(rings[0].c, rings[1].c, rings[2].c);
+  const angle = ((uMax - uMin) * 180) / Math.PI;
+  // the axis turning the start's ring onto the end's
+  const miss = (axis: Vector) => rings[0].c.sub(spine.c).rotate(angle, [0, 0, 0], axis.toTuple()).add(spine.c).sub(rings[2].c).Length;
+  const axis = miss(spine.n) < miss(spine.n.multiply(-1)) ? spine.n : spine.n.multiply(-1);
+  const [c, a, b] = [rings[0].c, f.pointOnSurface(0, 0), f.pointOnSurface(0, 1)];
+  const corner = c.add(a.sub(c).add(b.sub(c)).normalized().multiply(r / Math.cos((vMax - vMin) / 2)));
+  const wedge = revolution(makePolygon([corner.toTuple(), a.toTuple(), c.toTuple(), b.toTuple()]), spine.c.toTuple(), axis.toTuple(), angle);
+  const tube = revolution(makeFace(assembleWire([makeCircle(r, c.toTuple(), axis.cross(c.sub(spine.c)).normalized().toTuple())])), spine.c.toTuple(), axis.toTuple(), angle);
+  try {
+    return wedge.cut(tube);
+  } finally {
+    wedge.delete();
+    tube.delete();
+  }
+}
+
+/** The circle through three points: its middle, radius and normal. */
+function circleThrough(p: Vector, q: Vector, s: Vector) {
+  const [a, b] = [q.sub(p), s.sub(p)];
+  const n = a.cross(b);
+  const c = p.add(b.multiply(a.dot(a)).cross(n).add(n.cross(a).multiply(b.dot(b))).multiply(1 / (2 * n.dot(n))));
+  return { c, r: c.sub(p).Length, n: n.normalized() };
 }
 
 /**
