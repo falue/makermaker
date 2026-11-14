@@ -7457,6 +7457,15 @@ function scheduleAutosave(delay = 1500, every = 5 * 60_000) {
   autosaveTimer = window.setTimeout(
     () =>
       run(async () => {
+        // a file opened (not saved) here may only be read: writing needs a click first
+        const handle = file.handle!;
+        if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted')
+          return notify(`Autosave: click to allow writing to ${handle.name}`, false, async () => {
+            status = '';
+            statusAction = null;
+            if ((await handle.requestPermission({ mode: 'readwrite' })) === 'granted') scheduleAutosave(0);
+            else render();
+          });
         const doc = history.current;
         const last = file.versions.at(-1);
         const versions = !last || Date.now() - versionDate(last).getTime() > every ? addVersion(file.versions, doc) : file.versions;
