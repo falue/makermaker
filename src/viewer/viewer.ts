@@ -35,7 +35,7 @@ import { backdropCss, drawSky, groundShift, SKIES, twoColours } from './sky';
 import { axisHtml, sizeHtml } from '../ui/axes';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
 import type { Settings } from '../ui/settings';
-import { divideMore, edgeKey, FRONT, linePoints, outline, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
+import { divideMore, edgeKey, FRONT, linePoints, outline, pictureSnap, pictureSnaps, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
 import { picksFace, pressed, role, send, toggles, type ModEvent } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 
@@ -1160,8 +1160,10 @@ export class Viewer implements ToolView {
   }
 
   /** The images shown (see `setImages`): where they lie and how big (mm). */
-  images: { id: string; frame: Frame; w: number; h: number }[] = [];
-  private imageList: { id: string; data: string; frame: Frame; width: number; opacity: number; key: string | null; tolerance: number; selected: boolean }[] = [];
+  images: { id: string; name: string; frame: Frame; w: number; h: number }[] = [];
+  /** Their corners, edge middles, centres and edges to snap to. */
+  imageSnaps = pictureSnaps([]);
+  private imageList: { id: string; name: string; data: string; frame: Frame; width: number; opacity: number; key: string | null; tolerance: number; selected: boolean }[] = [];
   private imageMark = new THREE.Group();
   /** Pictures as textures, by image and colour key; 'loading' while their file is read. */
   private textures = new Map<string, THREE.Texture | 'loading'>();
@@ -1195,7 +1197,7 @@ export class Viewer implements ToolView {
       if (!tex || tex === 'loading') continue;
       const { width, height } = tex.image as { width: number; height: number };
       const h = (im.width * height) / width;
-      this.images.push({ id: im.id, frame: im.frame, w: im.width, h });
+      this.images.push({ id: im.id, name: im.name, frame: im.frame, w: im.width, h });
       const place = new THREE.Matrix4().makeBasis(new THREE.Vector3(...im.frame.x), new THREE.Vector3(...im.frame.y), new THREE.Vector3(...im.frame.n)).setPosition(...im.frame.o);
       const picture = new THREE.Mesh(new THREE.PlaneGeometry(im.width, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: im.opacity, side: THREE.DoubleSide, depthWrite: false }));
       const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => new THREE.Vector3((u * im.width) / 2, (v * h) / 2, 0));
@@ -1207,6 +1209,7 @@ export class Viewer implements ToolView {
       }
       if (im.selected) this.imageMark.add(Object.assign(marks(corners.map((c) => c.clone().applyMatrix4(place)), 0x2f80ed, 9), { renderOrder: 1e6 }));
     }
+    this.imageSnaps = pictureSnaps(this.images);
     this.render();
   }
 
@@ -1950,8 +1953,9 @@ export class Viewer implements ToolView {
 
   /**
    * What a click points at (world) and what it is: the nearest point within `px` (a body corner, a sphere's or round
-   * edge's centre, a sketch's snap point or one along a straight edge, see `linePoints`), else on the edge within 6 px
-   * its middle (within `px` of it) or the nearest point, else the face point; null: empty space.
+   * edge's centre, a picture's corner or centre, a sketch's snap point or one along a straight edge, see `linePoints`),
+   * else on the edge within 6 px its middle (within `px` of it) or the nearest point, else on a sketch line or picture
+   * edge, else a point on a picture in front, else the face point; null: empty space.
    */
   private snapAt(e: MouseEvent, px = 10): Aim | null {
     const r = this.el.getBoundingClientRect();
@@ -1965,12 +1969,13 @@ export class Viewer implements ToolView {
     const points: Aim[] = [
       ...this.corners(only).map((at) => ({ at, what: this.balls.some((b) => b.center.equals(at)) ? 'centre' : 'corner' })),
       ...this.edgeCentres().map((at) => ({ at, what: 'centre' })),
-      ...linePoints(snapLines(this.sketches, this.edges(only))).map(({ at, what, key }) => ({ at, what, key })),
+      ...this.imageSnaps.points,
+      ...linePoints([...snapLines(this.sketches, this.edges(only)), ...this.imageSnaps.lines]).map(({ at, what, key }) => ({ at, what, key })),
     ];
     const point = points.reduce<[Aim | null, number]>((best, p) => (dist(p.at) < best[1] ? [p, dist(p.at)] : best), [null, px])[0];
     const edge = this.edgeAt(e);
     const ref = edge?.index === undefined ? undefined : { body: edge.body, edge: edge.index };
-    if (point) return point.what === 'corner' || point.what === 'centre' ? point : { ...point, on: ref };
+    if (point) return point.what === 'corner' || point.what === 'centre' || pictureSnap(point.what) ? point : { ...point, on: ref };
     // the line A / Shift A split (points along it come from `linePoints` under the same key)
     const key = edge && !edge.cut ? edgeKey(edge.segs) : undefined;
     if (edge) {
@@ -1990,10 +1995,10 @@ export class Viewer implements ToolView {
       }
       return { at: best![1], what: 'on edge', on: ref, key };
     }
-    // a sketch's line: a point on it
+    // a sketch's line or a picture's edge: a point on it
     const ray = this.ray(e);
-    let line: { at: THREE.Vector3; key?: string; d: number } | null = null;
-    for (const { segs, shape, curves } of snapLines(this.sketches, []))
+    let line: { at: THREE.Vector3; what: string; key?: string; d: number } | null = null;
+    for (const { segs, shape, curves, what } of [...snapLines(this.sketches, []), ...this.imageSnaps.lines])
       for (const [i, [a, b]] of segs.entries()) {
         const [ax, ay] = this.toScreen(a);
         const [bx, by] = this.toScreen(b);
@@ -2001,10 +2006,12 @@ export class Viewer implements ToolView {
         const k = len2 ? Math.max(0, Math.min(1, ((mx - ax) * (bx - ax) + (my - ay) * (by - ay)) / len2)) : 0;
         const d = Math.hypot(mx - ax - k * (bx - ax), my - ay - k * (by - ay));
         if (d >= 8 || (line && d >= line.d)) continue;
-        line = { at: a.clone().lerp(b, k), key: shape?.p.kind === 'circle' ? `circle:${shape.p.id}` : (curves?.[i] ?? sideKey(a, b)), d };
+        line = { at: a.clone().lerp(b, k), what, key: shape?.p.kind === 'circle' ? `circle:${shape.p.id}` : (curves?.[i] ?? sideKey(a, b)), d };
       }
     const hit = this.frontHit(e);
-    if (line && (!hit || line.at.distanceTo(ray.origin) < hit.distance + 0.5)) return { at: line.at, what: 'on line', key: line.key };
+    if (line && (!hit || line.at.distanceTo(ray.origin) < hit.distance + 0.5)) return { at: line.at, what: line.what, key: line.key };
+    const picture = this.imageAt(e, hit);
+    if (picture) return { at: ray.at(picture.d, new THREE.Vector3()), what: 'on picture' };
     return hit ? { at: hit.point.clone(), what: 'on face', on: { body: hit.object.userData.bodyId, face: faceOf(hit) } } : null;
   }
 
@@ -2017,7 +2024,7 @@ export class Viewer implements ToolView {
   private async truePoint(aim: Aim): Promise<{ at: THREE.Vector3; about: boolean }> {
     const ref = aim.on;
     if (!ref) {
-      const curve = aim.what === 'corner' || aim.what === 'centre' ? null : this.onSketchCurve(aim.at);
+      const curve = aim.what === 'corner' || aim.what === 'centre' || aim.what.includes('picture') ? null : this.onSketchCurve(aim.at);
       return { at: curve ?? aim.at, about: !curve && aim.what.startsWith('on edge') };
     }
     const near = this.toBody(ref.body, aim.at).toArray();
@@ -2049,7 +2056,7 @@ export class Viewer implements ToolView {
     if (s) this.aimMark.add(Object.assign(marks([s.at], 0xff8c1a, s.what.startsWith('on ') ? 8 : 12), { renderOrder: 1e6 }));
     // a line split with A: all its points
     if (s?.key && SketchTool.divisions.has(s.key)) {
-      const dots = linePoints(snapLines(this.sketches, this.edges())).filter((q) => q.key === s.key).map((q) => q.at);
+      const dots = linePoints([...snapLines(this.sketches, this.edges()), ...this.imageSnaps.lines]).filter((q) => q.key === s.key).map((q) => q.at);
       if (dots.length) this.aimMark.add(Object.assign(marks(dots, 0xff8c1a, 7), { renderOrder: 1e6 }));
     }
     this.render();

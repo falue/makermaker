@@ -8889,6 +8889,8 @@ function calibrate(id: string) {
     const p = viewer.pointer();
     return p && viewer.pointOnPlane({ clientX: p.x, clientY: p.y } as MouseEvent, o, n);
   };
+  // a snap point or edge (a picture's corner …): onto the picture's plane; else the pointer there, along the guides
+  const aimed = (at: Vector3 | undefined, what: string | undefined) => (at && what && !what.startsWith('on face') && what !== 'on picture' ? at.clone().addScaledVector(n, -at.clone().sub(o).dot(n)) : snapped(onPicture()));
   const pts: Vector3[] = [];
   const u = doc0.units;
   const [fx, fy] = [new Vector3(...im.frame.x), new Vector3(...im.frame.y)];
@@ -8920,7 +8922,7 @@ function calibrate(id: string) {
   addEventListener('keydown', skip, { capture: true });
   const pick = () =>
     viewer.pickFace((face) => {
-      const p = face && snapped(onPicture());
+      const p = face && aimed(face.snap, face.what);
       if (!face) return end(), (toolHint = null), render();
       if (!p) return pick();
       pts.push(p);
@@ -8946,11 +8948,11 @@ function calibrate(id: string) {
         'Calibrate: the real distance between the two points · [Enter] Finalize · [Esc] Abort',
       );
     }, true);
-  viewer.aiming = () => {
-    viewer.aimAt(null);
-    const p = snapped(onPicture());
+  viewer.aiming = (a) => {
+    if (a?.what.startsWith('on face')) viewer.aimAt(null); // the point lies on the picture, not on that face
+    const p = aimed(a?.at, a?.what);
     viewer.showMeasureLine(pts[0] ?? p, pts[0] ? p : null);
-    tips.cursorTip(pts.length ? 'Click the second point' : 'Click a point on the picture whose distance to another you know');
+    tips.cursorTip([a && a.what !== 'on picture' && !a.what.startsWith('on face') ? a.what : null, pts.length ? 'Click the second point' : 'Click a point on the picture whose distance to another you know'].filter(Boolean).join('\n'));
   };
   toolHint = 'Calibrate: click two points on the picture whose distance you know · then type it · [Enter] skips, it stays as it is';
   render();
