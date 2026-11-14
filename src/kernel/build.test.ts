@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
-import { makeBox, measureVolume, setOC } from 'replicad';
+import { basicFaceExtrusion, draw, drawRectangle, drawRoundedRectangle, makeBox, makePolygon, makeSphere, measureVolume, setOC, Vector, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STILL } from '../doc/frames';
-import { areasOf, buildBody, dropBase, FeatureError, grownShape, meshBody, type BaseCache, type BooleanBuild, type BuildFeature, type Finishing } from './build';
+import { areasOf, buildBody, dropBase, FeatureError, grownShape, hollowedByOffset, meshBody, type BaseCache, type BooleanBuild, type BuildFeature, type Finishing } from './build';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 
@@ -412,6 +412,20 @@ describe('buildBody', () => {
     for (const v of per) expect(v).toBeLessThan(whole / 10); // hollow: about its walls' area per mm
     expect(per[0]).toBeGreaterThan(per[2]); // thicker walls meet inside: a little less per mm
     expect(() => buildBody([shelf, { id: 'h', type: 'shell', thickness: 150, open: [[100, 0, 100]] } as BuildFeature])).toThrow(/do not fit/);
+  });
+
+  it('hollowed the other way, an open face beside slanted walls ends flush along them', () => {
+    // a trough 40 long, its sides at 45° (widening up, then narrowing), the top open, 2 mm walls
+    for (const [bottom, top] of [[10, 20], [20, 10]]) {
+      const trough = basicFaceExtrusion(makePolygon([[-bottom, 0, 0], [bottom, 0, 0], [top, 0, 10], [-top, 0, 10]]), new Vector([0, 40, 0])) as Shape3D;
+      // inside: its sides 2√2 in at each height, from 2 up to the top, 36 long (one end open too: 38)
+      const half = (z: number) => bottom + ((top - bottom) * z) / 10 - 2 * Math.SQRT2;
+      for (const [ends, long] of [[[10], 36], [[10, 0], 38]] as [number[], number][]) {
+        const open = trough.faces.filter((f) => f.geomType === 'PLANE' && ends.some((e, i) => Math.abs((i ? f.center.y : f.center.z) - e) < 1e-6));
+        const walls = hollowedByOffset(trough, 2, open)!;
+        expect(measureVolume(walls)).toBeCloseTo((bottom + top) * 10 * 40 - long * 8 * (half(2) + half(10)), 2);
+      }
+    }
   });
 
   it('hollows a chamfered body with its chamfers inside too, and a bulged one', () => {
@@ -1033,6 +1047,19 @@ describe('coat', () => {
       s.delete();
     }
   });
+  it('a flat face excluded beside a part rising from it: that part keeps its coat down to the face', () => {
+    // an L, 10 deep: its lower step's top excluded
+    const l = { ...cube, plane: { kind: 'base', axis: 'xz', offset: 0 }, profiles: [{ id: 'p', kind: 'polygon', pts: [[0, 0], [20, 0], [20, 5], [5, 5], [5, 20], [0, 20]], r: 0, rot: 0 }], depth: 10 } as BuildFeature;
+    const left = (s: Shape3D, a: [number, number, number], b: [number, number, number]) => measureVolume(s.intersect(makeBox(a, b)));
+    for (const corners of ['sharp', 'round']) {
+      const s = buildBody([l, coat({ corners, exclude: [{ at: [12, -5, 5], n: [0, 0, 1] }] })]);
+      expect(left(s, [5, -10, 5], [6, 0, 6])).toBeCloseTo(10, 3); // the riser's coat at its foot
+      expect(left(s, [6, -12, 5], [22, 2, 7])).toBeCloseTo(0, 3); // nothing over the step from there on
+      // sharp: the L grown by 1, less the layer over the step from the riser's coat on
+      if (corners === 'sharp') expect(measureVolume(s)).toBeCloseTo(22 * 12 * 7 + 7 * 12 * 15 - 15 * 12, 3);
+      s.delete();
+    }
+  });
   it('a curved face excluded stays where it is: a cylinder coated on its ends only, flush with its side', () => {
     const rod: BuildFeature = { ...cube, profiles: [{ id: 'q', kind: 'circle', x: 0, y: 0, d: 20 }], depth: 20 } as BuildFeature;
     for (const corners of ['sharp', 'round']) {
@@ -1056,6 +1083,38 @@ describe('coat', () => {
     const l = () => makeBox([0, 0, 0], [20, 20, 5]).fuse(makeBox([0, 0, 0], [5, 20, 20]));
     const rounded = l().fillet(0.5, (e) => e.inDirection('Y').containsPoint([5, 10, 5]));
     for (const round of [true, false]) expect(measureVolume(grownShape(rounded, 1, round))).toBeCloseTo(measureVolume(grownShape(l(), 1, round)), 2);
+  });
+  it('torus and ball corners, a dent and a spline round smaller than it: as if the corners were sharp and no dent there', () => {
+    const box = () => makeBox([-20, -20, 0], [20, 20, 20]);
+    const sharp = box().cut(drawRectangle(20, 20).sketchOnPlane('XY', 10).extrude(10) as Shape3D);
+    // a pocket with round corners (R 2), its floor's edges filleted (R 1: tori in the corners), a ball dent (R 1.5) on top
+    const tori = box().cut(drawRoundedRectangle(20, 20, 2).sketchOnPlane('XY', 10).extrude(10) as Shape3D).fillet(1, (e) => e.inPlane('XY', 10)).cut(makeSphere(1.5).translate([12, 12, 20]));
+    // the pocket's floor and corners filleted at once (R 1: balls in the corners)
+    const balls = sharp.clone().fillet(1, (e) => e.inBox([-10.1, -10.1, 9.9], [10.1, 10.1, 19]));
+    for (const round of [false, true]) {
+      const whole = measureVolume(grownShape(sharp, 3, round));
+      if (!round) expect(whole).toBeCloseTo(46 * 46 * 26 - 14 * 14 * 10, 3);
+      for (const body of [tori, balls]) {
+        const grown = grownShape(body, 3, round);
+        expect(grown.boundingBox.bounds.flat().map((v) => +v.toFixed(3))).toEqual([-23, -23, -3, 23, 23, 23]);
+        expect(measureVolume(grown)).toBeCloseTo(whole, 3);
+      }
+    }
+    // an L whose inner corner is a spline round (a cubic close to R 0.5)
+    const l = (k: number) => {
+      const pen = draw([0, 0]).lineTo([20, 0]).lineTo([20, 5]);
+      return (k ? pen.lineTo([5.5, 5]).cubicBezierCurveTo([5, 5.5], [5.5 - k, 5], [5, 5.5 - k]) : pen.lineTo([5, 5])).lineTo([5, 20]).lineTo([0, 20]).close().sketchOnPlane('XZ').extrude(10) as Shape3D;
+    };
+    for (const round of [false, true]) expect(measureVolume(grownShape(l(0.28), 1, round))).toBeCloseTo(measureVolume(grownShape(l(0), 1, round)), 3);
+  }, 60000);
+  it('concave rounds ending on a slanted floor: as if the corners were sharp', () => {
+    // a pocket with round corners (R 0.5), its floor sloping 0.3 along x
+    const pocketed = (r: number) => {
+      const prism = (r ? drawRoundedRectangle(20, 20, r) : drawRectangle(20, 20)).sketchOnPlane('XY').extrude(25) as Shape3D;
+      const floor = makeBox([-30, -30, -30], [30, 30, 8]).rotate((-Math.atan(0.3) * 180) / Math.PI, [0, 0, 8], [0, 1, 0]);
+      return makeBox([-20, -20, 0], [20, 20, 20]).cut(prism.cut(floor));
+    };
+    for (const round of [true, false]) expect(measureVolume(grownShape(pocketed(0.5), 1, round))).toBeCloseTo(measureVolume(grownShape(pocketed(0), 1, round)), 3);
   });
 });
 
