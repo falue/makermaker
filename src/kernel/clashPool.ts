@@ -1,8 +1,8 @@
-import { assemble, type ClashAsk, type ClashPart, type ClashResult, type Outcome } from './clash';
+import { assemble, type ClashAsk, type ClashPart, type ClashResult, type OutlineMesh, type Outcome } from './clash';
 import type { ClashAnswer, ClashRequest, ClashTask, KeptSolid } from './clashWorker';
 
-/** A checking worker: the keys of the solids it has, and the answers it owes by request id. */
-type Peer = { worker: Worker; have: Set<string>; owed: Map<number, (answer: ClashAnswer | Lost) => void> };
+/** A checking worker: the keys of the solids it has (and has meshes of), and the answers it owes by request id. */
+type Peer = { worker: Worker; have: Set<string>; meshed: Set<string>; owed: Map<number, (answer: ClashAnswer | Lost) => void> };
 /** What a worker that ended (failed, or was stopped) answers for what it owed. */
 type Lost = { kind: 'lost'; part: Partial<ClashPart> };
 /** A solid as text, for the bodies `ids` (linked copies share one). */
@@ -29,7 +29,7 @@ export class ClashPool {
   private wake: (() => void)[] = [];
 
   private spawn() {
-    const peer: Peer = { worker: new Worker(new URL('./clashWorker.ts', import.meta.url), { type: 'module' }), have: new Set(), owed: new Map() };
+    const peer: Peer = { worker: new Worker(new URL('./clashWorker.ts', import.meta.url), { type: 'module' }), have: new Set(), meshed: new Set(), owed: new Map() };
     peer.worker.onmessage = ({ data }: MessageEvent<ClashAnswer>) => {
       peer.owed.get(data.id)?.(data);
       peer.owed.delete(data.id);
@@ -52,6 +52,7 @@ export class ClashPool {
 
   private ask(peer: Peer, request: Extract<ClashRequest, { id: number }>): Promise<ClashAnswer | Lost> {
     return new Promise((done) => {
+      if (!this.peers.includes(peer)) return done({ kind: 'lost', part: { error: 'a checking worker failed' } });
       peer.owed.set(request.id, done);
       peer.worker.postMessage(request);
     });
@@ -78,7 +79,9 @@ export class ClashPool {
       peers.map(async (p) => {
         const solids: KeptSolid[] = copies.filter((c) => c.ids.some((id) => !p.have.has(keyOf(id)))).map((c) => ({ keys: c.ids.map(keyOf), brep: c.brep }));
         const answer = await this.ask(p, { kind: 'take', id: this.nextId++, solids, keep });
-        if (answer.kind === 'took') p.have = new Set(answer.have);
+        if (answer.kind !== 'took') return;
+        p.have = new Set(answer.have);
+        p.meshed = new Set([...p.meshed].filter((k) => p.have.has(k)));
       }),
     );
     const live = peers.filter((p) => this.peers.includes(p));
@@ -86,22 +89,47 @@ export class ClashPool {
     if (!live.length) return { hits: [], zones: [], sweeps: [], failed: [], error: 'the checking workers failed' };
     // the bodies every worker has: the same pairs by the same numbers everywhere
     const known = bodies.filter((b) => live.every((p) => p.have.has(keyOf(b.id))));
+    // each mesh made once, in any worker, then handed to the others
+    const unmeshed = [...new Set(known.map((b) => keyOf(b.id)))].filter((k) => live.some((p) => !p.meshed.has(k)));
+    const jobs = Array.from({ length: Math.ceil(unmeshed.length / 4) }, (_, i) => unmeshed.slice(i * 4, i * 4 + 4));
+    const meshes = new Map<string, OutlineMesh>();
+    await Promise.all(
+      live.map(async (p) => {
+        for (let keys; (keys = jobs.shift()) && !over(); ) {
+          const answer = await this.ask(p, { kind: 'mesh', id: this.nextId++, keys });
+          if (answer.kind !== 'meshed') return;
+          for (const [key, mesh] of answer.meshes) meshes.set(key, mesh), p.meshed.add(key);
+        }
+      }),
+    );
+    if (over()) return ended;
+    for (const p of live.filter((p) => this.peers.includes(p))) {
+      const lacking = [...meshes].filter(([key]) => !p.meshed.has(key));
+      if (!lacking.length) continue;
+      p.worker.postMessage({ kind: 'meshes', meshes: lacking } satisfies ClashRequest);
+      lacking.forEach(([key]) => p.meshed.add(key));
+    }
     const cached = [...this.kept.keys()];
     for (const p of live) p.worker.postMessage({ kind: 'begin', ask: { ...ask, bodies: known }, keys: known.map((b) => [b.id, keyOf(b.id)]), cached } satisfies ClashRequest);
 
     const n = known.length;
     const queue: ClashTask[] = ask.motions.length ? [{ kind: 'motions' }] : [];
     const pairs = (n * (n - 1)) / 2;
-    const rows = Math.max(1, Math.ceil(pairs / (live.length * 8)));
+    const rows = Math.max(1, Math.ceil(pairs / (live.length * 32)));
     for (let from = 0; from < pairs; from += rows) queue.push({ kind: 'scan', from, to: Math.min(pairs, from + rows) });
     if (ask.clearance > 0) for (let from = 0; from < n; from += 8) queue.push({ kind: 'zones', from, to: Math.min(n, from + 8) });
-    /** Pairs that need a boolean: one at a time, before the rest (one long boolean holds up only its worker). */
-    const tests: ClashTask[] = [];
+    /** Pairs that need a boolean: one at a time, after the scans, those of the most faces first (the long ones end sooner). */
+    const tests: ClashPart['candidates'] = [];
+    const next = (): ClashTask | undefined => {
+      if (queue[0]?.kind === 'motions' || queue[0]?.kind === 'scan' || !tests.length) return queue.shift();
+      const most = tests.reduce((m, c, i) => (c.cost > tests[m].cost ? i : m), 0);
+      return { kind: 'test', list: tests.splice(most, 1) };
+    };
     let scanning = 0;
     const parts: ClashPart[] = [];
     const work = async (p: Peer) => {
       while (!over()) {
-        const t = queue[0]?.kind === 'motions' ? queue.shift() : (tests.shift() ?? queue.shift());
+        const t = next();
         if (!t) {
           if (!scanning) return;
           await new Promise<void>((go) => this.wake.push(go));
@@ -112,7 +140,7 @@ export class ClashPool {
         if (t.kind === 'scan') scanning--;
         const part: ClashPart = answer.kind === 'part' ? answer.part : { ...nothing(), ...(answer.kind === 'lost' ? answer.part : {}) };
         parts.push(part);
-        tests.push(...part.candidates.map((c) => ({ kind: 'test' as const, list: [c] })));
+        tests.push(...part.candidates);
         this.wake.splice(0).forEach((go) => go());
         if (answer.kind === 'lost') return;
       }

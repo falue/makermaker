@@ -90,11 +90,18 @@ function frameOf({ axis, angle, offset }: Place) {
   return { turn: [0, 1, 2].map((r) => turn.map((c) => c[r])), offset };
 }
 
+/** A body's mesh for `mayMeet` (made in one worker, it serves them all). */
+export type OutlineMesh = { vertices: Float64Array; triangles: Uint32Array };
+export function outlineMesh(shape: Shape3D): OutlineMesh {
+  const m = shape.mesh({ tolerance: MESH, angularTolerance: 0.2 });
+  return { vertices: new Float64Array(m.vertices), triangles: new Uint32Array(m.triangles) };
+}
+
 /**
  * A body for `mayMeet`, in its own coordinates: its mesh's triangles (corners, boxes) sorted into a grid; one corner of
  * each part its faces make (faces sharing a corner: one part); its solids. Null: a face without corners.
  */
-function outlineOf(shape: Shape3D, faces: Face[]) {
+function outlineOf(shape: Shape3D, faces: Face[], { vertices, triangles }: OutlineMesh) {
   const oc = getOC();
   const parent = faces.map((_, i) => i);
   const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])));
@@ -117,7 +124,6 @@ function outlineOf(shape: Shape3D, faces: Face[]) {
   }
   const points = faces.flatMap((_, i) => (root(i) === i ? [first[i]] : []));
   const solids = shape.solids.map((s) => ({ solid: s, box: roughBox(s) }));
-  const { vertices, triangles } = shape.mesh({ tolerance: MESH, angularTolerance: 0.2 });
   const n = triangles.length / 3;
   const boxes = new Float64Array(n * 6);
   const box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
@@ -129,18 +135,20 @@ function outlineOf(shape: Shape3D, faces: Face[]) {
     }
   // about a few triangles a cell
   const cell = Math.max(...[0, 1, 2].map((k) => box[1][k] - box[0][k]), 1e-3) / Math.max(1, Math.cbrt(n));
-  const grid = new Map<string, number[]>();
   const cellOf = (v: number, k: number) => Math.floor((v - box[0][k]) / cell);
+  // cells by number: x + `wide` · (y + `deep` · z)
+  const [wide, deep] = [cellOf(box[1][0], 0) + 1, cellOf(box[1][1], 1) + 1];
+  const grid = new Map<number, number[]>();
   for (let t = 0; t < n; t++)
     for (let x = cellOf(boxes[t * 6], 0); x <= cellOf(boxes[t * 6 + 3], 0); x++)
       for (let y = cellOf(boxes[t * 6 + 1], 1); y <= cellOf(boxes[t * 6 + 4], 1); y++)
         for (let z = cellOf(boxes[t * 6 + 2], 2); z <= cellOf(boxes[t * 6 + 5], 2); z++) {
-          const key = `${x} ${y} ${z}`;
+          const key = x + wide * (y + deep * z);
           const list = grid.get(key);
           if (list) list.push(t);
           else grid.set(key, [t]);
         }
-  return { vertices, triangles, boxes, box, cellOf, grid, points, solids };
+  return { vertices, triangles, boxes, box, cellOf, wide, deep, grid, points, solids };
 }
 type Outline = NonNullable<ReturnType<typeof outlineOf>>;
 
@@ -160,18 +168,33 @@ function mayMeet(a: Outline, b: Outline, pa: Place, pb: Place, reach: number) {
     return [0, 1, 2].map((k) => to.turn[0][k] * d[0] + to.turn[1][k] * d[1] + to.turn[2][k] * d[2]) as V3;
   };
   const near = reach + SLACK;
-  const moved = Array.from({ length: b.vertices.length / 3 }, (_, i) => into([b.vertices[i * 3], b.vertices[i * 3 + 1], b.vertices[i * 3 + 2]], fb, fa));
-  for (let t = 0; t < b.triangles.length / 3; t++) {
-    const corners = [0, 1, 2].map((c) => moved[b.triangles[t * 3 + c]]);
-    const lo = [0, 1, 2].map((k) => Math.min(...corners.map((c) => c[k])) - near);
-    const hi = [0, 1, 2].map((k) => Math.max(...corners.map((c) => c[k])) + near);
-    if (!overlap([lo, hi], a.box, 0)) continue;
-    const from = lo.map((v, k) => Math.max(a.cellOf(v, k), 0));
-    const to = hi.map((v, k) => Math.min(a.cellOf(v, k), a.cellOf(a.box[1][k], k)));
+  // plain loops: this runs for every pair whose boxes meet
+  const [bt, bo, at, ao] = [fb.turn, fb.offset, fa.turn, fa.offset];
+  const moved = new Float64Array(b.vertices.length);
+  for (let i = 0; i < moved.length; i += 3) {
+    const [x, y, z] = [b.vertices[i], b.vertices[i + 1], b.vertices[i + 2]];
+    const d0 = bt[0][0] * x + bt[0][1] * y + bt[0][2] * z + bo[0] - ao[0];
+    const d1 = bt[1][0] * x + bt[1][1] * y + bt[1][2] * z + bo[1] - ao[1];
+    const d2 = bt[2][0] * x + bt[2][1] * y + bt[2][2] * z + bo[2] - ao[2];
+    for (let k = 0; k < 3; k++) moved[i + k] = at[0][k] * d0 + at[1][k] * d1 + at[2][k] * d2;
+  }
+  const [lo, hi, from, to] = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const { box, boxes, grid, wide, deep } = a;
+  for (let t = 0; t < b.triangles.length; t += 3) {
+    const [p, q, r] = [b.triangles[t] * 3, b.triangles[t + 1] * 3, b.triangles[t + 2] * 3];
+    let out = false;
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(moved[p + k], moved[q + k], moved[r + k]) - near;
+      hi[k] = Math.max(moved[p + k], moved[q + k], moved[r + k]) + near;
+      out ||= hi[k] < box[0][k] || box[1][k] < lo[k];
+    }
+    if (out) continue;
+    for (let k = 0; k < 3; k++) [from[k], to[k]] = [Math.max(a.cellOf(lo[k], k), 0), Math.min(a.cellOf(hi[k], k), a.cellOf(box[1][k], k))];
     for (let x = from[0]; x <= to[0]; x++)
       for (let y = from[1]; y <= to[1]; y++)
         for (let z = from[2]; z <= to[2]; z++)
-          for (const u of a.grid.get(`${x} ${y} ${z}`) ?? []) if ([0, 1, 2].every((k) => a.boxes[u * 6 + 3 + k] >= lo[k] && a.boxes[u * 6 + k] <= hi[k])) return true;
+          for (const u of grid.get(x + wide * (y + deep * z)) ?? [])
+            if (boxes[u * 6 + 3] >= lo[0] && boxes[u * 6] <= hi[0] && boxes[u * 6 + 4] >= lo[1] && boxes[u * 6 + 1] <= hi[1] && boxes[u * 6 + 5] >= lo[2] && boxes[u * 6 + 2] <= hi[2]) return true;
   }
   const inside = (o: Outline, fo: typeof fa, p: V3, fp: typeof fa) => {
     const own = into(p, fp, fo);
@@ -205,9 +228,9 @@ const STOP = Symbol('stop');
 
 const failure = (err: unknown) => (err instanceof Error ? err.message : `OpenCascade error ${err}`);
 
-/** What checks work out per solid (box, outline, grown shape: for one clearance), kept between checks until `forget`. */
+/** What checks work out per solid (box, mesh, outline, grown shape: for one clearance), kept between checks until `forget`. */
 export class ClashMemo {
-  private by = new Map<Solid, { box?: number[][]; outline?: Outline | null; grown?: { by: number; shape: Shape3D | null } }>();
+  private by = new Map<Solid, { box?: number[][]; mesh?: OutlineMesh; outline?: Outline | null; grown?: { by: number; shape: Shape3D | null } }>();
   of(solid: Solid) {
     let m = this.by.get(solid);
     if (!m) this.by.set(solid, (m = {}));
@@ -229,7 +252,7 @@ export class ClashMemo {
  * (what it depends on): `pair`: the pair; `failed`: the body that could not grow; `cached`: only its key, the outcome kept.
  */
 export type Outcome = { at: number; key: string; pair?: string; hit?: ClashHit; zone?: ClashZone; failed?: string; unchecked?: true; cached?: true };
-/** What one task of a check found (see `checker`); `candidates`: pairs that need a boolean. */
+/** What one task of a check found (see `checker`); `candidates`: pairs that need a boolean (`cost`: about how long it takes). */
 export type ClashPart = {
   hits: ClashHit[];
   sweeps: ClashZone[];
@@ -237,7 +260,7 @@ export type ClashPart = {
   unchecked: string[];
   pairs: Outcome[];
   zones: Outcome[];
-  candidates: { at: number; key: string }[];
+  candidates: { at: number; key: string; cost: number }[];
   stopped?: true;
   error?: string;
 };
@@ -290,7 +313,7 @@ export function checker(solids: Map<string, Solid>, ask: ClashAsk, memo: ClashMe
   const outline = (id: string) => {
     const s = solids.get(id)!;
     const m = memo.of(s);
-    if (m.outline === undefined) m.outline = outlineOf(s.shape, s.faces);
+    if (m.outline === undefined) m.outline = outlineOf(s.shape, s.faces, (m.mesh ??= outlineMesh(s.shape)));
     return m.outline;
   };
   /** Pairs before row `i`. */
@@ -436,7 +459,7 @@ export function checker(solids: Map<string, Solid>, ask: ClashAsk, memo: ClashMe
         }
         const [oa, ob] = [outline(a.id), outline(b.id)];
         if (oa && ob && !mayMeet(oa, ob, a.place, b.place, reach)) part.pairs.push({ at: p, key, pair });
-        else part.candidates.push({ at: p, key });
+        else part.candidates.push({ at: p, key, cost: solids.get(a.id)!.faces.length * solids.get(b.id)!.faces.length });
       }
     });
   const test = (list: { at: number; key: string }[]) =>

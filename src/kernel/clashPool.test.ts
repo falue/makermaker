@@ -10,6 +10,7 @@ class FakeWorker {
   terminated = false;
   postMessage(data: ClashRequest) {
     if (data.kind === 'take') queueMicrotask(() => this.onmessage?.({ data: { kind: 'took', id: data.id, have: data.keep } }));
+    if (data.kind === 'mesh') queueMicrotask(() => this.onmessage?.({ data: { kind: 'meshed', id: data.id, meshes: [] } }));
     if (data.kind === 'task') queueMicrotask(() => onTask(this));
   }
   terminate() {
