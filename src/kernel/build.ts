@@ -1,4 +1,4 @@
-import { assembleWire, basicFaceExtrusion, cast, makeBox, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
+import { assembleWire, basicFaceExtrusion, cast, makeBox, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeCircle, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
 import { add, cross, cutPlane, dot, extent, frames, norm, scale, sub, toWorld, type Frame, type Place } from '../doc/frames';
 import type { DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
@@ -784,59 +784,97 @@ function spaceLine(f: Frame, { pts, z }: { pts: [number, number][]; z?: number[]
   return new Sketch(wire, { defaultDirection: Math.abs(dot(first, f.n)) > 0.9 ? f.x : f.n });
 }
 
-/**
- * The body hollowed to walls `thickness` thick inside it, the faces through the `open` points taken away; none open: a
- * closed body, hollow inside (shelled with its biggest flat face open, then that face's wall put back).
- */
+/** The body hollowed to walls `thickness` thick inside it, the faces through the `open` points taken away; none open: a closed body, hollow inside. */
 function shell(shape: Shape3D | null, s: Of<'shell'>): Shape3D {
   if (!shape) throw new Error('nothing to hollow yet');
   if (!(s.thickness > 0)) throw new Error('the wall thickness must be greater than 0');
-  if (s.open.length) return hollowed(shape, s.thickness, new FaceFinder().either(s.open.map((p) => (g: FaceFinder) => g.near(p, ON_FACE))).find(shape));
-  const flat = shape.faces.filter((f) => f.geomType === 'PLANE').sort((a, b) => measureArea(b) - measureArea(a))[0];
-  if (!flat) throw new Error('a closed shell needs a flat face (or pick faces to leave open)');
-  const at = flat.center;
-  const n = flat.normalAt(at);
-  const hollow = hollowed(shape, s.thickness, [flat]);
-  // the wall that face was: the body within the thickness of it
-  const b = shape.boundingBox;
-  const far = 2 * Math.hypot(b.width, b.height, b.depth) + 10;
-  const x = Math.abs(n.z) < 0.9 ? new Vector([0, 0, 1]).cross(n).normalized() : new Vector([1, 0, 0]);
-  const band = drawRectangle(2 * far, 2 * far).sketchOnPlane(new Plane(at.toTuple(), x.toTuple(), n.multiply(-1).toTuple())).extrude(s.thickness) as Shape3D;
-  const wall = shape.clone().intersect(band);
-  band.delete();
-  return joined(hollow, wall, 'add');
+  const open = s.open.length ? new FaceFinder().either(s.open.map((p) => (g: FaceFinder) => g.near(p, ON_FACE))).find(shape) : [];
+  return hollowed(shape, s.thickness, open);
+}
+
+/** The solids `shape` holds (a fillet hands back a compound of one). */
+function solidsOf(shape: Shape3D): Shape3D[] {
+  const oc = getOC();
+  const out: Shape3D[] = [];
+  const explorer = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  for (; explorer.More(); explorer.Next()) out.push(cast(explorer.Current()) as Shape3D);
+  explorer.delete();
+  return out;
+}
+
+/** Whether `shape` is solids only, no loose faces (OpenCascade's offsets can hand back a shell). */
+function isSolid(shape: Shape3D) {
+  const { TopAbs_FACE, TopAbs_SOLID } = getOC().TopAbs_ShapeEnum;
+  const loose = new (getOC().TopExp_Explorer)(shape.wrapped, TopAbs_FACE, TopAbs_SOLID);
+  const solid = new (getOC().TopExp_Explorer)(shape.wrapped, TopAbs_SOLID, getOC().TopAbs_ShapeEnum.TopAbs_SHAPE);
+  try {
+    return !loose.More() && solid.More();
+  } finally {
+    loose.delete();
+    solid.delete();
+  }
+}
+
+/** `make` run on each solid of `shape` alone, the results fused. */
+function perSolid(shape: Shape3D, make: (solid: Shape3D) => Shape3D): Shape3D {
+  const solids = solidsOf(shape);
+  if (!solids.length) throw new Error('it is not a solid');
+  try {
+    return solids.map(make).reduce((a, b) => {
+      try {
+        return a.fuse(b);
+      } finally {
+        a.delete();
+        b.delete();
+      }
+    });
+  } finally {
+    for (const s of solids) s.delete();
+  }
 }
 
 /**
- * `shape` hollowed to walls `t` thick, `open` faces left open. Adjacent faces only are intersected first, failing that all
- * against all: a face that gets too narrow for the walls then goes (OpenCascade otherwise hands back the body unchanged).
- * A broken result, or one not smaller than `shape`, does not count.
+ * `shape` hollowed to walls `t` thick, `open` faces left open, each solid alone. With faces open OpenCascade's shell
+ * first: adjacent faces only intersected, failing that all against all (a face that gets too narrow for the walls then
+ * goes); then the body less its inside (`hollowedByOffset`); then the body within `t` of its faces (`rolled`). A broken
+ * result, or one not smaller, does not count.
  */
 function hollowed(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
+  return perSolid(shape, (solid) => hollowedSolid(solid, t, open.filter((f) => solid.faces.some((g) => g.isSame(f)))));
+}
+
+function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
   const oc = getOC();
+  const box = shape.boundingBox;
+  if (t >= Math.min(box.width, box.height, box.depth) / 2) throw new Error(`walls ${t} mm thick do not fit: they would fill the whole body`);
   const before = Math.abs(measureVolume(shape)); // an inside-out solid (a loft picked backwards) counts negative
-  for (const all of [false, true]) {
+  const smaller = (out: Shape3D | null) => {
+    const v = out ? Math.abs(measureVolume(out)) : 0;
+    if (v > 1e-9 && v < before - 1e-6) return out;
+    out?.delete();
+    return null;
+  };
+  for (const all of open.length ? [false, true] : []) {
     const faces = new oc.NCollection_List_TopoDS_Shape();
     for (const f of open) faces.Append(f.wrapped);
     const maker = new oc.BRepOffsetAPI_MakeThickSolid();
     const progress = new oc.Message_ProgressRange();
     try {
       maker.MakeThickSolidByJoin(shape.wrapped, faces, -t, 1e-3, oc.BRepOffset_Mode.BRepOffset_Skin, all, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, progress);
-      const out = cast(maker.Shape()) as Shape3D;
-      const v = Math.abs(measureVolume(out));
-      if (valid(out) && v > 1e-9 && v < before - 1e-6) return out;
-      out.delete();
+      const out = smaller(sound(cast(maker.Shape()) as Shape3D));
+      if (out) return out;
     } catch {
-      // the next way, if any
+      // the next way
     } finally {
       faces.delete();
       maker.delete();
       progress.delete();
     }
   }
-  const out = hollowedByOffset(shape, t, open);
-  if (out && valid(out)) return out;
-  out?.delete();
+  const out =
+    smaller(sound(attempt(() => hollowedByOffset(shape, t, open)))) ??
+    smaller(sound(attempt(() => withRolled(shape, t, false, open, (band) => combined(shape, band, 'intersect')))));
+  if (out) return out;
   throw new Error(`walls ${t} mm thick do not fit: try thinner ones`);
 }
 
@@ -846,19 +884,15 @@ function hollowed(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
  * `t` times its slope). Null: no inside, or an open face without one across.
  */
 function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
-  const oc = getOC();
-  const maker = new oc.BRepOffsetAPI_MakeOffsetShape();
-  const progress = new oc.Message_ProgressRange();
-  let inside: Shape3D;
-  try {
-    maker.PerformByJoin(shape.wrapped, -t, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, true, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, progress);
-    inside = cast(maker.Shape()) as Shape3D;
-  } catch {
-    return null;
-  } finally {
-    maker.delete();
-    progress.delete();
+  const inner = (s: Shape3D) => offset(s, -t, true, true) ?? offset(s, -t, false, true);
+  let inside = inner(shape);
+  if (!inside) {
+    // its convex rounds no bigger than the walls squared first: inside it is the same
+    const square = withoutSmallHollows(shape, t, true);
+    if (square !== shape) inside = inner(square);
+    if (square !== shape) square.delete();
   }
+  if (!inside) return null;
   let hole = inside;
   for (const f of open) {
     const [c, n] = [f.center, f.normalAt()];
@@ -881,37 +915,95 @@ function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D 
  * broken result, or one no bigger than before, does not count.
  */
 export function grownShape(shape: Shape3D, by: number, round: boolean): Shape3D {
-  const oc = getOC();
+  return perSolid(shape, (solid) => grownSolid(solid, by, round));
+}
+
+function grownSolid(shape: Shape3D, by: number, round: boolean): Shape3D {
+  const [outer, ...hollows] = skins(shape);
+  try {
+    const out = hollows.length ? attempt(() => grownHollow(outer, hollows, by, round)) : null;
+    if (out) return out;
+  } finally {
+    for (const s of [outer, ...hollows]) s.delete();
+  }
   const base = withoutSmallHollows(shape, by);
   const before = measureVolume(base);
+  const bigger = (out: Shape3D | null) => {
+    if (out && measureVolume(out) > before) return out;
+    out?.delete();
+    return null;
+  };
   try {
-    for (const all of [false, true]) {
-      const maker = new oc.BRepOffsetAPI_MakeOffsetShape();
-      const progress = new oc.Message_ProgressRange();
-      try {
-        maker.PerformByJoin(base.wrapped, by, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, all, false, round ? oc.GeomAbs_JoinType.GeomAbs_Arc : oc.GeomAbs_JoinType.GeomAbs_Intersection, false, progress);
-        const out = cast(maker.Shape()) as Shape3D;
-        if (valid(out) && measureVolume(out) > before) return out;
-        out.delete();
-      } catch {
-        // the next way, if any
-      } finally {
-        maker.delete();
-        progress.delete();
-      }
-    }
+    const out =
+      bigger(offset(base, by, false, round)) ??
+      bigger(offset(base, by, true, round)) ??
+      // a ball rolled over it: round, or sharp where all its faces meet smoothly (the same then)
+      (round || smooth(base) ? bigger(sound(attempt(() => withRolled(base, by, true, [], (band) => combined(base, band, 'union'))))) : null);
+    if (out) return out;
   } finally {
     if (base !== shape) base.delete();
   }
   throw new Error(`it cannot grow by ${by} mm: try less (corners may meet)`);
 }
 
+/** A solid hollow inside grown (OpenCascade's offset fails on that): its `outer` skin grown, less each of its `hollows` shrunk as much. */
+function grownHollow(outer: Shape3D, hollows: Shape3D[], by: number, round: boolean): Shape3D {
+  let out = grownSolid(outer, by, round);
+  for (const h of hollows) {
+    const box = h.boundingBox;
+    if (by >= Math.min(box.width, box.height, box.depth) / 2) continue; // it closes
+    const shrunk = offset(h, -by, false, round) ?? offset(h, -by, true, round);
+    if (!shrunk) throw (out.delete(), new Error('a cavity cannot shrink'));
+    const next = combined(out, shrunk, 'subtract');
+    out.delete();
+    shrunk.delete();
+    out = next;
+  }
+  return out;
+}
+
+/** `solid`'s skins (its outside first, then its cavities' walls), each made a solid of its own. */
+function skins(solid: Shape3D): Shape3D[] {
+  const oc = getOC();
+  const out: Shape3D[] = [];
+  const explorer = new oc.TopExp_Explorer(solid.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  const fix = new oc.ShapeFix_Solid();
+  for (; explorer.More(); explorer.Next()) out.push(cast(fix.SolidFromShell(oc.TopoDS.Shell(explorer.Current()))) as Shape3D);
+  explorer.delete();
+  fix.delete();
+  return out.sort((a, b) => Math.abs(measureVolume(b)) - Math.abs(measureVolume(a)));
+}
+
+/** `shape` offset by `d` (below 0: inwards), `all` faces intersected against each other (else adjacent ones), edges `round` (else sharp); null: OpenCascade failed or handed back something unsound. */
+function offset(shape: Shape3D, d: number, all: boolean, round: boolean): Shape3D | null {
+  const oc = getOC();
+  const maker = new oc.BRepOffsetAPI_MakeOffsetShape();
+  const progress = new oc.Message_ProgressRange();
+  try {
+    maker.PerformByJoin(shape.wrapped, d, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, all, false, round ? oc.GeomAbs_JoinType.GeomAbs_Arc : oc.GeomAbs_JoinType.GeomAbs_Intersection, false, progress);
+    return sound(cast(maker.Shape()) as Shape3D);
+  } catch {
+    return null;
+  } finally {
+    maker.delete();
+    progress.delete();
+  }
+}
+
+/** `shape` if it is solids only and OpenCascade finds it sound, else null (and `shape` let go of). */
+function sound(shape: Shape3D | null): Shape3D | null {
+  if (shape && isSolid(shape) && valid(shape)) return shape;
+  shape?.delete();
+  return null;
+}
+
 /**
  * `shape` without its holes and concave rounds (cylinders) of radius `by` or less: holes filled, rounds cut back to their
  * corner. Grown by `by` they fill up anyway, so the grown shape stays the same, but OpenCascade's offset fails on them
- * or gets them wrong. `shape` itself when it has none.
+ * or gets them wrong. `convex`: its convex rounds instead, filled out to their corner (shrunk by `by` they vanish the
+ * same), only those ending square to their axis (else the corner would stick out). `shape` itself when it has none.
  */
-function withoutSmallHollows(shape: Shape3D, by: number): Shape3D {
+function withoutSmallHollows(shape: Shape3D, by: number, convex = false): Shape3D {
   const oc = getOC();
   let out = shape;
   for (const f of shape.faces) {
@@ -926,19 +1018,25 @@ function withoutSmallHollows(shape: Shape3D, by: number): Shape3D {
     const at = (u: number, v: number) => o.add(x.multiply(r * Math.cos(u))).add(y.multiply(r * Math.sin(u))).add(d.multiply(v));
     const mid = at((uMin + uMax) / 2, (vMin + vMax) / 2);
     // concave: its outward normal points to the axis
-    if (r > by + 1e-9 || f.normalAt(mid).dot(o.add(d.multiply((vMin + vMax) / 2)).sub(mid)) <= 0) continue;
+    if (r > by + 1e-9 || f.normalAt(mid).dot(o.add(d.multiply((vMin + vMax) / 2)).sub(mid)) > 0 === convex) continue;
+    if (convex && f.edges.some((e) => e.geomType !== 'LINE' && e.geomType !== 'CIRCLE')) continue;
     const base = o.add(d.multiply(vMin));
     const rod = makeCylinder(r, vMax - vMin, base.toTuple(), d.toTuple()) as Shape3D;
     const span = uMax - uMin;
     let next: Shape3D;
-    if (span >= Math.PI - 1e-6) next = out.fuse(rod); // a hole or a slot's end: filled
-    else {
+    if (span >= Math.PI - 1e-6) {
+      if (convex) {
+        rod.delete();
+        continue;
+      }
+      next = combined(out, rod, 'union'); // a hole or a slot's end: filled
+    } else {
       // a round in a corner: the corner (where its sides' tangents meet) back, what lies between it and the round goes
       const u = (uMin + uMax) / 2;
       const corner = base.add(x.multiply(Math.cos(u)).add(y.multiply(Math.sin(u))).multiply(r / Math.cos(span / 2)));
       const wedge = basicFaceExtrusion(makePolygon([corner.toTuple(), at(uMin, vMin).toTuple(), base.toTuple(), at(uMax, vMin).toTuple()]), d.multiply(vMax - vMin)) as Shape3D;
       const fill = wedge.cut(rod);
-      next = out.cut(fill);
+      next = combined(out, fill, convex ? 'union' : 'subtract');
       wedge.delete();
       fill.delete();
     }
@@ -946,7 +1044,166 @@ function withoutSmallHollows(shape: Shape3D, by: number): Shape3D {
     if (out !== shape) out.delete();
     out = next;
   }
-  return out;
+  if (out === shape) return out;
+  // a boolean hands back a compound; the offset needs the solid itself
+  const solids = solidsOf(out);
+  if (solids.length !== 1) return (solids.forEach((s) => s.delete()), out);
+  out.delete();
+  return solids[0];
+}
+
+/**
+ * What a ball `t` in radius sweeps rolled over the faces of `solid` (`skip` left out) on one side (`outside`, else
+ * inside), as solids to fuse, all exact: each face thickened, a tube along each edge where faces meet at an angle, a
+ * ball at those edges' ends. A round face more curved than `t` is thickened to just short of its axis and its edges
+ * get tubes too: they reach the rest. Null: a face that cannot be thickened.
+ */
+function rolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[] = []): Shape3D[] | null {
+  const parts: Shape3D[] = [];
+  const keep = (f: BRepFace) => !skip.some((g) => g.isSame(f));
+  const loose: BRepFace[] = [];
+  for (const f of solid.faces.filter(keep)) {
+    let piece = thickened(f, t, outside);
+    const r = piece ? Infinity : roundness(f);
+    if (!piece && r < t) {
+      piece = thickened(f, r * 0.999, outside);
+      loose.push(f);
+    }
+    if (!piece) {
+      for (const p of parts) p.delete();
+      return null;
+    }
+    parts.push(piece);
+  }
+  const ends: Vector[] = [];
+  for (const { edge, faces } of edgeFaces(solid)) {
+    if (!faces.some(keep)) continue;
+    if (tangent(edge, faces) && !faces.some((f) => loose.some((g) => g.isSame(f)))) continue; // the faces' own cover it
+    parts.push(tube(edge, t));
+    for (const p of [edge.startPoint, edge.endPoint]) if (!ends.some((q) => q.sub(p).Length < 1e-7)) ends.push(p);
+  }
+  for (const p of ends) parts.push(makeSphere(t).translate(p.x, p.y, p.z));
+  return parts;
+}
+
+/** Each edge of `solid` with the faces it bounds (a seam: its face twice), but those shrunk to a point (a sphere's pole). */
+function edgeFaces(solid: Shape3D) {
+  const byHash = new Map<number, { edge: Edge; faces: BRepFace[] }[]>();
+  for (const f of solid.faces)
+    for (const e of f.edges) {
+      if (getOC().BRep_Tool.Degenerated(e.wrapped)) continue;
+      const same = byHash.get(e.hashCode) ?? [];
+      byHash.set(e.hashCode, same);
+      const known = same.find((k) => k.edge.isSame(e));
+      if (known) known.faces.push(f);
+      else same.push({ edge: e, faces: [f] });
+    }
+  return [...byHash.values()].flat();
+}
+
+/** Whether the two faces at edge `e` meet smoothly (at its middle). */
+function tangent(e: Edge, [a, b]: BRepFace[]) {
+  const mid = e.pointAt(0.5);
+  return !!b && a.normalAt(mid).dot(b.normalAt(mid)) > 1 - 1e-6;
+}
+
+/** Whether all faces of `solid` meet smoothly: grown sharp or round, it is the same. */
+const smooth = (solid: Shape3D) => edgeFaces(solid).every(({ edge, faces }) => tangent(edge, faces));
+
+/** Face `f` thickened by `d` to one side (`outside`, else inside); null: not sound (a round face more curved than `d`). */
+function thickened(f: BRepFace, d: number, outside: boolean): Shape3D | null {
+  if (f.geomType === 'PLANE') return basicFaceExtrusion(f, f.normalAt().multiply(outside ? d : -d)) as Shape3D;
+  const maker = new (getOC().BRepOffsetAPI_MakeThickSolid)();
+  try {
+    // inwards along its normal; the face turned round for outwards
+    maker.MakeThickSolidBySimple(outside ? f.wrapped.Reversed() : f.wrapped, -d);
+    const out = cast(maker.Shape()) as Shape3D;
+    if (isSolid(out) && valid(out) && measureVolume(out) > 0) return out;
+    out.delete();
+  } catch {
+    // not sound
+  } finally {
+    maker.delete();
+  }
+  return null;
+}
+
+/** The radius a round face bends at (a torus: its tube's); Infinity for other faces. */
+function roundness(f: BRepFace) {
+  if (f.geomType === 'TORUS') {
+    // its tube's circle through three points across it (v runs round the tube)
+    const [p, q, r] = [0, 0.5, 1].map((v) => f.pointOnSurface(0.5, v));
+    const [a, b, c] = [q.sub(p), r.sub(p), r.sub(q)];
+    return (a.Length * b.Length * c.Length) / (2 * a.cross(b).Length);
+  }
+  if (f.geomType !== 'CYLINDRE' && f.geomType !== 'SPHERE') return Infinity;
+  const surface = new (getOC().BRepAdaptor_Surface)(f.wrapped, false);
+  try {
+    return f.geomType === 'CYLINDRE' ? surface.Cylinder().Radius() : surface.Sphere().Radius();
+  } finally {
+    surface.delete();
+  }
+}
+
+/** A solid round bar `r` in radius along edge `e`, its ends flat. */
+function tube(e: Edge, r: number): Shape3D {
+  const [a, b] = [e.startPoint, e.endPoint];
+  if (e.geomType === 'LINE') return makeCylinder(r, b.sub(a).Length, a.toTuple(), b.sub(a).normalized().toTuple()) as Shape3D;
+  const spine = assembleWire([e]);
+  const ring = makeFace(assembleWire([makeCircle(r, a.toTuple(), e.tangentAt(0).toTuple())]));
+  const pipe = new (getOC().BRepOffsetAPI_MakePipe)(spine.wrapped, ring.wrapped);
+  try {
+    return cast(pipe.Shape()) as Shape3D;
+  } finally {
+    pipe.delete();
+    spine.delete();
+    ring.delete();
+  }
+}
+
+/** `make` given what a ball `t` in radius sweeps rolled over `solid`'s faces (see `rolled`), as one solid; null: no such solid. */
+function withRolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[], make: (band: Shape3D) => Shape3D): Shape3D | null {
+  const parts = rolled(solid, t, outside, skip);
+  if (!parts) return null;
+  const band = fusedAll(parts);
+  try {
+    return make(band);
+  } finally {
+    band.delete();
+    for (const p of parts) p.delete();
+  }
+}
+
+/** What `make` hands back; null when it throws (OpenCascade fails by throwing too). */
+function attempt(make: () => Shape3D | null): Shape3D | null {
+  try {
+    return make();
+  } catch {
+    return null;
+  }
+}
+
+/** `shapes` fused in one go (OpenCascade's general fuse), faces lying in one surface merged. */
+function fusedAll(shapes: Shape3D[]): Shape3D {
+  const oc = getOC();
+  const [args, tools] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape()];
+  args.Append(shapes[0].wrapped);
+  for (const s of shapes.slice(1)) tools.Append(s.wrapped);
+  const fuse = new oc.BRepAlgoAPI_Fuse();
+  const progress = new oc.Message_ProgressRange();
+  try {
+    fuse.SetArguments(args);
+    fuse.SetTools(tools);
+    fuse.Build(progress);
+    if (!fuse.IsDone()) throw new Error('the fuse failed');
+    fuse.SimplifyResult(true, true, MERGE.rad);
+    return cast(fuse.Shape()) as Shape3D;
+  } finally {
+    fuse.delete();
+    args.delete();
+    tools.delete();
+    progress.delete();
+  }
 }
 
 function coat(shape: Shape3D | null, s: Of<'coat'>): Shape3D {
