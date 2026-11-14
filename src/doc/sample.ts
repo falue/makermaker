@@ -342,6 +342,8 @@ export function sampleDoc(): Doc {
       },
       split.sketch,
       ...shapeTests(),
+      // a sketch on a body's face (Plate's top): goes along with Plate in an extra view's explode
+      { id: newId(), name: 'On the plate’s top', group: null, groups: [], plane: { kind: 'cap', body: plate.id, feature: plate.features[0].id }, shapes: [circle(30, 15, 12)], visible: true },
     ],
     groups: [corner, ...hinged.groups, turned.group],
     sections: [],

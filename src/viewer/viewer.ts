@@ -1688,7 +1688,8 @@ export class Viewer implements ToolView {
         const q = this.overrides.get(p.id) ?? p;
         const faint = this.focus ? s.id !== this.focus.sketch || !inGroup(s, p, this.focus.group) : !!this.kept && !this.kept.has(s.id); // outside the open (sub-)group, or the selection's group
         if (this.moving && (q !== p || by)) this.sketchView.add(outline(p, s.frame, 0x8a8f98, onFace)); // where it was
-        this.sketchView.add(outline(q, frame, color, onFace, 1.5, 2, faint ? 0.25 : 1));
+        const line = this.sketchView.add(outline(q, frame, color, onFace, 1.5, 2, faint ? 0.25 : 1)).children.at(-1)!;
+        if (s.placement.kind === 'cap' || s.placement.kind === 'side') line.userData.body = s.placement.body; // on its face: explodes with it
       }
     }
     const refs = this.tool ? [] : this.refMarks();
@@ -5795,10 +5796,39 @@ export class Viewer implements ToolView {
       const g = this.bodies.get(id);
       return g ? [{ g, was: g.position.clone(), by }] : [];
     });
+    // what lies on a moved body's face goes with it: its sketches' outlines, and pictures on it (found by a short ray
+    // from the picture into its face, before the bodies move); free ones stay
+    const by = new Map<THREE.Object3D, THREE.Vector3>(moved.map(({ g, by }) => [g, by]));
+    const bodyBy = (id?: string) => (id ? by.get(this.bodies.get(id)!) : undefined);
+    const ray = new THREE.Raycaster();
+    const along = [
+      ...this.sketchView.children.flatMap((o) => {
+        const d = bodyBy(o.userData.body);
+        return d ? [{ o, d }] : [];
+      }),
+      ...this.imageMark.children.flatMap((o) => {
+        const e = o.matrix.elements;
+        const n = new THREE.Vector3(e[8], e[9], e[10]).normalize();
+        ray.set(new THREE.Vector3().setFromMatrixPosition(o.matrix).addScaledVector(n, 0.05), n.clone().negate());
+        ray.far = 0.1;
+        const hit = ray.intersectObjects([...by.keys()], true)[0];
+        let g = hit?.object as THREE.Object3D | undefined;
+        while (g && !by.has(g)) g = g.parent ?? undefined;
+        return g ? [{ o, d: by.get(g)! }] : [];
+      }),
+    ];
+    const shift = (sign: number) => {
+      for (const { o, d } of along) {
+        if (o.matrixAutoUpdate) o.position.addScaledVector(d, sign), o.updateMatrixWorld();
+        else o.matrix.premultiply(new THREE.Matrix4().makeTranslation(d.clone().multiplyScalar(sign))), (o.matrixWorldNeedsUpdate = true);
+      }
+    };
     for (const { g, by } of moved) g.position.add(by), g.updateMatrixWorld();
+    shift(1);
     try {
       return draw();
     } finally {
+      shift(-1);
       for (const { g, was } of moved) g.position.copy(was), g.updateMatrixWorld();
     }
   }

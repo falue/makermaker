@@ -12,7 +12,7 @@ import { unwrap, type Side, type UnwrapPiece } from './unwrap';
 import { clashes, type ClashAsk, type ClashResult } from './clash';
 import { answer, Solid, type MeasureAnswer, type MeasureAsk } from './measure';
 import { exactSteps, type Exact } from './exact';
-import { areasOf, buildBody, cosmeticOf, dropBase, loadImports, meshBody, placeShape, unplaceShape, FeatureError, type AreaMesh, type BaseCache, type BuildFeature, type BodyMesh, type Finishing } from './build';
+import { areasOf, buildBody, cosmeticOf, dropBase, loadImports, meshBody, placeShape, FeatureError, type AreaMesh, type BaseCache, type BuildFeature, type BodyMesh, type Finishing } from './build';
 import { solidChecks } from './exact';
 import { stepsKey } from './key';
 
@@ -36,10 +36,10 @@ export type Request =
   | { kind: 'build'; bodies: { id: string; features: BuildFeature[] }[]; tolerance: number }
   | { kind: 'later'; bodies: { id: string; features: BuildFeature[] }[] }
   | { kind: 'areas'; id: number; shapes: Resolved<Profile>[] }
-  | { kind: 'export'; format: ExportFormat; id: number; bodies: ExportBody[]; around?: Pick<ExportBody, 'features' | 'place'>[]; apart?: boolean }
+  | { kind: 'export'; format: ExportFormat; id: number; bodies: ExportBody[]; apart?: boolean }
   | { kind: 'check'; id: number; bodies: ExportBody[] }
   | { kind: 'unwrap'; id: number; bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[] }
-  | { kind: 'laser'; id: number; bodies: ExportBody[]; around?: Pick<ExportBody, 'features' | 'place'>[] }
+  | { kind: 'laser'; id: number; bodies: ExportBody[] }
   | { kind: 'legend'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; anchors: (Anchor & { body: number })[] }
   | { kind: 'measure'; id: number; asks: MeasureAsk[] }
   | { kind: 'outline'; id: number; features: BuildFeature[]; at: V3; n: V3; frame: { o: V3; x: V3; y: V3 } }
@@ -81,47 +81,35 @@ function keyPiece(shapes: Shape3D[], anchors: Anchor[]): Piece[] {
 
 /**
  * The laser pieces of `bodies`, named (their label), kerf allowed for; more than one numbered, with a key drawing of
- * them and the numbers on their faces (the last piece); the others (and `around`) in the world, for what a straight cut would push
- * into. Those that cannot be made go into `failed`, with why.
+ * them and the numbers on their faces (the last piece); each cut as modelled. Those that cannot be made go into `failed`, with why.
  */
-function laserPieces(bodies: ExportBody[], others: Pick<ExportBody, 'features' | 'place'>[] = [], failed: string[]) {
-  const world = [...bodies, ...others].map(({ features, place }) => {
-    try {
-      return placeShape(buildBody(features), place);
-    } catch {
-      return null;
-    }
-  });
-  // `s` in body i's coordinates (a copy)
-  const into = (s: Shape3D, i: number) => unplaceShape(s.clone(), bodies[i].place);
-  const near = (all: (Shape3D | null)[], i: number) => all.flatMap((s, j) => (s && j !== i ? [into(s, i)] : []));
-  // twice: first each one's own sides, then each makes room for what the others' laser parts still push into it
-  const lasered: (Shape3D | null)[] = [];
+function laserPieces(bodies: ExportBody[], failed: string[]) {
   const pieces: Piece[] = [];
   const anchors: Anchor[] = [];
-  for (const pass of [0, 1])
-    bodies.forEach(({ name, label, features, place, face, kerf }, i) => {
-      const [around, parts] = [near(world, i), pass ? near(lasered, i) : []];
-      try {
-        const { cuts, solid, anchor } = laserPart(features, face, around, parts);
-        if (pass) {
-          const n = pieces.length + 1;
-          pieces.push({ name: label ?? name, cuts: withKerf(cuts, kerf ?? 0) });
-          anchors.push({ n, at: placed(place, anchor.at), dir: placed(place, anchor.dir, true) });
-          solid.delete();
-        }
-        else lasered.push(placeShape(solid, place));
-      } catch (e) {
-        if (pass) failed.push(`${label ?? name} (${e instanceof Error ? e.message : `OpenCascade error ${e}`})`);
-        else lasered.push(null);
-      } finally {
-        for (const s of [...around, ...parts]) s.delete();
-      }
-    });
-  // numbered, with a key drawing, when there is more than one
-  const key = pieces.length > 1 ? keyPiece(world.slice(0, bodies.length).filter((s): s is Shape3D => !!s), anchors) : [];
-  for (const s of [...world, ...lasered]) s?.delete();
-  return { pieces: [...(pieces.length > 1 ? pieces.map((p, i) => ({ ...p, name: `${p.name} ${i + 1}` })) : pieces), ...key] };
+  const made: ExportBody[] = [];
+  for (const body of bodies) {
+    const { name, label, features, place, face, kerf } = body;
+    try {
+      const { cuts, anchor } = laserPart(features, face);
+      pieces.push({ name: label ?? name, cuts: withKerf(cuts, kerf ?? 0) });
+      anchors.push({ n: pieces.length, at: placed(place, anchor.at), dir: placed(place, anchor.dir, true) });
+      made.push(body);
+    } catch (e) {
+      failed.push(`${label ?? name} (${e instanceof Error ? e.message : `OpenCascade error ${e}`})`);
+    }
+  }
+  if (pieces.length < 2) return { pieces };
+  // numbered, with a key drawing of the bodies in the world
+  const world = made.flatMap(({ features, place }) => {
+    try {
+      return [placeShape(buildBody(features), place)];
+    } catch {
+      return [];
+    }
+  });
+  const key = keyPiece(world, anchors);
+  for (const s of world) s.delete();
+  return { pieces: [...pieces.map((p, i) => ({ ...p, name: `${p.name} ${i + 1}` })), ...key] };
 }
 
 /** A placed body's triangles for printing, its points merged where they meet (to 0.01 µm). */
@@ -305,9 +293,9 @@ async function handle(data: Job) {
     return postMessage({ kind: 'outline', id: data.id, loops } satisfies Response);
   }
   if (data.kind === 'laser') {
-    for (const b of [...data.bodies, ...(data.around ?? [])]) await loadImports(b.features);
+    for (const b of data.bodies) await loadImports(b.features);
     const failed: string[] = [];
-    return postMessage({ kind: 'laser', id: data.id, ...laserPieces(data.bodies, data.around, failed), failed } satisfies Response);
+    return postMessage({ kind: 'laser', id: data.id, ...laserPieces(data.bodies, failed), failed } satisfies Response);
   }
   if (data.kind === 'legend') {
     for (const b of data.bodies) await loadImports(b.features);
@@ -343,7 +331,7 @@ async function handle(data: Job) {
     return postMessage({ kind: 'unwrap', id: data.id, results } satisfies Response);
   }
   if (data.kind === 'export') {
-    for (const b of [...data.bodies, ...(data.around ?? [])]) await loadImports(b.features);
+    for (const b of data.bodies) await loadImports(b.features);
     const files: ExportFile[] = [];
     const failed: string[] = [];
     if (data.format === '3mf') {
@@ -375,7 +363,7 @@ async function handle(data: Job) {
       return postMessage({ kind: 'export', id: data.id, files, failed } satisfies Response, { transfer: files.map((f) => f.data) });
     }
     if (data.format === 'svg' || data.format === 'dxf') {
-      const { pieces } = laserPieces(data.bodies, data.around, failed);
+      const { pieces } = laserPieces(data.bodies, failed);
       for (const f of cutFiles(pieces, data.format, data.apart)) files.push({ name: f.name, data: new TextEncoder().encode(f.text).buffer as ArrayBuffer });
       return postMessage({ kind: 'export', id: data.id, files, failed } satisfies Response, { transfer: files.map((f) => f.data) });
     }

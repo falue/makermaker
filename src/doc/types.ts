@@ -144,7 +144,7 @@ export type SweepFeature = { id: string; type: 'sweep'; profile: { sketch: strin
 export type ShellFeature = { id: string; type: 'shell'; thickness: Expr; open: [number, number, number][] };
 /**
  * The body made thicker all round by `thickness`, its corners `sharp` (a box stays a box) or `round` (the same distance
- * everywhere); flat faces `exclude`d stay where they are (a point on or over one, and its outward normal, body-local).
+ * everywhere); faces `exclude`d stay where they are (a point on or over one, and its outward normal, body-local).
  * `skin`: only what it adds is left, hollow where the body was.
  */
 export type CoatFeature = { id: string; type: 'coat'; thickness: Expr; corners: 'sharp' | 'round'; exclude: { at: [number, number, number]; n: [number, number, number] }[]; skin?: boolean };
