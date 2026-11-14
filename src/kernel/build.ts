@@ -926,7 +926,9 @@ function grownSolid(shape: Shape3D, by: number, round: boolean, slow = 2000): Sh
   } finally {
     for (const s of [outer, ...hollows]) s.delete();
   }
-  const base = withoutSmallHollows(shape, by);
+  const clean = withoutSlivers(shape);
+  const base = withoutSmallHollows(clean, by);
+  if (base !== clean && clean !== shape) clean.delete();
   const before = measureVolume(base);
   const bigger = (out: Shape3D | null) => {
     if (out && measureVolume(out) > before) return out;
@@ -957,6 +959,35 @@ function why(shape: Shape3D, width = 0.01): string | null {
   if (!thin || thin.across > width) return null;
   const at = thin.f.center.toTuple().map((v) => +v.toFixed(2)).join(', ');
   return `a sliver face only ${+thin.across.toPrecision(2)} mm across near ${at} (two faces almost meeting) is in the way`;
+}
+
+/**
+ * `shape` with its faces under `width` mm across (two faces a hair apart: an earlier boolean's float noise) left out
+ * and the gap sewn shut, when that is a sound solid of the same volume; else `shape` itself.
+ */
+function withoutSlivers(shape: Shape3D, width = 1e-4): Shape3D {
+  const across = (f: BRepFace) => (2 * measureArea(f)) / f.edges.reduce((n, e) => n + e.length, 0);
+  const faces = shape.faces;
+  const keep = faces.filter((f) => across(f) > width);
+  if (keep.length === faces.length) return shape;
+  const oc = getOC();
+  const sew = new oc.BRepBuilderAPI_Sewing(10 * width, true, true, true, false);
+  const fix = new oc.ShapeFix_Solid();
+  try {
+    for (const f of keep) sew.Add(f.wrapped);
+    sew.Perform(new oc.Message_ProgressRange());
+    const sewn = sew.SewedShape();
+    if (sewn.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_SHELL || sew.NbFreeEdges()) return shape;
+    const solid = sound(cast(fix.SolidFromShell(oc.TopoDS.Shell(sewn))) as Shape3D);
+    if (solid && Math.abs(measureVolume(solid) - measureVolume(shape)) < 1e-6 * Math.abs(measureVolume(shape))) return solid;
+    solid?.delete();
+    return shape;
+  } catch {
+    return shape;
+  } finally {
+    sew.delete();
+    fix.delete();
+  }
 }
 
 /** A solid hollow inside grown (OpenCascade's offset fails on that): its `outer` skin grown, less each of its `hollows` shrunk as much. */
