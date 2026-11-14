@@ -664,9 +664,15 @@ function update() {
       // a sketch on this body's own face is unplaced into its coordinates; one elsewhere counts in them as it is (as base
       // planes do): the body moves away from it freely, and its sketch is shown moved along
       // a cutting sketch where it is in the world (a base-plane one placed by its group), in this body's coordinates
+      const sketchFrame = (sk: Resolved<Sketch>) => (sk.plane.kind === 'base' ? placeFrame(toPlace(groupPlace(sk.group)), worldFrame(sk.plane)!) : worldFrame(sk.plane));
       const cutterFrame = (sk: Resolved<Sketch>) => {
-        const w = sk.plane.kind === 'base' ? placeFrame(toPlace(groupPlace(sk.group)), worldFrame(sk.plane)!) : worldFrame(sk.plane);
+        const w = sketchFrame(sk);
         return w && placeFrame(at, w, true);
+      };
+      // a loft's or sweep's sketch in its group's coordinates: the body's own position and turn move its solid from there
+      const sectionFrame = (sk: Resolved<Sketch>) => {
+        const w = sketchFrame(sk);
+        return w && placeFrame(toPlace(parentPlace(id)), w, true);
       };
       // a face of this body: in its coordinates; any other face or plane: in those of its group (moved by its joint),
       // so the body still moves away from it freely by its own position and turn
@@ -679,7 +685,7 @@ function update() {
       };
       for (const s of resolved) {
         if (s.type === 'boolean' || s.type === 'fingers' || s.type === 'mesh') continue; // meshes are shown as they are; booleans and finger joints take other bodies (below)
-        const b = toBuild(s, id, sketches, faceOf, cutterFrame);
+        const b = toBuild(s, id, sketches, faceOf, cutterFrame, sectionFrame);
         if (b === null) return true; // wait for the other body
         if (typeof b === 'string') return (progress = true), linkErrors.set(id, { featureId: s.id, error: `Cannot build: ${b}` }), false;
         built.set(s.id, b);
