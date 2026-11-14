@@ -6213,7 +6213,9 @@ function remove() {
   const heir = (id: string) => doc.bodies.some((b) => b.link === id && !gone.has(b.id));
   for (const id of gone) if (!heir(id)) for (const [tool, o] of owner) if (o === id) gone.add(tool);
   const kept = unlinkedFrom(doc, gone); // linked copies of what goes take over its steps
-  const left = kept.bodies.filter((b) => !gone.has(b.id)).map((b) => ({ ...b, features: b.features.filter((f) => (f.type !== 'boolean' && f.type !== 'fingers') || !gone.has(f.body)) }));
+  // only bodies losing a step become new objects (unchanged ones stay the same, as `commit` tells changes by that)
+  const stays = (f: Feature) => (f.type !== 'boolean' && f.type !== 'fingers') || !gone.has(f.body);
+  const left = kept.bodies.filter((b) => !gone.has(b.id)).map((b) => (b.features.every(stays) ? b : { ...b, features: b.features.filter(stays) }));
   // bodies pulled from a sketch that goes keep its shapes, so they still build
   const shapes = shapesKept(left, doc.sketches.filter((k) => gone.has(k.id)));
   if (typeof shapes === 'string') return fail(shapes);
@@ -6250,7 +6252,7 @@ function shapesKept(bodies: Body[], sketches: Sketch[]): { bodies: Body[]; users
       users.add(b.name);
       return { ...f, source: { kind: 'own', plane, profiles: structuredClone(k.shapes.filter((q) => ids.includes(q.id))), ...(f.source.areas ? { areas: f.source.areas } : {}) } } as Feature;
     });
-    return { ...b, features };
+    return features.every((f, i) => f === b.features[i]) ? b : { ...b, features };
   });
   return missing || { bodies: out, users: [...users] };
 }
