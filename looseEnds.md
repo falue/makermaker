@@ -73,7 +73,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## View
 - The file name in the top bar cannot show its folder (File System Access gives none); a desktop wrapper could.
 - After the view cube went over the top, the camera glides upright on a cube side, corner, Home or orbit: not tried in the app.
-- The line view types (Important, Visible, All lines) with a section: the cut copies draw every thin edge, also those behind (copies are made from the bodies' thin edges; their wide lines and contours are not copied), in the main view and in extra views.
+- The line view types (Important, Visible, All lines) with a section: the cut copies draw every thin edge, also those behind (copies are made from the bodies' thin edges; their wide lines, contours and creases are not copied), in the main view and in extra views.
 - All lines: the ground grid draws over the edges (they test no depth, so they write none).
 
 ## Copy and paste between tabs
@@ -97,6 +97,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 
 ## Speed
 - Dragging bodies and editing sketches: not measured yet.
+- Creases on LIO: worked out on the main thread; the first time some single steps take 0.1–0.5 s (search trees of 40k–110k triangle meshes, a few heavy pairs: screws in their holes), so the view stutters a few times in those ~6 s. A worker would take them off.
 - A click on LIO: the view's redraw (outlines, ~20 ms) and the right panel and bars, rebuilt on every render (also when kernel boxes arrive).
 - A live render keeps the GPU busy for its whole render (~80 s on LIO); other extra views turn at 15–30 fps meanwhile. A moved body could refit the BVH instead of a rebuild. Each live view holds one WebGL context more.
 - OpenCascade keeps ~70 KB per boolean (200 rebuilds of the ZOO's box: worker 100 → 344 MB); replicad's translate, rotate and extrude leave small handles. A big idle worker could be made anew, its bodies sent again (not built).

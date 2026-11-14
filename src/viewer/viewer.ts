@@ -22,6 +22,7 @@ import { exploded, explodeDepth, type ExplodeNode } from './explode';
 import { marks } from './marks';
 import { borders, dragged, newViewLayout, panes, type ViewBorder, type ViewLayout } from './viewlayout';
 import { fastRaycast } from './pick';
+import { Creases } from './creases';
 import { MeshBVH } from 'three-mesh-bvh';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DEFAULT_LIGHT, lightDirections, plainLook, toLook, type Look } from '../doc/materials';
@@ -677,8 +678,12 @@ export class Viewer implements ToolView {
   private noFill = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   private lineEdges = new LineMaterial({ color: 0x2a2a2a, linewidth: 1.6 });
   private allEdges = new LineMaterial({ color: 0x2a2a2a, linewidth: 1.6, depthTest: false });
+  /** Creases lie in a fold the faces beside them would hide: drawn in front of them (`FRONT`). */
+  private creaseEdges = new LineMaterial({ color: 0x2a2a2a, linewidth: 1.6, ...FRONT });
   /** Cutters (tool bodies of cuts): red outlines seen through everything, no fill (still picked by their faces). */
   private cutters = new Set<string>();
+  /** Line modes: where overlapping bodies cross (their surfaces meet off their edges), drawn as their edges are. */
+  private creases = new Creases(() => this.render());
   private cutterEdge = new THREE.LineBasicMaterial({ color: 0xe5484d, depthTest: false, transparent: true });
   private ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   /** Ambient occlusion (three's GTAO pass) on or off; its composer is made for the current camera when needed. */
@@ -753,7 +758,7 @@ export class Viewer implements ToolView {
     upright.onchange = () => (upright.blur(), this.tiltUp());
 
     this.setLight(DEFAULT_LIGHT);
-    this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.crossGuides, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark);
+    this.scene.add(this.ambient, this.sun, this.lamp, this.grid, this.axes, this.sectionView, this.sketchView, this.sketchGrid, this.overlay, this.crossGuides, this.wheel, this.centres, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.aimMark, this.cutMark, this.axisMark, this.ticks, this.workMark, this.creases.group);
     // grid first, then the origin lines over it; neither hides bodies
     this.applyTheme();
     this.dark.addEventListener('change', this.applyTheme);
@@ -3328,6 +3333,7 @@ export class Viewer implements ToolView {
     this.drawGrid();
     this.pointTo(this.arrowAt());
     this.placeTags();
+    if (lined(this.viewMode) || this.views.some((v) => lined(v.mode))) this.trackCreases();
     if (this.viewsStale) for (const v of this.views) this.renderView(v);
     this.viewsStale = false;
     // the AO pass takes the camera's near and far anew each frame: no new composer for them
@@ -3351,24 +3357,39 @@ export class Viewer implements ToolView {
   private drawBodies(r: THREE.WebGLRenderer, camera: THREE.Camera, mode: ViewMode, draw: () => void) {
     this.drawContours(camera, mode);
     const wide = (c: THREE.Object3D) => (c.userData.wide || c.userData.contour !== undefined) && c.visible;
+    // creases between bodies whose wide edges show (not faded, not tool bodies, not a section's)
+    const drawn = (id: string) => {
+      const g = this.bodies.get(id);
+      return g?.visible && g.children.some((c) => c.userData.wide !== undefined && c.visible) ? (g.children[0] as THREE.Mesh) : undefined;
+    };
+    const creases = this.creases.show(lined(mode) ? (mode === 'wire' ? this.allEdges : this.creaseEdges) : null, drawn);
     const own = mode === 'important' ? [...this.bodies.values()].filter((g) => g.visible && g.children.some(wide)) : [];
     const lines = own.map((g) => g.children.filter(wide));
-    for (const l of lines.flat()) l.visible = false;
+    const later = [...lines.flat(), ...(own.length ? creases.map(([, , l]) => l) : [])]; // creases show only with own lines
+    for (const l of later) l.visible = false;
     draw();
-    for (const l of lines.flat()) l.visible = true;
-    if (own.length) this.ownLines(own.map((g, k) => [g.children[0], ...lines[k]]), r, camera);
+    for (const l of later) l.visible = true;
+    if (own.length) this.ownLines(own.map((g, k) => [g.children[0], ...lines[k]]), creases, r, camera);
+  }
+
+  /** The shown bodies' solids, placed, for `creases` (tool bodies have none). */
+  private trackCreases() {
+    this.scene.updateMatrixWorld();
+    const solids = [...this.bodies].flatMap(([id, g]) => (!this.hidden.has(id) && !this.cutters.has(id) && g.children[0] instanceof THREE.Mesh ? [[id, g.children[0]] as [string, THREE.Mesh]] : []));
+    this.creases.track(solids);
   }
 
   /**
    * Important lines: each body's edges hidden only by its own surfaces (depth cleared before each body), so bodies behind
-   * others show through while their own back edges stay hidden; then all bodies' depth again for what is drawn after.
+   * others show through while their own back edges stay hidden; `creases` each hidden by its two bodies; then all
+   * bodies' depth again for what is drawn after.
    */
-  private ownLines(bodies: THREE.Object3D[][], r: THREE.WebGLRenderer, camera: THREE.Camera) {
+  private ownLines(bodies: THREE.Object3D[][], creases: THREE.Object3D[][], r: THREE.WebGLRenderer, camera: THREE.Camera) {
     const autoClear = r.autoClear;
     r.autoClear = false;
     const clearDepth = () => (r.state.buffers.depth.setMask(true), r.clearDepth()); // a last material may have left depth writes off
     // each: its solid (depth only) first, then its edges and contour
-    for (const parts of bodies) {
+    for (const parts of [...bodies, ...creases]) {
       clearDepth();
       for (const o of parts) r.render(o, camera);
     }
@@ -3664,7 +3685,7 @@ export class Viewer implements ToolView {
     this.renderer.setSize(w, h);
     this.dropComposer();
     (this.axes.material as LineMaterial).resolution.set(w, h);
-    for (const m of [this.lineEdges, this.allEdges]) m.resolution.set(w, h);
+    for (const m of [this.lineEdges, this.allEdges, this.creaseEdges]) m.resolution.set(w, h);
     for (const l of this.measureLegs) l.line.material.resolution.set(w, h);
     linesFor(this.sectionView, w, h);
     this.updateFrustums(w / h);
@@ -3823,7 +3844,7 @@ export class Viewer implements ToolView {
       this.scene.background = new THREE.Color(backdrop.stops[0].color);
     }
     this.gridLook = { colors: dark ? [0x2c2e32, 0x45474d, 0x60636b] : [0xd6d6d4, 0xbbbbbb, 0xa2a2a2], opacity: [0.5, 1, 1], key: '' }; // through 0: a tad stronger
-    for (const m of [this.lineEdges, this.allEdges]) m.color.set(dark ? 0xdcdcdc : 0x2a2a2a);
+    for (const m of [this.lineEdges, this.allEdges, this.creaseEdges]) m.color.set(dark ? 0xdcdcdc : 0x2a2a2a);
     this.render();
   };
 
@@ -5870,7 +5891,7 @@ export class Viewer implements ToolView {
     };
     swap(true);
     // its visual style, its wide lines at its size, its own contours
-    const edges = [this.lineEdges, this.allEdges];
+    const edges = [this.lineEdges, this.allEdges, this.creaseEdges];
     const main = this.lineEdges.resolution.clone();
     for (const m of edges) m.resolution.set(w, h);
     this.explodedFor(view, () =>
