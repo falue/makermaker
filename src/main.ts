@@ -330,7 +330,8 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
     const i = history.current.images.findIndex((im) => im.id === id);
     if (i < 0) return;
     const im = history.current.images[i];
-    commit(setIn(history.current, ['images', String(i)], { ...im, width: width ?? im.width, frame: { ...im.frame, o } }));
+    const next = { ...im, width: width ?? im.width, frame: { ...im.frame, o } };
+    commit(width === undefined || width === im.width ? setIn(history.current, ['images', String(i)], next) : withResizedImage(history.current, next));
   },
   imageDrag() {
     const panel = moveImages();
@@ -1069,6 +1070,19 @@ function groupShapes(apart = false) {
  */
 function setShapes(sketch: string, updates: { id: string; profile: DrawnProfile }[], typed: Partial<Record<'w' | 'h' | 'd', string>> = {}) {
   commit(withShapes(history.current, sketch, updates, typed));
+}
+
+/** Picture `next` resized or calibrated: only the picture changes, its sketches stay where they are (moved back by its middle's shift). */
+function withResizedImage(doc: Doc, next: ImageRef): Doc {
+  const was = doc.images.find((im) => im.id === next.id)!;
+  const by = sub(next.frame.o, was.frame.o);
+  const [du, dv] = [-dot(by, next.frame.x), -dot(by, next.frame.y)];
+  let out: Doc = { ...doc, images: doc.images.map((im) => (im.id === next.id ? next : im)) };
+  if (!du && !dv) return out;
+  const lookup = paramLookup(doc.params);
+  for (const k of doc.sketches.filter((k) => k.plane.kind === 'image' && k.plane.image === next.id))
+    out = withShapes(out, k.id, resolve(k, lookup, '', new Map()).shapes.map((q) => ({ id: q.id, profile: shifted(q, du, dv) })));
+  return out;
 }
 
 /** The sketch's shapes changed to `updates` (mm); values that did not change keep their expressions. */
@@ -8961,7 +8975,7 @@ function calibrate(id: string) {
           if (!real || real <= 0) return;
           const k = real / now;
           const next = { ...im, width: im.width * k, frame: { ...im.frame, o: pts[0].clone().add(o.clone().sub(pts[0]).multiplyScalar(k)).toArray() as Vec3 } };
-          const doc = setIn(history.current, ['images', String(i)], next);
+          const doc = withResizedImage(doc0, next);
           if (history.current === doc0) history.push(doc);
           else history.replace(doc);
           update();

@@ -13,9 +13,6 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - Tangent lines: none tangent to two curves (a line ends tangent only from a corner in the plane); no lasting link to the curve; not in bezier or arc mode; a typed angle no tangent of a short arc runs at is ignored. A body's elliptic or spline edge only on an exact body lying in the plane.
 - 3D lines: no point handles yet; a typed length or angle without an axis lock lands on the plane; switched to bezier or arc mode they stay flat; their own points snap only on the plane while drawing; sketch Offset, Mirror and laser / DXF use their plane projection; in one-line mode a click on a snap off the plane keeps the mesh point. To talk through with the wire tool (user, 2026-11-13).
 
-## Pictures
-- A sketch on a picture follows its middle when the picture moves or turns, but is not scaled when the picture is resized or calibrated again: a sketch traced before calibrating shifts instead of scaling. Waiting for the user's call (scale with it or not).
-
 ## Cut and sections
 - Coming apart: bodies sharing steps by a link stay whole. A boolean's pieces share its tool bodies: moving a tool reshapes all of them. If an edit changes how many pieces there are or their order, a Piece step can point at another piece or none (it shows an error). `cad.boolean` and Python cuts do not split.
 
