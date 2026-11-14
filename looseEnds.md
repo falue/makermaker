@@ -134,4 +134,3 @@ Answers assumed where a request left a question open.
 ## Bug reports
 - The first picture is the 3D view only; the whole tab needs the browser's share prompt (a picture without it would need html2canvas: not approved).
 - Typed text shows only as a field's value when it changes; keys typed into a field do not, except Enter, Esc, Tab and shortcuts.
-- + Screenshot (2026-11-14: puts the report aside, Cmd B takes the tab and brings it back): the tab capture without the dialog not checked in a real browser (headless Chrome cannot capture a tab; the flow itself checked headless).
