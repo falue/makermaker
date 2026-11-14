@@ -3,7 +3,7 @@
 Only what is still open: limits of finished work, things not tried yet, ideas waiting. Done work goes to STATUS.md (decisions kept so: its "Left aside on purpose"; failed tries: "Tried and dropped"; numbers: "Speed, measured"). The goal is an empty file: a loose end that comes up is fixed right away where it can be; what still has to stay is listed here, never left unmentioned.
 
 ## To do (user list)
-- Reminder for the user (2026-11-14, asked to be reminded): test by hand that Explode (an extra view's Section view drawer) moves a picture lying on a body's face along with its body. The sketch on a face was checked by the user (2026-11-14).
+- Reminder for the user (2026-11-14, asked to be reminded): test by hand that Explode (an extra view's Section view drawer) moves a picture lying on a body's face along with its body.
 - Reminder for the user (2026-11-12): in testdata/türkartenleser-2.mmk delete "montage block wand mirrored" (made before copies got their own tool bodies, so it does not build), then mirror, move and join again.
 
 ## Lines and polygons
