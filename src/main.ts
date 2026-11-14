@@ -2364,16 +2364,23 @@ function revolvePanel(sketch: string, shapes: string[], axis: { at: [number, num
   addEventListener('keydown', keys, { capture: true });
 }
 
+/** Whether keys go to text edited outside the tools' fields: a text area (a dialog's, the terminal's), select or editable element. */
+const editingText = () => {
+  const a = document.activeElement;
+  return a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement || (a instanceof HTMLElement && a.isContentEditable);
+};
+
 /** What angle steps a pointer turn has, for hints. */
 const angleKeys = () => `[Shift] ${SketchTool.angleStep}° steps, [A] / [Shift A] finer / coarser, [Ctrl] ${settings.minAngle}°`;
 
 /**
  * The one way to change an angle, around `axis` (null: none now; `zero`: where 0° lies, else where the pointer starts):
  * the orange arc and value, the steps as rays (Shift, a while after A / Shift A), digits into `input` from anywhere,
- * T: two clicks give the angle. `arm`: the pointer turns it until a click (Esc: back to before; `click` false: the tool
- * takes the click itself). `change` applies a text (default: as if typed); `idle` false: a pick of the tool's is on.
+ * T: two clicks give the angle (`aims` as they start, `aimed` once done). `arm`: the pointer turns it until a click (Esc:
+ * back to before; `click` false: the tool takes the click itself). `change` applies a text (default: as if typed);
+ * `idle` false: a pick of the tool's is on.
  */
-function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; dir: Vector3; zero?: Vector3 } | null; change?: (text: string) => void; idle?: () => boolean; stepped?: () => void; aimed?: () => void }) {
+function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; dir: Vector3; zero?: Vector3 } | null; change?: (text: string) => void; idle?: () => boolean; stepped?: () => void; aims?: () => void; aimed?: () => void }) {
   const { input } = o;
   input.dataset.noMeasure = ''; // an angle, not a length
   const change = o.change ?? ((text: string) => ((input.value = text), input.dispatchEvent(new Event('input', { bubbles: true }))));
@@ -2416,6 +2423,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
   const aim = () => {
     const t = o.axis();
     if (!t) return;
+    o.aims?.(); // before ending the tool's own pick
     disarm();
     viewer.cancelFacePick();
     const picked: Vector3[] = [];
@@ -2472,7 +2480,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
       return;
     }
     stopped = null;
-    const typing = document.activeElement instanceof HTMLInputElement;
+    const typing = document.activeElement instanceof HTMLInputElement || editingText();
     const stop = () => (e.preventDefault(), e.stopImmediatePropagation());
     if (o.axis() && (document.activeElement === input ? wantsT(e, input) : !typing && pressed(e, 'toObject'))) return stop(), aim();
     if (!typing && o.axis() && /^[\d.-]$/.test(e.key) && !e.metaKey && !e.ctrlKey) return disarm(), (input.value = ''), input.focus(); // the key lands there
@@ -4935,7 +4943,8 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     axis: () => pivot && { at: pivot, dir },
     change: (text) => fromField(text),
     stepped: () => mode === 'turn' && turnHint(),
-    aimed: () => turnPick(),
+    aims: () => (mode = 'aim'), // the turn's pick then does nothing
+    aimed: () => !ended && turnPick(),
   });
   const label = Object.assign(document.createElement('span'), { textContent: 'Turn °' });
   scrub(label, input, () => input.value, 'mm', settings.minAngle, (text) => ((typed = true), angles.disarm(), (input.value = text), fromField(text)), () => (input.focus(), input.select()));
@@ -4970,12 +4979,6 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const turnHint = () => {
     toolHint = `Move around the axis to turn, or type degrees · ${angleKeys()}${point ? ' · click its point again: the next axis' : ''} · click or [Enter] Finalize · [Esc] Abort`;
     render();
-  };
-  /** To object: two clicks; their angle around the axis goes into Turn ° (to calculate on). */
-  const aimAngle = () => {
-    if (!pivot) return;
-    mode = 'aim'; // before ending the turn's pick: that pick then does nothing
-    angles.aim();
   };
   /** The next click sets the axis (in a sketch: the point it turns around). */
   const setAxis = () => {
@@ -5044,11 +5047,12 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     showSelection();
   };
   const keys = (e: KeyboardEvent) => {
-    if (e.defaultPrevented) return; // the view's Esc ending a pick
+    if (e.defaultPrevented || editingText()) return; // the view's Esc ending a pick; a dialog's text
     const axis = (['moveX', 'moveY', 'moveZ'] as const).findIndex((a) => pressed(e, a));
     if (axis >= 0 && !frame) along(axis);
     else if (pressed(e, 'confirm')) finish(true);
     else if (pressed(e, 'cancel')) (mode === 'turn' || !pivot ? finish(false) : viewer.cancelFacePick());
+    else if (pressed(e, 'undo') && !(document.activeElement instanceof HTMLInputElement)) finish(false); // the turn so far, not the step before it
     else return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -5065,7 +5069,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const copyBox = checkbox('Copy', 'Leave the selection where it is and turn a copy of it', false, (on) => ((linked.hidden = !on || !!frame), again()));
   const copy = copyBox.querySelector('input')!;
   box.append(
-    cell(label, input, toObjectButton(aimAngle, 'Click where something is now, then where it should go: their angle goes into Turn °')),
+    cell(label, input, toObjectButton(() => angles.aim(), 'Click where something is now, then where it should go: their angle goes into Turn °')),
     switcher,
     ...(frame ? [] : [button('Set bodies', 'Click: Pick again what turns (a second click drops it); the axis stays', setBodies)]),
     copyBox,
