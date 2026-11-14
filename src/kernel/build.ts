@@ -889,20 +889,23 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
 function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
   const inside = shrunk(shape, t, true);
   if (!inside) return null;
-  let hole = inside;
+  // the openings first (each the inside's face across pushed out through the wall), then the inside: cut one by one
+  // (fused to the inside first, the faces they share hung OpenCascade)
+  const cuts: Shape3D[] = [];
   for (const f of open) {
     const [c, n] = [f.center, f.normalAt()];
     const across = inside.faces.find((g) => g.geomType === 'PLANE' && g.normalAt().dot(n) > 1 - 1e-6 && Math.abs(g.center.sub(c).dot(n) + t) < 1e-3);
-    if (f.geomType !== 'PLANE' || !across) return hole.delete(), null;
-    const next = joined(hole, basicFaceExtrusion(across.clone() as BRepFace, n.multiply(2 * t)) as Shape3D, 'add');
-    hole.delete();
-    hole = next;
+    if (f.geomType !== 'PLANE' || !across) return [inside, ...cuts].forEach((s) => s.delete()), null;
+    cuts.push(basicFaceExtrusion(across, n.multiply(2 * t)) as Shape3D);
   }
-  try {
-    return shape.cut(hole);
-  } finally {
-    hole.delete();
+  let out = shape.clone();
+  for (const cut of [...cuts, inside]) {
+    const next = combined(out, cut, 'subtract');
+    out.delete();
+    cut.delete();
+    out = next;
   }
+  return out;
 }
 
 /**
@@ -989,7 +992,7 @@ function skins(solid: Shape3D): Shape3D[] {
  * than `t` squared first (inside it is the same). Null: OpenCascade cannot.
  */
 function shrunk(shape: Shape3D, t: number, round: boolean): Shape3D | null {
-  const inner = (s: Shape3D) => offset(s, -t, true, round) ?? offset(s, -t, false, round) ?? offset(s, -t, true, !round) ?? offset(s, -t, false, !round);
+  const inner = (s: Shape3D) => offset(s, -t, false, round) ?? offset(s, -t, true, round) ?? offset(s, -t, false, !round) ?? offset(s, -t, true, !round);
   const out = inner(shape);
   if (out) return out;
   const square = withoutSmallHollows(shape, t, true);
