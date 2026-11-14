@@ -1333,6 +1333,9 @@ function selectedGroup(doc: Doc) {
   return g && !sketching && objects.length === selected.length && objects.every((o) => o.group === g) ? g : null;
 }
 
+/** Grid, origin and view cube stay as they are (Rotate turning a group: the view turns once it is kept). */
+let frameHeld = false;
+
 /** The selection to the view: inside a group its grid, origin and view cube follow that group's origin. */
 function selectInView(doc: Doc) {
   const named = [...doc.bodies, ...doc.sketches, ...doc.groups, ...doc.planes, ...doc.images].filter((o) => selected.includes(o.id)).map((o) => ('name' in o && o.name) || o.id);
@@ -1341,7 +1344,7 @@ function selectInView(doc: Doc) {
   const g = selectedGroup(doc);
   // a group itself selected too: grid, origin axes and view cube follow its origin
   const own = !g && selected.length === 1 && doc.groups.some((x) => x.id === selected[0]) ? selected[0] : null;
-  viewer.setFrame(g || own ? groupPlace(g ?? own!) : null);
+  if (!frameHeld) viewer.setFrame(g || own ? groupPlace(g ?? own!) : null);
 }
 
 /** What stays solid while a group's objects are selected: its contents and the bodies whose eye showed them fully (they reset when it ends). */
@@ -2396,6 +2399,7 @@ function cutPanel(bodies: string[], cutters: Map<string, SplitFeature['cutter']>
     cutTool(missed ? `Not crossed, left as ${missed === 1 ? 'it was' : 'they were'}: ${missed === 1 ? 'one body' : `${missed} bodies`} · ` : '');
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return; // the view's Esc ending a pick
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -2541,16 +2545,26 @@ function revolveEdit(id: string, fresh = false) {
   angles.show();
 }
 
+/** Whether keys go to text edited outside the tools' fields: a text area (a dialog's, the terminal's), select or editable element. */
+const editingText = () => {
+  const a = document.activeElement;
+  return a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement || (a instanceof HTMLElement && a.isContentEditable);
+};
+
+/** A field focused with all its text selected (as a pointer turn leaves the angle's): not typed in yet. */
+const untyped = (input: HTMLInputElement) => document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+
 /** What angle steps a pointer turn has, for hints. */
 const angleKeys = () => `[Shift] ${SketchTool.angleStep}° steps, [A] / [Shift A] finer / coarser, [Ctrl] ${settings.minAngle}°`;
 
 /**
  * The one way to change an angle, around `axis` (null: none now; `zero`: where 0° lies, else where the pointer starts):
  * the orange arc and value, the steps as rays (Shift, a while after A / Shift A), digits into `input` from anywhere,
- * T: two clicks give the angle. `arm`: the pointer turns it until a click (Esc: back to before; `click` false: the tool
- * takes the click itself). `change` applies a text (default: as if typed); `idle` false: a pick of the tool's is on.
+ * T: two clicks give the angle (`aims` as they start, `aimed` once done). `arm`: the pointer turns it until a click (Esc:
+ * back to before; `click` false: the tool takes the click itself). `change` applies a text (default: as if typed);
+ * `idle` false: a pick of the tool's is on.
  */
-function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; dir: Vector3; zero?: Vector3 } | null; change?: (text: string) => void; idle?: () => boolean; stepped?: () => void; aimed?: () => void }) {
+function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; dir: Vector3; zero?: Vector3 } | null; change?: (text: string) => void; idle?: () => boolean; stepped?: () => void; aims?: () => void; aimed?: () => void }) {
   const { input } = o;
   input.dataset.noMeasure = ''; // an angle, not a length
   const change = o.change ?? ((text: string) => ((input.value = text), input.dispatchEvent(new Event('input', { bubbles: true }))));
@@ -2593,6 +2607,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
   const aim = () => {
     const t = o.axis();
     if (!t) return;
+    o.aims?.(); // before ending the tool's own pick
     disarm();
     viewer.cancelFacePick();
     const picked: Vector3[] = [];
@@ -2638,6 +2653,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
     const step = role(e, 'constrain') ? SketchTool.angleStep : role(e, 'precise') ? settings.minAngle : 1;
     const text = fmt(Math.round(whole / step) * step);
     if (text !== input.value) change(text);
+    if (document.activeElement === input) input.select(); // typing still replaces it
     show();
   };
   const keys = (e: KeyboardEvent) => {
@@ -2649,7 +2665,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
       return;
     }
     stopped = null;
-    const typing = document.activeElement instanceof HTMLInputElement;
+    const typing = (document.activeElement instanceof HTMLInputElement && !untyped(input)) || editingText(); // its own field untyped: the keys still work
     const stop = () => (e.preventDefault(), e.stopImmediatePropagation());
     if (o.axis() && (document.activeElement === input ? wantsT(e, input) : !typing && pressed(e, 'toObject'))) return stop(), aim();
     if (!typing && o.axis() && /^[\d.-]$/.test(e.key) && !e.metaKey && !e.ctrlKey) return disarm(), (input.value = ''), input.focus(); // the key lands there
@@ -2759,6 +2775,7 @@ function valuePanel(fields: { label: string; value: string; reach?: (p: Vector3)
     finish(ok);
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return; // the view's Esc ending a pick
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -4006,7 +4023,7 @@ function offsetTool() {
   const shellId = newId();
   commit(setIn(doc0, ['bodies', String(i), 'features'], [...doc0.bodies[i].features, { id: shellId, type: 'shell' as const, thickness: len(2), open }]));
   let ended = false;
-  const keys = (e: KeyboardEvent) => pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), walls());
+  const keys = (e: KeyboardEvent) => !editingText() && pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), walls());
   const stop = () => ((ended = true), removeEventListener('keydown', keys, { capture: true }), viewer.cancelFacePick());
   const next = () => {
     toolHint = `Shell: click the faces to leave open · ${open.length} so far; none: closed, hollow inside · [Enter] then the wall thickness · [Esc] Abort`;
@@ -4248,6 +4265,7 @@ function clashTool() {
     light(k);
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (!pressed(e, 'cancel')) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -4735,6 +4753,7 @@ function measureTool(use?: (mm: number) => void, done?: () => void) {
   const refreshParts = () => box.isConnected && (edges.length || faces.length) && (showParts(), place());
   // Esc ends this only, not what waits for it; so does its own key, outside a field
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (!pressed(e, 'cancel') && (!pressed(e, 'measureValue') || e.target instanceof HTMLInputElement)) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -5259,7 +5278,7 @@ function loftTool() {
       next();
     }, false, 'inside');
   };
-  const keys = (e: KeyboardEvent) => pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), finish(picked.length > 1));
+  const keys = (e: KeyboardEvent) => !editingText() && pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), finish(picked.length > 1));
   addEventListener('keydown', keys, { capture: true });
   if (picked.length > 1) return show(), finish(true); // all selected first: done at once
   next();
@@ -5282,6 +5301,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     return render();
   }
   const doc0 = history.current;
+  frameHeld = true;
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
   const flat = !!frame && shapeSel.length > 0; // only shapes turn: in their plane
@@ -5408,7 +5428,8 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     axis: () => pivot && { at: pivot, dir },
     change: (text) => fromField(text),
     stepped: () => mode === 'turn' && turnHint(),
-    aimed: () => turnPick(),
+    aims: () => (mode = 'aim'), // the turn's pick then does nothing
+    aimed: () => !ended && turnPick(),
   });
   const label = Object.assign(document.createElement('span'), { textContent: 'Turn °' });
   scrub(label, input, () => input.value, 'mm', settings.minAngle, (text) => ((typed = true), angles.disarm(), (input.value = text), fromField(text)), () => (input.focus(), input.select()));
@@ -5423,7 +5444,11 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const turnPick = () => {
     mode = 'turn';
     lightAxis();
-    if (!typed) angles.arm(false);
+    if (!typed) {
+      angles.arm(false);
+      input.focus(); // selected: typing replaces the angle
+      input.select();
+    }
     turnHint();
     viewer.pickFace((face) => {
       if (ended || mode !== 'turn') return;
@@ -5443,12 +5468,6 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const turnHint = () => {
     toolHint = `Move around the axis to turn, or type degrees · ${angleKeys()}${point ? ' · click its point again: the next axis' : ''} · click or [Enter] Finalize · [Esc] Abort`;
     render();
-  };
-  /** To object: two clicks; their angle around the axis goes into Turn ° (to calculate on). */
-  const aimAngle = () => {
-    if (!pivot) return;
-    mode = 'aim'; // before ending the turn's pick: that pick then does nothing
-    angles.aim();
   };
   /** The next click sets the axis (in a sketch: the point it turns around). */
   const setAxis = () => {
@@ -5512,17 +5531,20 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     viewer.tagEntangled(null);
     tips.cursorTip(null);
     toolHint = null;
+    frameHeld = false;
+    selectInView(history.current);
     if (!ok && history.current !== doc0) return undo();
     if (!copy.checked || history.current === doc0) return render();
     [selected, shapeSel] = madeShapes ? [selected, made] : [made, []];
     showSelection();
   };
   const keys = (e: KeyboardEvent) => {
-    if (e.defaultPrevented) return; // the view's Esc ending a pick
+    if (e.defaultPrevented || editingText()) return; // the view's Esc ending a pick; a dialog's text
     const axis = (['moveX', 'moveY', 'moveZ'] as const).findIndex((a) => pressed(e, a));
     if (axis >= 0 && !flat) along(axis);
     else if (pressed(e, 'confirm')) finish(true);
     else if (pressed(e, 'cancel')) (mode === 'turn' || !pivot ? finish(false) : viewer.cancelFacePick());
+    else if (pressed(e, 'undo') && (untyped(input) || !(document.activeElement instanceof HTMLInputElement))) finish(false); // the turn so far, not the step before it
     else return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -5539,7 +5561,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const copyBox = checkbox('Copy', 'Leave the selection where it is and turn a copy of it', false, (on) => ((linked.hidden = !on || !!frame), again()));
   const copy = copyBox.querySelector('input')!;
   box.append(
-    cell(label, input, toObjectButton(aimAngle, 'Click where something is now, then where it should go: their angle goes into Turn °')),
+    cell(label, input, toObjectButton(() => angles.aim(), 'Click where something is now, then where it should go: their angle goes into Turn °')),
     switcher,
     ...(flat ? [] : [button('Set bodies', 'Click: Pick again what turns (a second click drops it); the axis stays', setBodies)]),
     copyBox,
@@ -5984,6 +6006,7 @@ function jointPanel(id: string, fresh: boolean, reach = 50) {
     render();
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented) return; // the view's Esc ending a pick
     if (!pressed(e, 'confirm') && !pressed(e, 'cancel')) return;
     e.stopImmediatePropagation();
@@ -6059,6 +6082,7 @@ function attachPanel(id: string) {
     render();
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -6604,6 +6628,7 @@ function alignOriginsPanel(ids: string[]) {
     commit(runCommand(history.current, 'align-origins', { ids, axes: axes.map((k) => 'xyz'[k]).join(''), ...(to ? { at: to.at, turn: [to.turn.rx, to.turn.ry, to.turn.rz] } : {}) }).doc);
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -7689,6 +7714,7 @@ function versionsPanel() {
   box.append(head, note, list, keep);
   document.body.append(box);
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || e.target instanceof HTMLInputElement || (!pressed(e, 'cancel') && !(pressed(e, 'confirm') && shown))) return; // a name being typed: its own Enter / Esc
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -8286,6 +8312,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     void run(() => exportBodies(exportChoice.laser, chosen, (b) => ({ face: faces.get(b.id), kerf })));
   };
   const keys = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -8821,7 +8848,7 @@ function meshUnits(bodies: string[], size: Vec3, unit: Unit, known: boolean) {
     if (mm && mm > 0 && size[k] > 0) scaleTo(mm / size[k], k);
   }));
   const close = () => (box.remove(), removeEventListener('keydown', keys, { capture: true }));
-  const keys = (e: KeyboardEvent) => (pressed(e, 'confirm') || pressed(e, 'cancel')) && (e.stopImmediatePropagation(), e.preventDefault(), close());
+  const keys = (e: KeyboardEvent) => !editingText() && (pressed(e, 'confirm') || pressed(e, 'cancel')) && (e.stopImmediatePropagation(), e.preventDefault(), close());
   /** Scales the body by `s` (mm per file unit); the sizes show, but not in the field typed into (`typed`). */
   const scaleTo = (s: number, typed?: number) => {
     const doc = history.current;
@@ -9056,6 +9083,7 @@ function calibrate(id: string) {
   };
   // Enter: this step is done, the picture stays as it is
   const skip = (e: KeyboardEvent) => {
+    if (editingText()) return; // keys typed into a text area are its own
     if (!pressed(e, 'confirm')) return;
     e.stopImmediatePropagation();
     e.preventDefault();

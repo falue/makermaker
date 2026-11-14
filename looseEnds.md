@@ -16,6 +16,9 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## Cut and sections
 - Coming apart: bodies sharing steps by a link stay whole. A boolean's pieces share its tool bodies: moving a tool reshapes all of them. If an edit changes how many pieces there are or their order, a Piece step can point at another piece or none (it shows an error). `cad.boolean` and Python cuts do not split.
 
+## Rotate and the angle control
+- Reminder for the user (2026-11-14): sweeps and lofts now move by their own position and turn; in hugelshofen spiegelschrank.mmk "spout" had both changed while it stayed on its sketches, so it now sits off by them: set its Position and Rotation to 0 (or move it where it belongs).
+
 ## Pattern
 - Sketch pattern copies cannot be cut loose (only by deleting the original); typing into a copy or dragging it is undone at once. A second pattern of the same shapes needs them selected with another shape (else the first pattern opens). Copies carry no side formulas. Around a line in the sketch's plane turns around its start point.
 
