@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
-import { makeBox, makeCylinder, setOC, type Shape3D } from 'replicad';
+import { makeBox, makeCompound, makeCylinder, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { stepsOn } from '../doc/frames';
 import { clashes, pairKey } from './clash';
@@ -26,6 +26,20 @@ describe('clashes', () => {
   });
   it('touching is not an overlap', async () => {
     expect((await clashes(world(), { bodies: [{ id: 'a', place: place() }, { id: 'b', place: place(10) }], of: ['a', 'b'], clearance: 0, ...noJoints })).hits).toHaveLength(0);
+  });
+  it('a body wholly inside another counts, also when both are several solids; a gap does not', async () => {
+    const two = (lo: number, hi: number) => new Solid(makeCompound([makeBox([lo, lo, lo], [hi, hi, hi]), makeBox([200 + lo, 0, 0], [200 + hi, 10, 10])]) as unknown as Shape3D);
+    const bodies = [{ id: 'a', place: place() }, { id: 'b', place: place() }];
+    const inside = await clashes(new Map([['a', two(0, 100)], ['b', two(40, 50)]]), { bodies, of: ['a'], clearance: 0, ...noJoints });
+    expect(inside.hits).toHaveLength(1);
+    expect(inside.hits[0].volume).toBeCloseTo(2000, 3); // each small box inside its big one
+    const apart = new Map([['a', two(0, 10)], ['b', new Solid(makeBox([20, 0, 0], [30, 10, 10]) as Shape3D)]]);
+    expect((await clashes(apart, { bodies, of: ['a'], clearance: 0, ...noJoints })).hits).toHaveLength(0);
+    const hollow = new Solid(makeBox([0, 0, 0], [100, 100, 100]).cut(makeBox([10, 10, 10], [90, 90, 90])) as Shape3D);
+    const inCavity = await clashes(new Map([['a', hollow], ['b', two(40, 50)]]), { bodies, of: ['a'], clearance: 1, ...noJoints });
+    expect(inCavity.hits).toHaveLength(0); // in its cavity, far from its walls
+    const near = await clashes(new Map([['a', hollow], ['b', new Solid(makeBox([40, 40, 40], [89.5, 50, 50]) as Shape3D)]]), { bodies, of: ['a'], clearance: 1, ...noJoints });
+    expect(near.hits[0].closest).toBeCloseTo(0.5, 6);
   });
   it('clearance: a gap smaller than it counts, with the real distance; a bigger one does not', async () => {
     const near = await clashes(world(), { bodies: [{ id: 'a', place: place() }, { id: 'b', place: place(10.05) }], of: ['a'], clearance: 0.1, ...noJoints });
