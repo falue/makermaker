@@ -175,6 +175,6 @@ Answers assumed where a request left a question open.
 - Command box (Space): app actions only, by choice (user, 2026-11-13: no Python lines, no API commands with arguments, no button); no aliases beyond the names and hints ("split" finds Cut through its hint). Settings → Hotkeys lists it.
 
 ## Bug reports
-- Only the dev server saves reports into the project; online (a built app) a report downloads as a ZIP for the user to send. Online reports are a future goal (user, 2026-11-13): then as GitHub issues (comment, screenshots and the design attached), asking before the design is sent. Decided (user, 2026-11-14): a report's design.mmk leaves the stored meshes out (small reports).
+- Only the dev server saves reports into the project; online (a built app) a report downloads as a ZIP for the user to send. Online reports are a future goal (user, 2026-11-13): then as GitHub issues (comment, screenshots and the design attached), asking before the design is sent. A report's design.mmk leaves the history and the stored meshes out (small reports; its STEP bodies build when opened).
 - The first picture is the 3D view only (no panels); the whole tab needs the browser's share prompt (+ Screenshot). A picture of the page without a prompt would need a library (html2canvas: a new dependency, not approved).
 - Typed text shows only as a field's value when it changes; keys typed into a field do not, except Enter, Esc, Tab and shortcuts.

@@ -3,7 +3,7 @@ import { recentActivity, type Activity } from './activity';
 import { closeButton } from './icons';
 import { pressed } from './keys';
 
-/** What a bug report takes from the app: the 3D view as a picture, the app's state now, the design as a file. */
+/** What a bug report takes from the app: the 3D view as a picture, the app's state now, the design as a file (without history or stored meshes: small). */
 export type BugHost = {
   view(): Promise<Blob>;
   state(): Record<string, unknown>;
