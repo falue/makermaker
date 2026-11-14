@@ -1239,9 +1239,10 @@ function tube(e: Edge, r: number): Shape3D {
 
 /**
  * `make` given what a ball `t` in radius sweeps rolled over `solid`'s faces (see `rolled`), as one solid; null: no such
- * solid, or more than `most` parts (their fuse then takes a minute or more and mostly fails).
+ * solid, or more than `most` parts or `free` free-form faces (their fuse then takes minutes and mostly fails).
  */
-function withRolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[], make: (band: Shape3D) => Shape3D, most = 60): Shape3D | null {
+function withRolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[], make: (band: Shape3D) => Shape3D, most = 60, free = 6): Shape3D | null {
+  if (solid.faces.filter((f) => !['PLANE', 'CYLINDRE', 'CONE', 'SPHERE', 'TORUS'].includes(f.geomType)).length > free) return null;
   const parts = rolled(solid, t, outside, skip);
   if (!parts || parts.length > most) return parts?.forEach((p) => p.delete()), null;
   const band = fusedAll(parts);
