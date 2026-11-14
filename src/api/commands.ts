@@ -9,7 +9,7 @@ import { ex, newId, unturned } from '../doc/sample';
 import { UNITS } from '../doc/expr';
 import { paramLookup } from '../doc/resolve';
 import { patterned, patternMoves } from '../doc/sketchPattern';
-import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Profile, Sketch, SketchPattern, Unit } from '../doc/types';
+import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Profile, Sketch, SketchPattern, SketchPlacement, Unit } from '../doc/types';
 
 /**
  * The CAD command API: every modelling command as a pure step from one document to the next, described well enough
@@ -180,10 +180,14 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   sketch: {
-    doc: 'A new, empty sketch on a base plane (xy: the ground, xz: the front, yz: the side), moved `offset` along its normal.',
-    params: [{ name: 'plane', type: 'enum', values: ['xy', 'xz', 'yz'], doc: 'the base plane' }, { name: 'offset', type: 'number', doc: 'mm along its normal', optional: true }, named],
+    doc: 'A new, empty sketch on a base plane (xy: the ground, xz: the front, yz: the side), moved `offset` along its normal; or `on` a work plane or picture, following it.',
+    params: [{ name: 'plane', type: 'enum', values: ['xy', 'xz', 'yz'], doc: 'the base plane', optional: true }, { name: 'offset', type: 'number', doc: 'mm along its normal', optional: true }, { name: 'on', type: 'id', doc: 'a work plane or picture (instead of a base plane)', optional: true }, named],
     run: (doc, a) => {
-      const s: Sketch = { id: newId(), name: typeof a.name === 'string' ? a.name : `Sketch ${doc.sketches.length + 1}`, group: null, plane: { kind: 'base', axis: a.plane as 'xy' | 'xz' | 'yz', offset: len(a.offset ?? 0) }, shapes: [], groups: [], visible: true };
+      const on = a.on as string | undefined;
+      if (on && !doc.planes.some((w) => w.id === on) && !doc.images.some((im) => im.id === on)) throw new Error(`sketch: no work plane or picture ${on}`);
+      if (!on && !a.plane) throw new Error('sketch: "plane" or "on" is needed');
+      const plane: SketchPlacement = on ? (doc.images.some((im) => im.id === on) ? { kind: 'image', image: on } : { kind: 'work', plane: on }) : { kind: 'base', axis: a.plane as 'xy' | 'xz' | 'yz', offset: len(a.offset ?? 0) };
+      const s: Sketch = { id: newId(), name: typeof a.name === 'string' ? a.name : `Sketch ${doc.sketches.length + 1}`, group: null, plane, shapes: [], groups: [], visible: true };
       return { doc: { ...doc, sketches: [...doc.sketches, s] }, result: s.id };
     },
   },

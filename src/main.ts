@@ -649,6 +649,7 @@ function update() {
     if (p.kind === 'base') return { ...BASE[p.axis], o: scale(BASE[p.axis].n, p.offset) };
     if (p.kind === 'plane') return p.group ? placeFrame(toPlace(groupPlace(p.group)), { o: p.o, x: p.x, y: p.y, n: p.n }) : { o: p.o, x: p.x, y: p.y, n: p.n };
     if (p.kind === 'work') return workFrames.get(p.plane);
+    if (p.kind === 'image') return doc.images.find((im) => im.id === p.image)?.frame;
     if (p.kind === 'cap') return caps.find((c) => c.body === p.body && c.feature === p.feature)?.frame;
     const parts = own.get(p.body);
     const f = parts && sideFrame([...parts.values()], p.feature, p.shape, p.edge, p.flip);
@@ -1975,7 +1976,7 @@ function cutTool(note = '') {
   const face = viewer.pickedFaceItems()[0];
   const sketch = doc.sketches.find((k) => selected.includes(k.id));
   const shape = sketch && (sketch.shapes.find((q) => shapeSel.includes(q.id)) ?? sketch.shapes.find((q) => !q.construction) ?? sketch.shapes[0]);
-  const plane = viewer.workPlanes.find((w) => selected.includes(w.id));
+  const plane = viewer.workPlanes.find((w) => selected.includes(w.id)) ?? viewer.images.find((im) => selected.includes(im.id));
   // groups as their bodies; a face's own body cut only when nothing else is
   let bodies = contents(doc, selected).filter((id) => doc.bodies.some((b) => b.id === id));
   if (face && bodies.length > 1) bodies = bodies.filter((b) => b !== face.body);
@@ -4802,13 +4803,13 @@ function measureTool(use?: (mm: number) => void, done?: () => void) {
 }
 
 /** What a click on a work plane's first pick makes, by what it lands on. */
-const planeAim = (what: string) => (what === 'on face' || what === 'on work plane' ? 'a plane on this face' : alongEdge(what) ? 'a plane along this edge (a straight one)' : 'a plane through this point and two more');
+const planeAim = (what: string) => (what === 'on face' || what === 'on work plane' ? 'a plane on this face' : what === 'on picture' ? 'a plane on this picture' : alongEdge(what) ? 'a plane along this edge (a straight one)' : 'a plane through this point and two more');
 
 /**
  * Work plane: the first thing picked sets how it is made (selected before, or clicked after; hovering marks the snap
  * a click takes): a face (Alt-picked, or clicked inside it): on it; a straight edge: along it, then a point it passes
  * through or a turn around it; a point (a corner, an edge's middle, a sketch point …): through it and two more; a
- * sketch selected: on its plane; empty space: the base plane facing you. Then its panel (see `planePanel`).
+ * work plane or picture: on it; a sketch selected: on its plane; empty space: the base plane facing you. Then its panel (see `planePanel`).
  */
 function planeTool() {
   const sketch = viewer.sketches.find((v) => v.id === activeSketch());
@@ -4837,9 +4838,10 @@ function planeTool() {
   }, true, false, 'lit', true);
 }
 
-/** A work plane on another one: its frame as it lies now, covering its rectangle. */
+/** A work plane on another one or on a picture: its frame as it lies now, covering its rectangle. */
 function onPlane(id: string) {
-  const w = viewer.workPlanes.find((x) => x.id === id);
+  const im = viewer.images.find((x) => x.id === id);
+  const w = im ? { frame: im.frame, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2] } : viewer.workPlanes.find((x) => x.id === id);
   if (!w) return;
   const [u0, v0, u1, v1] = w.rect;
   newPlane({ ...w.frame }, 'face', [toWorld(w.frame, u0, v0), toWorld(w.frame, u1, v1)]);
@@ -7881,10 +7883,9 @@ function render() {
     sweepTool,
     planeTool,
     drawOn(id) {
-      const doc = history.current;
-      const sketch: Sketch = { id: newId(), name: `Sketch ${doc.sketches.length + 1}`, group: null, plane: { kind: 'work', plane: id }, shapes: [], groups: [], visible: true };
-      commit({ ...doc, sketches: [...doc.sketches, sketch] });
-      enterSketch(sketch.id, null, true);
+      const { doc, result } = runCommand(history.current, 'sketch', { on: id });
+      commit(doc);
+      enterSketch(result as string, null, true);
     },
     offsetTool,
     clashTool,
@@ -8898,6 +8899,8 @@ function calibrate(id: string) {
     const p = viewer.pointer();
     return p && viewer.pointOnPlane({ clientX: p.x, clientY: p.y } as MouseEvent, o, n);
   };
+  // a snap point or edge (a picture's corner …): onto the picture's plane; else the pointer there, along the guides
+  const aimed = (at: Vector3 | undefined, what: string | undefined) => (at && what && !what.startsWith('on face') && what !== 'on picture' ? at.clone().addScaledVector(n, -at.clone().sub(o).dot(n)) : snapped(onPicture()));
   const pts: Vector3[] = [];
   const u = doc0.units;
   const [fx, fy] = [new Vector3(...im.frame.x), new Vector3(...im.frame.y)];
@@ -8929,7 +8932,7 @@ function calibrate(id: string) {
   addEventListener('keydown', skip, { capture: true });
   const pick = () =>
     viewer.pickFace((face) => {
-      const p = face && snapped(onPicture());
+      const p = face && aimed(face.snap, face.what);
       if (!face) return end(), (toolHint = null), render();
       if (!p) return pick();
       pts.push(p);
@@ -8955,11 +8958,11 @@ function calibrate(id: string) {
         'Calibrate: the real distance between the two points · [Enter] Finalize · [Esc] Abort',
       );
     }, true);
-  viewer.aiming = () => {
-    viewer.aimAt(null);
-    const p = snapped(onPicture());
+  viewer.aiming = (a) => {
+    if (a?.what.startsWith('on face')) viewer.aimAt(null); // the point lies on the picture, not on that face
+    const p = aimed(a?.at, a?.what);
     viewer.showMeasureLine(pts[0] ?? p, pts[0] ? p : null);
-    tips.cursorTip(pts.length ? 'Click the second point' : 'Click a point on the picture whose distance to another you know');
+    tips.cursorTip([a && a.what !== 'on picture' && !a.what.startsWith('on face') ? a.what : null, pts.length ? 'Click the second point' : 'Click a point on the picture whose distance to another you know'].filter(Boolean).join('\n'));
   };
   toolHint = 'Calibrate: click two points on the picture whose distance you know · then type it · [Enter] skips, it stays as it is';
   render();

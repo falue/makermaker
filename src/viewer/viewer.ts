@@ -35,7 +35,7 @@ import { backdropCss, drawSky, groundShift, SKIES, twoColours } from './sky';
 import { axisHtml, sizeHtml } from '../ui/axes';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
 import type { Settings } from '../ui/settings';
-import { divideMore, edgeKey, FRONT, linePoints, outline, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
+import { divideMore, edgeKey, FRONT, linePoints, outline, pictureSnap, pictureSnaps, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
 import { picksFace, pressed, role, send, toggles, type ModEvent } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 
@@ -175,7 +175,7 @@ export interface PickedFace {
   round?: { at: THREE.Vector3; dir: THREE.Vector3; length: number; r: number; shaft: boolean };
   /** The face of a body clicked, whole (see `FaceItem`). */
   item?: FaceItem;
-  /** A work plane clicked (picks that take them, in front of any body): its id; `point` on it, `normal` its own, away from the camera. */
+  /** A work plane or picture clicked (picks that take them, in front of any body): its id; `point` on it, `normal` its own, away from the camera. */
   plane?: string;
   /** A quiet pick taking parts, Alt-clicked: the edge (its segments, world; `ref`: its part of the solid, none for section and crossing lines) or the face there; `adds`: Shift held too. */
   part?: { edge: [THREE.Vector3, THREE.Vector3][]; ref?: PartRef; refs?: PartRef[] } | { face: FaceItem };
@@ -476,9 +476,12 @@ export class Viewer implements ToolView {
   }
 
   /** A work plane hovered in the list: orange for the moment (null: none); off the view, the arrow points to it. */
+  /** Lights a work plane or picture as hovered (null: none). */
   lightPlane(id: string | null) {
+    const was = this.hotPlane;
     this.hotPlane = id;
     this.drawWorkPlanes();
+    if ([was, id].some((x) => this.images.some((im) => im.id === x))) this.drawImages();
   }
 
   private drawWorkPlanes() {
@@ -845,7 +848,7 @@ export class Viewer implements ToolView {
           this.markEdge();
           this.markFace();
           this.faceAim?.({ point: plane.point, normal: new THREE.Vector3(...plane.frame.n) });
-          return void this.aiming?.({ at: plane.point, what: 'on work plane' });
+          return void this.aiming?.({ at: plane.point, what: plane.image ? 'on picture' : 'on work plane' });
         }
         if (this.quietPick && this.pickParts === 'lit') {
           // a face or edge lit whole; a snap point as usual
@@ -1154,7 +1157,7 @@ export class Viewer implements ToolView {
     const e = { clientX: x, clientY: y } as MouseEvent;
     const hit = this.frontHit(e);
     const w = this.workPlaneAt(e, hit);
-    if (w) return { placement: { kind: 'work', plane: w.id }, frame: w.frame, body: null, name: this.workPlanes.find((p) => p.id === w.id)!.name, point: w.point };
+    if (w) return { placement: w.image ? { kind: 'image', image: w.id } : { kind: 'work', plane: w.id }, frame: w.frame, body: null, name: w.name, point: w.point };
     const placed = hit && this.placeOn(hit);
     if (placed) return { ...placed, point: hit!.point.clone() };
     const ground = new THREE.Vector3();
@@ -1163,8 +1166,10 @@ export class Viewer implements ToolView {
   }
 
   /** The images shown (see `setImages`): where they lie and how big (mm). */
-  images: { id: string; frame: Frame; w: number; h: number }[] = [];
-  private imageList: { id: string; data: string; frame: Frame; width: number; opacity: number; key: string | null; tolerance: number; selected: boolean }[] = [];
+  images: { id: string; name: string; frame: Frame; w: number; h: number }[] = [];
+  /** Their corners, edge middles, centres and edges to snap to. */
+  imageSnaps = pictureSnaps([]);
+  private imageList: { id: string; name: string; data: string; frame: Frame; width: number; opacity: number; key: string | null; tolerance: number; selected: boolean }[] = [];
   private imageMark = new THREE.Group();
   /** Pictures as textures, by image and colour key; 'loading' while their file is read. */
   private textures = new Map<string, THREE.Texture | 'loading'>();
@@ -1198,11 +1203,12 @@ export class Viewer implements ToolView {
       if (!tex || tex === 'loading') continue;
       const { width, height } = tex.image as { width: number; height: number };
       const h = (im.width * height) / width;
-      this.images.push({ id: im.id, frame: im.frame, w: im.width, h });
+      this.images.push({ id: im.id, name: im.name, frame: im.frame, w: im.width, h });
       const place = new THREE.Matrix4().makeBasis(new THREE.Vector3(...im.frame.x), new THREE.Vector3(...im.frame.y), new THREE.Vector3(...im.frame.n)).setPosition(...im.frame.o);
       const picture = new THREE.Mesh(new THREE.PlaneGeometry(im.width, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: im.opacity, side: THREE.DoubleSide, depthWrite: false }));
       const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => new THREE.Vector3((u * im.width) / 2, (v * h) / 2, 0));
-      const lit = im.id === this.hotImage ? 0xff8c1a : im.selected ? 0x2f80ed : null;
+      const lit = im.id === this.hotImage || im.id === this.hotPlane ? 0xff8c1a : im.selected ? 0x2f80ed : null;
+      picture.userData.image = im.id;
       for (const o of [picture, ...(lit === null ? [] : [new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(corners), new THREE.LineBasicMaterial({ color: lit }))])]) {
         o.matrixAutoUpdate = false;
         o.matrix.copy(place);
@@ -1210,6 +1216,7 @@ export class Viewer implements ToolView {
       }
       if (im.selected) this.imageMark.add(Object.assign(marks(corners.map((c) => c.clone().applyMatrix4(place)), 0x2f80ed, 9), { renderOrder: 1e6 }));
     }
+    this.imageSnaps = pictureSnaps(this.images);
     this.render();
   }
 
@@ -1693,6 +1700,7 @@ export class Viewer implements ToolView {
         if (this.moving && (q !== p || by)) this.sketchView.add(outline(p, s.frame, 0x8a8f98, onFace)); // where it was
         const line = this.sketchView.add(outline(q, frame, color, onFace, 1.5, 2, faint ? 0.25 : 1)).children.at(-1)!;
         if (s.placement.kind === 'cap' || s.placement.kind === 'side') line.userData.body = s.placement.body; // on its face: explodes with it
+        if (s.placement.kind === 'image') line.userData.image = s.placement.image; // on a picture: explodes with it
       }
     }
     const refs = this.tool ? [] : this.refMarks();
@@ -1953,8 +1961,9 @@ export class Viewer implements ToolView {
 
   /**
    * What a click points at (world) and what it is: the nearest point within `px` (a body corner, a sphere's or round
-   * edge's centre, a sketch's snap point or one along a straight edge, see `linePoints`), else on the edge within 6 px
-   * its middle (within `px` of it) or the nearest point, else the face point; null: empty space.
+   * edge's centre, a picture's corner or centre, a sketch's snap point or one along a straight edge, see `linePoints`),
+   * else on the edge within 6 px its middle (within `px` of it) or the nearest point, else on a sketch line or picture
+   * edge, else a point on a picture in front, else the face point; null: empty space.
    */
   private snapAt(e: MouseEvent, px = 10): Aim | null {
     const r = this.el.getBoundingClientRect();
@@ -1968,12 +1977,13 @@ export class Viewer implements ToolView {
     const points: Aim[] = [
       ...this.corners(only).map((at) => ({ at, what: this.balls.some((b) => b.center.equals(at)) ? 'centre' : 'corner' })),
       ...this.edgeCentres().map((at) => ({ at, what: 'centre' })),
-      ...linePoints(snapLines(this.sketches, this.edges(only))).map(({ at, what, key }) => ({ at, what, key })),
+      ...this.imageSnaps.points,
+      ...linePoints([...snapLines(this.sketches, this.edges(only)), ...this.imageSnaps.lines]).map(({ at, what, key }) => ({ at, what, key })),
     ];
     const point = points.reduce<[Aim | null, number]>((best, p) => (dist(p.at) < best[1] ? [p, dist(p.at)] : best), [null, px])[0];
     const edge = this.edgeAt(e);
     const ref = edge?.index === undefined ? undefined : { body: edge.body, edge: edge.index };
-    if (point) return point.what === 'corner' || point.what === 'centre' ? point : { ...point, on: ref };
+    if (point) return point.what === 'corner' || point.what === 'centre' || pictureSnap(point.what) ? point : { ...point, on: ref };
     // the line A / Shift A split (points along it come from `linePoints` under the same key)
     const key = edge && !edge.cut ? edgeKey(edge.segs) : undefined;
     if (edge) {
@@ -1993,10 +2003,10 @@ export class Viewer implements ToolView {
       }
       return { at: best![1], what: 'on edge', on: ref, key };
     }
-    // a sketch's line: a point on it
+    // a sketch's line or a picture's edge: a point on it
     const ray = this.ray(e);
-    let line: { at: THREE.Vector3; key?: string; d: number } | null = null;
-    for (const { segs, shape, curves } of snapLines(this.sketches, []))
+    let line: { at: THREE.Vector3; what: string; key?: string; d: number } | null = null;
+    for (const { segs, shape, curves, what } of [...snapLines(this.sketches, []), ...this.imageSnaps.lines])
       for (const [i, [a, b]] of segs.entries()) {
         const [ax, ay] = this.toScreen(a);
         const [bx, by] = this.toScreen(b);
@@ -2004,10 +2014,12 @@ export class Viewer implements ToolView {
         const k = len2 ? Math.max(0, Math.min(1, ((mx - ax) * (bx - ax) + (my - ay) * (by - ay)) / len2)) : 0;
         const d = Math.hypot(mx - ax - k * (bx - ax), my - ay - k * (by - ay));
         if (d >= 8 || (line && d >= line.d)) continue;
-        line = { at: a.clone().lerp(b, k), key: shape?.p.kind === 'circle' ? `circle:${shape.p.id}` : (curves?.[i] ?? sideKey(a, b)), d };
+        line = { at: a.clone().lerp(b, k), what, key: shape?.p.kind === 'circle' ? `circle:${shape.p.id}` : (curves?.[i] ?? sideKey(a, b)), d };
       }
     const hit = this.frontHit(e);
-    if (line && (!hit || line.at.distanceTo(ray.origin) < hit.distance + 0.5)) return { at: line.at, what: 'on line', key: line.key };
+    if (line && (!hit || line.at.distanceTo(ray.origin) < hit.distance + 0.5)) return { at: line.at, what: line.what, key: line.key };
+    const picture = this.imageAt(e, hit);
+    if (picture) return { at: ray.at(picture.d, new THREE.Vector3()), what: 'on picture' };
     return hit ? { at: hit.point.clone(), what: 'on face', on: { body: hit.object.userData.bodyId, face: faceOf(hit) } } : null;
   }
 
@@ -2020,7 +2032,7 @@ export class Viewer implements ToolView {
   private async truePoint(aim: Aim): Promise<{ at: THREE.Vector3; about: boolean }> {
     const ref = aim.on;
     if (!ref) {
-      const curve = aim.what === 'corner' || aim.what === 'centre' ? null : this.onSketchCurve(aim.at);
+      const curve = aim.what === 'corner' || aim.what === 'centre' || aim.what.includes('picture') ? null : this.onSketchCurve(aim.at);
       return { at: curve ?? aim.at, about: !curve && aim.what.startsWith('on edge') };
     }
     const near = this.toBody(ref.body, aim.at).toArray();
@@ -2052,7 +2064,7 @@ export class Viewer implements ToolView {
     if (s) this.aimMark.add(Object.assign(marks([s.at], 0xff8c1a, s.what.startsWith('on ') ? 8 : 12), { renderOrder: 1e6 }));
     // a line split with A: all its points
     if (s?.key && SketchTool.divisions.has(s.key)) {
-      const dots = linePoints(snapLines(this.sketches, this.edges())).filter((q) => q.key === s.key).map((q) => q.at);
+      const dots = linePoints([...snapLines(this.sketches, this.edges()), ...this.imageSnaps.lines]).filter((q) => q.key === s.key).map((q) => q.at);
       if (dots.length) this.aimMark.add(Object.assign(marks(dots, 0xff8c1a, 7), { renderOrder: 1e6 }));
     }
     this.render();
@@ -3463,21 +3475,26 @@ export class Viewer implements ToolView {
   onHover: ((id: string | null) => void) | null = null;
   private hovering: string | null = null;
 
-  /** The work planes `ray` passes through within their rectangles, nearest first (`d`: the distance). */
-  private planesOn(ray: THREE.Ray) {
-    return this.workPlanes
+  /** The work planes `ray` passes through within their rectangles, nearest first (`d`: the distance); `images`: pictures too (`image` set). */
+  private planesOn(ray: THREE.Ray, images = false) {
+    const pictures = images ? this.images.map((im) => ({ ...im, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2], image: true })) : [];
+    return [...this.workPlanes, ...pictures]
       .flatMap((w) => {
         const point = planeHit(ray, w.frame);
         if (!point) return [];
         const [u, v] = uvOf(w.frame, point);
-        return u >= w.rect[0] && u <= w.rect[2] && v >= w.rect[1] && v <= w.rect[3] ? [{ id: w.id, frame: w.frame, point, d: point.distanceTo(ray.origin) }] : [];
+        return u >= w.rect[0] && u <= w.rect[2] && v >= w.rect[1] && v <= w.rect[3] ? [{ id: w.id, name: w.name, frame: w.frame, point, d: point.distanceTo(ray.origin), image: 'image' in w }] : [];
       })
       .sort((a, b) => a.d - b.d);
   }
 
-  /** The nearest work plane under the pointer within its rectangle, in front of any body (`hit`: the body face there); null: none. */
+  /**
+   * The nearest work plane (within its rectangle) or picture under the pointer, in front of any body (`hit`: the body
+   * face there); null: none. Picking quietly, a snap point on a picture goes before the picture itself.
+   */
   private workPlaneAt(e: MouseEvent, hit = this.frontHit(e)) {
-    const w = this.planesOn(this.ray(e))[0];
+    const w = this.planesOn(this.ray(e), true)[0];
+    if (w?.image && this.quietPick && this.facePick && pictureSnap(this.snapAt(e)?.what)) return null;
     return w && !(hit && w.d > hit.distance) ? w : null;
   }
 
@@ -4880,7 +4897,7 @@ export class Viewer implements ToolView {
     if (plane) {
       const n = new THREE.Vector3(...plane.frame.n);
       if (n.dot(this.camera.getWorldDirection(new THREE.Vector3())) < 0) n.negate();
-      return this.endFacePick({ point: plane.point, normal: n, plane: plane.id, what: 'on work plane' });
+      return this.endFacePick({ point: plane.point, normal: n, plane: plane.id, what: plane.image ? 'on picture' : 'on work plane' });
     }
     if (this.quietPick && this.pickParts === 'alt' && picksFace(e)) {
       const edge = this.edgeAt(e);
@@ -4897,6 +4914,8 @@ export class Viewer implements ToolView {
       const [a, b] = edge ? [edge.segs[0][0], edge.segs.at(-1)![1]] : [];
       // straight: every segment along the line from its first point to its last
       const straight = edge && a!.distanceTo(b!) > 1e-6 && edge.segs.every(([p, q]) => q.clone().sub(p).normalize().cross(b!.clone().sub(a!).normalize()).length() < 1e-3);
+      // no body edge: a picture's edge the snap lies on
+      const side = !edge && snap && alongEdge(snap.what) ? this.imageSnaps.lines.find(({ segs: [[p, q]] }) => new THREE.Line3(p, q).closestPointToPoint(snap.at, true, new THREE.Vector3()).distanceTo(snap.at) < 1e-6)?.segs[0] : undefined;
       // the click's point from the real geometry, then the pick ends (a click meanwhile counts for nothing)
       const pick = this.facePick;
       const item = hit ? { item: this.faceItem(hit) } : {};
@@ -4912,7 +4931,7 @@ export class Viewer implements ToolView {
         normal: hit ? hit.face!.normal.clone().negate() : new THREE.Vector3(),
         what: snap?.what,
         ...(edge ? { edge: { length: edge.segs.reduce((n, [p, q]) => n + p.distanceTo(q), 0), ref: edge.index === undefined ? undefined : { body: edge.body, edge: edge.index } } } : {}),
-        ...(straight ? { line: { at: a!.clone(), to: b!.clone() } } : {}),
+        ...(straight ? { line: { at: a!.clone(), to: b!.clone() } } : side ? { line: { at: side[0].clone(), to: side[1].clone() } } : {}),
         ...item,
         });
       });
@@ -5802,24 +5821,26 @@ export class Viewer implements ToolView {
       return g ? [{ g, was: g.position.clone(), by }] : [];
     });
     // what lies on a moved body's face goes with it: its sketches' outlines, and pictures on it (found by a short ray
-    // from the picture into its face, before the bodies move); free ones stay
+    // from the picture into its face, before the bodies move) with the sketches on them; free ones stay
     const by = new Map<THREE.Object3D, THREE.Vector3>(moved.map(({ g, by }) => [g, by]));
     const bodyBy = (id?: string) => (id ? by.get(this.bodies.get(id)!) : undefined);
     const ray = new THREE.Raycaster();
+    const pictures = this.imageMark.children.flatMap((o) => {
+      const e = o.matrix.elements;
+      const n = new THREE.Vector3(e[8], e[9], e[10]).normalize();
+      ray.set(new THREE.Vector3().setFromMatrixPosition(o.matrix).addScaledVector(n, 0.05), n.clone().negate());
+      ray.far = 0.1;
+      const hit = ray.intersectObjects([...by.keys()], true)[0];
+      let g = hit?.object as THREE.Object3D | undefined;
+      while (g && !by.has(g)) g = g.parent ?? undefined;
+      return g ? [{ o, d: by.get(g)! }] : [];
+    });
+    const pictureBy = (id?: string) => pictures.find(({ o }) => id && o.userData.image === id)?.d;
     const along = [
+      ...pictures,
       ...this.sketchView.children.flatMap((o) => {
-        const d = bodyBy(o.userData.body);
+        const d = bodyBy(o.userData.body) ?? pictureBy(o.userData.image);
         return d ? [{ o, d }] : [];
-      }),
-      ...this.imageMark.children.flatMap((o) => {
-        const e = o.matrix.elements;
-        const n = new THREE.Vector3(e[8], e[9], e[10]).normalize();
-        ray.set(new THREE.Vector3().setFromMatrixPosition(o.matrix).addScaledVector(n, 0.05), n.clone().negate());
-        ray.far = 0.1;
-        const hit = ray.intersectObjects([...by.keys()], true)[0];
-        let g = hit?.object as THREE.Object3D | undefined;
-        while (g && !by.has(g)) g = g.parent ?? undefined;
-        return g ? [{ o, d: by.get(g)! }] : [];
       }),
     ];
     const shift = (sign: number) => {
@@ -6420,7 +6441,7 @@ export class Viewer implements ToolView {
   lookAtFace(eye = this.main) {
     const item = this.pickedFaceItems()[0];
     if (item && (item.mesh.userData.exact as Exact | null | undefined)?.faces[item.index]?.kind === 'plane') return this.lookAlong(item.n.clone(), item.point, undefined, eye);
-    if (eye === this.main) this.pickFace((f) => f && this.lookAlong(f.normal.clone().negate(), f.point));
+    if (eye === this.main) this.pickFace((f) => f && this.lookAlong(f.normal.clone().negate(), f.point), false, false, null, true);
     else this.faceInView(eye.size, eye.camera, (n, at) => this.lookAlong(n, at, undefined, eye));
   }
 
@@ -6595,7 +6616,7 @@ function fitDepth(camera: THREE.PerspectiveCamera, target: THREE.Vector3) {
 }
 
 /** Whether a snap is a point along an edge (anywhere on it, or a fraction of it: '1/2' …), not one of its own points (a corner, a centre). */
-export const alongEdge = (what: string) => what === 'on edge' || /^\d+\/\d+$/.test(what);
+export const alongEdge = (what: string) => what === 'on edge' || what === 'on picture edge' || what === 'picture edge middle' || /^\d+\/\d+$/.test(what);
 
 type Tri = { p: THREE.Vector3[]; n: THREE.Vector3; c: number; box: THREE.Box3 };
 
