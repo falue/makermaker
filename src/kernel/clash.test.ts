@@ -4,7 +4,7 @@ import init from 'replicad-opencascadejs';
 import { makeBox, makeCompound, makeCylinder, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { stepsOn } from '../doc/frames';
-import { clashes, pairKey } from './clash';
+import { clashes, pairKey, shared } from './clash';
 import { Solid } from './measure';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
@@ -129,5 +129,33 @@ describe('clashes', () => {
     const r = await clashes(new Map([['a', pin], ['w', wall]]), { bodies: [{ id: 'a', place: place() }, { id: 'w', place: place() }], of: ['a'], clearance: 0, motions: [{ joint: 'j', sweep: along(220), steps }], ignore: [] });
     expect(r.hits).toHaveLength(1);
     expect(Math.abs(r.hits[0].value! - 147.2)).toBeLessThan(0.1);
+  });
+  it('a boolean that fails: the pair counts as not checked, the others still are', async () => {
+    const three = new Map([['a', box()], ['b', box()], ['c', box()]]);
+    const bodies = [{ id: 'a', place: place() }, { id: 'b', place: place(5) }, { id: 'c', place: place(5, 5) }];
+    let calls = 0;
+    const failsFirst = (u: Shape3D, v: Shape3D) => {
+      if (calls++ === 0) throw new Error('OpenCascade failed'); // a-b, the first pair
+      return shared(u, v);
+    };
+    const r = await clashes(three, { bodies, of: ['a', 'b', 'c'], clearance: 0, motions: [], ignore: [] }, undefined, failsFirst);
+    expect(r.unchecked).toBe(1);
+    expect(r.hits.map((h) => pairKey(h.a, h.b))).toEqual([pairKey('a', 'c'), pairKey('b', 'c')]);
+  });
+  it('anything else failing ends the check with what it found and what failed', async () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 100));
+    const many = new Map(['a', 'b', 'c'].map((id) => [id, box()]));
+    const bodies = ['a', 'b', 'c'].map((id, k) => ({ id, place: place(k) }));
+    let pauses = 0;
+    const breaks = () => {
+      if (++pauses === 3) throw new Error('broken'); // in the scan, before the last pair
+      return false;
+    };
+    const r = await clashes(many, { bodies, of: ['a', 'b', 'c'], clearance: 0, motions: [], ignore: [] }, breaks);
+    clock.mockRestore();
+    expect(r.error).toBe('broken');
+    expect(r.hits.length).toBeGreaterThan(0);
+    expect(r.stopped).toBeUndefined();
   });
 });
