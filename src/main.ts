@@ -652,6 +652,7 @@ function update() {
     if (p.kind === 'plane') return p.group ? placeFrame(toPlace(groupPlace(p.group)), { o: p.o, x: p.x, y: p.y, n: p.n }) : { o: p.o, x: p.x, y: p.y, n: p.n };
     if (p.kind === 'work') return workFrames.get(p.plane);
     if (p.kind === 'image') return doc.images.find((im) => im.id === p.image)?.frame;
+    if (p.kind === 'sheet') return BASE.xy; // its paper, seen in the Drawings workspace only
     if (p.kind === 'cap') return caps.find((c) => c.body === p.body && c.feature === p.feature)?.frame;
     const parts = own.get(p.body);
     const f = parts && sideFrame([...parts.values()], p.feature, p.shape, p.edge, p.flip);

@@ -18,7 +18,8 @@ export type SketchPlane = { kind: 'base'; axis: BasePlane; offset: Expr } | { ki
  * Where a sketch object lies: a base plane (world); the end face of a body's extrude feature, or the side face made by
  * straight side `edge` of one of its shapes (`flip`: the face looks into the shape, a hole wall; both move with the
  * body and follow the feature); or a fixed plane in the
- * world (any other flat face; x, y in the plane, n = x × y); a work plane or a picture (`image`): on it, following it.
+ * world (any other flat face; x, y in the plane, n = x × y); a work plane or a picture (`image`): on it, following it;
+ * a drawing sheet: on its paper (mm, from its bottom left), shown only in the Drawings workspace.
  */
 export type SketchPlacement =
   | { kind: 'base'; axis: BasePlane; offset: Expr }
@@ -27,7 +28,8 @@ export type SketchPlacement =
   /** `group`: o, x, y and n count in that group's frame (moving and turning with it), else in the world. */
   | { kind: 'plane'; o: [number, number, number]; x: [number, number, number]; y: [number, number, number]; n: [number, number, number]; group?: string }
   | { kind: 'work'; plane: string }
-  | { kind: 'image'; image: string };
+  | { kind: 'image'; image: string }
+  | { kind: 'sheet'; sheet: string };
 
 /** How a side bends, in plane coordinates (mm): a bezier curve's two handles, or a round arc through `mid`. */
 export type Curve = { c1: [number, number]; c2: [number, number] } | { mid: [number, number] };
@@ -463,6 +465,45 @@ export interface ImageRef {
   visible: boolean;
 }
 
+/** Paper sizes of drawing sheets (see `PAPERS` in src/doc/sheets.ts). */
+export type Paper = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'Tabloid';
+/** Where a drawing view looks from (world front: looking along +y, z up); `iso`: from the front right above. */
+export type ViewDir = 'front' | 'back' | 'top' | 'bottom' | 'left' | 'right' | 'iso';
+
+/**
+ * A drawing sheet (the Drawings workspace): paper, views of bodies, texts. Its lines (border, title block, anything drawn)
+ * are sketches placed on it. Paper mm, y up from its bottom left corner.
+ */
+export interface Sheet {
+  id: string;
+  name: string;
+  paper: Paper;
+  landscape: boolean;
+  views: SheetView[];
+  texts: SheetText[];
+}
+
+/**
+ * A view on a sheet: the bodies and groups `of` seen from `dir`, `scale` paper mm per model mm (0.5: 1:2), the middle of
+ * what it shows at `at`; `hidden`: hidden edges drawn too, thin dashed.
+ */
+export interface SheetView {
+  id: string;
+  of: string[];
+  dir: ViewDir;
+  scale: number;
+  at: [number, number];
+  hidden: boolean;
+}
+
+/** A text on a sheet: its baseline's left end, `size` mm high; {scale}, {sheet}, {sheets}, {date}, {name} are filled in. */
+export interface SheetText {
+  id: string;
+  at: [number, number];
+  text: string;
+  size: number;
+}
+
 /**
  * A joint: `parent` (a body or group) stays, `children` (bodies or groups) move with it and along the joint: a hinge
  * turns them around `axis`, a slider moves them along it (a line through `at` along `dir`, in the parent's
@@ -517,6 +558,8 @@ export interface Doc {
   views?: Views;
   /** Its background (3D view and renders); set when it is first opened, from the background last chosen. */
   background?: ViewBackground;
+  /** Drawing sheets (none: no drawings yet). */
+  sheets?: Sheet[];
 }
 
 /** The main camera, the extra views beside it (each: from where, its visual style, its camera, its own section: null ends open, its explode) and where their borders lie. */

@@ -34,7 +34,7 @@ export type Label = { at: P2; text: string; size: number };
 const labelBox = (l: Label) => [l.at[0], l.at[1] - l.size, l.at[0] + l.text.length * l.size * 0.6, l.at[1] + l.size * 0.25];
 
 /** The cuts' and labels' box (min x, min y, max x, max y). */
-function boxOf(cuts: Cut[], labels: Label[] = []) {
+export function boxOf(cuts: Cut[], labels: Label[] = []) {
   const all = [...cuts.map((c) => (c.circle ? [c.circle.c[0] - c.circle.r, c.circle.c[1] - c.circle.r, c.circle.c[0] + c.circle.r, c.circle.c[1] + c.circle.r] : bounds({ kind: 'polygon', pts: c.pts, curves: c.curves, r: 0, rot: 0 }))), ...labels.map(labelBox)];
   return [0, 1, 2, 3].map((k) => (k < 2 ? Math.min : Math.max)(...all.map((b) => b[k])));
 }
@@ -78,7 +78,7 @@ export function sheetOf(pieces: { name: string; cuts: Cut[]; notes?: Label[] }[]
   return out;
 }
 
-const xml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const xml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** A side's arc: radius, more than half round, running with rising angle (as SVG's flags have it); null: straight or a bezier. */
 function arcFlags(a: P2, c: Curve | null, b: P2) {
@@ -87,7 +87,7 @@ function arcFlags(a: P2, c: Curve | null, b: P2) {
 }
 
 /** One cut as an SVG element: arcs as arcs, beziers as cubics. */
-function svgShape(c: Cut) {
+export function svgShape(c: Cut) {
   if (c.circle) return `<circle cx="${f(c.circle.c[0])}" cy="${f(c.circle.c[1])}" r="${f(c.circle.r)}"/>`;
   const sides = (c.open ? c.pts.slice(0, -1) : c.pts).map((a, i) => {
     const [b, k] = [c.pts[(i + 1) % c.pts.length], c.curves[i]];

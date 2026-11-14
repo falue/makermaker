@@ -1,0 +1,125 @@
+import { arcOf } from '../doc/profiles';
+import type { SheetView } from '../doc/types';
+import type { DrawLine } from '../kernel/drawing';
+import { boxOf, svgShape, xml, type Cut } from './cutfile';
+
+type P2 = [number, number];
+
+/** Pens (ISO 128): a view's seen edges thick, its hidden ones thin dashed, what is drawn on the sheet medium. */
+export const PENS = { seen: { width: 0.5 }, hidden: { width: 0.25, dash: [3, 1.5] }, drawn: { width: 0.35 } } as const;
+export type Pen = keyof typeof PENS;
+
+/** A sheet as it goes on paper (mm, y up from its bottom left): its lines with their pens, its texts (baseline left, size mm). */
+export type Page = { size: P2; lines: { cut: Cut; pen: Pen }[]; texts: { at: P2; text: string; size: number }[] };
+
+/** `c` with each point mapped by `f`, a circle's radius times `k`. */
+export function mapCut(c: Cut, f: (p: P2) => P2, k = 1): Cut {
+  const curves = c.curves.map((q) => (!q ? null : 'mid' in q ? { mid: f(q.mid) } : { c1: f(q.c1), c2: f(q.c2) }));
+  return { ...c, pts: c.pts.map(f), curves, ...(c.circle ? { circle: { c: f(c.circle.c), r: c.circle.r * k } } : {}) };
+}
+
+/** The middle of a view's seen lines (model mm, in its picture plane); hidden ones lie within them. */
+export function viewMiddle(lines: DrawLine[]): P2 {
+  const seen = lines.filter((l) => !l.hidden);
+  if (!seen.length) return [0, 0];
+  const [x0, y0, x1, y1] = boxOf(seen);
+  return [(x0 + x1) / 2, (y0 + y1) / 2];
+}
+
+/** A view's lines on the sheet: scaled around their middle, which goes to its `at`. */
+export function placedLines(view: Pick<SheetView, 'at' | 'scale'>, lines: DrawLine[]): { cut: Cut; pen: Pen }[] {
+  const [mx, my] = viewMiddle(lines);
+  const f = ([x, y]: P2): P2 => [view.at[0] + (x - mx) * view.scale, view.at[1] + (y - my) * view.scale];
+  // hidden first: seen ones drawn over them where they lie on each other
+  return [...lines].sort((a, b) => +!a.hidden - +!b.hidden).map(({ hidden, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? 'hidden' : 'seen' }));
+}
+
+const f = (x: number) => +x.toFixed(4);
+
+/** The page as an SVG at true size (mm). */
+export function pageSvg(page: Page): string {
+  const [w, h] = page.size;
+  const down = ([x, y]: P2): P2 => [x, h - y];
+  const groups = (Object.keys(PENS) as Pen[]).map((pen) => {
+    const of = page.lines.filter((l) => l.pen === pen);
+    const p = PENS[pen];
+    const dash = 'dash' in p ? ` stroke-dasharray="${p.dash.join(' ')}"` : '';
+    return of.length ? `\n  <g fill="none" stroke="#000000" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${dash}>\n    ${of.map((l) => svgShape(mapCut(l.cut, down))).join('\n    ')}\n  </g>` : '';
+  });
+  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="Helvetica, Arial, sans-serif" fill="#000000">${xml(t.text)}</text>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">
+  <rect width="${f(w)}" height="${f(h)}" fill="#ffffff"/>${groups.join('')}${texts.join('')}
+</svg>
+`;
+}
+
+/** A cut as PDF path operators (mm): arcs and circles as cubic beziers (within 0.03 % of the radius), closed loops closed. */
+function pdfPath(c: Cut): string {
+  const n = (x: number) => String(f(x));
+  const pt = (p: P2) => `${n(p[0])} ${n(p[1])}`;
+  /** An arc from angle a0 to a1 around `m`, as beziers of at most a quarter turn each. */
+  const arc = (m: P2, r: number, a0: number, a1: number) => {
+    const steps = Math.max(1, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 2) - 1e-9));
+    const da = (a1 - a0) / steps;
+    const k = (4 / 3) * Math.tan(da / 4) * r;
+    const at = (a: number): P2 => [m[0] + r * Math.cos(a), m[1] + r * Math.sin(a)];
+    return Array.from({ length: steps }, (_, i) => {
+      const [s, e] = [a0 + i * da, a0 + (i + 1) * da];
+      const [p0, p1] = [at(s), at(e)];
+      return `${pt([p0[0] - k * Math.sin(s), p0[1] + k * Math.cos(s)])} ${pt([p1[0] + k * Math.sin(e), p1[1] - k * Math.cos(e)])} ${pt(p1)} c`;
+    }).join('\n');
+  };
+  if (c.circle) {
+    const { c: m, r } = c.circle;
+    return `${pt([m[0] + r, m[1]])} m\n${arc(m, r, 0, 2 * Math.PI)}\nh S`;
+  }
+  if (!c.pts.length) return '';
+  const sides = (c.open ? c.pts.slice(0, -1) : c.pts).map((a, i) => {
+    const [b, q] = [c.pts[(i + 1) % c.pts.length], c.curves[i]];
+    const round = q && 'mid' in q ? arcOf(a, q.mid, b) : null;
+    if (round) return arc(round.c, round.r, round.a0, round.a1);
+    return q && 'c1' in q ? `${pt(q.c1)} ${pt(q.c2)} ${pt(b)} c` : `${pt(b)} l`;
+  });
+  return `${pt(c.pts[0])} m\n${sides.join('\n')}\n${c.open ? 'S' : 'h S'}`;
+}
+
+/** A text as PDF's built-in Helvetica takes it (WinAnsi): letters it lacks become ?, ( ) \ escaped. */
+const pdfText = (t: string) => [...t].map((ch) => (ch.charCodeAt(0) < 256 ? ch : '?')).join('').replace(/[\\()]/g, '\\$&');
+
+/** Pages as one PDF, each at true size when printed at 100 % (mm; built-in Helvetica, no fonts embedded). */
+export function pagesPdf(pages: Page[]): Uint8Array {
+  const objects: string[] = [];
+  const add = (body: string) => objects.push(body);
+  add('<< /Type /Catalog /Pages 2 0 R >>');
+  add(''); // the page tree, once the pages are known
+  add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  const kids: number[] = [];
+  const pt = 72 / 25.4;
+  for (const page of pages) {
+    const ops = [`${f(pt)} 0 0 ${f(pt)} 0 0 cm`, '1 J 1 j'];
+    for (const pen of Object.keys(PENS) as Pen[]) {
+      const of = page.lines.filter((l) => l.pen === pen);
+      if (!of.length) continue;
+      const p = PENS[pen];
+      ops.push(`${p.width} w`, 'dash' in p ? `[${p.dash.join(' ')}] 0 d` : '[] 0 d', ...of.map((l) => pdfPath(l.cut)).filter(Boolean));
+    }
+    for (const t of page.texts) if (t.text) ops.push(`BT /F1 ${f(t.size)} Tf ${f(t.at[0])} ${f(t.at[1])} Td (${pdfText(t.text)}) Tj ET`);
+    const stream = ops.join('\n');
+    add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(page.size[0] * pt)} ${f(page.size[1] * pt)}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objects.length} 0 R >>`);
+    kids.push(objects.length);
+  }
+  objects[1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
+  // every character is one byte (Latin-1): offsets are string positions
+  let out = '%PDF-1.4\n';
+  const at: number[] = [];
+  objects.forEach((body, i) => {
+    at.push(out.length);
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Uint8Array.from(out, (ch) => ch.charCodeAt(0));
+}
