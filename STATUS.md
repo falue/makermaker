@@ -280,7 +280,7 @@ Known and decided against; not loose ends.
 
 ## Speed, measured
 
-- Shell / Coat (2026-11-14, Node, one core): a box rounded all over shells in 0.3-0.7 s; the rolled ball took 2-15 s where it was needed (a hollow rounded box coated, a slanted filleted body shelled open), and up to 85 s before it failed on the 1 mm filleted plate (755 s at 20 mm), so it is no longer tried past 60 parts. The montage block: 1 mm fails in 3-5 s, 4 mm sharp in ~28 s (was endless).
+- Shell / Coat (2026-11-14, Node, one core, the stress set of 32 forms × 19 shells and coats in src/kernel's scratch harness): boxes rounded or chamfered all over 0.2-1 s each; where the rolled ball is needed 5-20 s (a rounded hex prism shelled 2 mm open: 18.5 s); the slowest that still fail: a loft coated 20 mm sharp 180 s, a 3 mm STEP plate coated 0.2 mm sharp 145 s (both now stopped at 30 s in the app). The montage block: 1 mm fails in 2-3 s, 4 mm sharp in ~18 s (was endless). 180 of 600 passed before, 395 after.
 
 ## CAD goals
 
