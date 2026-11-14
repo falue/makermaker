@@ -40,7 +40,7 @@ const read = (p: Gp): V3 => {
 
 /**
  * The faces or edges of `shape` by hash code (what the mesh groups carry as their ids), in one pass: replicad's
- * `faces` / `edges` compare each one with all before it, which a big import takes minutes for.
+ * `faces` / `edges` compare each one with all before it, which a big import takes minutes for. The caller deletes them.
  */
 export function byHash<T extends Face | Edge>(shape: Shape3D, kind: 'face' | 'edge'): Map<number, T> {
   const oc = getOC();
@@ -48,8 +48,10 @@ export function byHash<T extends Face | Edge>(shape: Shape3D, kind: 'face' | 'ed
   const out = new Map<number, T>();
   try {
     for (; explorer.More(); explorer.Next()) {
-      const id = oc.ReplicadShapeHasher.HashCode(explorer.Current(), 2147483647); // as replicad's `hashCode`
-      if (!out.has(id)) out.set(id, cast(explorer.Current()) as T);
+      const at = explorer.Current();
+      const id = oc.ReplicadShapeHasher.HashCode(at, 2147483647); // as replicad's `hashCode`
+      if (!out.has(id)) out.set(id, cast(at) as T);
+      at.delete();
     }
   } finally {
     explorer.delete();
@@ -66,35 +68,42 @@ export function exactOf(...args: Parameters<typeof exactSteps>): Exact | null {
   for (let step = steps.next(); ; step = steps.next()) if (step.done) return step.value;
 }
 
-/** `exactOf` in steps: it pauses after each face and edge (a big body takes seconds), for other work to get in. */
+/**
+ * `exactOf` in steps: it pauses after each face and edge (a big body takes seconds), for other work to get in. One
+ * left midway is ended by `return()` (it frees what it holds).
+ */
 export function* exactSteps(shape: Shape3D, faceIds: number[], edgeIds: number[], most = EXACT_MOST, boxed = EXACT_BOXED): Generator<void, Exact | null> {
   if (faceIds.length > most) return null;
   const oc = getOC();
   const faces = byHash<Face>(shape, 'face');
   const edges = byHash<Edge>(shape, 'edge');
-  yield;
-  // the tight box takes seconds on thousands of faces (6 s on 8000): only below `boxed`
-  let corners: [V3, V3] | null = null;
-  const measured = faceIds.length <= boxed;
-  if (measured) {
-    const box = new oc.Bnd_Box();
-    oc.BRepBndLib.AddOptimal(shape.wrapped, box, false, false);
-    corners = [read(box.CornerMin()), read(box.CornerMax())];
-    box.delete();
+  try {
     yield;
-  }
-  const volume = measureVolume(shape);
-  yield;
-  const exact: Exact = { faces: [], edges: [], volume, area: measureArea(shape), box: corners };
-  for (const id of faceIds) {
+    // the tight box takes seconds on thousands of faces (6 s on 8000): only below `boxed`
+    let corners: [V3, V3] | null = null;
+    const measured = faceIds.length <= boxed;
+    if (measured) {
+      const box = new oc.Bnd_Box();
+      oc.BRepBndLib.AddOptimal(shape.wrapped, box, false, false);
+      corners = [read(box.CornerMin()), read(box.CornerMax())];
+      box.delete();
+      yield;
+    }
+    const volume = measureVolume(shape);
     yield;
-    exact.faces.push({ ...faceOf(faces.get(id)), ...(measured ? measuredFace(faces.get(id)) : {}) });
+    const exact: Exact = { faces: [], edges: [], volume, area: measureArea(shape), box: corners };
+    for (const id of faceIds) {
+      yield;
+      exact.faces.push({ ...faceOf(faces.get(id)), ...(measured ? measuredFace(faces.get(id)) : {}) });
+    }
+    for (const id of edgeIds) {
+      yield;
+      exact.edges.push(edgeOf(edges.get(id)));
+    }
+    return exact;
+  } finally {
+    for (const s of [...faces.values(), ...edges.values()]) s.delete();
   }
-  for (const id of edgeIds) {
-    yield;
-    exact.edges.push(edgeOf(edges.get(id)));
-  }
-  return exact;
 }
 
 /**
@@ -259,13 +268,18 @@ export function solidChecks(shape: Shape3D) {
   const uses = new Map<number, number>();
   const faces = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
   for (; faces.More(); faces.Next()) {
-    const edges = new oc.TopExp_Explorer(faces.Current(), oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    const face = faces.Current();
+    const edges = new oc.TopExp_Explorer(face, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
     for (; edges.More(); edges.Next()) {
-      if (oc.BRep_Tool.Degenerated(oc.TopoDS.Edge(edges.Current()))) continue; // a sphere's pole
-      const id = oc.ReplicadShapeHasher.HashCode(edges.Current(), 2147483647);
-      uses.set(id, (uses.get(id) ?? 0) + 1);
+      const [at, edge] = [edges.Current(), oc.TopoDS.Edge(edges.Current())];
+      if (!oc.BRep_Tool.Degenerated(edge)) {
+        // a sphere's pole is degenerated
+        const id = oc.ReplicadShapeHasher.HashCode(at, 2147483647);
+        uses.set(id, (uses.get(id) ?? 0) + 1);
+      }
+      [at, edge].forEach((s) => s.delete());
     }
-    edges.delete();
+    [edges, face].forEach((s) => s.delete());
   }
   faces.delete();
   const counts = [...uses.values()];

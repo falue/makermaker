@@ -473,7 +473,10 @@ async function handle(data: Job) {
     let exact: Exact | null | undefined;
     for (let step; exact === undefined; ) {
       while (building || performance.now() - built < exactsWait || performance.now() - paused > 30) await new Promise((next) => setTimeout(next)), (paused = performance.now());
-      if (solids.get(d.to[0].id) !== d.solid) break;
+      if (solids.get(d.to[0].id) !== d.solid) {
+        steps.return(null);
+        break;
+      }
       if ((step = steps.next()).done) exact = step.value;
     }
     if (exact === undefined) continue;

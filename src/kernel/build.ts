@@ -132,10 +132,15 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
   const track = (id: string, before: Shape3D | null, next: Shape3D, mirror: boolean) => {
     const was = finishing?.steps;
     if (!was) return;
-    const faces = facesIn(next);
-    if (faces.length > STEPS_MOST) return void (finishing!.steps = undefined);
-    const keys = faces.map(surfaceKey);
-    const from = mirror && before ? facesIn(before).map(surfaceKey) : keys;
+    const keysOf = (shape: Shape3D) => {
+      const faces = facesIn(shape);
+      const keys = faces.length > STEPS_MOST ? null : faces.map(surfaceKey);
+      faces.forEach((f) => f.delete());
+      return keys;
+    };
+    const keys = keysOf(next);
+    if (!keys) return void (finishing!.steps = undefined);
+    const from = (mirror && before && keysOf(before)) || keys;
     finishing!.steps = new Map(keys.map((k, i) => [k, was.get(from[i] ?? k) ?? id]));
   };
   if (finishing && features.length > 1) finishing.steps ??= new Map();
@@ -319,10 +324,18 @@ export function meshBody(shape: Shape3D, finishing?: Finishing, tolerance = 0.05
     finishes: finishing?.edges.map(({ feature, mid }) => ({ feature, mid })) ?? [],
     lostEdges: finishing?.lost ?? {},
     capped: finishing?.capped ?? {},
-    ...(finishing?.steps ? { steps: ((faces) => m.faceGroups.map((g) => (faces.has(g.faceId) ? (finishing.steps!.get(surfaceKey(faces.get(g.faceId)!)) ?? '') : '')))(byHash<BRepFace>(shape, 'face')) } : {}),
+    ...(finishing?.steps ? { steps: stepsOf(shape, m.faceGroups, finishing.steps) } : {}),
     pieces: shape.solids.length,
     ...((ids) => (exact ? { exact: exactOf(shape, ids.faces, ids.edges) } : { later: ids }))({ faces: m.faceGroups.map((g) => g.faceId), edges: e.edgeGroups.map((g) => g.edgeId) }),
   };
+}
+
+/** Per mesh face group: the step that made its face (see `Finishing.steps`). */
+function stepsOf(shape: Shape3D, groups: { faceId: number }[], steps: Map<string, string>): string[] {
+  const faces = byHash<BRepFace>(shape, 'face');
+  const out = groups.map((g) => (faces.has(g.faceId) ? (steps.get(surfaceKey(faces.get(g.faceId)!)) ?? '') : ''));
+  faces.forEach((f) => f.delete());
+  return out;
 }
 
 function run<T>(featureId: string, fn: () => T): T {
@@ -407,12 +420,19 @@ function area(byId: Map<string, Resolved<Profile>>, a: Area): Drawing {
   return a.out.reduce((d, id) => (byId.has(id) ? d.cut(get(id)) : d), inside);
 }
 
+/** `raw` as a replicad shape, `raw` itself freed: `cast` takes a copy, and a handle left over keeps its shape alive. */
+export function owned<T = Shape3D>(raw: TopoDS_Shape): T {
+  const out = cast(raw) as T;
+  raw.delete();
+  return out;
+}
+
 /** The faces of a shape (a compound of them, or one). */
 function facesIn(shape: { wrapped: TopoDS_Shape }): BRepFace[] {
   const oc = getOC();
   const out: BRepFace[] = [];
   const explorer = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
-  for (; explorer.More(); explorer.Next()) out.push(cast(explorer.Current()) as BRepFace);
+  for (; explorer.More(); explorer.Next()) out.push(owned<BRepFace>(explorer.Current()));
   explorer.delete();
   return out;
 }
@@ -464,7 +484,11 @@ function lineFacesExact(ps: Resolved<Profile>[]): { faces: { face: BRepFace; tri
     const sketch = (p.kind === 'line' ? sidesDrawn(draw(p.pts[0]), p).done() : drawing(p)).sketchOnPlane('XY');
     const wire = sketch instanceof Sketches ? sketch.wires().wrapped : (sketch as Sketch).wire.wrapped;
     const edges = new oc.TopExp_Explorer(wire, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
-    for (; edges.More(); edges.Next()) tools.Append(edges.Current());
+    for (; edges.More(); edges.Next()) {
+      const edge = edges.Current();
+      tools.Append(edge);
+      edge.delete();
+    }
     edges.delete();
   }
   // the rim: all of them inside it, with room
@@ -524,7 +548,7 @@ function areaFaces(ps: Resolved<Profile>[], areas: Area[], f: Frame, offset = 0)
     return [hit.face];
   });
   if (!faces.length) throw new Error('the picked areas are empty');
-  return faces.map((face) => cast(place.transform(face.wrapped)) as BRepFace);
+  return faces.map((face) => owned<BRepFace>(place.transform(face.wrapped)));
 }
 
 /** `make` of each one (the picked areas' faces, or all the shapes as one drawing), joined. */
@@ -674,7 +698,7 @@ export function swept(shape: Shape3D, way: Sweep): Shape3D[] {
     if (face.geomType === 'PLANE')
       try {
         const made = hinge ? new oc.BRepPrimAPI_MakeRevol(face.wrapped, axis, Math.min((way.amount * Math.PI) / 180, 2 * Math.PI), false) : new oc.BRepPrimAPI_MakePrism(face.wrapped, by, false, true);
-        const piece = cast(made.Shape()) as Shape3D;
+        const piece = owned(made.Shape());
         made.delete();
         if (Math.abs(measureVolume(piece)) > 1e-3) out.push(piece);
         else piece.delete();
@@ -846,7 +870,7 @@ function hollowed(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
     const progress = new oc.Message_ProgressRange();
     try {
       maker.MakeThickSolidByJoin(shape.wrapped, faces, -t, 1e-3, oc.BRepOffset_Mode.BRepOffset_Skin, all, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, progress);
-      const out = cast(maker.Shape()) as Shape3D;
+      const out = owned(maker.Shape());
       const v = Math.abs(measureVolume(out));
       if (valid(out) && v > 1e-9 && v < before - 1e-6) return out;
       out.delete();
@@ -876,7 +900,7 @@ function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D 
   let inside: Shape3D;
   try {
     maker.PerformByJoin(shape.wrapped, -t, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, true, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, progress);
-    inside = cast(maker.Shape()) as Shape3D;
+    inside = owned(maker.Shape());
   } catch {
     return null;
   } finally {
@@ -914,7 +938,7 @@ export function grownShape(shape: Shape3D, by: number, round: boolean): Shape3D 
       const progress = new oc.Message_ProgressRange();
       try {
         maker.PerformByJoin(base.wrapped, by, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, all, false, round ? oc.GeomAbs_JoinType.GeomAbs_Arc : oc.GeomAbs_JoinType.GeomAbs_Intersection, false, progress);
-        const out = cast(maker.Shape()) as Shape3D;
+        const out = owned(maker.Shape());
         if (valid(out) && measureVolume(out) > before) return out;
         out.delete();
       } catch {
@@ -1100,10 +1124,10 @@ function grownOver(face: BRepFace, t: number, margin: number): Shape3D {
     thick.MakeThickSolidBySimple(patch.wrapped, sign * t);
     patch.delete();
     if (!thick.IsDone()) throw new Error('this face cannot be excluded');
-    const solid = cast(thick.Shape()) as Shape3D;
+    const solid = owned(thick.Shape());
     if (measureVolume(solid) >= 0) return solid;
     // inside out when offset against the patch's own way
-    const flipped = cast(solid.wrapped.Reversed()) as Shape3D;
+    const flipped = owned(solid.wrapped.Reversed());
     solid.delete();
     return flipped;
   } finally {
@@ -1378,7 +1402,7 @@ function draft(shape: Shape3D | null, s: Of<'draft'>): Shape3D {
     if (!algo.AddDone()) throw new Error('the draft could not be made there (angle too large?)');
     algo.Build(new oc.Message_ProgressRange());
     if (!algo.IsDone()) throw new Error('the draft could not be made there (angle too large?)');
-    return cast(algo.Shape()) as Shape3D;
+    return owned(algo.Shape());
   } finally {
     algo.delete();
     plane.delete();
@@ -1551,7 +1575,7 @@ function dome(face: BRepFace, n: V3, s: Of<'bulge'>, mid?: V3, cells = 60, dirs 
       fill.Add(new oc.gp_Pnt(...at(...peak, amount)));
       fill.Build(new oc.Message_ProgressRange());
       if (!fill.IsDone()) continue;
-      const out = cast(fill.Shape()) as BRepFace;
+      const out = owned<BRepFace>(fill.Shape());
       if (Math.abs(reach(out.boundingBox as { bounds: [V3, V3] }) - Math.abs(amount)) < 0.2 * Math.abs(amount)) return out;
       out.delete();
     }
@@ -1618,7 +1642,7 @@ function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'int
     merge.SetLinearTolerance(MERGE.mm);
     merge.SetAngularTolerance(MERGE.rad);
     merge.Build();
-    const out = cast(merge.Shape()) as Shape3D;
+    const out = owned(merge.Shape());
     raw.delete();
     return out;
   } catch {

@@ -1,7 +1,7 @@
-import { basicFaceExtrusion, cast, drawRectangle, FaceFinder, getOC, measureArea, measureVolume, Plane, Vector, type Edge, type Face, type Shape3D, type Sketch, type Wire } from 'replicad';
+import { basicFaceExtrusion, drawRectangle, FaceFinder, getOC, measureArea, measureVolume, Plane, Vector, type Edge, type Face, type Shape3D, type Sketch, type Wire } from 'replicad';
 import { arcOf, biarcs, offsetPath } from '../doc/profiles';
 import { svgOf, type Cut } from '../io/cutfile';
-import { buildBody, type BuildFeature } from './build';
+import { buildBody, owned, type BuildFeature } from './build';
 
 type V3 = [number, number, number];
 type P2 = [number, number];
@@ -198,7 +198,7 @@ function seen(f: Face, n: V3): Face[] {
   splitter.SetArguments(args);
   splitter.SetTools(tools);
   splitter.Build();
-  const parts = splitter.HasErrors() ? [f] : facesOf(cast(splitter.Shape()) as Shape3D);
+  const parts = splitter.HasErrors() ? [f] : facesOf(owned(splitter.Shape()));
   [splitter, args, tools, blade].forEach((o) => o.delete());
   return parts.filter((p) => dot(unit(p.normalAt(p.pointOnSurface(0.5, 0.5)).toTuple() as V3), n) > 1e-6);
 }

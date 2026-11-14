@@ -76,13 +76,15 @@ const MESH = { linear: 0.05, angular: 0.2 };
 export function unwrap(shape: Shape3D, side?: Side, limit: number | null = 0.05): { pieces: UnwrapPiece[]; stretch: number; hollow: boolean; side: Side } {
   const oc = getOC();
   new oc.BRepMesh_IncrementalMesh(shape.wrapped, MESH.linear, false, MESH.angular, false).delete();
-  // edges by hash code, told apart by IsSame: their key is shared by the faces on either side
+  // edges by hash code, told apart by IsSame: their key is shared by the faces on either side. `keyOf` keeps `edge`, or
+  // frees it when it has one like it
   const known = new Map<number, TopoDS_Edge[]>();
   const keyOf = (edge: TopoDS_Edge) => {
     const hash = oc.ReplicadShapeHasher.HashCode(edge, 2147483647);
     const same = known.get(hash) ?? [];
     let i = same.findIndex((e) => e.IsSame(edge));
     if (i < 0) i = same.push(edge) - 1;
+    else edge.delete();
     known.set(hash, same);
     return hash * 64 + i;
   };
@@ -127,21 +129,29 @@ export function unwrap(shape: Shape3D, side?: Side, limit: number | null = 0.05)
     const same = Uint32Array.from({ length: n }, (_, i) => i);
     const explorer = new oc.TopExp_Explorer(face.wrapped, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
     for (; explorer.More(); explorer.Next()) {
-      const edge = oc.TopoDS.Edge(explorer.Current());
-      if (oc.BRep_Tool.IsClosed(edge, face.wrapped)) continue;
-      const poly = oc.BRep_Tool.PolygonOnTriangulation(edge, tri, loc);
-      if (!poly || poly.isNull()) continue;
-      if (oc.BRep_Tool.Degenerated(edge)) {
-        const nodes = Array.from({ length: poly.NbNodes() }, (_, i) => poly.Node(i + 1) - 1);
-        const span = (k: number) => Math.max(...nodes.map((v) => uv[2 * v + k])) - Math.min(...nodes.map((v) => uv[2 * v + k]));
-        const [k, first] = [span(1) > span(0) ? 1 : 0, Math.min(...nodes)];
-        for (const v of nodes) {
-          free.set(v, k);
-          same[v] = first;
+      const at = explorer.Current();
+      const edge = oc.TopoDS.Edge(at);
+      at.delete();
+      let kept = false;
+      try {
+        if (oc.BRep_Tool.IsClosed(edge, face.wrapped)) continue;
+        const poly = oc.BRep_Tool.PolygonOnTriangulation(edge, tri, loc);
+        if (!poly || poly.isNull()) continue;
+        if (oc.BRep_Tool.Degenerated(edge)) {
+          const nodes = Array.from({ length: poly.NbNodes() }, (_, i) => poly.Node(i + 1) - 1);
+          const span = (k: number) => Math.max(...nodes.map((v) => uv[2 * v + k])) - Math.min(...nodes.map((v) => uv[2 * v + k]));
+          const [k, first] = [span(1) > span(0) ? 1 : 0, Math.min(...nodes)];
+          for (const v of nodes) {
+            free.set(v, k);
+            same[v] = first;
+          }
+          continue;
         }
-        continue;
+        kept = true;
+        edges.push({ key: keyOf(edge), nodes: Array.from({ length: poly.NbNodes() }, (_, i) => poly.Node(i + 1) - 1) });
+      } finally {
+        if (!kept) edge.delete();
       }
-      edges.push({ key: keyOf(edge), nodes: Array.from({ length: poly.NbNodes() }, (_, i) => poly.Node(i + 1) - 1) });
     }
     explorer.delete();
     loc.delete();
