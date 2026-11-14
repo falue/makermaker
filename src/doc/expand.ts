@@ -6,34 +6,35 @@ import type { BooleanFeature, BuildIn, Feature, FingersFeature, MeshFeature, Ske
  * A feature as the kernel builds it: an own extrusion as it is, a linked one with its sketch's plane and chosen
  * shapes. A sketch on a face (or a fixed plane) uses that frame (`faceOf`, in this body's coordinates; undefined
  * while the face's body is not built yet: then null, try again later); on this body's own end face it follows the
- * feature directly. A string says why it cannot be built.
+ * feature directly. `sketchFrame`: a sketch's plane in this body's coordinates, where it is in the world (`fixed`: a cut
+ * or bulge by its shapes) or as a base plane counts (a loft or sweep: the body moves away from it by its own place).
+ * A string says why it cannot be built.
  */
 export function toBuild(
   feature: Resolved<Exclude<Feature, BooleanFeature | MeshFeature | FingersFeature>>,
   body: string,
   sketches: Map<string, Resolved<Sketch>>,
   faceOf: (placement: Exclude<Resolved<SketchPlacement>, { kind: 'base' }>) => Frame | undefined,
-  cutterFrame: (sketch: Resolved<Sketch>) => Frame | undefined = () => undefined,
+  sketchFrame: (sketch: Resolved<Sketch>, fixed: boolean) => Frame | undefined = () => undefined,
 ): Resolved<BuildIn> | string | null {
   if (feature.type === 'split') {
-    // a sketch shape cuts where the sketch is in the world (`cutterFrame`: its plane in this body's coordinates)
+    // a sketch shape cuts where the sketch is in the world
     const c = feature.cutter;
     if (c.kind !== 'shape') return feature;
     const sketch = sketches.get(c.sketch);
     const profile = sketch?.shapes.find((s) => s.id === c.shape);
     if (!sketch || !profile) return 'its cutting shape was deleted';
-    const frame = cutterFrame(sketch);
+    const frame = sketchFrame(sketch, true);
     if (!frame) return null;
     return { ...feature, cutter: { kind: 'frame', frame, profile, offset: c.offset } };
   }
   if (feature.type === 'loft') {
-    // each shape where its sketch is in the world (`cutterFrame`: in this body's coordinates)
     const sections = [];
     for (const { sketch: id, shape } of feature.sections) {
       const sketch = sketches.get(id);
       const profile = sketch?.shapes.find((s) => s.id === shape);
       if (!sketch || !profile) return 'one of its shapes was deleted';
-      const frame = cutterFrame(sketch);
+      const frame = sketchFrame(sketch, false);
       if (!frame) return null;
       sections.push({ frame, profile });
     }
@@ -44,7 +45,7 @@ export function toBuild(
     const [profile, path] = [shape(feature.profile), shape(feature.path)];
     const sketch = sketches.get(feature.path.sketch);
     if (!profile || !path || !sketch) return 'its profile or path was deleted';
-    const frame = cutterFrame(sketch);
+    const frame = sketchFrame(sketch, false);
     return frame ? { ...feature, profile, path: { frame, profile: path } } : null;
   }
   if (feature.type === 'bulge') {
@@ -53,7 +54,7 @@ export function toBuild(
     const sketch = sketches.get(on.sketch);
     const profiles = on.shapes.map((id) => sketch?.shapes.find((s) => s.id === id)).filter((s) => s && !s.construction && s.kind !== 'line');
     if (!sketch || !profiles.length) return 'its shapes were deleted';
-    const frame = cutterFrame(sketch);
+    const frame = sketchFrame(sketch, true);
     return frame ? { ...feature, on: { kind: 'frame', frame, profiles: profiles as Resolved<Sketch>['shapes'] } } : null;
   }
   if (feature.type !== 'extrude' && feature.type !== 'revolve') return feature;
