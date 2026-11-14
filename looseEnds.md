@@ -3,6 +3,7 @@
 Smaller things left open by finished work. Kept up to date with each change; bigger features are in STATUS.md's Planned list.
 
 ## To do (user list, 2026-11-11)
+- Reminder for the user (2026-11-14, asked to be reminded): test by hand that Explode (an extra view's Section view drawer) takes a sketch on a body's face along with its body, and a picture lying on a body's face: ZOO sketch "On the plate’s top" on Plate; a picture dropped onto a face. Not checked by eye yet.
 - Reminder for the user (2026-11-12): in testdata/türkartenleser-2.mmk delete "montage block wand mirrored" (it was made before copies got their own tool bodies, so it shares the original's and does not build), then mirror, move and join again.
 
 ## Lines and polygons
