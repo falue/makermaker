@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { autoLayout, autoSheet, boxSizes, filled, movedViews, scaledViews, FRAME, nearestScale, newSheet, paperSize, parseScale, scaleText } from './sheets';
+
+describe('sheets', () => {
+  it('writes and reads scales', () => {
+    expect([2, 1, 0.5, 0.1].map(scaleText)).toEqual(['2:1', '1:1', '1:2', '1:10']);
+    expect(['1:2', '2:1', '1/5', '0.25', 'x', '0'].map(parseScale)).toEqual([0.5, 2, 0.2, 0.25, null, null]);
+    expect(nearestScale(0.4)).toBe(0.5);
+    expect(nearestScale(3)).toBe(2);
+  });
+  it('places front, top, left and angled views in first angle at the largest scale that fits', () => {
+    // a 100 × 60 × 40 box (x, y, z): front 100 × 40, top 100 × 60, left 60 × 40
+    const paper = paperSize({ paper: 'A3', landscape: true });
+    const out = autoLayout({ front: [100, 40], top: [100, 60], left: [60, 40], iso: [120, 90] }, paper)!;
+    expect(out.scale).toBe(1);
+    const { front, top, left, iso } = out.at as Record<string, [number, number]>;
+    // the top view below the front, the view from the left to its right: aligned with it
+    expect(top[0]).toBe(front[0]);
+    expect(top[1]).toBeLessThan(front[1]);
+    expect(left[1]).toBe(front[1]);
+    expect(left[0]).toBeGreaterThan(front[0]);
+    expect(iso).toEqual([left[0], top[1]]);
+    // all above the title block
+    expect(top[1] - 30).toBeGreaterThanOrEqual(FRAME.margin + FRAME.title[1]);
+    // too big for 1:1: 1:2, 1:5 …
+    expect(autoLayout({ front: [600, 100], top: [600, 200] }, paper)!.scale).toBe(0.5);
+    expect(autoLayout({ front: [2000, 2000] }, paper)!.scale).toBe(0.1);
+    // small: enlarged
+    expect(autoLayout({ front: [10, 5], top: [10, 5], left: [5, 5], iso: [12, 10] }, paper)!.scale).toBe(10);
+  });
+  it('fills in a title block', () => {
+    const { sheet, sketch } = newSheet('Bracket');
+    sheet.views.push({ id: 'v', of: [], dir: 'front', scale: 0.5, at: [0, 0], hidden: false });
+    const texts = sheet.texts.map((t) => filled(t, sheet, [sheet], new Date('2026-11-14T12:00:00Z')));
+    expect(texts).toContain('Bracket');
+    expect(texts).toContain('1:2');
+    expect(texts).toContain('1 / 1');
+    expect(texts).toContain('2026-11-14');
+    expect(sketch.plane).toEqual({ kind: 'sheet', sheet: sheet.id });
+  });
+  it('sizes the auto views from a box, and the angled one from its corners', () => {
+    const s = boxSizes([0, 0, 0], [100, 60, 40]);
+    expect(s.front).toEqual([100, 40]);
+    expect(s.top).toEqual([100, 60]);
+    expect(s.left).toEqual([60, 40]);
+    // a cube's angled view: √2 wide, √3·… high: its hexagon
+    const c = boxSizes([0, 0, 0], [10, 10, 10]).iso;
+    expect(c[0]).toBeCloseTo(10 * Math.SQRT2, 9);
+    expect(c[1]).toBeCloseTo((10 * 4) / Math.sqrt(6), 9);
+    const { sheet } = autoSheet('Box', ['b'], [0, 0, 0], [100, 60, 40]);
+    expect(sheet.views.map((v) => v.dir)).toEqual(['front', 'top', 'left', 'iso']);
+    expect(sheet.views.every((v) => v.scale === 1)).toBe(true);
+  });
+  it('keeps projected views in line with the front view', () => {
+    const { sheet } = autoSheet('Box', ['b'], [0, 0, 0], [100, 60, 40]);
+    const [front, top, left, iso] = sheet.views;
+    const moved = movedViews(sheet.views, front.id, [front.at[0] + 10, front.at[1] + 5]);
+    expect(moved.map((v) => v.at)).toEqual([[front.at[0] + 10, front.at[1] + 5], [top.at[0] + 10, top.at[1] + 5], [left.at[0] + 10, left.at[1] + 5], iso.at]);
+    expect(movedViews(sheet.views, top.id, [0, 0])[1].at).toEqual([top.at[0], 0]);
+    expect(movedViews(sheet.views, left.id, [0, 0])[2].at).toEqual([0, left.at[1]]);
+    expect(movedViews(sheet.views, iso.id, [1, 2])[3].at).toEqual([1, 2]);
+  });
+  it('scales projected views together, the angled one alone', () => {
+    const { sheet } = autoSheet('Box', ['b'], [0, 0, 0], [100, 60, 40]);
+    expect(scaledViews(sheet.views, sheet.views[1].id, 0.5).map((v) => v.scale)).toEqual([0.5, 0.5, 0.5, 1]);
+    expect(scaledViews(sheet.views, sheet.views[3].id, 2).map((v) => v.scale)).toEqual([1, 1, 1, 2]);
+  });
+});

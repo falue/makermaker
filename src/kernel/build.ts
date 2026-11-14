@@ -1,10 +1,10 @@
-import { assembleWire, basicFaceExtrusion, cast, makeBox, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
-import { add, cross, cutPlane, dot, extent, frames, norm, scale, sub, toWorld, type Frame, type Place } from '../doc/frames';
-import type { DrawingPen } from 'replicad';
+import { assembleWire, basicFaceExtrusion, cast, makeBox, makeCompound, makeVertex, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeCircle, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
+import { add, cross, cutPlane, dot, extent, frames, norm, scale, stepsOn, sub, toWorld, type Frame, type Place } from '../doc/frames';
+import type { AnyShape, DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
 import type { TopoDS_Shape } from 'replicad-opencascadejs';
 import { lineUses } from '../doc/arrangement';
-import { exactOf, type Exact } from './exact';
+import { byHash, exactOf, surfaceKey, type Exact } from './exact';
 import { stepsKey } from './key';
 import type { Resolved } from '../doc/resolve';
 import type { Area, BooleanOp, BuildIn, Curve, EdgeRule, Profile } from '../doc/types';
@@ -41,6 +41,8 @@ export interface BodyMesh {
   lostEdges: Record<string, number>;
   /** By finish: its edges held at the largest size they take (see `Finishing.capped`). */
   capped: Record<string, CappedEdge[]>;
+  /** Per B-rep face: the step that made it ('': not known; a body of one step: none). */
+  steps?: string[];
   /** Cosmetic threads' lines (segment pairs, xyz, body coordinates): drawn, not in the solid. */
   cosmetic?: Float32Array;
   /** An imported mesh's texture coordinates (u, v per vertex). */
@@ -66,6 +68,8 @@ export interface Finishing {
   lost?: Record<string, number>;
   /** By finish: its edges that could not take its size, each at the largest it takes (`max`), with its faces' normals (as picked edges store them). */
   capped?: Record<string, CappedEdge[]>;
+  /** By surface (`surfaceKey`) of the solid so far: the step that made it, the first one it has been on since (not kept for one step, or too many faces). */
+  steps?: Map<string, string>;
 }
 
 /** A finished edge held at the largest size it takes (`max`, mm): its line before the finish and its faces' normals there. */
@@ -86,6 +90,8 @@ export class FeatureError extends Error {
 type Circle = [number, number, number];
 
 const EPS = 1e-3;
+/** A solid of more faces than this: which step made each is not followed (a big import). */
+const STEPS_MOST = 2000;
 /** How near (mm) a point from the view's triangles lies to the face it was picked on (replicad's own 1e-6 misses it far from the origin). */
 const ON_FACE = 1e-3;
 
@@ -110,10 +116,11 @@ export function dropBase(cache: BaseCache) {
 /**
  * Features run in order, except unbaked finishes: one on picked edges waits for the pushes and drafts after it (it
  * follows the faces they move) and runs before the next other step; one by a rule (all, top, ...) runs last, so it also
- * finishes edges of later steps. A baked finish stays in place. A shell, coat or mirror takes the unbaked finishes
+ * finishes edges of later steps. A baked finish stays in place. A shell, coat, mirror or join takes the unbaked finishes
  * before it along (a mirror also the modeled threads). `finishing` gets what the unbaked ones did and is checked for broken solids; `cache`: see `BaseCache`.
+ * `slow`: told when a shell or coat starts (its id) and ends (null): OpenCascade can work on one for minutes.
  */
-export function buildBody(features: BuildFeature[], finishing?: Finishing, cache?: BaseCache): Shape3D {
+export function buildBody(features: BuildFeature[], finishing?: Finishing, cache?: BaseCache, slow?: (feature: string | null) => void): Shape3D {
   const plan = frames(features.filter((f) => f.type !== 'boolean' && f.type !== 'fingers'));
   const circles: Circle[] = [];
   let shape: Shape3D | null = null;
@@ -122,20 +129,39 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
   let bare: { steps: number; shape: Shape3D } | undefined;
   // the first step to break a sound solid is told (a lone step, as a big STEP file, is not checked); finishes check themselves
   let sound = !!finishing && features.length > 1;
-  const apply = (id: string, fn: (s: Shape3D | null) => Shape3D, check = true) => {
+  // which step made each surface: a surface keeps the step it came with (a mirror's faces: those they mirror)
+  const track = (id: string, before: Shape3D | null, next: Shape3D, mirror: boolean) => {
+    const was = finishing?.steps;
+    if (!was) return;
+    const keysOf = (shape: Shape3D) => {
+      const faces = facesIn(shape);
+      const keys = faces.length > STEPS_MOST ? null : faces.map(surfaceKey);
+      faces.forEach((f) => f.delete());
+      return keys;
+    };
+    const keys = keysOf(next);
+    if (!keys) return void (finishing!.steps = undefined);
+    const from = (mirror && before && keysOf(before)) || keys;
+    finishing!.steps = new Map(keys.map((k, i) => [k, was.get(from[i] ?? k) ?? id]));
+  };
+  if (finishing && features.length > 1) finishing.steps ??= new Map();
+  const apply = (id: string, fn: (s: Shape3D | null) => Shape3D, check = true, mirror = false) => {
     const next = run(id, () => fn(shape));
     if (sound && check && !valid(next)) {
       sound = false;
       if (shape) finishing!.broken = id;
     }
+    track(id, shape, next, mirror);
     shape?.delete();
     shape = next;
   };
   // unbaked finishes wait (see above; their edges picked on the body before them), except those before a shell, coat
   // or mirror: they run before it, so it hollows or mirrors them too (a mirror: the modeled threads before it too)
   const early = new Set<string>();
-  const before = (types: BuildFeature['type'][]) => new Set(features.flatMap((s, n) => (types.includes(s.type) ? features.slice(0, n).map((f) => f.id) : [])));
-  const [shelled, mirrored] = [before(['shell', 'coat', 'mirror']), before(['mirror'])];
+  // a join keeps the finishes before it on what was there: the joined body's edges stay as they are
+  const takesFinishes = (s: BuildFeature) => s.type === 'shell' || s.type === 'coat' || s.type === 'mirror' || (s.type === 'boolean' && s.op === 'union');
+  const before = (is: (s: BuildFeature) => boolean) => new Set(features.flatMap((s, n) => (is(s) ? features.slice(0, n).map((f) => f.id) : [])));
+  const [shelled, mirrored] = [before(takesFinishes), before((s) => s.type === 'mirror')];
   const unbaked = (s: BuildFeature): s is Of<'finish'> => s.type === 'finish' && s.enabled && !s.baked && !shelled.has(s.id);
   const waits = (s: BuildFeature) => s.type === 'push' || s.type === 'draft' || (s.type === 'finish' && !(s.enabled && s.baked));
   // picked edges' finishes with another step to come: they run before it, one run (`queue`) at a time
@@ -148,7 +174,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
     if (kept?.shape && saved) {
       shape = kept.shape.clone();
       circles.push(...kept.circles!);
-      Object.assign(finishing!, { bases: saved.bases.map((b) => b.clone()), broken: saved.broken, lost: saved.lost && { ...saved.lost }, capped: saved.capped && { ...saved.capped } });
+      Object.assign(finishing!, { bases: saved.bases.map((b) => b.clone()), broken: saved.broken, lost: saved.lost && { ...saved.lost }, capped: saved.capped && { ...saved.capped }, steps: saved.steps && new Map(saved.steps) });
       finishing!.edges.push(...saved.edges);
     } else {
       // a run of unbaked finishes, from the solid as it is now
@@ -166,14 +192,14 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
           finishAll(queue);
           queue = [];
         }
-        if (s.type === 'shell' || s.type === 'coat' || s.type === 'mirror') {
+        if (takesFinishes(s)) {
           const run = features.slice(0, n).filter((f): f is Of<'finish'> => f.type === 'finish' && f.enabled && !f.baked && !early.has(f.id));
           finishAll(run);
           for (const f of run) early.add(f.id);
         }
         if (s.type === 'mirror') {
           for (const f of features.slice(0, n)) if (f.type === 'thread' && f.modeled && !early.has(f.id)) apply(f.id, (cur) => thread(cur, f), false), early.add(f.id);
-          apply(s.id, (cur) => cur!.clone().mirror(s.n, s.o), false);
+          apply(s.id, (cur) => cur!.clone().mirror(s.n, s.o), false, true);
           if (finishing) {
             finishing.bases = finishing.bases.map((b) => b.mirror(s.n, s.o));
             // their lines where they are now (`mid` stays: left out edges are matched before the mirror)
@@ -189,8 +215,14 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
         if (s.type === 'revolve') apply(s.id, (cur) => revolve(cur, s, plan.get(s.id)));
         if (s.type === 'loft') apply(s.id, (cur) => loft(cur, s));
         if (s.type === 'sweep') apply(s.id, (cur) => sweep(cur, s));
-        if (s.type === 'shell') apply(s.id, (cur) => shell(cur, s));
-        if (s.type === 'coat') apply(s.id, (cur) => coat(cur, s));
+        if (s.type === 'shell' || s.type === 'coat') {
+          slow?.(s.id);
+          try {
+            apply(s.id, (cur) => (s.type === 'shell' ? shell(cur, s) : coat(cur, s)));
+          } finally {
+            slow?.(null);
+          }
+        }
         if (s.type === 'bulge') apply(s.id, (cur) => bulge(cur, s));
         if (s.type === 'push') apply(s.id, (cur) => push(cur, s));
         if (s.type === 'draft' && s.angle) apply(s.id, (cur) => draft(cur, s)); // 0: as if it were not there
@@ -207,7 +239,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
       if (kept) {
         dropBase(kept);
         const now = finishing!;
-        Object.assign(kept, { key, shape: (shape as Shape3D).clone(), circles: [...circles], finishing: { bases: now.bases.map((b) => b.clone()), broken: now.broken, edges: [...now.edges], lost: now.lost && { ...now.lost }, capped: now.capped && { ...now.capped } } });
+        Object.assign(kept, { key, shape: (shape as Shape3D).clone(), circles: [...circles], finishing: { bases: now.bases.map((b) => b.clone()), broken: now.broken, edges: [...now.edges], lost: now.lost && { ...now.lost }, capped: now.capped && { ...now.capped }, steps: now.steps && new Map(now.steps) } });
       }
     }
     for (const s of features) if (s.type === 'finish' && late(s)) apply(s.id, (cur) => finish(cur, s, circles, finishing), false);
@@ -252,8 +284,7 @@ function toLine(p: V3, pts: ArrayLike<number>, pairs: boolean) {
  */
 export function meshBody(shape: Shape3D, finishing?: Finishing, tolerance = 0.05, exact = true): BodyMesh {
   const opts = { tolerance, angularTolerance: Math.max(0.1, tolerance * 4) };
-  const m = shape.mesh(opts);
-  const e = shape.meshEdges(opts);
+  const { m, e } = meshOf(shape, opts);
   const point = (xyz: ArrayLike<number>, i: number): V3 => [xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]];
   // a finish face lies wholly within its size of the edge it replaced
   const lines = finishing?.edges.map((f) => f.pts.flat()) ?? [];
@@ -284,7 +315,7 @@ export function meshBody(shape: Shape3D, finishing?: Finishing, tolerance = 0.05
   const ends = new Map<string, number[]>();
   for (const g of e.edgeGroups)
     for (const i of [g.start, g.start + g.count - 1]) {
-      const p = e.lines.slice(i * 3, i * 3 + 3);
+      const p = Array.from(e.lines.subarray(i * 3, i * 3 + 3));
       ends.set(p.map((v) => v.toFixed(3)).join(), p);
     }
   return {
@@ -301,9 +332,56 @@ export function meshBody(shape: Shape3D, finishing?: Finishing, tolerance = 0.05
     finishes: finishing?.edges.map(({ feature, mid }) => ({ feature, mid })) ?? [],
     lostEdges: finishing?.lost ?? {},
     capped: finishing?.capped ?? {},
+    ...(finishing?.steps ? { steps: stepsOf(shape, m.faceGroups, finishing.steps) } : {}),
     pieces: shape.solids.length,
     ...((ids) => (exact ? { exact: exactOf(shape, ids.faces, ids.edges) } : { later: ids }))({ faces: m.faceGroups.map((g) => g.faceId), edges: e.edgeGroups.map((g) => g.edgeId) }),
   };
+}
+
+/**
+ * `shape.mesh` and `shape.meshEdges`, a solid at a time (then shells and faces outside solids): OpenCascade meshing a
+ * whole shape keeps every face's working data till it is done ("LIO v110mm.step" as one body, 7,948 faces: its worker
+ * 1.9 GB, a solid at a time 0.5 GB). An edge in two of them comes from the first.
+ */
+function meshOf(shape: Shape3D, opts: { tolerance: number; angularTolerance: number }) {
+  const oc = getOC();
+  const { TopAbs_SOLID, TopAbs_SHELL, TopAbs_FACE } = oc.TopAbs_ShapeEnum;
+  const pieces: AnyShape[] = [];
+  for (const [kind, outside] of [[TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE], [TopAbs_SHELL, TopAbs_SOLID], [TopAbs_FACE, TopAbs_SHELL]]) {
+    const explorer = new oc.TopExp_Explorer(shape.wrapped, kind, outside);
+    for (; explorer.More(); explorer.Next()) pieces.push(owned<AnyShape>(explorer.Current()));
+    explorer.delete();
+  }
+  const parts = pieces.map((p) => ({ m: p.mesh(opts), e: p.meshEdges(opts) }));
+  pieces.forEach((p) => p.delete());
+  const total = (of: (p: (typeof parts)[number]) => ArrayLike<number>) => parts.reduce((n, p) => n + of(p).length, 0);
+  const m = { vertices: new Float32Array(total((p) => p.m.vertices)), normals: new Float32Array(total((p) => p.m.normals)), triangles: new Uint32Array(total((p) => p.m.triangles)), faceGroups: [] as { start: number; count: number; faceId: number }[] };
+  const seen = new Set<number>();
+  const kept = parts.flatMap((p) => p.e.edgeGroups.filter((g) => !seen.has(g.edgeId) && seen.add(g.edgeId)).map((g) => ({ g, lines: p.e.lines })));
+  const e = { lines: new Float32Array(kept.reduce((n, k) => n + k.g.count * 3, 0)), edgeGroups: [] as { start: number; count: number; edgeId: number }[] };
+  let [v, t] = [0, 0];
+  for (const { m: pm } of parts) {
+    m.vertices.set(pm.vertices, v * 3);
+    m.normals.set(pm.normals, v * 3);
+    for (let i = 0; i < pm.triangles.length; i++) m.triangles[t + i] = pm.triangles[i] + v;
+    for (const g of pm.faceGroups) m.faceGroups.push({ ...g, start: g.start + t });
+    [v, t] = [v + pm.vertices.length / 3, t + pm.triangles.length];
+  }
+  let at = 0;
+  for (const { g, lines } of kept) {
+    e.lines.set(lines.slice(g.start * 3, (g.start + g.count) * 3), at * 3);
+    e.edgeGroups.push({ ...g, start: at });
+    at += g.count;
+  }
+  return { m, e };
+}
+
+/** Per mesh face group: the step that made its face (see `Finishing.steps`). */
+function stepsOf(shape: Shape3D, groups: { faceId: number }[], steps: Map<string, string>): string[] {
+  const faces = byHash<BRepFace>(shape, 'face');
+  const out = groups.map((g) => (faces.has(g.faceId) ? (steps.get(surfaceKey(faces.get(g.faceId)!)) ?? '') : ''));
+  faces.forEach((f) => f.delete());
+  return out;
 }
 
 function run<T>(featureId: string, fn: () => T): T {
@@ -388,12 +466,19 @@ function area(byId: Map<string, Resolved<Profile>>, a: Area): Drawing {
   return a.out.reduce((d, id) => (byId.has(id) ? d.cut(get(id)) : d), inside);
 }
 
+/** `raw` as a replicad shape, `raw` itself freed: `cast` takes a copy, and a handle left over keeps its shape alive. */
+export function owned<T = Shape3D>(raw: TopoDS_Shape): T {
+  const out = cast(raw) as T;
+  raw.delete();
+  return out;
+}
+
 /** The faces of a shape (a compound of them, or one). */
 function facesIn(shape: { wrapped: TopoDS_Shape }): BRepFace[] {
   const oc = getOC();
   const out: BRepFace[] = [];
   const explorer = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
-  for (; explorer.More(); explorer.Next()) out.push(cast(explorer.Current()) as BRepFace);
+  for (; explorer.More(); explorer.Next()) out.push(owned<BRepFace>(explorer.Current()));
   explorer.delete();
   return out;
 }
@@ -445,7 +530,11 @@ function lineFacesExact(ps: Resolved<Profile>[]): { faces: { face: BRepFace; tri
     const sketch = (p.kind === 'line' ? sidesDrawn(draw(p.pts[0]), p).done() : drawing(p)).sketchOnPlane('XY');
     const wire = sketch instanceof Sketches ? sketch.wires().wrapped : (sketch as Sketch).wire.wrapped;
     const edges = new oc.TopExp_Explorer(wire, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
-    for (; edges.More(); edges.Next()) tools.Append(edges.Current());
+    for (; edges.More(); edges.Next()) {
+      const edge = edges.Current();
+      tools.Append(edge);
+      edge.delete();
+    }
     edges.delete();
   }
   // the rim: all of them inside it, with room
@@ -505,7 +594,7 @@ function areaFaces(ps: Resolved<Profile>[], areas: Area[], f: Frame, offset = 0)
     return [hit.face];
   });
   if (!faces.length) throw new Error('the picked areas are empty');
-  return faces.map((face) => cast(place.transform(face.wrapped)) as BRepFace);
+  return faces.map((face) => owned<BRepFace>(place.transform(face.wrapped)));
 }
 
 /** `make` of each one (the picked areas' faces, or all the shapes as one drawing), joined. */
@@ -639,7 +728,7 @@ function boolean(shape: Shape3D | null, s: Of<'boolean'>): Shape3D {
 /**
  * The space a shape goes through on `way`, as overlapping solids. OpenCascade sweeps faces, not solids. A flat face sliding
  * sweeps exactly; a curved one can cancel itself out (front against back) and a turning one can fold, so with those the
- * shape itself also stands at each step (3°, 1 mm, at most 60): ridges between them stay tiny. What stays inside the
+ * shape itself also stands at each step (`stepsOn`): ridges between them stay tiny. What stays inside the
  * shape all along is its own at the start: the caller's.
  */
 export function swept(shape: Shape3D, way: Sweep): Shape3D[] {
@@ -655,7 +744,7 @@ export function swept(shape: Shape3D, way: Sweep): Shape3D[] {
     if (face.geomType === 'PLANE')
       try {
         const made = hinge ? new oc.BRepPrimAPI_MakeRevol(face.wrapped, axis, Math.min((way.amount * Math.PI) / 180, 2 * Math.PI), false) : new oc.BRepPrimAPI_MakePrism(face.wrapped, by, false, true);
-        const piece = cast(made.Shape()) as Shape3D;
+        const piece = owned(made.Shape());
         made.delete();
         if (Math.abs(measureVolume(piece)) > 1e-3) out.push(piece);
         else piece.delete();
@@ -667,20 +756,15 @@ export function swept(shape: Shape3D, way: Sweep): Shape3D[] {
   }
   [dir, pnt, axis, by].forEach((x) => x.delete());
   if (hinge || curved) {
-    const n = Math.min(60, Math.ceil(way.amount / (hinge ? 3 : 1)));
-    for (let k = 1; k <= n; k++) {
-      const t = (way.amount * k) / n;
-      out.push(hinge ? shape.clone().rotate(t, way.at, way.dir) : shape.clone().translate(way.dir[0] * t, way.dir[1] * t, way.dir[2] * t));
-    }
+    const n = stepsOn(hinge, way.amount);
+    for (let k = 1; k <= n; k++) out.push(moveBy(shape.clone(), way, (way.amount * k) / n));
   }
   return out;
 }
 
-/** `shape` moved and turned back by `pl` (into the coordinates it places; consumed as in `placeShape`). */
-export function unplaceShape(shape: Shape3D, pl: Place): Shape3D {
-  const moved = pl.offset.some((v) => v) ? shape.translate(...(pl.offset.map((v) => -v) as [number, number, number])) : shape;
-  return pl.angle ? moved.rotate(-pl.angle, [0, 0, 0], pl.axis) : moved;
-}
+/** `shape` moved `t` along `way` (degrees or mm; consumed as in `placeShape`). */
+export const moveBy = (shape: Shape3D, way: Sweep, t: number) =>
+  way.kind === 'hinge' ? shape.rotate(t, way.at, way.dir) : shape.translate(way.dir[0] * t, way.dir[1] * t, way.dir[2] * t);
 
 /** `shape` turned and moved by `pl` (replicad's transforms consume the shape they are called on). */
 export function placeShape(shape: Shape3D, pl: Place): Shape3D {
@@ -784,95 +868,235 @@ function spaceLine(f: Frame, { pts, z }: { pts: [number, number][]; z?: number[]
   return new Sketch(wire, { defaultDirection: Math.abs(dot(first, f.n)) > 0.9 ? f.x : f.n });
 }
 
-/**
- * The body hollowed to walls `thickness` thick inside it, the faces through the `open` points taken away; none open: a
- * closed body, hollow inside (shelled with its biggest flat face open, then that face's wall put back).
- */
+/** The body hollowed to walls `thickness` thick inside it, the faces through the `open` points taken away; none open: a closed body, hollow inside. */
 function shell(shape: Shape3D | null, s: Of<'shell'>): Shape3D {
   if (!shape) throw new Error('nothing to hollow yet');
   if (!(s.thickness > 0)) throw new Error('the wall thickness must be greater than 0');
-  if (s.open.length) return hollowed(shape, s.thickness, new FaceFinder().either(s.open.map((p) => (g: FaceFinder) => g.near(p, ON_FACE))).find(shape));
-  const flat = shape.faces.filter((f) => f.geomType === 'PLANE').sort((a, b) => measureArea(b) - measureArea(a))[0];
-  if (!flat) throw new Error('a closed shell needs a flat face (or pick faces to leave open)');
-  const at = flat.center;
-  const n = flat.normalAt(at);
-  const hollow = hollowed(shape, s.thickness, [flat]);
-  // the wall that face was: the body within the thickness of it
-  const b = shape.boundingBox;
-  const far = 2 * Math.hypot(b.width, b.height, b.depth) + 10;
-  const x = Math.abs(n.z) < 0.9 ? new Vector([0, 0, 1]).cross(n).normalized() : new Vector([1, 0, 0]);
-  const band = drawRectangle(2 * far, 2 * far).sketchOnPlane(new Plane(at.toTuple(), x.toTuple(), n.multiply(-1).toTuple())).extrude(s.thickness) as Shape3D;
-  const wall = shape.clone().intersect(band);
-  band.delete();
-  return joined(hollow, wall, 'add');
+  // whatever OpenCascade throws on the way, the wall did not fit
+  try {
+    return hollowed(shape, s.thickness, s.open);
+  } catch (e) {
+    throw e instanceof Error && /^(walls|it is not)/.test(e.message) ? e : new Error(`walls ${s.thickness} mm thick do not fit this body: try thinner ones`);
+  }
 }
 
 /**
- * `shape` hollowed to walls `t` thick, `open` faces left open. Adjacent faces only are intersected first, failing that all
- * against all: a face that gets too narrow for the walls then goes (OpenCascade otherwise hands back the body unchanged).
- * A broken result, or one not smaller than `shape`, does not count.
+ * `shape`'s box from a mesh `near` mm close to its faces (it may come out up to that much smaller), for checks: OpenCascade's
+ * own box of a trimmed spline face can reach mm past it (a bulged box's walls: 3 mm below the body).
  */
-function hollowed(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
+function meshBox(shape: Shape3D, near: number): [V3, V3] {
   const oc = getOC();
+  new oc.BRepMesh_IncrementalMesh(shape.wrapped, near, false, 0.5, false).delete();
+  const box = new oc.Bnd_Box();
+  try {
+    oc.BRepBndLib.AddOptimal(shape.wrapped, box, true, false);
+    return [
+      [box.GetXMin(), box.GetYMin(), box.GetZMin()],
+      [box.GetXMax(), box.GetYMax(), box.GetZMax()],
+    ];
+  } finally {
+    box.delete();
+  }
+}
+
+/** How far (mm) a `meshBox` may come out bigger besides its mesh's closeness: a coarser mesh the shape had already, the box's own margin. */
+const MARGIN = 0.1;
+
+/** How close (mm) `meshBox` meshes `shape` for checks: 0.01 mm, coarser on big bodies (a ten-thousandth of their size). */
+const nearOf = (shape: Shape3D) => Math.max(0.01, 1e-4 * Math.hypot(...shape.boundingBox.bounds[1].map((v, k) => v - shape.boundingBox.bounds[0][k])));
+
+/** Half the smallest size of `shape`'s tightest box, turned any way: walls that thick (or a cavity shrunk that much) fill it. */
+function halfThinnest(shape: Shape3D) {
+  const box = new (getOC().Bnd_OBB)();
+  try {
+    getOC().BRepBndLib.AddOBB(shape.wrapped, box, false, true, false);
+    return Math.min(box.XHSize(), box.YHSize(), box.ZHSize());
+  } finally {
+    box.delete();
+  }
+}
+
+/** The solids `shape` holds (a fillet hands back a compound of one). */
+function solidsOf(shape: Shape3D): Shape3D[] {
+  const oc = getOC();
+  const out: Shape3D[] = [];
+  const explorer = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  for (; explorer.More(); explorer.Next()) out.push(owned(explorer.Current()));
+  explorer.delete();
+  return out;
+}
+
+/** Whether `shape` is solids only, no loose faces (OpenCascade's offsets can hand back a shell). */
+function isSolid(shape: Shape3D) {
+  const { TopAbs_FACE, TopAbs_SOLID } = getOC().TopAbs_ShapeEnum;
+  const loose = new (getOC().TopExp_Explorer)(shape.wrapped, TopAbs_FACE, TopAbs_SOLID);
+  const solid = new (getOC().TopExp_Explorer)(shape.wrapped, TopAbs_SOLID, getOC().TopAbs_ShapeEnum.TopAbs_SHAPE);
+  try {
+    return !loose.More() && solid.More();
+  } finally {
+    loose.delete();
+    solid.delete();
+  }
+}
+
+/** A deep copy of `shape`: its own faces, edges and geometry. */
+function copied(shape: Shape3D): Shape3D {
+  const oc = getOC();
+  const trsf = new oc.gp_Trsf();
+  const maker = new oc.BRepBuilderAPI_Transform(shape.wrapped, trsf, true, false);
+  try {
+    return owned(maker.Shape());
+  } finally {
+    maker.delete();
+    trsf.delete();
+  }
+}
+
+/** `make` run on each solid of `shape` alone (each the right way out), the results fused. */
+function perSolid(shape: Shape3D, make: (solid: Shape3D) => Shape3D): Shape3D {
+  if (!isSolid(shape)) throw new Error('it is not all closed solids (an open surface?)');
+  // a copy: OpenCascade's offsets and fixes change their input in place (tolerances, orientations), and `shape` can be
+  // shared (a STEP file's solid, kept steps); an inside-out one (a loft picked backwards) turned right way out
+  const own = copied(shape);
+  const solids = solidsOf(own).map((s) => (measureVolume(s) < 0 ? rightWayOut(s) : s));
+  own.delete();
+  try {
+    return solids.map(make).reduce((a, b) => {
+      try {
+        return a.fuse(b);
+      } finally {
+        a.delete();
+        b.delete();
+      }
+    });
+  } finally {
+    for (const s of solids) s.delete();
+  }
+}
+
+/**
+ * `shape` hollowed to walls `t` thick, `open` faces left open, each solid alone. With faces open OpenCascade's shell
+ * first: adjacent faces only intersected, failing that all against all (a face that gets too narrow for the walls then
+ * goes); then the body less its inside (`hollowedByOffset`); then the body within `t` of its faces (`rolled`). A broken
+ * result, or one not smaller, does not count.
+ */
+function hollowed(shape: Shape3D, t: number, open: V3[]): Shape3D {
+  // of several solids, one the walls would fill stays whole (all wall); all of them: an error as for one
+  const solids = solidsOf(shape);
+  const many = solids.length > 1 && solids.some((s) => t < halfThinnest(s));
+  for (const s of solids) s.delete();
+  return perSolid(shape, (solid) => (many && t >= halfThinnest(solid) ? solid.clone() : hollowedSolid(solid, t, open.length ? new FaceFinder().either(open.map((p) => (g: FaceFinder) => g.near(p, ON_FACE))).find(solid) : [])));
+}
+
+function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
+  const oc = getOC();
+  if (t >= halfThinnest(shape)) throw new Error(`walls ${t} mm thick do not fit: they would fill the whole body`);
   const before = Math.abs(measureVolume(shape)); // an inside-out solid (a loft picked backwards) counts negative
-  for (const all of [false, true]) {
+  // a sound result as big as the body: the walls fill it
+  let full = false;
+  const near = nearOf(shape);
+  const slack = MARGIN + 2 * near;
+  const [lo, hi] = meshBox(shape, near);
+  const smaller = (out: Shape3D | null) => {
+    const v = out ? Math.abs(measureVolume(out)) : 0;
+    const [a, b] = out ? meshBox(out, near) : [[], []];
+    // the walls stay within the body's box (OpenCascade can hand back a sound but wrong solid)
+    const within = [0, 1, 2].every((k) => a[k] > lo[k] - slack && b[k] < hi[k] + slack);
+    if (v > 1e-9 && v < before - 1e-6 && within) return out;
+    full ||= v >= before - 1e-6 && within;
+    out?.delete();
+    return null;
+  };
+  for (const all of open.length ? [false, true] : []) {
     const faces = new oc.NCollection_List_TopoDS_Shape();
     for (const f of open) faces.Append(f.wrapped);
     const maker = new oc.BRepOffsetAPI_MakeThickSolid();
     const progress = new oc.Message_ProgressRange();
     try {
       maker.MakeThickSolidByJoin(shape.wrapped, faces, -t, 1e-3, oc.BRepOffset_Mode.BRepOffset_Skin, all, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, progress);
-      const out = cast(maker.Shape()) as Shape3D;
-      const v = Math.abs(measureVolume(out));
-      if (valid(out) && v > 1e-9 && v < before - 1e-6) return out;
-      out.delete();
+      const out = smaller(sound(owned(maker.Shape())));
+      if (out) return out;
     } catch {
-      // the next way, if any
+      // the next way
     } finally {
       faces.delete();
       maker.delete();
       progress.delete();
     }
   }
-  const out = hollowedByOffset(shape, t, open);
-  if (out && valid(out)) return out;
-  out?.delete();
-  throw new Error(`walls ${t} mm thick do not fit: try thinner ones`);
+  const out =
+    smaller(sound(attempt(() => hollowedByOffset(shape, t, open)))) ??
+    smaller(sound(attempt(() => withRolled(shape, t, false, open, (band) => combined(shape, band, 'intersect')))));
+  if (out) return out;
+  throw new Error(`walls ${t} mm thick do not fit: ${full ? 'they would fill the whole body' : 'try thinner ones'}`);
 }
 
 /**
- * The other way (OpenCascade's shell fails on some lofts): `shape` less its inside, `t` in from its faces; each open
- * face opened by the inside's face across from it pushed out through the wall (a wall slanted there keeps a lip of
- * `t` times its slope). Null: no inside, or an open face without one across.
+ * The other way (OpenCascade's shell fails on some lofts): `shape` less its inside, `t` in from its faces (see
+ * `shrunk`). The open (flat) faces open through the inside of the body mirrored across each of them in turn: its walls
+ * meet on each plane, intersected, so the opening ends flush along them, slanted ones too. A face whose plane the body
+ * (so far mirrored) reaches past or has other faces in has the inside's face across pushed out straight instead (a
+ * slanted wall there keeps a lip of `t` times its slope). All cut away one after the other (fused first, the faces they
+ * share hung OpenCascade). Null: no inside, or an open face without a way through.
  */
-function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
-  const oc = getOC();
-  const maker = new oc.BRepOffsetAPI_MakeOffsetShape();
-  const progress = new oc.Message_ProgressRange();
-  let inside: Shape3D;
+export function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
+  if (open.some((f) => f.geomType !== 'PLANE')) return null;
+  const inside = shrunk(shape, t, true);
+  if (!inside) return null;
+  const cuts: Shape3D[] = [inside];
+  let body = shape.clone();
   try {
-    maker.PerformByJoin(shape.wrapped, -t, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, true, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, progress);
-    inside = cast(maker.Shape()) as Shape3D;
-  } catch {
-    return null;
+    const planes = open.map((f) => [f, f.center, f.normalAt().normalized()] as const);
+    let straight: typeof planes = [];
+    // mirrored only where all faces are flat: on rounded bodies OpenCascade's offset or cut of it hung
+    const flat = shape.faces.every((f) => f.geomType === 'PLANE');
+    for (const p of planes) {
+      const next = flat ? mirroredAcross(body, shape, ...p) : null;
+      if (!next) straight.push(p);
+      else {
+        body.delete();
+        body = next;
+      }
+    }
+    if (straight.length < open.length) {
+      const way = offset(body, -t, true, false);
+      // it holds the inside too (the body mirrored holds the body): cut alone, their shared faces could hang the cut
+      if (way) cuts.splice(0, 1, way);
+      else straight = planes;
+    }
+    for (const [, c, n] of straight) {
+      const across = inside.faces.find((g) => g.geomType === 'PLANE' && g.normalAt().normalized().dot(n) > 1 - 1e-6 && Math.abs(g.center.sub(c).dot(n) + t) < 1e-3);
+      if (!across) return null;
+      cuts.push(basicFaceExtrusion(across.clone() as BRepFace, n.multiply(2 * t)) as Shape3D);
+    }
+    // the openings first, the inside last (the other way round, the slanted filleted body's cut hung)
+    let out = shape.clone();
+    for (const cut of [...cuts.slice(1), cuts[0]]) {
+      const next = combined(out, cut, 'subtract');
+      out.delete();
+      out = next;
+    }
+    return out;
   } finally {
-    maker.delete();
-    progress.delete();
+    body.delete();
+    for (const c of cuts) c.delete();
   }
-  let hole = inside;
-  for (const f of open) {
-    const [c, n] = [f.center, f.normalAt()];
-    const across = inside.faces.find((g) => g.geomType === 'PLANE' && g.normalAt().dot(n) > 1 - 1e-6 && Math.abs(g.center.sub(c).dot(n) + t) < 1e-3);
-    if (f.geomType !== 'PLANE' || !across) return hole.delete(), null;
-    const next = joined(hole, basicFaceExtrusion(across.clone() as BRepFace, n.multiply(2 * t)) as Shape3D, 'add');
-    hole.delete();
-    hole = next;
-  }
-  try {
-    return shape.cut(hole);
-  } finally {
-    hole.delete();
-  }
+}
+
+/**
+ * `body` joined with its mirror image across the plane of `shape`'s face `f` (at `c`, facing `n`); null when `body`
+ * reaches past that plane (they overlap) or another face of `shape` lies in it.
+ */
+function mirroredAcross(body: Shape3D, shape: Shape3D, f: BRepFace, c: Vector, n: Vector): Shape3D | null {
+  const inPlane = (g: BRepFace) => g.geomType === 'PLANE' && g.normalAt().normalized().dot(n) > 1 - 1e-6 && Math.abs(g.center.sub(c).dot(n)) < 1e-6;
+  if (shape.faces.some((g) => !g.isSame(f) && inPlane(g))) return null;
+  const twin = body.clone().mirror(n.toTuple(), c.toTuple());
+  const both = body.fuse(twin);
+  twin.delete();
+  const v = Math.abs(measureVolume(body));
+  if (Math.abs(Math.abs(measureVolume(both)) - 2 * v) <= 1e-6 * v) return both;
+  both.delete();
+  return null;
 }
 
 /**
@@ -881,72 +1105,610 @@ function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D 
  * broken result, or one no bigger than before, does not count.
  */
 export function grownShape(shape: Shape3D, by: number, round: boolean): Shape3D {
-  const oc = getOC();
-  const base = withoutSmallHollows(shape, by);
-  const before = measureVolume(base);
+  return perSolid(shape, (solid) => grownSolid(solid, by, round));
+}
+
+/** `slow`: ms the adjacent faces' offset may take before the costlier ways are skipped (they can run for minutes then). */
+function grownSolid(shape: Shape3D, by: number, round: boolean, slow = 5000): Shape3D {
+  const [outer, ...hollows] = skins(shape);
   try {
-    for (const all of [false, true]) {
-      const maker = new oc.BRepOffsetAPI_MakeOffsetShape();
-      const progress = new oc.Message_ProgressRange();
-      try {
-        maker.PerformByJoin(base.wrapped, by, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, all, false, round ? oc.GeomAbs_JoinType.GeomAbs_Arc : oc.GeomAbs_JoinType.GeomAbs_Intersection, false, progress);
-        const out = cast(maker.Shape()) as Shape3D;
-        if (valid(out) && measureVolume(out) > before) return out;
-        out.delete();
-      } catch {
-        // the next way, if any
-      } finally {
-        maker.delete();
-        progress.delete();
-      }
-    }
+    const out = hollows.length ? attempt(() => grownHollow(outer, hollows, by, round)) : null;
+    if (out) return out;
+  } finally {
+    for (const s of [outer, ...hollows]) s.delete();
+  }
+  const clean = withoutSlivers(shape);
+  const base = withoutSmallHollows(clean, by);
+  if (base !== clean && clean !== shape) clean.delete();
+  const before = measureVolume(base);
+  // bigger, and reaching at least `by` past the body's box every way (OpenCascade can hand back a sound but wrong solid)
+  const near = nearOf(base);
+  const slack = MARGIN + 2 * near;
+  const [lo, hi] = meshBox(base, near);
+  const bigger = (out: Shape3D | null) => {
+    const [a, b] = out ? meshBox(out, near) : [[], []];
+    if (out && measureVolume(out) > before && [0, 1, 2].every((k) => a[k] < lo[k] - by + slack && b[k] > hi[k] + by - slack)) return out;
+    out?.delete();
+    return null;
+  };
+  try {
+    const start = performance.now();
+    const first = bigger(offset(base, by, false, round));
+    if (first) return first;
+    if (performance.now() - start > slow) throw new Error(`it cannot grow by ${by} mm: ${why(base) ?? 'the offset alone took too long to try further ways'}`);
+    const out =
+      bigger(offset(base, by, true, round)) ??
+      // a ball rolled over it: round, or sharp where all its faces meet smoothly (the same then)
+      (round || smooth(base) ? bigger(sound(attempt(() => withRolled(base, by, true, [], (band) => combined(base, band, 'union'))))) : null);
+    if (out) return out;
+    throw new Error(`it cannot grow by ${by} mm: ${why(base) ?? 'try less (corners may meet)'}`);
   } finally {
     if (base !== shape) base.delete();
   }
-  throw new Error(`it cannot grow by ${by} mm: try less (corners may meet)`);
+}
+
+/** Why an offset of `shape` may fail: its narrowest face if a sliver (`width` mm or less across, area over half its rim). */
+function why(shape: Shape3D, width = 0.01): string | null {
+  const thin = shape.faces
+    .map((f) => ({ f, across: (2 * measureArea(f)) / f.edges.reduce((n, e) => n + e.length, 0) }))
+    .sort((a, b) => a.across - b.across)[0];
+  if (!thin || thin.across > width) return null;
+  const at = thin.f.center.toTuple().map((v) => +v.toFixed(2)).join(', ');
+  const across = thin.across < 1e-6 ? 'under 0.000001' : `only ${+thin.across.toPrecision(2)}`;
+  return `a sliver face ${across} mm across near ${at} (two faces almost meeting) is in the way`;
 }
 
 /**
- * `shape` without its holes and concave rounds (cylinders) of radius `by` or less: holes filled, rounds cut back to their
- * corner. Grown by `by` they fill up anyway, so the grown shape stays the same, but OpenCascade's offset fails on them
- * or gets them wrong. `shape` itself when it has none.
+ * `shape` with its faces under `width` mm across (two faces a hair apart: an earlier boolean's float noise) left out
+ * and the gap sewn shut, when that is a sound solid of the same volume; else `shape` itself.
  */
-function withoutSmallHollows(shape: Shape3D, by: number): Shape3D {
+function withoutSlivers(shape: Shape3D, width = 1e-4): Shape3D {
+  const across = (f: BRepFace) => (2 * measureArea(f)) / f.edges.reduce((n, e) => n + e.length, 0);
+  const faces = shape.faces;
+  const keep = faces.filter((f) => across(f) > width);
+  if (keep.length === faces.length) return shape;
   const oc = getOC();
-  let out = shape;
-  for (const f of shape.faces) {
-    if (f.geomType !== 'CYLINDRE') continue;
-    const surface = new oc.BRepAdaptor_Surface(f.wrapped, false);
-    const cyl = surface.Cylinder();
-    const r = cyl.Radius();
-    const ax = cyl.Position();
-    const [o, d, x, y] = [ax.Location(), ax.Direction(), ax.XDirection(), ax.YDirection()].map((p) => new Vector([p.X(), p.Y(), p.Z()]));
-    surface.delete();
-    const { uMin, uMax, vMin, vMax } = f.UVBounds;
-    const at = (u: number, v: number) => o.add(x.multiply(r * Math.cos(u))).add(y.multiply(r * Math.sin(u))).add(d.multiply(v));
-    const mid = at((uMin + uMax) / 2, (vMin + vMax) / 2);
-    // concave: its outward normal points to the axis
-    if (r > by + 1e-9 || f.normalAt(mid).dot(o.add(d.multiply((vMin + vMax) / 2)).sub(mid)) <= 0) continue;
-    const base = o.add(d.multiply(vMin));
-    const rod = makeCylinder(r, vMax - vMin, base.toTuple(), d.toTuple()) as Shape3D;
-    const span = uMax - uMin;
-    let next: Shape3D;
-    if (span >= Math.PI - 1e-6) next = out.fuse(rod); // a hole or a slot's end: filled
-    else {
-      // a round in a corner: the corner (where its sides' tangents meet) back, what lies between it and the round goes
-      const u = (uMin + uMax) / 2;
-      const corner = base.add(x.multiply(Math.cos(u)).add(y.multiply(Math.sin(u))).multiply(r / Math.cos(span / 2)));
-      const wedge = basicFaceExtrusion(makePolygon([corner.toTuple(), at(uMin, vMin).toTuple(), base.toTuple(), at(uMax, vMin).toTuple()]), d.multiply(vMax - vMin)) as Shape3D;
-      const fill = wedge.cut(rod);
-      next = out.cut(fill);
-      wedge.delete();
-      fill.delete();
-    }
-    rod.delete();
-    if (out !== shape) out.delete();
+  const sew = new oc.BRepBuilderAPI_Sewing(10 * width, true, true, true, false);
+  try {
+    for (const f of keep) sew.Add(f.wrapped);
+    sew.Perform(new oc.Message_ProgressRange());
+    const sewn = sew.SewedShape();
+    const closed = sewn.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_SHELL && !sew.NbFreeEdges();
+    const solid = closed ? sound(solidOf(sewn)) : null;
+    sewn.delete();
+    if (solid && Math.abs(measureVolume(solid) - measureVolume(shape)) < 1e-6 * Math.abs(measureVolume(shape))) return solid;
+    solid?.delete();
+    return shape;
+  } catch {
+    return shape;
+  } finally {
+    sew.delete();
+  }
+}
+
+/** A solid hollow inside grown (OpenCascade's offset fails on that): its `outer` skin grown, less each of its `hollows` shrunk as much. */
+function grownHollow(outer: Shape3D, hollows: Shape3D[], by: number, round: boolean): Shape3D {
+  let out = grownSolid(outer, by, round);
+  for (const h of hollows) {
+    if (by >= halfThinnest(h)) continue; // it closes
+    const smaller = shrunk(h, by, round);
+    if (!smaller) throw (out.delete(), new Error('a cavity cannot shrink'));
+    const next = combined(out, smaller, 'subtract');
+    out.delete();
+    smaller.delete();
     out = next;
   }
   return out;
+}
+
+/** `solid`'s skins (its outside first, then its cavities' walls), each made a solid of its own. */
+function skins(solid: Shape3D): Shape3D[] {
+  const oc = getOC();
+  const out: Shape3D[] = [];
+  const explorer = new oc.TopExp_Explorer(solid.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  for (; explorer.More(); explorer.Next()) {
+    const raw = explorer.Current();
+    out.push(solidOf(raw));
+    raw.delete();
+  }
+  explorer.delete();
+  return out.sort((a, b) => Math.abs(measureVolume(b)) - Math.abs(measureVolume(a)));
+}
+
+/**
+ * `shape` offset `t` inwards, grooves `round` first (else sharp first); failing that with its convex rounds no bigger
+ * than `t` squared first (inside it is the same). Null: OpenCascade cannot.
+ */
+function shrunk(shape: Shape3D, t: number, round: boolean): Shape3D | null {
+  // hollow inside: its outside shrunk, less each cavity grown as much
+  const [outer, ...hollows] = skins(shape);
+  if (hollows.length) {
+    try {
+      let out = shrunk(outer, t, round);
+      for (const h of hollows) {
+        if (!out) break;
+        const bigger = attempt(() => grownSolid(h, t, round));
+        const next = bigger && combined(out, bigger, 'subtract');
+        bigger?.delete();
+        out.delete();
+        out = next;
+      }
+      return out;
+    } finally {
+      for (const s of [outer, ...hollows]) s.delete();
+    }
+  }
+  for (const s of [outer, ...hollows]) s.delete();
+  // all faces against all with sharp grooves hung OpenCascade (a 3 mm plate with countersunk holes): not tried
+  // inside the body's box less `t` every way, as an inside must be (OpenCascade can hand back a sound but wrong one)
+  const near = nearOf(shape);
+  const slack = MARGIN + 2 * near;
+  const [lo, hi] = meshBox(shape, near);
+  const fits = (out: Shape3D | null) => {
+    const [a, b] = out ? meshBox(out, near) : [[], []];
+    if (out && [0, 1, 2].every((k) => a[k] > lo[k] + t - slack && b[k] < hi[k] - t + slack)) return out;
+    out?.delete();
+    return null;
+  };
+  const inner = (s: Shape3D) => fits(offset(s, -t, false, round)) ?? fits(offset(s, -t, false, !round)) ?? fits(offset(s, -t, true, true));
+  const out = inner(shape);
+  if (out) return out;
+  const square = withoutSmallRounds(shape, t);
+  if (square === shape) return null;
+  try {
+    return inner(square);
+  } finally {
+    square.delete();
+  }
+}
+
+/** `shape` offset by `d` (below 0: inwards), `all` faces intersected against each other (else adjacent ones), edges `round` (else sharp); null: OpenCascade failed or handed back something unsound. */
+function offset(shape: Shape3D, d: number, all: boolean, round: boolean): Shape3D | null {
+  const oc = getOC();
+  const maker = new oc.BRepOffsetAPI_MakeOffsetShape();
+  const progress = new oc.Message_ProgressRange();
+  try {
+    maker.PerformByJoin(shape.wrapped, d, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, all, false, round ? oc.GeomAbs_JoinType.GeomAbs_Arc : oc.GeomAbs_JoinType.GeomAbs_Intersection, false, progress);
+    const raw = maker.Shape();
+    // a closed shell now and then instead of a solid: the solid it bounds
+    if (raw.ShapeType() !== oc.TopAbs_ShapeEnum.TopAbs_SHELL) return sound(owned(raw));
+    const solid = solidOf(raw);
+    raw.delete();
+    return sound(solid);
+  } catch {
+    return null;
+  } finally {
+    maker.delete();
+    progress.delete();
+  }
+}
+
+/** The solid closed shell `shell` bounds, the right way out (`shell` itself is left as it is: it can be another body's). */
+function solidOf(shell: TopoDS_Shape): Shape3D {
+  const make = new (getOC().BRepBuilderAPI_MakeSolid)(getOC().TopoDS.Shell(shell));
+  try {
+    const solid = owned(make.Solid());
+    return measureVolume(solid) < 0 ? rightWayOut(solid) : solid;
+  } finally {
+    make.delete();
+  }
+}
+
+/** `solid` (let go of) turned round: an inside-out one right way out. */
+function rightWayOut(solid: Shape3D): Shape3D {
+  const out = owned(solid.wrapped.Reversed());
+  solid.delete();
+  return out;
+}
+
+/** `shape` if it is solids only and OpenCascade finds it sound, else null (and `shape` let go of). */
+function sound(shape: Shape3D | null): Shape3D | null {
+  if (shape && isSolid(shape) && valid(shape)) return shape;
+  shape?.delete();
+  return null;
+}
+
+/**
+ * `shape` without its holes, dents and concave rounds of radius `by` or less (see `hollowFill`). Grown by `by` they fill
+ * up anyway, so the grown shape stays the same, but OpenCascade's offset fails on them or gets them wrong. A round cut
+ * back can leave another (a torus corner leaves the round it turned along, down to the floor): so again, at most 3
+ * times. `shape` itself when it has none.
+ */
+function withoutSmallHollows(shape: Shape3D, by: number): Shape3D {
+  let out = shape;
+  for (let pass = 0; pass < 3; pass++) {
+    const fills = out.faces.flatMap((f) => hollowFill(out, f, by) ?? []);
+    if (!fills.length) break;
+    for (const { solid, add } of fills) {
+      const next = add ? out.fuse(solid) : out.cut(solid);
+      solid.delete();
+      if (out !== shape) out.delete();
+      out = next;
+    }
+  }
+  if (out === shape) return out;
+  // a boolean hands back a compound; the offset needs the solid itself
+  const solids = solidsOf(out);
+  if (solids.length !== 1) return (solids.forEach((s) => s.delete()), out);
+  out.delete();
+  return solids[0];
+}
+
+/**
+ * What takes `shape`'s face `f` away when it is a hollow `by` or less in radius (its outward normal pointing to its
+ * centre): a hole (a cylinder half way round or more) or a dent (closed by one flat rim) filled (`add`); a round in a
+ * corner cut back to the corner, what lies between them, on its side of its flat neighbours: a cylinder's corner where
+ * its sides' tangents meet, a torus's where its tube's do (turned round its axis), a sphere's or other round's where the
+ * planes touching it at its corners meet. Null: not such a hollow.
+ */
+function hollowFill(shape: Shape3D, f: BRepFace, by: number): { solid: Shape3D; add: boolean } | null {
+  const type = f.geomType;
+  if (type === 'PLANE' || type === 'CONE') return null;
+  const oc = getOC();
+  const surface = new oc.BRepAdaptor_Surface(f.wrapped, false);
+  const { uMin, uMax, vMin, vMax } = f.UVBounds;
+  const [u, v] = [(uMin + uMax) / 2, (vMin + vMax) / 2];
+  const vec = (p: { X(): number; Y(): number; Z(): number }) => new Vector([p.X(), p.Y(), p.Z()]);
+  const cut = (solid: Shape3D) => ({ solid: withinFlatNeighbours(shape, f, solid), add: false });
+  try {
+    if (type === 'CYLINDRE') {
+      const cyl = surface.Cylinder();
+      const r = cyl.Radius();
+      const ax = cyl.Position();
+      const [o, d, x, y] = [ax.Location(), ax.Direction(), ax.XDirection(), ax.YDirection()].map(vec);
+      const at = (a: number, b: number) => o.add(x.multiply(r * Math.cos(a))).add(y.multiply(r * Math.sin(a))).add(d.multiply(b));
+      const mid = at(u, v);
+      if (r > by + 1e-9 || f.normalAt(mid).dot(o.add(d.multiply(v)).sub(mid)) <= 0) return null;
+      const base = o.add(d.multiply(vMin));
+      const rod = makeCylinder(r, vMax - vMin, base.toTuple(), d.toTuple()) as Shape3D;
+      const span = uMax - uMin;
+      if (span >= Math.PI - 1e-6) return { solid: rod, add: true }; // a hole or a slot's end
+      const corner = base.add(x.multiply(Math.cos(u)).add(y.multiply(Math.sin(u))).multiply(r / Math.cos(span / 2)));
+      const wedge = basicFaceExtrusion(makePolygon([corner.toTuple(), at(uMin, vMin).toTuple(), base.toTuple(), at(uMax, vMin).toTuple()]), d.multiply(vMax - vMin)) as Shape3D;
+      const between = wedge.cut(rod);
+      [wedge, rod].forEach((s) => s.delete());
+      return cut(between);
+    }
+    if (type === 'TORUS') {
+      // its tube (u turns round the axis, v round the tube) and axis from circles through its points: the bindings
+      // cannot hand out a torus
+      const at = (a: number, b: number) => {
+        const p = surface.Value(a, b);
+        const out = vec(p);
+        p.delete();
+        return out;
+      };
+      const tube = (a: number) => circleThrough(at(a, vMin), at(a, v), at(a, vMax));
+      const { c, r } = tube(u);
+      const axis = circleThrough(...[0, 1, 2].map((k) => tube(uMin + ((uMax - uMin) * k) / 3).c) as [Vector, Vector, Vector]);
+      const [mid, span] = [at(u, v), vMax - vMin];
+      // concave across its tube, which turns less than half way (a groove's is left)
+      if (r > by + 1e-9 || span >= Math.PI - 1e-6 || f.normalAt(mid).dot(c.sub(mid)) <= 0) return null;
+      // the tube's corner, turned round the axis; only behind the face itself
+      const kite = [c, at(u, vMin), c.add(mid.sub(c).normalized().multiply(r / Math.cos(span / 2))), at(u, vMax)];
+      const out = c.sub(axis.c).sub(axis.n.multiply(c.sub(axis.c).dot(axis.n))).normalized();
+      if (kite.some((p) => p.sub(axis.c).dot(out) <= 1e-9)) return null;
+      const ring = revolution(makePolygon(kite.map((p) => p.toTuple())), axis.c.toTuple(), axis.n.toTuple()) as Shape3D;
+      const behind = thick(f, -r * (1 / Math.cos(span / 2) - 1) * 1.01 - 1e-6);
+      const between = ring.intersect(behind);
+      [ring, behind].forEach((s) => s.delete());
+      return cut(between);
+    }
+    // a sphere or other round: its centre and radius, or how it bends at its middle
+    const mid = f.pointOnSurface(0.5, 0.5);
+    const n = f.normalAt(mid).normalized();
+    let r: number | null;
+    if (type === 'SPHERE') {
+      const sph = surface.Sphere();
+      r = n.dot(vec(sph.Location()).sub(mid)) > 0 ? sph.Radius() : null;
+    } else r = bentIn(f, mid, n);
+    if (r === null || r > by + 1e-9) return null;
+    const lid = f.wires.length === 1 ? flatLid(f) : null;
+    if (lid) return { solid: makeSolid([f, lid]) as unknown as Shape3D, add: true }; // a dent
+    // the planes touching it at its corners, on its side
+    const b = shape.boundingBox;
+    const far = 2 * Math.hypot(b.width, b.height, b.depth) + 10;
+    const corners: Vector[] = [];
+    for (const e of f.edges) for (const p of [e.startPoint, e.endPoint]) if (!corners.some((q) => q.sub(p).Length < 1e-6)) corners.push(p);
+    const planes = corners.map((p) => [p, f.normalAt(p).normalized()] as const).filter(([p, m], i, all) => all.findIndex(([q, k]) => k.dot(m) > 1 - 1e-9 && Math.abs(q.sub(p).dot(m)) < 1e-6) === i);
+    if (planes.length < 2) return null;
+    let between = thick(f, -2 * r);
+    for (const [p, m] of planes) {
+      const side = sideOf(p, m, far);
+      const next = between.intersect(side);
+      [side, between].forEach((s) => s.delete());
+      between = next;
+    }
+    return cut(between);
+  } finally {
+    surface.delete();
+  }
+}
+
+/** The smallest radius `f` bends in with at `mid` (its outward normal `n` turning towards it), along u or v; null: none. */
+function bentIn(f: BRepFace, mid: Vector, n: Vector, h = 1e-3): number | null {
+  const radii = [[0.5 + h, 0.5], [0.5, 0.5 + h]].map(([a, b]) => {
+    const p = f.pointOnSurface(a, b);
+    const [dp, dn] = [p.sub(mid), f.normalAt(p).normalized().sub(n)];
+    return dp.dot(dn) < 0 ? dp.Length / Math.max(dn.Length, 1e-12) : Infinity;
+  });
+  const r = Math.min(...radii);
+  return r < Infinity ? r : null;
+}
+
+/** The flat face `f`'s rim closes (its edges but seams), if it is closed and flat. */
+function flatLid(f: BRepFace): BRepFace | null {
+  const oc = getOC();
+  let rim;
+  try {
+    rim = assembleWire(f.edges.filter((e) => !oc.BRep_Tool.IsClosed(e.wrapped, f.wrapped) && !oc.BRep_Tool.Degenerated(e.wrapped)));
+  } catch {
+    return null; // not one closed rim
+  }
+  const maker = new oc.BRepBuilderAPI_MakeFace(rim.wrapped, true);
+  try {
+    return maker.IsDone() ? owned<BRepFace>(maker.Face()) : null;
+  } finally {
+    maker.delete();
+    rim.delete();
+  }
+}
+
+/** The circle through three points: its centre, the normal of its plane and its radius. */
+function circleThrough(p: Vector, q: Vector, s: Vector): { c: Vector; n: Vector; r: number } {
+  const [a, b] = [p.sub(s), q.sub(s)];
+  const n = a.cross(b);
+  const c = s.add(b.multiply(a.dot(a)).sub(a.multiply(b.dot(b))).cross(n).multiply(1 / (2 * n.dot(n))));
+  return { c, n: n.normalized(), r: c.sub(p).Length };
+}
+
+/** A box `far` big on the side of the plane through `c` that `m` points to. */
+function sideOf(c: Vector, m: Vector, far: number): Shape3D {
+  const x = Math.abs(m.z) < 0.9 ? new Vector([0, 0, 1]).cross(m).normalized() : new Vector([1, 0, 0]).cross(m).normalized();
+  return drawRectangle(2 * far, 2 * far).sketchOnPlane(new Plane(c.toTuple(), x.toTuple(), m.toTuple())).extrude(far) as Shape3D;
+}
+
+/** `solid` (used up) on the side of each flat neighbour of `shape`'s face `f` (across an edge) that `f` lies on. */
+function withinFlatNeighbours(shape: Shape3D, f: BRepFace, solid: Shape3D): Shape3D {
+  const b = shape.boundingBox;
+  const far = 2 * Math.hypot(b.width, b.height, b.depth) + 10;
+  const mid = f.pointOnSurface(0.5, 0.5);
+  let out = solid;
+  for (const g of shape.faces) {
+    if (g.geomType !== 'PLANE' || !g.edges.some((e) => f.edges.some((h) => h.isSame(e)))) continue;
+    const c = g.center;
+    const n = g.normalAt(c).normalized();
+    const side = sideOf(c, mid.sub(c).dot(n) < 0 ? n.multiply(-1) : n, far);
+    const next = out.intersect(side);
+    side.delete();
+    out.delete();
+    out = next;
+  }
+  return out;
+}
+
+/**
+ * `shape` with its convex rounds (cylinders) of radius `by` or less filled out to their corner: shrunk by `by` they
+ * vanish anyway, so the inside stays the same, but OpenCascade's offset fails on them. Only rounds ending square to
+ * their axis (else the corner would stick out). `shape` itself when it has none.
+ */
+function withoutSmallRounds(shape: Shape3D, by: number): Shape3D {
+  let out = shape;
+  for (const f of shape.faces) {
+    if (f.geomType !== 'CYLINDRE' || f.edges.some((e) => e.geomType !== 'LINE' && e.geomType !== 'CIRCLE')) continue;
+    const fill = attempt(() => roundFill(f, by));
+    if (!fill) continue;
+    const next = combined(out, fill, 'union');
+    fill.delete();
+    if (out !== shape) out.delete();
+    out = next;
+  }
+  if (out === shape) return out;
+  const solids = solidsOf(out);
+  if (solids.length !== 1) return (solids.forEach((s) => s.delete()), out);
+  out.delete();
+  return solids[0];
+}
+
+/** What lies between convex cylinder face `f` (radius `by` or less, less than half round) and its corner, where its sides' tangents meet. */
+function roundFill(f: BRepFace, by: number): Shape3D | null {
+  const surface = new (getOC().BRepAdaptor_Surface)(f.wrapped, false);
+  const cyl = surface.Cylinder();
+  const r = cyl.Radius();
+  const ax = cyl.Position();
+  const [o, d, x, y] = [ax.Location(), ax.Direction(), ax.XDirection(), ax.YDirection()].map((p) => new Vector([p.X(), p.Y(), p.Z()]));
+  [cyl, ax, surface].forEach((h) => h.delete());
+  const { uMin, uMax, vMin, vMax } = f.UVBounds;
+  const at = (u: number, v: number) => o.add(x.multiply(r * Math.cos(u))).add(y.multiply(r * Math.sin(u))).add(d.multiply(v));
+  const mid = at((uMin + uMax) / 2, (vMin + vMax) / 2);
+  // convex: its outward normal points away from the axis
+  const span = uMax - uMin;
+  if (r > by + 1e-9 || span >= Math.PI - 1e-6 || f.normalAt(mid).dot(o.add(d.multiply((vMin + vMax) / 2)).sub(mid)) >= 0) return null;
+  const base = o.add(d.multiply(vMin));
+  const rod = makeCylinder(r, vMax - vMin, base.toTuple(), d.toTuple()) as Shape3D;
+  const u = (uMin + uMax) / 2;
+  const corner = base.add(x.multiply(Math.cos(u)).add(y.multiply(Math.sin(u))).multiply(r / Math.cos(span / 2)));
+  const wedge = basicFaceExtrusion(makePolygon([corner.toTuple(), at(uMin, vMin).toTuple(), base.toTuple(), at(uMax, vMin).toTuple()]), d.multiply(vMax - vMin)) as Shape3D;
+  try {
+    return wedge.cut(rod);
+  } finally {
+    wedge.delete();
+    rod.delete();
+  }
+}
+
+/**
+ * What a ball `t` in radius sweeps rolled over the faces of `solid` (`skip` left out) on one side (`outside`, else
+ * inside), as solids to fuse, all exact: each face thickened, a tube along each edge where faces meet at an angle
+ * towards that side (a ridge outside, a groove inside), a ball at those edges' ends. A round face more curved than `t`
+ * is thickened halfway to its axis (beyond, its own sides reach); inside, a fillet not at all (the faces it rounds off
+ * reach all it would). Null: a face that cannot be thickened.
+ */
+function rolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[] = []): Shape3D[] | null {
+  const parts: Shape3D[] = [];
+  const keep = (f: BRepFace) => !skip.some((g) => g.isSame(f));
+  for (const f of solid.faces.filter(keep)) {
+    let piece = thickened(f, t, outside);
+    const r = piece ? Infinity : roundness(f);
+    if (!piece && r < t) {
+      // inside a fillet more curved than that the faces it rounds off reach all it would (thickened it breaks the fuse)
+      const { uMin, uMax, vMin, vMax } = f.UVBounds;
+      if (!outside && (f.geomType === 'CYLINDRE' ? uMax - uMin : f.geomType === 'TORUS' ? vMax - vMin : Infinity) < Math.PI) continue;
+      piece = thickened(f, r / 2, outside);
+    }
+    if (!piece) {
+      for (const p of parts) p.delete();
+      return null;
+    }
+    parts.push(piece);
+  }
+  const ends: Vector[] = [];
+  for (const { edge, faces } of edgeFaces(solid)) {
+    if (!faces.some(keep)) continue;
+    // the faces' own cover it where they meet smoothly, or bend away from the side it rolls on
+    if (faces[1] && (tangent(edge, faces) || convex(edge, faces) !== outside)) continue;
+    parts.push(tube(edge, t));
+    for (const p of [edge.startPoint, edge.endPoint]) if (!ends.some((q) => q.sub(p).Length < 1e-7)) ends.push(p);
+  }
+  for (const p of ends) parts.push(makeSphere(t).translate(p.x, p.y, p.z));
+  return parts;
+}
+
+/** Each edge of `solid` with the faces it bounds (a seam: its face twice), but those shrunk to a point (a sphere's pole). */
+function edgeFaces(solid: Shape3D) {
+  const byHash = new Map<number, { edge: Edge; faces: BRepFace[] }[]>();
+  for (const f of solid.faces)
+    for (const e of f.edges) {
+      if (getOC().BRep_Tool.Degenerated(e.wrapped)) continue;
+      const same = byHash.get(e.hashCode) ?? [];
+      byHash.set(e.hashCode, same);
+      const known = same.find((k) => k.edge.isSame(e));
+      if (known) known.faces.push(f);
+      else same.push({ edge: e, faces: [f] });
+    }
+  return [...byHash.values()].flat();
+}
+
+/** Whether the two faces at edge `e` meet smoothly (at its middle). */
+function tangent(e: Edge, [a, b]: BRepFace[]) {
+  const mid = e.pointAt(0.5);
+  return !!b && a.normalAt(mid).dot(b.normalAt(mid)) > 1 - 1e-6;
+}
+
+/** Whether the two faces at edge `e` (as the first face holds it) meet at a ridge, not in a groove (at its middle). */
+function convex(e: Edge, [a, b]: BRepFace[]) {
+  const mid = e.pointAt(0.5);
+  const along = e.tangentAt(0.5).multiply(e.wrapped.Orientation() === getOC().TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1);
+  // a face lies left of its edges, seen from outside
+  return a.normalAt(mid).cross(along).dot(b.normalAt(mid)) < 0;
+}
+
+/** Whether `solid` has no ridges (its faces meet smoothly or in grooves): grown sharp or round, it is the same. */
+const smooth = (solid: Shape3D) => edgeFaces(solid).every(({ edge, faces }) => !!faces[1] && (tangent(edge, faces) || !convex(edge, faces)));
+
+/** Face `f` thickened by `d` to one side (`outside`, else inside); null: not sound (a round face more curved than `d`). */
+function thickened(f: BRepFace, d: number, outside: boolean): Shape3D | null {
+  const maker = new (getOC().BRepOffsetAPI_MakeThickSolid)();
+  try {
+    // inwards along its normal; the face turned round for outwards
+    const face = outside ? f.wrapped.Reversed() : f.wrapped;
+    maker.MakeThickSolidBySimple(face, -d);
+    if (outside) face.delete();
+    const out = owned(maker.Shape());
+    if (isSolid(out) && valid(out) && measureVolume(out) > 0) return out;
+    out.delete();
+  } catch {
+    // not sound
+  } finally {
+    maker.delete();
+  }
+  return null;
+}
+
+/** The radius a round face bends at (a torus: its tube's); Infinity for other faces. */
+function roundness(f: BRepFace) {
+  if (f.geomType === 'TORUS') {
+    // its tube's circle through three points across it (v runs round the tube)
+    const [p, q, r] = [0, 0.5, 1].map((v) => f.pointOnSurface(0.5, v));
+    const [a, b, c] = [q.sub(p), r.sub(p), r.sub(q)];
+    return (a.Length * b.Length * c.Length) / (2 * a.cross(b).Length);
+  }
+  if (f.geomType !== 'CYLINDRE' && f.geomType !== 'SPHERE') return Infinity;
+  const surface = new (getOC().BRepAdaptor_Surface)(f.wrapped, false);
+  try {
+    return f.geomType === 'CYLINDRE' ? surface.Cylinder().Radius() : surface.Sphere().Radius();
+  } finally {
+    surface.delete();
+  }
+}
+
+/** A solid round bar `r` in radius along edge `e`, its ends flat. */
+function tube(e: Edge, r: number): Shape3D {
+  const [a, b] = [e.startPoint, e.endPoint];
+  if (e.geomType === 'LINE') return makeCylinder(r, b.sub(a).Length, a.toTuple(), b.sub(a).normalized().toTuple()) as Shape3D;
+  const spine = assembleWire([e]);
+  const ring = makeFace(assembleWire([makeCircle(r, a.toTuple(), e.tangentAt(0).toTuple())]));
+  const pipe = new (getOC().BRepOffsetAPI_MakePipe)(spine.wrapped, ring.wrapped);
+  try {
+    return owned(pipe.Shape());
+  } finally {
+    pipe.delete();
+    spine.delete();
+    ring.delete();
+  }
+}
+
+/**
+ * `make` given what a ball `t` in radius sweeps rolled over `solid`'s faces (see `rolled`), as one solid; null: no such
+ * solid, or more than `most` parts or `free` free-form faces (their fuse then takes minutes and mostly fails).
+ */
+function withRolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[], make: (band: Shape3D) => Shape3D, most = 60, free = 6): Shape3D | null {
+  if (solid.faces.filter((f) => !['PLANE', 'CYLINDRE', 'CONE', 'SPHERE', 'TORUS'].includes(f.geomType)).length > free) return null;
+  const parts = rolled(solid, t, outside, skip);
+  if (!parts || parts.length > most) return parts?.forEach((p) => p.delete()), null;
+  const band = fusedAll(parts);
+  try {
+    // the fuse can lose parts among many touching ones: then it is no bigger than its biggest part, or broken
+    const sizes = parts.map((p) => measureVolume(p));
+    const v = measureVolume(band);
+    if (!isSolid(band) || !valid(band) || v < Math.max(...sizes) * (1 - 1e-6) || v > sizes.reduce((a, b) => a + b) * (1 + 1e-6)) return null;
+    return make(band);
+  } finally {
+    band.delete();
+    for (const p of parts) p.delete();
+  }
+}
+
+/** What `make` hands back; null when it throws (OpenCascade fails by throwing too). */
+function attempt(make: () => Shape3D | null): Shape3D | null {
+  try {
+    return make();
+  } catch {
+    return null;
+  }
+}
+
+/** `shapes` fused in one go (OpenCascade's general fuse), faces lying in one surface merged. */
+function fusedAll(shapes: Shape3D[]): Shape3D {
+  const oc = getOC();
+  const [args, tools] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape()];
+  args.Append(shapes[0].wrapped);
+  for (const s of shapes.slice(1)) tools.Append(s.wrapped);
+  const fuse = new oc.BRepAlgoAPI_Fuse();
+  const progress = new oc.Message_ProgressRange();
+  try {
+    fuse.SetArguments(args);
+    fuse.SetTools(tools);
+    fuse.Build(progress);
+    if (!fuse.IsDone()) throw new Error('the fuse failed');
+    fuse.SimplifyResult(true, true, MERGE.rad);
+    return owned(fuse.Shape());
+  } finally {
+    fuse.delete();
+    args.delete();
+    tools.delete();
+    progress.delete();
+  }
 }
 
 function coat(shape: Shape3D | null, s: Of<'coat'>): Shape3D {
@@ -954,47 +1716,182 @@ function coat(shape: Shape3D | null, s: Of<'coat'>): Shape3D {
   if (s.thickness === 0) return shape.clone(); // while its faces are being picked
   positive(s.thickness, 'thickness');
   let out = grownShape(shape, s.thickness, s.corners === 'round');
-  for (const { at: p, n } of s.exclude) {
-    // the flat face under the click: facing that way, the point on it or a thickness out from it
-    const face = shape.faces.find((f) => {
-      if (f.geomType !== 'PLANE') return false;
-      const c = f.center;
-      const m = f.normalAt(c);
-      const off = (p[0] - c.x) * m.x + (p[1] - c.y) * m.y + (p[2] - c.z) * m.z;
-      const [[x0, y0, z0], [x1, y1, z1]] = f.boundingBox.bounds;
-      const reach = s.thickness + 1e-3;
-      const over = p[0] > x0 - reach && p[0] < x1 + reach && p[1] > y0 - reach && p[1] < y1 + reach && p[2] > z0 - reach && p[2] < z1 + reach;
-      return m.x * n[0] + m.y * n[1] + m.z * n[2] > 0.999 && (Math.abs(off) < 1e-3 || Math.abs(off - s.thickness) < 1e-3) && over;
-    });
-    if (!face) throw new Error('only flat faces can be excluded: click one of them again to take it back');
-    // over the face and as far as the coat reaches around it, what grew out of it goes
-    const c = face.center;
-    const m = face.normalAt(c);
-    const x = Math.abs(m.z) < 0.9 ? new Vector([0, 0, 1]).cross(m).normalized() : new Vector([1, 0, 0]).cross(m).normalized();
-    const y = m.cross(x);
-    const margin = s.thickness * 1.5 + 0.1;
-    // points along the edges at most `margin` apart: an arc bulges less than that between two
-    const around = (f: typeof face) => f.edges.flatMap((e) => {
-      const n = Math.max(4, Math.ceil(e.length / margin));
-      return Array.from({ length: n + 1 }, (_, k) => e.pointAt(k / n));
-    });
-    const rim = around(face);
-    // a round corner running on smoothly from it grows past it too: its reach counts
-    const smooth = shape.faces.filter((f) => f.geomType !== 'PLANE' && around(f).some((q) => rim.some((r) => r.sub(q).Length < 1e-4 && Math.abs(f.normalAt(q).dot(m)) > 0.999)));
-    const pts = [...rim, ...smooth.flatMap(around)];
-    const [us, vs] = [pts.map((q) => q.sub(c).dot(x)), pts.map((q) => q.sub(c).dot(y))];
-    const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
-    const middle = c.add(x.multiply((u0 + u1) / 2)).add(y.multiply((v0 + v1) / 2));
-    const slab = drawRectangle(u1 - u0 + 2 * margin, v1 - v0 + 2 * margin).sketchOnPlane(new Plane(middle.toTuple(), x.toTuple(), m.toTuple())).extrude(s.thickness + 0.01) as Shape3D;
-    const cut = out.cut(slab);
-    out.delete();
-    slab.delete();
-    out = cut;
-  }
+  for (const { at, n } of s.exclude)
+    for (const f of excludedAt(shape, at, n, s.thickness)) {
+      const next = withoutGrownOf(out, f, s.thickness);
+      out.delete();
+      out = next;
+    }
+  if (s.exclude.length && !valid(out)) throw (out.delete(), new Error('the coat comes out broken with those faces left out: try Round, Sharp or other faces'));
   if (!s.skin) return out;
   const skin = out.cut(shape);
   out.delete();
   return skin;
+}
+
+/**
+ * The faces of `shape` left out by a click at `p` (on a face or `t` out from it, facing `n`): the flat face facing that
+ * way, else the curved face there with those of its kind running on smoothly (a round side's halves).
+ */
+function excludedAt(shape: Shape3D, p: V3, n: V3, t: number): BRepFace[] {
+  const flat = shape.faces.find((f) => {
+    if (f.geomType !== 'PLANE') return false;
+    const c = f.center;
+    const m = f.normalAt(c);
+    const off = (p[0] - c.x) * m.x + (p[1] - c.y) * m.y + (p[2] - c.z) * m.z;
+    const [[x0, y0, z0], [x1, y1, z1]] = f.boundingBox.bounds;
+    const reach = t + 1e-3;
+    const over = p[0] > x0 - reach && p[0] < x1 + reach && p[1] > y0 - reach && p[1] < y1 + reach && p[2] > z0 - reach && p[2] < z1 + reach;
+    return m.x * n[0] + m.y * n[1] + m.z * n[2] > 0.999 && (Math.abs(off) < 1e-3 || Math.abs(off - t) < 1e-3) && over;
+  });
+  if (flat) return [flat];
+  const round = curvedAt(shape, p, t);
+  if (!round) throw new Error('no face of the body there: click it again to take it back');
+  return smoothKin(shape, round);
+}
+
+/**
+ * `grown` (a body grown by `t`) less exactly what grew out of its `face`: the layer `t` thick over the face's surface
+ * (run on as far as it goes) is cut apart along the surfaces of the grown faces beside the face's own grown faces, run
+ * on too, and the parts under those own faces go. So the coat of a face rising beside it stays, down to its surface,
+ * and what grew past its edges goes, flush with it. `grown` as it was when nothing of it is left there.
+ */
+function withoutGrownOf(grown: Shape3D, face: BRepFace, t: number): Shape3D {
+  const oc = getOC();
+  const b = grown.boundingBox;
+  const far = Math.hypot(b.width, b.height, b.depth) + 10;
+  // its own grown faces: where its points land moved `t` out
+  const steps = [0.1, 0.3, 0.5, 0.7, 0.9];
+  const landed = steps.flatMap((u) => steps.map((v) => face.pointOnSurface(u, v))).filter((q) => gap(q, face) < 1e-7).map((q) => q.add(face.normalAt(q).normalized().multiply(t)));
+  const own = grown.faces.filter((g) => {
+    const [lo, hi] = g.boundingBox.bounds;
+    return landed.some((q) => q.toTuple().every((x, i) => x > lo[i] - 1e-6 && x < hi[i] + 1e-6) && gap(q, g) < 1e-6);
+  });
+  if (!own.length) return grown.clone();
+  const beside = grown.faces.filter((g) => !own.some((o) => o.isSame(g)) && g.edges.some((e) => own.some((o) => o.edges.some((h) => h.isSame(e)))));
+  const layer = grownOver(face, t + 0.01, far);
+  const over = grown.intersect(layer);
+  layer.delete();
+  const [args, tools] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape()];
+  args.Append(over.wrapped);
+  const blades = beside.map((g) => extended(g, far));
+  for (const g of blades) tools.Append(g.wrapped);
+  const splitter = new oc.BRepAlgoAPI_Splitter();
+  splitter.SetArguments(args);
+  splitter.SetTools(tools);
+  splitter.Build();
+  const parts = splitter.HasErrors() ? [] : owned(splitter.Shape()).solids;
+  [splitter, args, tools, over, ...blades].forEach((x) => x.delete());
+  if (!parts.length) throw new Error('this face cannot be excluded');
+  // under its own grown faces: the parts reaching into those faces thickened half a thickness either way
+  const skins = own.flatMap((o) => [thick(o, t / 2), thick(o, -t / 2)]);
+  const meets = (p: Shape3D, s: Shape3D) => {
+    const both = p.intersect(s);
+    const v = Math.abs(measureVolume(both));
+    both.delete();
+    return v > 1e-9;
+  };
+  const under = parts.filter((p) => skins.some((s) => meets(p, s)));
+  try {
+    return under.length ? grown.cut(makeCompound(under) as unknown as Shape3D) : grown.clone();
+  } finally {
+    [...parts, ...skins].forEach((x) => x.delete());
+  }
+}
+
+/** The distance between point `p` and `shape`. */
+function gap(p: Vector | V3, shape: { wrapped: TopoDS_Shape }): number {
+  const oc = getOC();
+  const point = makeVertex(p instanceof Vector ? p.toTuple() : p);
+  const tool = new oc.BRepExtrema_DistShapeShape();
+  tool.LoadS1(point.wrapped);
+  tool.LoadS2(shape.wrapped);
+  tool.Perform();
+  const d = tool.IsDone() ? tool.Value() : Infinity;
+  tool.delete();
+  point.delete();
+  return d;
+}
+
+/** The curved face of `shape` with point `p` on it or `t` out from it (the nearest), if any. */
+function curvedAt(shape: Shape3D, p: V3, t: number): BRepFace | undefined {
+  const far = (f: BRepFace) => {
+    const d = gap(p, f);
+    return Math.min(d, Math.abs(d - t));
+  };
+  const near = shape.faces.filter((f) => f.geomType !== 'PLANE').map((f) => [f, far(f)] as const).filter(([, d]) => d < 1e-3).sort((a, b) => a[1] - b[1]);
+  return near[0]?.[0];
+}
+
+/** `face` and the faces of its kind running on from it smoothly, across shared edges (a round side split in halves). */
+function smoothKin(shape: Shape3D, face: BRepFace): BRepFace[] {
+  const out = [face];
+  const others = shape.faces.filter((f) => f.geomType === face.geomType && !f.isSame(face));
+  for (let i = 0; i < out.length; i++)
+    for (const e of out[i].edges) {
+      const at = e.pointAt(0.5);
+      const n = out[i].normalAt(at).normalized();
+      const next = others.find((f) => !out.some((g) => g.isSame(f)) && f.edges.some((g) => g.isSame(e)) && f.normalAt(at).normalized().dot(n) > 0.999);
+      if (next) out.push(next);
+    }
+  return out;
+}
+
+/** `face`'s surface over the face's parameter box `margin` wider all round (as far as the surface goes; a closed one once round). */
+function extended(face: BRepFace, margin: number): BRepFace {
+  const oc = getOC();
+  const surface = oc.BRep_Tool.Surface(face.wrapped);
+  const { uMin, uMax, vMin, vMax } = face.UVBounds;
+  const [u, v] = [(uMin + uMax) / 2, (vMin + vMax) / 2];
+  const at = (a: number, b: number): V3 => {
+    const q = surface.Value(a, b);
+    const out: V3 = [q.X(), q.Y(), q.Z()];
+    q.delete();
+    return out;
+  };
+  // `margin` in parameters: over how fast the surface runs at the face's middle
+  const step = (du: number, dv: number) => margin / Math.max(1e-9, Math.hypot(...sub(at(u + du, v + dv), at(u, v))) / (du + dv));
+  const h = 1e-4;
+  const { U1, U2, V1, V2 } = surface.Bounds(0, 0, 0, 0);
+  const widen = (lo: number, hi: number, d: number, min: number, max: number, period: number | null) =>
+    period ? (hi - lo + 2 * d >= period ? [lo, lo + period] : [lo - d, hi + d]) : [Math.max(min, lo - d), Math.min(max, hi + d)];
+  const [u0, u1] = widen(uMin, uMax, step(h, 0), U1, U2, surface.IsUPeriodic() ? surface.UPeriod() : null);
+  const [v0, v1] = widen(vMin, vMax, step(0, h), V1, V2, surface.IsVPeriodic() ? surface.VPeriod() : null);
+  const maker = new oc.BRepBuilderAPI_MakeFace(surface, u0, u1, v0, v1, 1e-6);
+  try {
+    if (!maker.IsDone()) throw new Error('this face cannot be excluded');
+    return owned<BRepFace>(maker.Face());
+  } finally {
+    maker.delete();
+    surface.delete();
+  }
+}
+
+/** What grows `t` out of `face`, its surface run on `margin` past it (see `extended`): that thickened the way the face looks. */
+function grownOver(face: BRepFace, t: number, margin: number): Shape3D {
+  const patch = extended(face, margin);
+  // the patch may look the other way
+  const mid = face.pointOnSurface(0.5, 0.5);
+  const out = thick(patch, patch.normalAt(mid).dot(face.normalAt(mid)) > 0 ? t : -t);
+  patch.delete();
+  return out;
+}
+
+/** `face` thickened by `t` along its normal (negative: against it), not inside out. */
+function thick(face: BRepFace, t: number): Shape3D {
+  const maker = new (getOC().BRepOffsetAPI_MakeThickSolid)();
+  try {
+    maker.MakeThickSolidBySimple(face.wrapped, t);
+    if (!maker.IsDone()) throw new Error('this face cannot be excluded');
+    const solid = owned(maker.Shape());
+    if (measureVolume(solid) >= 0) return solid;
+    // inside out when offset against the face's own way
+    const flipped = owned(solid.wrapped.Reversed());
+    solid.delete();
+    return flipped;
+  } finally {
+    maker.delete();
+  }
 }
 
 /**
@@ -1169,8 +2066,25 @@ function boxy(shape: Shape3D) {
  * the thinner of the two there (how far it reaches behind that face), within it. Null: no such faces.
  */
 function contact(a: Shape3D, b: Shape3D): Shape3D | null {
-  // how far `s` reaches behind its face at `at` facing `n`
-  const depth = (s: Shape3D, at: Vector, n: Vector) => Math.max(...s.edges.flatMap((e) => [e.startPoint, e.endPoint]).map((p) => at.sub(p).dot(n)));
+  // how thick `s` is behind its `face` at `at` facing `n`: to the nearest flat face looking the other way behind it, over
+  // it (across `n`, by their boxes; an L-shaped body counts as thick as its leg there); none such: its farthest point
+  const across = (f: BRepFace, n: Vector) => {
+    const u = Math.abs(n.z) < 0.9 ? new Vector([0, 0, 1]).cross(n).normalized() : new Vector([1, 0, 0]).cross(n).normalized();
+    const v = n.cross(u);
+    const [lo, hi] = f.boundingBox.bounds;
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => new Vector([(k & 1 ? hi : lo)[0], (k & 2 ? hi : lo)[1], (k & 4 ? hi : lo)[2]]));
+    return [u, v].map((w) => [Math.min(...corners.map((c) => c.dot(w))), Math.max(...corners.map((c) => c.dot(w)))]);
+  };
+  const depth = (s: Shape3D, face: BRepFace, at: Vector, n: Vector) => {
+    const span = across(face, n);
+    const behind = s.faces.flatMap((g) => {
+      if (g.geomType !== 'PLANE' || g.normalAt().dot(n) > -1 + 1e-6) return [];
+      const d = at.sub(g.center).dot(n);
+      const over = across(g, n).every(([lo, hi], k) => Math.min(hi, span[k][1]) - Math.max(lo, span[k][0]) > EPS);
+      return d > EPS && over ? [d] : [];
+    });
+    return behind.length ? Math.min(...behind) : Math.max(...s.edges.flatMap((e) => [e.startPoint, e.endPoint]).map((p) => at.sub(p).dot(n)));
+  };
   let out: Shape3D | null = null;
   for (const fa of a.faces) {
     if (fa.geomType !== 'PLANE') continue;
@@ -1180,7 +2094,7 @@ function contact(a: Shape3D, b: Shape3D): Shape3D | null {
       const [cb, nb] = [fb.center, fb.normalAt()];
       if (na.dot(nb) > -1 + 1e-6 || Math.abs(cb.sub(ca).dot(na)) > EPS) continue;
       // into the thinner one: the other's face pushed through it, what of it lies inside
-      const [da, db] = [depth(a, ca, na), depth(b, cb, nb)];
+      const [da, db] = [depth(a, fa, ca, na), depth(b, fb, cb, nb)];
       // as thick: into the one the face's normal points out of along its first axis it has (either way round the same)
       const first = [na.x, na.y, na.z].find((v) => Math.abs(v) > 1e-9) ?? 0;
       const [into, face, n, far] = (Math.abs(da - db) > EPS ? da < db : first > 0) ? [a, fb, na, da] : [b, fa, nb, db];
@@ -1245,7 +2159,7 @@ function draft(shape: Shape3D | null, s: Of<'draft'>): Shape3D {
     if (!algo.AddDone()) throw new Error('the draft could not be made there (angle too large?)');
     algo.Build(new oc.Message_ProgressRange());
     if (!algo.IsDone()) throw new Error('the draft could not be made there (angle too large?)');
-    return cast(algo.Shape()) as Shape3D;
+    return owned(algo.Shape());
   } finally {
     algo.delete();
     plane.delete();
@@ -1418,7 +2332,7 @@ function dome(face: BRepFace, n: V3, s: Of<'bulge'>, mid?: V3, cells = 60, dirs 
       fill.Add(new oc.gp_Pnt(...at(...peak, amount)));
       fill.Build(new oc.Message_ProgressRange());
       if (!fill.IsDone()) continue;
-      const out = cast(fill.Shape()) as BRepFace;
+      const out = owned<BRepFace>(fill.Shape());
       if (Math.abs(reach(out.boundingBox as { bounds: [V3, V3] }) - Math.abs(amount)) < 0.2 * Math.abs(amount)) return out;
       out.delete();
     }
@@ -1485,7 +2399,7 @@ function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'int
     merge.SetLinearTolerance(MERGE.mm);
     merge.SetAngularTolerance(MERGE.rad);
     merge.Build();
-    const out = cast(merge.Shape()) as Shape3D;
+    const out = owned(merge.Shape());
     raw.delete();
     return out;
   } catch {
@@ -1618,13 +2532,17 @@ function finish(shape: Shape3D | null, s: Of<'finish'>, circles: Circle[], finis
     return lo;
   };
   // OpenCascade can hand back a broken solid instead of failing: sound only if valid and within the body's box (a
-  // fillet or chamfer only takes from corners or fills them, never reaches beyond)
-  const sound = (out: Shape3D) => {
-    if (!valid(out)) return false;
+  // fillet or chamfer only takes from corners or fills them, never reaches beyond). Face by face, as the whole tight box
+  // would tell: faces left as they were pass, others by their quick box, the tight one only where that reaches out (a
+  // spline face's quick box can reach far out, its tight one takes long)
+  let before: Map<number, BRepFace[]> | undefined;
+  const kept = (f: BRepFace) => (before ??= shape.faces.reduce((m, g) => m.set(g.hashCode, [...(m.get(g.hashCode) ?? []), g]), new Map<number, BRepFace[]>())).get(f.hashCode)?.some((g) => g.isSame(f));
+  const inside = (f: BRepFace, tight: boolean) => {
     const [lo, hi] = bounds();
-    const [a, b] = out.boundingBox.bounds;
+    const [a, b] = tight ? f.boundingBox.bounds : quickBox(f);
     return [0, 1, 2].every((k) => a[k] > lo[k] - 1e-3 && b[k] < hi[k] + 1e-3);
   };
+  const sound = (out: Shape3D) => valid(out) && out.faces.every((f) => kept(f) || inside(f, false) || inside(f, true));
   const tried = (make: () => Shape3D) => {
     try {
       const out = make();
@@ -1696,6 +2614,19 @@ function finish(shape: Shape3D | null, s: Of<'finish'>, circles: Circle[], finis
     finished(picked.map(() => s.size));
     throw new FeatureError(s.id, `${s.mode} on ${count} edges failed (size too large?${s.baked || typeof s.edges === 'object' ? '' : ' Bake it to leave edges of later cuts sharp'})`, common || undefined);
   }
+}
+
+/** A shape's quick box: from its curves' and surfaces' control points, never smaller than its tight one. */
+function quickBox(shape: { wrapped: TopoDS_Shape }): [V3, V3] {
+  const oc = getOC();
+  const box = new oc.Bnd_Box();
+  oc.BRepBndLib.Add(shape.wrapped, box, false);
+  const [lo, hi] = [box.CornerMin(), box.CornerMax()];
+  const out: [V3, V3] = [[lo.X(), lo.Y(), lo.Z()], [hi.X(), hi.Y(), hi.Z()]];
+  lo.delete();
+  hi.delete();
+  box.delete();
+  return out;
 }
 
 /** How many edges a finish too big for some is still sized edge by edge (each one tried alone first). */

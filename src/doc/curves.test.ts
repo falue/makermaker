@@ -265,6 +265,39 @@ describe('sides keep their formulas', () => {
     const next = { ...prev, bodies: [] };
     expect(followSizes(next, prev)).toBe(next);
   });
+  it('a turned polygon keeps its reference point, not its first one', () => {
+    const shape = (l: string) => ({ id: 't', kind: 'polygon', pts: [[0, 0], [30, 0], [30, 10], [0, 10]], r: ex2('0'), rot: { e: '30', u: 'mm' }, sizes: [{ l: ex2(l) }, null, null, null] });
+    const turned = (pts: UV[]) => bakeTurn({ kind: 'polygon', pts, r: 0, rot: 30 }).pts;
+    const prev = { params: { $w: ex2('30') }, bodies: [], sketches: [{ shapes: [shape('$w')] }] } as unknown as Doc;
+    const next = { ...prev, params: { $w: ex2('50') } };
+    for (const [ref, corner] of [[[-1, -1], 0], [[1, 1], 2]] as [UV, number][]) {
+      const s = followSizes(next, prev, () => ref).sketches[0].shapes[0] as unknown as { pts: UV[] };
+      const [was, now] = [turned(shape('').pts as UV[])[corner], turned(s.pts)[corner]];
+      expect(Math.hypot(now[0] - was[0], now[1] - was[1])).toBeLessThan(1e-3);
+      expect(Math.hypot(s.pts[1][0] - s.pts[0][0], s.pts[1][1] - s.pts[0][1])).toBeCloseTo(50, 3);
+    }
+  });
+  it("an arc's sweep stays: its start and the way it leaves it stay, its end and what follows move", () => {
+    // straight on, then a quarter arc of R 10 turning left, then straight up
+    const line = (deg: string) => ({ id: 'q', kind: 'line', pts: [[0, 0], [10, 0], [20, 10], [20, 30]], curves: [null, { mid: [10 + 10 * Math.SQRT1_2, 10 - 10 * Math.SQRT1_2] }, null], sizes: [null, { deg: ex2(deg) }, null] });
+    const prev = { params: { $a: ex2('90') }, bodies: [], sketches: [{ shapes: [line('$a')] }] } as unknown as Doc;
+    const s = followSizes({ ...prev, params: { $a: ex2('180') } }, prev).sketches[0].shapes[0] as unknown as { pts: UV[]; curves: ({ mid: UV } | null)[] };
+    expect(s.pts[1]).toEqual([10, 0]);
+    expect(s.pts[2][0]).toBeCloseTo(10, 3); // half round: back above its start
+    expect(s.pts[2][1]).toBeCloseTo(20, 3);
+    const arc = arcOf(s.pts[1], s.curves[1]!.mid, s.pts[2])!;
+    expect(arc.r).toBeCloseTo(10, 3);
+    expect(Math.abs(arc.a1 - arc.a0)).toBeCloseTo(Math.PI, 3);
+    expect(s.pts[3][0]).toBeCloseTo(10, 3); // the side after it moved along
+    expect(s.pts[3][1]).toBeCloseTo(40, 3);
+    // with a diameter too: that radius
+    const both = sized({ kind: 'line', pts: [[0, 0], [10, 0], [20, 10]], curves: [null, { mid: [10 + 10 * Math.SQRT1_2, 10 - 10 * Math.SQRT1_2] }], sizes: [null, { d: 40, deg: 90 }] } as Parameters<typeof sized>[0]);
+    expect(both.pts[2][0]).toBeCloseTo(30, 6);
+    expect(both.pts[2][1]).toBeCloseTo(20, 6);
+    // in a polygon its last point stays
+    const shut = sized({ kind: 'polygon', pts: [[0, 0], [10, 0], [20, 10], [20, 30], [0, 30]], curves: [null, { mid: [10 + 10 * Math.SQRT1_2, 10 - 10 * Math.SQRT1_2] }, null, null, null], r: 0, rot: 0, sizes: [null, { deg: 180 }] } as Parameters<typeof sized>[0]);
+    expect(shut.pts.map(([x, y]) => [+x.toFixed(6), +y.toFixed(6)])).toEqual([[0, 0], [10, 0], [10, 20], [10, 40], [0, 30]]);
+  });
   it('an angle from its base', () => {
     const p = sized({ kind: 'line', pts: [[0, 0], [10, 0]], sizes: [{ l: 10, deg: 90, base: 0 }] } as Parameters<typeof sized>[0]);
     expect(p.pts[1][0]).toBeCloseTo(0);

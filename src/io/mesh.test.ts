@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { create } from 'openskp';
-import { extents, objKind, parseGlb, parseObj, parseSkp, parseStl } from './mesh';
+import { extents, mtlFiles, mtlPictures, objKind, parseGlb, parseObj, parseSkp, parseStl } from './mesh';
 
 // a 50 × 50 × 50 mm cube exported from Fusion 360 (z up, standing on the ground)
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
@@ -17,10 +17,50 @@ describe('mesh import sizes', () => {
     const text = fixture('cube50.obj').toString();
     const kind = objKind(text);
     expect(kind).toEqual({ unit: 'cm', zUp: true });
-    const { vertices } = parseObj(text, kind.zUp);
+    const [{ vertices }] = parseObj(text, kind.zUp);
     expect(extents(vertices).map((v) => v * 10)).toEqual([50, 50, 50]);
     // still standing on the ground: z from 0 up
     expect(Math.min(...Array.from(vertices).filter((_, i) => i % 3 === 2))).toBe(0);
+  });
+});
+
+describe('OBJ with its .mtl', () => {
+  const obj = `mtllib My parts.mtl
+v 0 0 0
+v 1 0 0
+v 0 1 0
+v 0 0 2
+vt 0 0
+vt 1 0
+vt 0 1
+o Lid
+usemtl Red
+f 1 2 3
+usemtl Glass
+f 2 3 4
+o Box
+usemtl Flag
+f 1/1 2/2 4/3
+`;
+  const mtl = `newmtl Red\nKd 1 0 0\n\nnewmtl Flag\nKd 0.5 0.5 0.5\nmap_Kd -s 1 1 1 textures\\Flag.PNG\n\nnewmtl Glass\nKd 0 0 1\nd 0.25\n`;
+  it('finds the .mtl files it names and the pictures they name', () => {
+    expect(mtlFiles(obj)).toEqual(['my parts.mtl']);
+    expect(mtlPictures(mtl)).toEqual(['flag.png']);
+  });
+  it('makes a part per object and material, in its colour, picture and see-through', () => {
+    const url = 'data:image/png;base64,AAAA';
+    const parts = parseObj(obj, false, mtl, { 'flag.png': url });
+    expect(parts.map((p) => [p.name, p.color, p.picture?.url ?? null, p.translucency ?? 0])).toEqual([
+      ['Lid', '#ff0000', null, 0],
+      ['Lid', '#0000ff', null, 0.75],
+      ['Box', null, url, 0],
+    ]);
+    // y up turned to z up; the picture's corners where the file puts them
+    expect(extents(parts[2].vertices).map((v) => +v.toFixed(6))).toEqual([1, 2, 0]);
+    expect([...parts[2].uvs!].sort()).toEqual([0, 0, 0, 0, 1, 1]);
+  });
+  it('stays one part without one', () => {
+    expect(parseObj(obj)).toHaveLength(1);
   });
 });
 
@@ -67,6 +107,15 @@ describe('GLB', () => {
     );
     expect(parts.map((p) => [p.name, p.color])).toEqual([['Arm', '#ff0000'], ['Leg', '#0000ff']]);
   });
+  it('keeps how see-through a blended material is', async () => {
+    const [part] = await parseGlb(
+      glb({
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+        materials: [{ alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorFactor: [0, 1, 0, 0.25] } }],
+      }),
+    );
+    expect(part.translucency).toBe(0.75);
+  });
 });
 
 describe('SketchUp import', () => {
@@ -109,6 +158,24 @@ describe('SketchUp import', () => {
     // u along x, v along y (up), 0 to 1
     const at = (k: number) => [part.vertices[k * 3] / 0.0254, part.vertices[k * 3 + 1] / 0.0254, part.uvs![k * 2], part.uvs![k * 2 + 1]].map((x) => +x.toFixed(3));
     expect(Array.from({ length: part.vertices.length / 3 }, (_, k) => at(k)).sort((a, b) => a[0] - b[0] || a[1] - b[1])).toEqual([[0, 0, 0, 0], [0, 20, 0, 1], [40, 0, 1, 0], [40, 20, 1, 1]]);
+  });
+  it('keeps a texture\'s name and how see-through it is', async () => {
+    const skp = create();
+    const png = new Uint8Array(readFileSync('src/io/fixtures/texture.png'));
+    skp.addFace([[0, 0, 0], [40, 0, 0], [40, 20, 0], [0, 20, 0]], { material: skp.addTextureMaterial('Flag', png, 'flag.png', 20, 40, 0.4) });
+    const bytes = skp.toBytes();
+    const [part] = await parseSkp(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    expect(part.picture?.name).toBe('Flag');
+    expect(part.translucency).toBeCloseTo(0.6, 3);
+  });
+  it('keeps colours as SketchUp has them, and how see-through', async () => {
+    const skp = create();
+    const [grey, glass] = [skp.addMaterial('Grey', [128, 128, 128, 255]), skp.addMaterial('Glass', [0, 0, 255, 255], 0.25)];
+    skp.addFace([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], { material: grey });
+    skp.addFace([[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], { material: glass });
+    const bytes = skp.toBytes();
+    const parts = await parseSkp(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    expect(parts.map((p) => [p.color, p.translucency ?? 0])).toEqual([['#808080', 0], ['#0000ff', 0.75]]);
   });
   it('keeps its components inside each other, each placement apart', async () => {
     // two tables, each a component of two legs
