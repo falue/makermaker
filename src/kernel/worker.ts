@@ -1,7 +1,7 @@
 import { zipSync, strToU8 } from 'fflate';
 import init from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
-import { deserializeShape, exportSTEP, getOC, setOC, type Shape3D } from 'replicad';
+import { exportSTEP, getOC, setOC, type Shape3D } from 'replicad';
 import type { Resolved } from '../doc/resolve';
 import type { Profile } from '../doc/types';
 import { placed, type Place } from '../doc/frames';
@@ -9,18 +9,18 @@ import { cutFiles, type Cut, type Label } from '../io/cutfile';
 import { legend, type Anchor } from './legend';
 import { faceOutline, laserPart, withKerf } from './laser';
 import { unwrap, type Side, type UnwrapPiece } from './unwrap';
-import { clashes, type ClashAsk, type ClashResult } from './clash';
 import { answer, Solid, type MeasureAnswer, type MeasureAsk } from './measure';
 import { exactSteps, type Exact } from './exact';
 import { areasOf, buildBody, cosmeticOf, dropBase, loadImports, meshBody, placeShape, FeatureError, type AreaMesh, type BaseCache, type BuildFeature, type BodyMesh, type Finishing } from './build';
 import { solidChecks } from './exact';
 import { stepsKey } from './key';
+import type { SharedSolid } from './clashPool';
 
 /**
  * export: one file per body: stl (binary, placed in the world) or svg / dxf (laser cuts of a flat face: `face`, else
  * its biggest; `kerf` allowed for); step and 3mf: one file with every body as a named part, placed in the world.
  * check: for 3D printing, whether each body is closed, manifold and sound, and its size.
- * share: solids of this worker's bodies as text, for a clash check in another worker (its `extra`).
+ * share: solids of this worker's bodies as text, for the checking workers (see `ClashPool`).
  * later: bodies whose meshes the client had cached: their solids are built once asked for (see `solidOf`).
  */
 export type ExportFile = { name: string; data: ArrayBuffer };
@@ -30,8 +30,6 @@ export type ExportBody = { name: string; /** shown on a laser sheet (`name`: for
 export type Unwrapped = { name: string; pieces: UnwrapPiece[]; stretch: number; hollow?: boolean; side?: Side; error?: string };
 export type PrintCheck = { name: string; closed: boolean; manifold: boolean; sound: boolean; size: V3; error?: string };
 type V3 = [number, number, number];
-/** A solid as text, for the bodies `ids` (linked copies share one). */
-type Shared = { ids: string[]; brep: string };
 export type Request =
   | { kind: 'build'; bodies: { id: string; features: BuildFeature[] }[]; tolerance: number }
   | { kind: 'later'; bodies: { id: string; features: BuildFeature[] }[] }
@@ -43,9 +41,7 @@ export type Request =
   | { kind: 'legend'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; anchors: (Anchor & { body: number })[] }
   | { kind: 'measure'; id: number; asks: MeasureAsk[] }
   | { kind: 'outline'; id: number; features: BuildFeature[]; at: V3; n: V3; frame: { o: V3; x: V3; y: V3 } }
-  | { kind: 'clash'; id: number; ask: ClashAsk; extra: Shared[] }
   | { kind: 'share'; id: number; bodies: string[] }
-  | { kind: 'stopClash' }
   | { kind: 'forget'; bodies: string[] };
 export type BodyResult = { id: string; mesh: BodyMesh } | { id: string; error: string; featureId: string; max?: number };
 /** `twin`: built as body `twin` of the same build (a linked copy), mesh and all: the client copies its result. */
@@ -60,8 +56,7 @@ export type Response =
   | { kind: 'legend'; id: number; piece: Piece | null }
   | { kind: 'measure'; id: number; answers: MeasureAnswer[] }
   | { kind: 'outline'; id: number; loops: Cut[] }
-  | { kind: 'clash'; id: number; result: ClashResult }
-  | { kind: 'share'; id: number; solids: Shared[] }
+  | { kind: 'share'; id: number; solids: SharedSolid[] }
   | { kind: 'exact'; results: { id: string; exact: Exact | null }[] };
 
 const PRINT = { tolerance: 0.01, angularTolerance: 0.1 };
@@ -193,23 +188,12 @@ const exactsWait = 150;
 /** Builds still working out exact numbers; the last done marks 'exacts done' (for DevTools and scripts/bench-open.mjs). */
 let exacting = 0;
 
-/** A check runs in turns; only a stop gets in meanwhile (a build would take its solids away). */
-let checking = false;
-let stopCheck = false;
-type Job = Exclude<Request, { kind: 'stopClash' }>;
-const later: Job[] = [];
-const take = (data: Job) => {
-  if (checking) later.push(data);
-  else void handle(data);
-};
-
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   await ready;
-  if (data.kind === 'stopClash') stopCheck = true;
-  else take(data);
+  void handle(data);
 };
 
-async function handle(data: Job) {
+async function handle(data: Request) {
   if (data.kind === 'later') {
     for (const { id, features } of data.bodies) keepSolid(id), deferred.set(id, features);
     return;
@@ -224,23 +208,21 @@ async function handle(data: Job) {
     }
     return;
   }
-  if (data.kind === 'clash') {
-    [checking, stopCheck] = [true, false];
-    const extra = data.extra.map(({ ids, brep }) => [ids, new Solid(deserializeShape(brep) as Shape3D)] as const);
-    const result = await clashes(new Map([...solids, ...extra.flatMap(([ids, solid]) => ids.map((id) => [id, solid] as const))]), data.ask, () => stopCheck);
-    for (const [, solid] of extra) solid.delete();
-    checking = false;
-    later.splice(0).forEach(take);
-    const transfer = [...result.hits, ...result.zones, ...result.sweeps].flatMap((m) => [m.vertices.buffer as ArrayBuffer, m.indices.buffer as ArrayBuffer]);
-    return postMessage({ kind: 'clash', id: data.id, result } satisfies Response, { transfer });
-  }
   if (data.kind === 'share') {
     const by = new Map<Solid, string[]>();
     for (const id of data.bodies) {
-      const solid = await solidOf(id);
+      const solid = await solidOf(id).catch(() => undefined);
       if (solid) by.set(solid, [...(by.get(solid) ?? []), id]);
     }
-    return postMessage({ kind: 'share', id: data.id, solids: [...by].map(([solid, ids]) => ({ ids, brep: solid.shape.serialize() })) } satisfies Response);
+    // one that cannot be written is left out of the check
+    const solids = [...by].flatMap(([solid, ids]) => {
+      try {
+        return [{ ids, brep: solid.shape.serialize() }];
+      } catch {
+        return [];
+      }
+    });
+    return postMessage({ kind: 'share', id: data.id, solids } satisfies Response);
   }
   if (data.kind === 'measure') {
     for (const ask of data.asks) await solidOf(ask.body);
