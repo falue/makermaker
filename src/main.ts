@@ -200,7 +200,7 @@ let frameOf: (p: Resolved<SketchPlacement>) => Frame | undefined = () => undefin
 
 /**
  * Where shapes drawn on a body face go: an extrusion's end face or straight side face (they follow it), else, if the
- * face is flat, a fixed plane on it (x as level as possible).
+ * face is flat (its start face too: a cap placement means the end), a fixed plane on it (x as level as possible).
  */
 function placeOn(face: PickedFace, flat: boolean): Omit<Target, 'sketch'> | null {
   const features = built.get(face.body ?? '');
@@ -209,7 +209,7 @@ function placeOn(face: PickedFace, flat: boolean): Omit<Target, 'sketch'> | null
   const hit = features && faceAt(features, unplaced(pl, face.point.toArray()), unplaced(pl, out, true));
   const owner = hit && history.current.bodies.find((b) => b.features.some((f) => f.id === hit.feature))?.id;
   const placement: Resolved<SketchPlacement> | null =
-    !hit || !owner ? null : hit.kind === 'cap' ? { kind: 'cap', body: owner, feature: hit.feature } : hit.edge >= 0 ? { kind: 'side', body: owner, feature: hit.feature, shape: hit.shape, edge: hit.edge, flip: hit.rate < 0 } : null;
+    !hit || !owner ? null : hit.kind === 'cap' ? (hit.back ? null : { kind: 'cap', body: owner, feature: hit.feature }) : hit.edge >= 0 ? { kind: 'side', body: owner, feature: hit.feature, shape: hit.shape, edge: hit.edge, flip: hit.rate < 0 } : null;
   const frame = placement && frameOf(placement);
   if (placement && frame) return { placement, frame, body: face.body ?? null, name: 'this face' };
   if (!flat) return null;
