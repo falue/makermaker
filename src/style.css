@@ -3759,3 +3759,34 @@ body.nav-held.nav-orbit canvas {
 .sheet-preview :is(path, circle) {
   vector-effect: non-scaling-stroke;
 }
+
+/* Drawings workspace: the bar over the view, a text edited in place on the paper, a sheet renamed in its tab */
+.drawing-bar .tabs {
+  border-bottom: none;
+}
+.drawing-bar .tabs button {
+  flex: none;
+  white-space: nowrap;
+}
+.drawing-bar input.scale {
+  width: 5em;
+}
+.drawing-bar input.sheet-name {
+  width: 10em;
+}
+.paper-text {
+  position: fixed;
+  z-index: 30;
+  min-width: 6em;
+  padding: 0 2px;
+  font-family: Helvetica, Arial, sans-serif;
+  color: #000;
+  background: #fff;
+  border: 1px solid #ff8c1a;
+  outline: none;
+}
+/* on a drawing sheet the view only pans and zooms */
+.on-paper .viewcube,
+.on-paper .overlay.top-left {
+  display: none;
+}

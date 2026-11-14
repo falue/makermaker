@@ -9,7 +9,8 @@ import { ex, newId, unturned } from '../doc/sample';
 import { UNITS } from '../doc/expr';
 import { paramLookup } from '../doc/resolve';
 import { patterned, patternMoves } from '../doc/sketchPattern';
-import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Profile, Sketch, SketchPattern, SketchPlacement, Unit } from '../doc/types';
+import { autoSheet, PAPERS } from '../doc/sheets';
+import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Paper, Profile, Sketch, SketchPattern, SketchPlacement, Unit } from '../doc/types';
 
 /**
  * The CAD command API: every modelling command as a pure step from one document to the next, described well enough
@@ -189,6 +190,22 @@ export const COMMANDS: Record<string, Command> = {
       const plane: SketchPlacement = on ? (doc.images.some((im) => im.id === on) ? { kind: 'image', image: on } : { kind: 'work', plane: on }) : { kind: 'base', axis: a.plane as 'xy' | 'xz' | 'yz', offset: len(a.offset ?? 0) };
       const s: Sketch = { id: newId(), name: typeof a.name === 'string' ? a.name : `Sketch ${doc.sketches.length + 1}`, group: null, plane, shapes: [], groups: [], visible: true };
       return { doc: { ...doc, sketches: [...doc.sketches, s] }, result: s.id };
+    },
+  },
+  drawing: {
+    doc: 'A new drawing sheet (Drawings workspace) with front, top, side (from the left) and angled views of objects in first-angle projection, at the largest standard scale that fits the paper, and a title block; `box`: their box in the world, [[x, y, z] lowest, [x, y, z] highest] mm, which the views are laid out by.',
+    params: [
+      { name: 'of', type: 'ids', doc: 'the bodies and groups shown' },
+      { name: 'box', type: 'points3', doc: 'their world box: [lowest corner, highest corner] mm' },
+      { name: 'paper', type: 'enum', values: Object.keys(PAPERS), doc: 'paper size (A3 if left out)', optional: true },
+      { name: 'landscape', type: 'boolean', doc: 'lying (true if left out)', optional: true },
+      named,
+    ],
+    run: (doc, a) => {
+      const [lo, hi] = a.box as [number, number, number][];
+      const name = typeof a.name === 'string' ? a.name : `Drawing ${(doc.sheets?.length ?? 0) + 1}`;
+      const { sheet, sketch } = autoSheet(name, a.of as string[], lo, hi, (a.paper as Paper | undefined) ?? 'A3', a.landscape !== false);
+      return { doc: { ...doc, sheets: [...(doc.sheets ?? []), sheet], sketches: [...doc.sketches, sketch] }, result: sheet.id };
     },
   },
   rectangle: {

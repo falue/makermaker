@@ -1,12 +1,13 @@
 import { zipSync, strToU8 } from 'fflate';
 import init from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
-import { exportSTEP, getOC, setOC, type Shape3D } from 'replicad';
+import { exportSTEP, getOC, makeCompound, setOC, type Shape3D } from 'replicad';
 import type { Resolved } from '../doc/resolve';
 import type { Profile } from '../doc/types';
 import { placed, type Place } from '../doc/frames';
 import { cutFiles, type Cut, type Label } from '../io/cutfile';
 import { legend, type Anchor } from './legend';
+import { project, type DrawLine } from './drawing';
 import { faceOutline, laserPart, withKerf } from './laser';
 import { unwrap, type Side, type UnwrapPiece } from './unwrap';
 import { answer, Solid, type MeasureAnswer, type MeasureAsk } from './measure';
@@ -39,6 +40,7 @@ export type Request =
   | { kind: 'unwrap'; id: number; bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[] }
   | { kind: 'laser'; id: number; bodies: ExportBody[] }
   | { kind: 'legend'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; anchors: (Anchor & { body: number })[] }
+  | { kind: 'project'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; eye: V3; hidden: boolean }
   | { kind: 'measure'; id: number; asks: MeasureAsk[] }
   | { kind: 'outline'; id: number; features: BuildFeature[]; at: V3; n: V3; frame: { o: V3; x: V3; y: V3 } }
   | { kind: 'share'; id: number; bodies: string[] }
@@ -56,6 +58,7 @@ export type Response =
   | { kind: 'unwrap'; id: number; results: Unwrapped[] }
   | { kind: 'laser'; id: number; pieces: Piece[]; failed: string[] }
   | { kind: 'legend'; id: number; piece: Piece | null }
+  | { kind: 'project'; id: number; lines: DrawLine[] }
   | { kind: 'measure'; id: number; answers: MeasureAnswer[] }
   | { kind: 'outline'; id: number; loops: Cut[] }
   | { kind: 'share'; id: number; solids: SharedSolid[] }
@@ -298,6 +301,29 @@ async function handle(data: Request) {
     const piece = keyPiece(shapes, anchors)[0] ?? null;
     for (const s of shapes) s.delete();
     return postMessage({ kind: 'legend', id: data.id, piece } satisfies Response);
+  }
+  if (data.kind === 'project') {
+    for (const b of data.bodies) await loadImports(b.features);
+    const shapes = data.bodies.flatMap(({ features, place }) => {
+      try {
+        return [placeShape(buildBody(features), place)];
+      } catch {
+        return [];
+      }
+    });
+    let lines: DrawLine[] = [];
+    if (shapes.length) {
+      // as one: each hides what lies behind it of the others
+      const all = makeCompound(shapes) as Shape3D;
+      try {
+        lines = project(all, data.eye, data.hidden);
+      } catch {
+        // nothing to draw
+      }
+      all.delete();
+    }
+    for (const s of shapes) s.delete();
+    return postMessage({ kind: 'project', id: data.id, lines } satisfies Response);
   }
   if (data.kind === 'unwrap') {
     for (const b of data.bodies) await loadImports(b.features);

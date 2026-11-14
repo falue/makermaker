@@ -1,4 +1,5 @@
-import { cast, DistanceQuery, getOC, makeCompound, makeLine, ProjectionCamera, type Shape3D } from 'replicad';
+import { DistanceQuery, makeCompound, makeLine, type Shape3D } from 'replicad';
+import { hiddenLines, pictureAxes } from './drawing';
 import type { Cut, Label } from '../io/cutfile';
 import type { Fold } from './unwrap';
 
@@ -25,36 +26,18 @@ const gap = (p: P2, a: P2, b: P2) => {
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 };
-const cross = (a: number[], b: number[]): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /**
  * A view from `eye` (toward the viewer, world z up): its edges where they show (sharp edges, where faces meet smoothly,
  * seams, where a face meets itself, outlines), as polylines in its picture plane (x right, y up), with the frame they are in.
  */
 export function view(shape: Shape3D, eye: V3) {
-  const oc = getOC();
-  const x = unit(cross([0, 0, 1], eye));
-  const y = cross(eye, x);
-  const camera = new ProjectionCamera([0, 0, 0], eye, x);
-  const algo = new oc.HLRBRep_Algo();
-  algo.Add(shape.wrapped, 0);
-  const projector = new oc.HLRAlgo_Projector(camera.wrapped);
-  algo.Projector(projector);
-  algo.Update();
-  algo.Hide();
-  const shapes = new oc.HLRBRep_HLRToShape(algo);
   const lines: P2[][] = [];
-  // sharp edges, smooth ones (tangent: Rg1), smoother still (RgN: seams, a surface split in two), outlines
-  for (const part of [shapes.VCompound(), shapes.Rg1LineVCompound(), shapes.RgNLineVCompound(), shapes.OutLineVCompound()]) {
-    if (part.IsNull()) continue;
-    for (const edge of cast(part).edges) {
-      oc.BRepLib.BuildCurves3d(edge.wrapped);
-      const steps = edge.geomType === 'LINE' ? 1 : 24;
-      lines.push(Array.from({ length: steps + 1 }, (_, k) => edge.pointAt(k / steps)).map((p) => [p.x, p.y] as P2));
-      edge.delete();
-    }
-  }
-  [shapes, projector, algo, camera].forEach((o) => o.delete());
+  hiddenLines(shape, eye, ['sharp', 'smooth', 'seam', 'outline'], false, (edge) => {
+    const steps = edge.geomType === 'LINE' ? 1 : 24;
+    lines.push(Array.from({ length: steps + 1 }, (_, k) => edge.pointAt(k / steps)).map((p) => [p.x, p.y] as P2));
+  });
+  const { x, y } = pictureAxes(eye);
   return { lines, x, y };
 }
 

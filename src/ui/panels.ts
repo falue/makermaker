@@ -227,6 +227,8 @@ export interface UIContext {
   exportLaser(): void;
   exportUnwrap(): void;
   exportStep(): void;
+  /** The Drawings workspace: open (a sheet shown instead of the model), and its button. */
+  drawings: { open: boolean; toggle(): void };
   /** Snapshot: downloads the view as a PNG (and keeps it in the renders). */
   renderImage(): void;
   openSettings(): void;
@@ -671,6 +673,7 @@ function topbar(ctx: UIContext): Node[] {
     tool('print', TIPS.print, ctx.exportPrint),
     tool('laser', TIPS.laser, ctx.exportLaser),
     tool('unwrap', TIPS.unwrap, ctx.exportUnwrap),
+    tool('drawing', ctx.drawings.open ? 'Click: Back to the model' : 'Drawing: sheets with views of the selected objects (else all shown), placed by themselves, a title block; PDF and SVG', ctx.drawings.toggle, ctx.drawings.open),
     tool('snapshot', 'Snapshot: the bodies as a PNG with a transparent background, twice the screen resolution (no grid, sketches or selection); it also lands in the renders, ready to be rendered nicely', ctx.renderImage),
     tool('renderNice', 'Render nice: the renders panel (path traced pictures of saved views)', ctx.renders.toggle, ctx.renders.open),
     tool('material', 'Materials: pick, change and save looks; import and export', () => ctx.openMaterials()),
@@ -1140,8 +1143,8 @@ function left(ctx: UIContext): Node[] {
     const el = row(id, depth, false, listItem(id, selectedClass(id), (how) => ctx.deselectAgain(id, how) || ctx.select(id, how), swatch, nameOf(id, p.name, ['bodies', String(i), 'name'])), marked([...linked, ...joint, ...sketch, ...bools, ...jointMark(id)]), tool, ...toolEye);
     return [el, ...(sketchesOpen ? own.filter((k) => !keep || matches(k.name) || matches(p.name)).map((k) => sketchRow(k, depth + 1)) : [])];
   });
-  // Aids: every sketch, a body's too (also under its body)
-  const sketchRows = doc.sketches.filter((sk) => matches(sk.name)).map((sk) => sketchRow(sk));
+  // Aids: every sketch, a body's too (also under its body); a drawing sheet's are on its paper
+  const sketchRows = doc.sketches.filter((sk) => sk.plane.kind !== 'sheet' && matches(sk.name)).map((sk) => sketchRow(sk));
   const imageRows = doc.images.flatMap((im, i) => {
     if (!matches(im.name)) return [];
     // a click on the one selected takes it off again
@@ -1709,7 +1712,7 @@ function sketchPanel(ctx: UIContext, k: number): Node[] {
   const where =
     p.kind === 'base'
       ? [select(p.axis, { xy: 'Ground (XY)', xz: 'Front (XZ)', yz: 'Right (YZ)' }, (axis) => set({ plane: { ...p, axis } })), exprField(ctx, `${at}.plane.offset`, 'Offset')]
-      : [h('span', { className: 'hint' }, p.kind === 'plane' ? 'On a fixed plane (where a face was)' : p.kind === 'work' ? `On the work plane ${doc.planes.find((w) => w.id === p.plane)?.name ?? '(deleted)'}` : p.kind === 'image' ? `On the picture ${doc.images.find((im) => im.id === p.image)?.name ?? '(deleted)'}` : `On a face of ${doc.bodies.find((q) => q.id === p.body)?.name ?? 'a deleted body'}`)];
+      : [h('span', { className: 'hint' }, p.kind === 'plane' ? 'On a fixed plane (where a face was)' : p.kind === 'work' ? `On the work plane ${doc.planes.find((w) => w.id === p.plane)?.name ?? '(deleted)'}` : p.kind === 'image' ? `On the picture ${doc.images.find((im) => im.id === p.image)?.name ?? '(deleted)'}` : p.kind === 'sheet' ? `On the sheet ${doc.sheets?.find((t) => t.id === p.sheet)?.name ?? '(deleted)'}` : `On a face of ${doc.bodies.find((q) => q.id === p.body)?.name ?? 'a deleted body'}`)];
   const kinds = { rect: 'Rectangle', circle: 'Circle', ngon: 'Regular polygon', polygon: 'Polygon', line: 'Line' };
   const shapeRow = (q: (typeof s.shapes)[number], depth: number) => {
     const name = listItem(q.id, `item${ctx.shapes.includes(q.id) ? ' selected' : ''}`, (how) => ctx.pickShape(s.id, q.id, how), kinds[q.kind]);

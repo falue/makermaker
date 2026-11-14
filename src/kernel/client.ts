@@ -5,6 +5,7 @@ import type { ClashAsk, ClashResult } from './clash';
 import type { Exact } from './exact';
 import type { MeasureAnswer, MeasureAsk } from './measure';
 import type { Anchor } from './legend';
+import type { DrawLine } from './drawing';
 import type { Cut } from '../io/cutfile';
 import type { Side } from './unwrap';
 import type { BodyResult, ExportBody, ExportFile, ExportFormat, Piece, PrintCheck, Request, Response, Unwrapped } from './worker';
@@ -213,6 +214,12 @@ export class Kernel {
   async legend(bodies: Pick<ExportBody, 'features' | 'place'>[], anchors: (Anchor & { body: number })[], ids: string[] = []): Promise<Piece | null> {
     const answer = await this.ask(this.home(ids), { kind: 'legend', id: this.nextAsk++, bodies, anchors });
     return answer.kind === 'legend' ? answer.piece : null;
+  }
+
+  /** A drawing view of `bodies` (placed) seen from `eye` (see `project`), hidden edges too when `hidden`. */
+  async project(bodies: Pick<ExportBody, 'features' | 'place'>[], eye: [number, number, number], hidden: boolean, ids: string[] = []): Promise<DrawLine[]> {
+    const answer = await this.ask(this.home(ids), { kind: 'project', id: this.nextAsk++, bodies, eye, hidden });
+    return answer.kind === 'project' ? answer.lines : [];
   }
 
   /** Each body unwrapped into flat nets (see the worker's `unwrap`). */

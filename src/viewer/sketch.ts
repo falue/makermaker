@@ -89,6 +89,8 @@ export interface ToolView {
   workPlanes: { id: string; name: string; frame: Frame; rect: [number, number, number, number] }[];
   /** The shown pictures (world frames, `w` × `h` mm): drawing tools draw on them as on work planes. */
   images: { id: string; name: string; frame: Frame; w: number; h: number }[];
+  /** The drawing sheet shown (see Viewer's `sheet`): sketch tools draw on its paper. */
+  sheet: { id: string; w: number; h: number } | null;
   /** The pictures' snaps (see `pictureSnaps`). */
   imageSnaps: ReturnType<typeof pictureSnaps>;
   overlay: THREE.Group;
@@ -1138,6 +1140,7 @@ export class SketchTool implements Tool {
     const planes = [
       ...this.view.workPlanes.map((w) => ({ ...w, placement: { kind: 'work', plane: w.id } as const })),
       ...this.view.images.map((im) => ({ ...im, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2], placement: { kind: 'image', image: im.id } as const })),
+      ...(this.view.sheet ? [{ name: 'the sheet', frame: BASE.xy, rect: [0, 0, this.view.sheet.w, this.view.sheet.h], placement: { kind: 'sheet', sheet: this.view.sheet.id } as const }] : []),
     ];
     let front: { w: (typeof planes)[number]; d: number } | null = null;
     for (const w of planes) {
