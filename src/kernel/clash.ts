@@ -252,7 +252,7 @@ export class ClashMemo {
  * (what it depends on): `pair`: the pair; `failed`: the body that could not grow; `cached`: only its key, the outcome kept.
  */
 export type Outcome = { at: number; key: string; pair?: string; hit?: ClashHit; zone?: ClashZone; failed?: string; unchecked?: true; cached?: true };
-/** What one task of a check found (see `checker`); `candidates`: pairs that need a boolean (`cost`: about how long it takes). */
+/** What one task of a check found (see `checker`); `candidates`: pairs that need a boolean (`lead`: the one grown; `cost`: about how long it takes). */
 export type ClashPart = {
   hits: ClashHit[];
   sweeps: ClashZone[];
@@ -260,7 +260,7 @@ export type ClashPart = {
   unchecked: string[];
   pairs: Outcome[];
   zones: Outcome[];
-  candidates: { at: number; key: string; cost: number }[];
+  candidates: { at: number; key: string; lead: string; cost: number }[];
   stopped?: true;
   error?: string;
 };
@@ -459,7 +459,7 @@ export function checker(solids: Map<string, Solid>, ask: ClashAsk, memo: ClashMe
         }
         const [oa, ob] = [outline(a.id), outline(b.id)];
         if (oa && ob && !mayMeet(oa, ob, a.place, b.place, reach)) part.pairs.push({ at: p, key, pair });
-        else part.candidates.push({ at: p, key, cost: solids.get(a.id)!.faces.length * solids.get(b.id)!.faces.length });
+        else part.candidates.push({ at: p, key, lead: g, cost: solids.get(a.id)!.faces.length * solids.get(b.id)!.faces.length });
       }
     });
   const test = (list: { at: number; key: string }[]) =>

@@ -117,19 +117,34 @@ export class ClashPool {
     const pairs = (n * (n - 1)) / 2;
     const rows = Math.max(1, Math.ceil(pairs / (live.length * 32)));
     for (let from = 0; from < pairs; from += rows) queue.push({ kind: 'scan', from, to: Math.min(pairs, from + rows) });
-    if (ask.clearance > 0) for (let from = 0; from < n; from += 8) queue.push({ kind: 'zones', from, to: Math.min(n, from + 8) });
-    /** Pairs that need a boolean: one at a time, after the scans, those of the most faces first (the long ones end sooner). */
+    /**
+     * Pairs that need a boolean, one at a time after the scans, those of the most faces first (the long ones end sooner);
+     * then the zones. With a clearance, a body is grown by one worker only: its pairs and zone go there.
+     */
     const tests: ClashPart['candidates'] = [];
-    const next = (): ClashTask | undefined => {
-      if (queue[0]?.kind === 'motions' || queue[0]?.kind === 'scan' || !tests.length) return queue.shift();
-      const most = tests.reduce((m, c, i) => (c.cost > tests[m].cost ? i : m), 0);
-      return { kind: 'test', list: tests.splice(most, 1) };
+    const of = new Set(ask.of);
+    if (ask.clearance > 0) known.forEach((b, k) => of.has(b.id) && tests.push({ at: k, key: '', lead: b.id, cost: -1 }));
+    const grower = new Map<string, Peer>();
+    const next = (p: Peer): ClashTask | undefined => {
+      if (queue.length) return queue.shift();
+      // first what it grew already, then the longest
+      const rank = (c: (typeof tests)[number]) => (grower.get(c.lead) === p ? 1e12 : 0) + c.cost;
+      let best = -1;
+      for (const [i, c] of tests.entries()) {
+        const by = grower.get(c.lead);
+        if (by && by !== p && this.peers.includes(by)) continue;
+        if (best < 0 || rank(c) > rank(tests[best])) best = i;
+      }
+      if (best < 0) return undefined;
+      const [c] = tests.splice(best, 1);
+      if (ask.clearance > 0) grower.set(c.lead, p);
+      return c.cost < 0 ? { kind: 'zones', from: c.at, to: c.at + 1 } : { kind: 'test', list: [c] };
     };
     let scanning = 0;
     const parts: ClashPart[] = [];
     const work = async (p: Peer) => {
       while (!over()) {
-        const t = next();
+        const t = next(p);
         if (!t) {
           if (!scanning) return;
           await new Promise<void>((go) => this.wake.push(go));
