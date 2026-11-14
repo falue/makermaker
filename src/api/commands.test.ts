@@ -64,6 +64,15 @@ describe('commands', () => {
     expect(() => runCommand(doc, 'step', { step: 'nope', values: {} })).toThrow(/no step "nope"/);
   });
 
+  it('puts a sketch on a picture or work plane', () => {
+    const frame = { o: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], n: [0, 0, 1] } as Doc['images'][number]['frame'];
+    const doc: Doc = { ...empty(), images: [{ id: 'pic', name: 'pic', data: '', frame, width: 100, opacity: 1, key: null, tolerance: 0.1, visible: true }] };
+    const { doc: next, result } = runCommand(doc, 'sketch', { on: 'pic' });
+    expect(next.sketches.find((s) => s.id === result)?.plane).toEqual({ kind: 'image', image: 'pic' });
+    expect(() => runCommand(doc, 'sketch', { on: 'nope' })).toThrow(/no work plane or picture nope/);
+    expect(() => runCommand(doc, 'sketch', {})).toThrow(/"plane" or "on"/);
+  });
+
   it('says what is wrong with bad input', () => {
     expect(() => runCommand(empty(), 'cube')).toThrow(/no command "cube"/);
     expect(() => runCommand(empty(), 'box', { length: 10, width: 10 })).toThrow(/"height" is needed/);

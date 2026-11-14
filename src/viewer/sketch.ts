@@ -668,9 +668,10 @@ export class SketchTool implements Tool {
       if (!this.kind && this.mode?.kind !== 'plane') return;
       const target = this.mode?.kind === 'plane' ? this.planeTarget(e) : this.target(e);
       this.view.markFace(target?.body && !target.sketch ? this.view.hit(e) : undefined);
-      this.litPlane(target?.placement.kind === 'work' ? target.placement.plane : null);
-      // over nothing (no face, no sketch's shape): the hint the tool started with
-      const empty = !this.view.hit(e) && !(this.mode?.kind === 'plane' && this.sketchUnder(e));
+      const plane = target?.placement.kind === 'work' ? target.placement.plane : target?.placement.kind === 'image' ? target.placement.image : null;
+      this.litPlane(plane);
+      // over nothing (no face, work plane, picture or sketch's shape): the hint the tool started with
+      const empty = !this.view.hit(e) && !plane && !(this.mode?.kind === 'plane' && this.sketchUnder(e));
       this.host.hint(!target ? 'Only top faces of extrusions take sketches · [Esc] stops' : this.hoverHint(empty ? undefined : target));
       if (target && !this.spaceAt(e, target)) this.point(e, target); // shows a snap dot
       return this.update();
@@ -1133,15 +1134,23 @@ export class SketchTool implements Tool {
     const onSketch = this.sketchUnder(e, px);
     // a base-plane sketch seen from behind takes no shapes: those go on that plane's sketch facing this way (below)
     if (onSketch && !(onSketch.placement.kind === 'base' && ray.direction.dot(v3(onSketch.frame.n)) > 0)) return this.sketchTarget(onSketch);
-    // a work plane in front of any face: its sketch, or a new one on it
-    for (const w of this.view.workPlanes) {
+    // a work plane or picture in front of any face (the nearest): its sketch, or a new one on it
+    const planes = [
+      ...this.view.workPlanes.map((w) => ({ ...w, placement: { kind: 'work', plane: w.id } as const })),
+      ...this.view.images.map((im) => ({ ...im, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2], placement: { kind: 'image', image: im.id } as const })),
+    ];
+    let front: { w: (typeof planes)[number]; d: number } | null = null;
+    for (const w of planes) {
       const p = planeHit(ray, w.frame);
-      if (!p || (hit && p.distanceTo(ray.origin) > hit.distance + 1e-3)) continue;
+      const d = p?.distanceTo(ray.origin) ?? Infinity;
+      if (!p || (hit && d > hit.distance + 1e-3) || (front && d >= front.d)) continue;
       const [u, v] = uvOf(w.frame, p);
-      if (u < w.rect[0] || u > w.rect[2] || v < w.rect[1] || v > w.rect[3]) continue;
-      const placement = { kind: 'work' as const, plane: w.id };
-      const existing = this.view.sketches.find((s) => s.placement.kind === 'work' && s.placement.plane === w.id);
-      return existing ? this.sketchTarget(existing) : { sketch: null, placement, frame: w.frame, body: null, name: w.name };
+      if (u >= w.rect[0] && u <= w.rect[2] && v >= w.rect[1] && v <= w.rect[3]) front = { w, d };
+    }
+    if (front) {
+      const { placement, frame, name } = front.w;
+      const existing = this.view.sketches.find((s) => JSON.stringify(s.placement) === JSON.stringify(placement));
+      return existing ? this.sketchTarget(existing) : { sketch: null, placement, frame, body: null, name };
     }
     if (hit) {
       // a back face seen through a section cut: the cut face in front of it takes the shapes
@@ -1210,7 +1219,7 @@ export class SketchTool implements Tool {
    * on, and projected onto it those seen through it (beyond it from the camera: "below"), after them so one in the plane wins.
    */
   private snapPoints(t: Target, lines: SnapLine[]): SnapPoint[] {
-    const pts: SnapPoint[] = [{ at: [0, 0], what: 'origin' }];
+    const pts: SnapPoint[] = [{ at: [0, 0], what: t.placement.kind === 'image' ? 'picture centre' : 'origin' }];
     const beneath: SnapPoint[] = [];
     const n = v3(t.frame.n);
     const side = Math.sign(this.view.looking().dot(n)); // seen edge-on: nothing beyond

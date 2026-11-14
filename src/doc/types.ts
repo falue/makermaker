@@ -18,7 +18,7 @@ export type SketchPlane = { kind: 'base'; axis: BasePlane; offset: Expr } | { ki
  * Where a sketch object lies: a base plane (world); the end face of a body's extrude feature, or the side face made by
  * straight side `edge` of one of its shapes (`flip`: the face looks into the shape, a hole wall; both move with the
  * body and follow the feature); or a fixed plane in the
- * world (any other flat face; x, y in the plane, n = x × y).
+ * world (any other flat face; x, y in the plane, n = x × y); a work plane or a picture (`image`): on it, following it.
  */
 export type SketchPlacement =
   | { kind: 'base'; axis: BasePlane; offset: Expr }
@@ -26,7 +26,8 @@ export type SketchPlacement =
   | { kind: 'side'; body: string; feature: string; shape: string; edge: number; flip: boolean }
   /** `group`: o, x, y and n count in that group's frame (moving and turning with it), else in the world. */
   | { kind: 'plane'; o: [number, number, number]; x: [number, number, number]; y: [number, number, number]; n: [number, number, number]; group?: string }
-  | { kind: 'work'; plane: string };
+  | { kind: 'work'; plane: string }
+  | { kind: 'image'; image: string };
 
 /** How a side bends, in plane coordinates (mm): a bezier curve's two handles, or a round arc through `mid`. */
 export type Curve = { c1: [number, number]; c2: [number, number] } | { mid: [number, number] };
