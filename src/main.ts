@@ -9389,7 +9389,8 @@ const terminal = pythonTerminal(
       await kernel.idle();
       const doc = history.current;
       const { ask } = clashAsk(doc, ids, clearance, joints, []);
-      const { hits } = ask.of.length ? await kernel.clash(ask) : { hits: [] };
+      const { hits, error } = ask.of.length ? await kernel.clash(ask) : { hits: [], error: undefined };
+      if (error) throw new Error(`check: not all checked (${error})`); // a partial list would pass for the whole
       const name = (id?: string) => [...doc.bodies, ...doc.joints].find((o) => o.id === id)?.name;
       return hits.map((h) => ({ a: h.a, b: h.b, a_name: name(h.a), b_name: name(h.b), volume: h.volume, closest: h.closest ?? null, joint: h.joint ?? null, joint_name: name(h.joint) ?? null, value: h.value ?? null }));
     },
