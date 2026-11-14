@@ -66,6 +66,16 @@ export type Response =
 
 const PRINT = { tolerance: 0.01, angularTolerance: 0.1 };
 
+/** The bodies built and placed in the world; one that cannot be built is left out. */
+const placedShapes = (bodies: Pick<ExportBody, 'features' | 'place'>[]) =>
+  bodies.flatMap(({ features, place }) => {
+    try {
+      return [placeShape(buildBody(features), place)];
+    } catch {
+      return [];
+    }
+  });
+
 /** A sheet's piece: its name, cuts and texts (a key's numbers). */
 export type Piece = { name: string; cuts: Cut[]; notes?: Label[] };
 
@@ -100,13 +110,7 @@ function laserPieces(bodies: ExportBody[], failed: string[]) {
   }
   if (pieces.length < 2) return { pieces };
   // numbered, with a key drawing of the bodies in the world
-  const world = made.flatMap(({ features, place }) => {
-    try {
-      return [placeShape(buildBody(features), place)];
-    } catch {
-      return [];
-    }
-  });
+  const world = placedShapes(made);
   const key = keyPiece(world, anchors);
   for (const s of world) s.delete();
   return { pieces: [...pieces.map((p, i) => ({ ...p, name: `${p.name} ${i + 1}` })), ...key] };
@@ -287,13 +291,7 @@ async function handle(data: Request) {
   if (data.kind === 'legend') {
     for (const b of data.bodies) await loadImports(b.features);
     // anchors given in their body's coordinates
-    const shapes = data.bodies.flatMap(({ features, place }) => {
-      try {
-        return [placeShape(buildBody(features), place)];
-      } catch {
-        return [];
-      }
-    });
+    const shapes = placedShapes(data.bodies);
     const anchors = data.anchors.map(({ body, at, dir, folds, ...rest }) => {
       const place = data.bodies[body].place;
       return { ...rest, at: placed(place, at), dir: placed(place, dir, true), folds: folds?.map((f) => ({ pts: f.pts.map((p) => placed(place, p)), normals: f.normals.map((ns) => ns.map((n) => placed(place, n, true)) as [V3, V3]) })) };
@@ -304,13 +302,7 @@ async function handle(data: Request) {
   }
   if (data.kind === 'project') {
     for (const b of data.bodies) await loadImports(b.features);
-    const shapes = data.bodies.flatMap(({ features, place }) => {
-      try {
-        return [placeShape(buildBody(features), place)];
-      } catch {
-        return [];
-      }
-    });
+    const shapes = placedShapes(data.bodies);
     let lines: DrawLine[] = [];
     if (shapes.length) {
       // as one: each hides what lies behind it of the others
