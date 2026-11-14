@@ -234,12 +234,12 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
       };
       return el;
     };
-    // the glow's strength, its label saying how much
-    const glow = () => {
+    // the glow's strength, its label saying how much; its reach shows only while it glows
+    const glow = (reachRow: HTMLElement) => {
       const label = make('span');
       const says = (v: number) => (label.textContent = `Glow ${Math.round(v * 100)} %`);
       const el = slider('glowStrength', '', 'How strong it glows: it lights what is around', '', '', GLOW_MAX).querySelector('input')!;
-      el.addEventListener('input', () => says(+el.value));
+      el.addEventListener('input', () => (says(+el.value), (reachRow.hidden = +el.value <= 0)));
       says(shown!.glowStrength);
       return make('div', { className: 'row light' }, label, el, colour('glow', 'Colour of the glow'));
     };
@@ -253,7 +253,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
       el.oninput = () => (put({ glowReach: of(+el.value) }, live), says(of(+el.value)), (live = true));
       el.onchange = () => (live = false);
       says(shown!.glowReach);
-      return make('div', { className: 'row light' }, label, el);
+      return make('div', { className: 'row light', hidden: !shown!.glowStrength }, label, el);
     };
     const overlay = make(
       'select',
@@ -290,8 +290,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
             slider('bump', 'Surface', 'From a mirror over matte to bumpy', 'mirror', 'bumpy'),
             slider('reflection', 'Reflection', 'How much it mirrors what is around it, like metal'),
             slider('translucency', 'See-through', 'Solid to clear'),
-            glow(),
-            reach(),
+            ...((r) => [glow(r), r])(reach()),
             make('div', { className: 'row light' }, make('span', { textContent: 'Overlay' }), overlay),
           ]),
     );

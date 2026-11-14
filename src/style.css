@@ -581,6 +581,9 @@ select:not([multiple]) {
   align-items: end;
   margin-bottom: 6px;
 }
+.row[hidden] {
+  display: none;
+}
 .row > * {
   flex: 1;
 }
