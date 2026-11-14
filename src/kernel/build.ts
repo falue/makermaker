@@ -848,9 +848,12 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
   const box = shape.boundingBox;
   if (t >= Math.min(box.width, box.height, box.depth) / 2) throw new Error(`walls ${t} mm thick do not fit: they would fill the whole body`);
   const before = Math.abs(measureVolume(shape)); // an inside-out solid (a loft picked backwards) counts negative
+  // a sound result as big as the body: the walls fill it
+  let full = false;
   const smaller = (out: Shape3D | null) => {
     const v = out ? Math.abs(measureVolume(out)) : 0;
     if (v > 1e-9 && v < before - 1e-6) return out;
+    full ||= v > 1e-9;
     out?.delete();
     return null;
   };
@@ -875,7 +878,7 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
     smaller(sound(attempt(() => hollowedByOffset(shape, t, open)))) ??
     smaller(sound(attempt(() => withRolled(shape, t, false, open, (band) => combined(shape, band, 'intersect')))));
   if (out) return out;
-  throw new Error(`walls ${t} mm thick do not fit: try thinner ones`);
+  throw new Error(`walls ${t} mm thick do not fit: ${full ? 'they would fill the whole body' : 'try thinner ones'}`);
 }
 
 /**
