@@ -40,6 +40,7 @@ export const KEYS = {
   fit: { chapter: 'View', name: 'Fit', order: 30, default: [{ key: 'f' }], hint: 'Move the camera back or forth, as it looks now, until everything is in view' },
   home: { chapter: 'View', name: 'Home', order: 30.5, default: [{ key: 'h' }], hint: 'Everything framed from the front-right corner' },
   lookAtFace: { chapter: 'View', name: 'Look at face', order: 30.7, default: [], hint: 'The camera looks straight at the face last clicked on a selected body, else at the face clicked next (no key by default)' },
+  noLight: { chapter: 'View', name: 'No light', order: 30.8, default: [], hint: 'Switch the 3D view\'s light off (faces flat in their colours, unshaded) or on again; also in Settings → Light (no key by default)' },
   cycle: { chapter: 'View', name: 'Next object under the pointer', order: 31, default: [{ key: 'tab', shift: false }], hint: 'Select the next body, work plane, image or sketch under the pointer (a tool picking a face: the next face under it, behind the one lit; typing a size: Tab switches the side instead)' },
   cycleBack: { chapter: 'View', name: 'Previous object under the pointer', order: 32, default: [{ key: 'tab', shift: true }], hint: 'Select the previous body, work plane, image or sketch under the pointer (a tool picking a face: the previous face under it)' },
   rect: { chapter: 'Draw', name: 'Rectangle', order: 40, default: [{ key: 'r' }], hint: 'Draw a rectangle (and pull it up, or keep it flat)' },

@@ -73,6 +73,8 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## View
 - The file name in the top bar cannot show its folder (File System Access gives none); a desktop wrapper could.
 - After the view cube went over the top, the camera glides upright on a cube side, corner, Home or orbit: not tried in the app.
+- The line view types (Important, Visible, All lines) with a section: the cut copies draw every thin edge, also those behind (copies are made from the bodies' thin edges; their wide lines and contours are not copied), in the main view and in extra views.
+- All lines: the ground grid draws over the edges (they test no depth, so they write none).
 
 ## Copy and paste between tabs
 - Pasted in another tab, what it points to beyond its tool bodies, sketches and parameters stays behind (its step shows an error). Units are not converted. Copied in an older version: refused.

@@ -52,7 +52,7 @@ import type { Side } from './kernel/unwrap';
 import { commands, COPY_TIP, measureButton, renderUI, scrub, showRenderProgress, showTab, tabOf, toObjectButton, wantsT, type Measure, type ObjectAlign, type Pick, type RenderJob, type ShapeField, type UIContext } from './ui/panels';
 import { sectionControls } from './ui/sections';
 import { explodeTree } from './viewer/explode';
-import { loadSettings, openSettings } from './ui/settings';
+import { loadSettings, openSettings, saveSettings } from './ui/settings';
 import { pythonTerminal } from './ui/terminal';
 import { MAC, pressed, role, roleKeyName, send, type Action, comboText, keyOf, keysOf } from './ui/keys';
 import { openCommandBox } from './ui/commandBox';
@@ -461,6 +461,7 @@ function applySettings() {
   viewer.setSurroundings(settings.surroundings);
   showBackdrop();
   viewer.setLight(effectiveLight(settings.light), !settings.light.standard);
+  viewer.setUnlit(settings.noLight);
   viewer.liveChanged();
 }
 
@@ -9317,6 +9318,7 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'fit')) fit();
   else if (pressed(e, 'home')) viewer.home();
   else if (pressed(e, 'lookAtFace')) viewer.lookAtFace();
+  else if (pressed(e, 'noLight')) saveSettings((settings = { ...settings, noLight: !settings.noLight })), applySettings();
   else if (tool) startTool(tool);
   else if (pressed(e, 'construction')) toggleConstruction();
   else if (pressed(e, 'extrude')) extrude();

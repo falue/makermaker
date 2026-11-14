@@ -24,6 +24,8 @@ export interface Settings {
   background: ViewBackground;
   /** The light of the 3D view. */
   light: Light;
+  /** The 3D view without light: faces flat in their colours (renders keep their light). */
+  noLight: boolean;
   /** How far (mm) the 3D view's surfaces may stray from the real ones. */
   meshDetail: number;
   /** How the rest looks while a group's objects are selected, and in a sketch: see-through (`xray`: seeing each other), faded (`dim`: hiding each other) or as it is. */
@@ -39,12 +41,15 @@ export interface Settings {
 export type Surroundings = 'xray' | 'dim' | 'none';
 
 const KEY = 'makermaker.settings';
-const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false };
+const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false };
 
 export function loadSettings(): Settings {
   const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
   return { ...DEFAULTS, ...saved, background: { ...DEFAULTS.background, ...saved.background }, light: { ...DEFAULTS.light, ...saved.light }, surroundings: { ...DEFAULTS.surroundings, ...saved.surroundings }, speeds: { ...DEFAULTS.speeds, ...saved.speeds } };
 }
+
+/** Keeps the settings in this browser. */
+export const saveSettings = (s: Settings) => localStorage.setItem(KEY, JSON.stringify(s));
 
 /**
  * The settings dialog: changes apply and are saved at once; × or Esc closes it. `doc`: the open document's own
@@ -61,7 +66,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
   let keyQuery = ''; // Hotkeys' search, kept while its chapter redraws
   const set = (next: Settings, redraw = true) => {
     s = next;
-    localStorage.setItem(KEY, JSON.stringify(s));
+    saveSettings(s);
     changed(s);
     showLight();
     if (redraw) draw();
@@ -246,9 +251,13 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
         const head = make('div', { className: 'tabs' }, tab('view', '3D view'), tab('render', 'Rendering'));
         if (lightTab === 'view') {
           const put = (patch: Partial<Light>) => set({ ...s, light: { ...s.light, ...patch } });
+          const off = input({ type: 'checkbox', checked: s.noLight, onchange: () => set({ ...s, noLight: off.checked }) });
+          const none = make('label', { className: 'check', title: 'Faces flat in their colours, unshaded; the line view types draw only lines. Renders keep their light' }, off, 'No light');
+          if (s.noLight) return [head, make('div', { className: 'row' }, none)];
           return [
             head,
             preview(),
+            make('div', { className: 'row' }, none),
             make('div', { className: 'row' }, standard(s.light, put)),
             ...(s.light.standard ? [] : lightRows(s.light, (light, _, layout) => set({ ...s, light }, !!layout))),
           ];
