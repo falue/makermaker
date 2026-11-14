@@ -82,6 +82,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## File menu
 - Firefox and Safari cannot open files again by themselves: Open recent stays greyed there. Tested in Chromium with the open picker stubbed, not with files on disk.
 
+- Autosave on a file opened from disk (2026-11-14): a note asks for a click to allow writing (the browser grants a picked file read only); not tried in a real browser (headless files are always writable).
 ## Terminal
 - A drawing tool between clicks (no button down) does not hold off a script's result.
 - `cad.measure` knows bodies as built when the run began; a box of something turned in the run is the turned box's box; it only gets numbers when the run's text contains the word measure.
