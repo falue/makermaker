@@ -24,7 +24,8 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTML
 async function tabShot(stream: MediaStream) {
   const video = make('video', { srcObject: stream, muted: true });
   await video.play();
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  // a frame painted after the dialog went away (the stream may still hold an older one)
+  await new Promise((r) => video.requestVideoFrameCallback(() => video.requestVideoFrameCallback(r)));
   const canvas = make('canvas', { width: video.videoWidth, height: video.videoHeight });
   canvas.getContext('2d')!.drawImage(video, 0, 0);
   video.pause();
@@ -80,14 +81,15 @@ export async function bugReport(host: BugHost): Promise<string | null> {
       );
     const more = make('button', { textContent: '+ Screenshot', title: 'Click: Take the whole tab as it is now (the browser asks to share it the first time)' });
     more.onclick = async () => {
-      dialog.hidden = true;
+      dialog.style.display = 'none'; // its own display wins over `hidden`
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       try {
         stream ??= await navigator.mediaDevices.getDisplayMedia({ video: true, preferCurrentTab: true } as DisplayMediaStreamOptions);
         shots.push(await tabShot(stream));
       } catch {
         shots.push(await host.view()); // not shared: the 3D view
       }
-      dialog.hidden = false;
+      dialog.style.display = '';
       drawShots();
       comment.focus();
     };
