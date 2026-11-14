@@ -216,7 +216,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
         if (s.type === 'shell' || s.type === 'coat') {
           slow?.(s.id);
           try {
-            apply(s.id, (cur) => (s.type === 'shell' ? shell(cur, s) : coat(cur, s)));
+            apply(s.id, (cur) => (s.type === 'shell' ? shell(cur, s) : coat(cur, s, features.slice(0, n))));
           } finally {
             slow?.(null);
           }
@@ -1709,11 +1709,20 @@ function fusedAll(shapes: Shape3D[]): Shape3D {
   }
 }
 
-function coat(shape: Shape3D | null, s: Of<'coat'>): Shape3D {
+/** `before`: the body's steps before the coat (a round coat failing on the whole body grows the parts it was joined from). */
+function coat(shape: Shape3D | null, s: Of<'coat'>, before: BuildFeature[] = []): Shape3D {
   if (!shape) throw new Error('nothing to coat yet');
   if (s.thickness === 0) return shape.clone(); // while its faces are being picked
   positive(s.thickness, 'thickness');
-  let out = grownShape(shape, s.thickness, s.corners === 'round');
+  const round = s.corners === 'round';
+  let out: Shape3D;
+  try {
+    out = grownShape(shape, s.thickness, round);
+  } catch (err) {
+    const parts = round ? attempt(() => roundByParts(before, s.thickness)) : null;
+    if (!parts) throw err;
+    out = parts;
+  }
   for (const { at, n } of s.exclude)
     for (const f of excludedAt(shape, at, n, s.thickness)) {
       const next = withoutGrownOf(out, f, s.thickness);
@@ -1725,6 +1734,133 @@ function coat(shape: Shape3D | null, s: Of<'coat'>): Shape3D {
   const skin = out.cut(shape);
   out.delete();
   return skin;
+}
+
+const unbakedFinish = (s: BuildFeature): s is Of<'finish'> => s.type === 'finish' && s.enabled && !s.baked;
+
+/** Whether `shape` is under 0.1 µm thick on average (float noise of a cut along a face), or empty. */
+const thin = (shape: Shape3D) => !(2 * measureVolume(shape) > 1e-4 * measureArea(shape));
+
+/**
+ * The body `features` build (its steps before the coat) grown round by `t` as the parts it was joined from
+ * (`joinedParts`), each grown alone, the coats joined: a ball rolled over a join is the join of the ball rolled over
+ * each part, exactly (grown sharp it is not: a part's corner inside another would stick out). Its unbaked finishes ran
+ * last, right before the coat, so they come last here. Null: no join to take apart.
+ */
+function roundByParts(features: BuildFeature[], t: number): Shape3D | null {
+  // a finish before an earlier shell, coat or mirror ran before that
+  if (features.some((s, n) => unbakedFinish(s) && features.slice(n + 1).some((f) => f.type === 'shell' || f.type === 'coat' || f.type === 'mirror'))) return null;
+  const parts = joinedParts([...features.filter((s) => !unbakedFinish(s)), ...features.filter(unbakedFinish)]);
+  if (!parts) return null;
+  const coats: Shape3D[] = [];
+  try {
+    for (const [k, p] of [...parts.entries()].reverse()) if (thin(p)) parts.splice(k, 1), p.delete();
+    if (parts.length < 2) return null;
+    for (const p of parts) coats.push(grownShape(p, t, true));
+    const out = sound(fusedAll(coats));
+    // the fuse can lose parts among many touching ones: then it is no bigger than its biggest part
+    if (out && measureVolume(out) < Math.max(...coats.map((c) => measureVolume(c))) * (1 - 1e-6)) return (out.delete(), null);
+    return out;
+  } finally {
+    for (const s of [...parts, ...coats]) s.delete();
+  }
+}
+
+/**
+ * The solids `features` joined, each built alone, together making the body: the body before its last join and the
+ * joined body, each taken apart the same way again, then all cut by the steps after that join (a cut, intersection,
+ * split or mirror of a join is the join of each part's; one taking off only a layer under 0.1 µm thick, float noise
+ * along a face it just touches, is left out there). A finish on picked edges among those takes from each part what it
+ * took from the joined body, and what it added is a part of its own (`finishChange`). Null: no join, another step
+ * after it, or a finish by a rule or a modelled thread (they run last, on the joined body).
+ */
+function joinedParts(features: BuildFeature[]): Shape3D[] | null {
+  const j = features.findLastIndex((s) => s.type === 'boolean' && s.op === 'union');
+  const cuts = (s: BuildFeature) => (s.type === 'boolean' && s.op !== 'union') || s.type === 'split' || s.type === 'mirror' || ((s.type === 'extrude' || s.type === 'revolve') && s.mode === 'cut' && s.plane.kind !== 'cap');
+  const picked = (s: BuildFeature) => s.type === 'finish' && (!s.enabled || typeof s.edges === 'object');
+  if (j < 0 || !features.slice(j + 1).every((s) => cuts(s) || picked(s))) return null;
+  if (features.some((s) => (unbakedFinish(s) && !picked(s)) || (s.type === 'thread' && s.modeled))) return null;
+  const join = features[j] as Of<'boolean'>;
+  let parts: Shape3D[] = [];
+  try {
+    if (j) parts = joinedParts(features.slice(0, j)) ?? [buildBody(features.slice(0, j))];
+    const from = parts.length;
+    parts.push(...(joinedParts(join.features) ?? [buildBody(join.features)]));
+    for (let k = from; k < parts.length; k++) {
+      if (join.grow) {
+        const grown = grownShape(parts[k], join.grow, true);
+        parts[k].delete();
+        parts[k] = grown;
+      }
+      parts[k] = placeShape(parts[k], join.place);
+    }
+    for (const [n, s] of features.entries()) {
+      if (n <= j || (s.type === 'finish' && !s.enabled)) continue;
+      if (s.type === 'finish') {
+        const change = finishChange(features.slice(0, n), s);
+        if (!change) throw new Error('its change is not found');
+        const old = parts.length;
+        parts.push(change.added);
+        try {
+          for (let k = 0; k < old; k++) {
+            const next = combined(parts[k], change.away, 'subtract');
+            parts[k].delete();
+            parts[k] = next;
+          }
+        } finally {
+          change.away.delete();
+        }
+        continue;
+      }
+      const frame = s.type === 'extrude' || s.type === 'revolve' ? frames([s]).get(s.id) : undefined;
+      for (const [k, p] of parts.entries()) {
+        const next =
+          s.type === 'boolean' ? boolean(p, s)
+          : s.type === 'split' ? (attempt(() => split(p, s)) ?? (makeCompound([]) as unknown as Shape3D)) // nothing kept
+          : s.type === 'mirror' ? p.clone().mirror(s.n, s.o)
+          : s.type === 'extrude' ? extrude(p, s, frame, [])
+          : revolve(p, s as Of<'revolve'>, frame);
+        // what it took off when that is next to nothing, worked out the other way round (a cut of two alike solids fails)
+        const rest =
+          Math.abs(measureVolume(p) - measureVolume(next)) >= 1e-5 * measureVolume(p) ? null
+          : s.type === 'split' ? attempt(() => split(p, { ...s, side: s.side === 1 ? -1 : 1 }))
+          : s.type === 'boolean' && !s.sweep ? attempt(() => boolean(p, { ...s, op: s.op === 'subtract' ? 'intersect' : 'subtract' }))
+          : null;
+        if (rest && thin(rest)) next.delete();
+        else (parts[k] = next), p.delete();
+        rest?.delete();
+      }
+    }
+    return parts;
+  } catch {
+    for (const p of parts) p.delete();
+    return null;
+  }
+}
+
+/**
+ * What finish `f` (on picked edges) took from (`away`) and added to the body `before` builds, each looked for within a
+ * box round its edges: booleans of the two whole bodies, alike all over, fail. Null when those do not make up the whole
+ * change in volume.
+ */
+function finishChange(before: BuildFeature[], f: Of<'finish'>): { away: Shape3D; added: Shape3D } | null {
+  const boxes = (f.edges as Exclude<EdgeRule, string>).pts.map((pts) => {
+    const m = 2 * f.size + 1;
+    const [lo, hi] = [Math.min, Math.max].map((most, side) => [0, 1, 2].map((k) => most(...pts.map((p) => p[k])) + (side ? m : -m)) as V3);
+    return makeBox(lo, hi) as Shape3D;
+  });
+  const near = boxes.length > 1 ? fusedAll(boxes) : boxes[0].clone();
+  const [was, now] = [buildBody(before), buildBody([...before, f])];
+  const [wasNear, nowNear] = [combined(was, near, 'intersect'), combined(now, near, 'intersect')];
+  const [away, added] = [combined(wasNear, nowNear, 'subtract'), combined(nowNear, wasNear, 'subtract')];
+  try {
+    if (Math.abs(measureVolume(was) - measureVolume(away) + measureVolume(added) - measureVolume(now)) <= 1e-6 * measureVolume(now)) return { away, added };
+    away.delete();
+    added.delete();
+    return null;
+  } finally {
+    for (const s of [...boxes, near, was, now, wasNear, nowNear]) s.delete();
+  }
 }
 
 /**

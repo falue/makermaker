@@ -3,7 +3,8 @@ import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
 import { getOC, measureVolume, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildBody, type BuildFeature } from './build';
+import { buildBody, grownShape, type BuildFeature } from './build';
+import { STILL } from '../doc/frames';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 beforeAll(async () => setOC(await init({ wasmBinary: wasm })), 60_000);
@@ -96,5 +97,31 @@ describe('shell and coat on hard forms', { timeout: 60_000 }, () => {
 
   it('refuses walls that would fill the whole body at once', () => {
     expect(() => buildBody([...tray, shell(8)])).toThrow(/fill the whole body/);
+  });
+});
+
+describe('round coat of a joined body, part by part', { timeout: 60_000 }, () => {
+  // two blocks with a 6 mm hole, the second 0.25 mm along: the holes make one lens of two cylinders that OpenCascade
+  // cannot grow by 4 mm; each block alone it can
+  const block = (id: string) => ext([rect(40, 30), { id: `c${id}`, kind: 'circle', x: 0, y: 0, d: 6 }], 10);
+  const lens = [block('a'), f({ id: 'j', type: 'boolean', op: 'union', features: [block('b')], place: { ...STILL, offset: [0.25, 0, 0] } })];
+  // a convex body of square edges `edges` long in all grown round by 4 (Steiner): the 40.25 x 30 x 10 box, as holes up
+  // to the thickness fill
+  const grown = (v: number, area: number, edges: number) => v + 4 * area + 16 * (Math.PI / 4) * edges + (4 / 3) * Math.PI * 64;
+  const [v, area, edges] = [40.25 * 30 * 10, 2 * (40.25 * 30 + 40.25 * 10 + 30 * 10), 4 * (40.25 + 30 + 10)];
+
+  it('grows each block alone and joins the coats', () => {
+    const body = buildBody(lens);
+    expect(() => grownShape(body, 4, true)).toThrow(); // the whole body fails
+    body.delete();
+    expect(volumes(lens, [coat(4, 'round')])[1]).toBeCloseTo(grown(v, area, edges), 0);
+  });
+
+  it('takes an unbaked chamfer after the join off the parts it touches', () => {
+    // a 3 mm chamfer on the second block's corner: what it takes reaches 2.75 mm into the first block
+    const chamfer = f({ id: 'ch', type: 'finish', mode: 'chamfer', size: 3, edges: { pts: [[[20.25, 15, 0], [20.25, 15, 10]]], normals: [[[1, 0, 0], [0, 1, 0]]] }, enabled: true, baked: false, skip: [] });
+    // 45 mm³ gone; 60 + 9 of the faces, 30√2 of chamfer; its two 45° edges count as one square edge, four square edges 3
+    // shorter, two 3√2 long
+    expect(volumes([...lens, chamfer], [coat(4, 'round')])[1]).toBeCloseTo(grown(v - 45, area - 69 + 30 * Math.SQRT2, edges - 12 + 6 * Math.SQRT2), 0);
   });
 });
