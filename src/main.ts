@@ -4188,7 +4188,7 @@ function clashTool() {
   addEventListener('pointerdown', press, { capture: true });
   addEventListener('keydown', keys, { capture: true });
   clashClose = () => {
-    kernel.stopClash();
+    kernel.endClash(); // its workers and what they keep go: memory back (LIO: about 2.5 GB)
     run++;
     clearTimeout(timer);
     box.remove();

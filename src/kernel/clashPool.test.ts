@@ -3,7 +3,11 @@ import type { ClashAnswer, ClashRequest } from './clashWorker';
 
 /** A stand-in checking worker: takes solids, then `onTask` decides what a task does. */
 let onTask: (w: FakeWorker) => void = () => {};
+const made: FakeWorker[] = [];
 class FakeWorker {
+  constructor() {
+    made.push(this);
+  }
   onmessage: ((e: { data: ClashAnswer }) => void) | null = null;
   onerror: ((e: { preventDefault(): void }) => void) | null = null;
   onmessageerror: unknown = null;
@@ -41,5 +45,16 @@ describe('ClashPool', () => {
     pool.stop(1000);
     await vi.advanceTimersByTimeAsync(1000);
     expect((await check).stopped).toBe(true);
+  });
+  it('end (the panel closed): the check under way ends, stopped, and every worker is ended', async () => {
+    onTask = () => {};
+    made.length = 0;
+    const pool = new ClashPool();
+    const check = pool.check(ask, keys, share);
+    await new Promise((r) => setTimeout(r, 0));
+    pool.end();
+    expect((await check).stopped).toBe(true);
+    expect(made.length).toBeGreaterThan(0);
+    expect(made.every((w) => w.terminated)).toBe(true);
   });
 });

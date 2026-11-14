@@ -230,6 +230,11 @@ export class Kernel {
     this.checks.stop(ms);
   }
 
+  /** Ends the checking workers and what they keep (the panel closed: frees their memory). */
+  endClash() {
+    this.checks.end();
+  }
+
   private ask(shard: Shard, request: Extract<Request, { id: number }>): Promise<Response> {
     shard.worker.postMessage(request);
     return new Promise((done) => this.asked.set(request.id, done));

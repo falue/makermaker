@@ -33,7 +33,6 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - A and B cutting each other is refused with the usual build error.
 - Speed on testdata/LIO test with lights.mmk (355 STEP bodies, Everything): the first check at clearance 0 waits for its longest boolean (one touching pair, 11 s alone); above 0 for the slowest single grow or distance (LIO: a grow that fails after about 100 s, a distance of two big STEP bodies about 70 s).
 - Above clearance 0, whether a few borderline STEP bodies can grow (LIO at 0.5 mm: Body164, Body255, Body266; at 2 mm 1706–1710 rows) differs from one check to the next (OpenCascade's offset; why is not traced: growing from a fresh copy of the solid and booleans that leave their inputs alone did not change it). Their rows then say "checked without clearance" or not; at clearance 0 the rows stay the same (seen over many runs).
-- Up to 6 checking workers each keep every body's solid while the design is open (LIO: the page's process about 2.5 GB during a check, all workers together); they are not ended when the panel closes.
 
 ## Finger joint
 - Bodies that are not boxes and meet only along an edge (no shared face) are refused. "The thinner one" behind a shared face is measured to its nearest flat back face over that face (by boxes), else to its farthest point.

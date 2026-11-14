@@ -187,4 +187,12 @@ export class ClashPool {
       for (const [p, ids] of owing) if (ids.some((id) => p.owed.has(id))) this.lose(p, { stopped: true });
     }, ms);
   }
+
+  /** Ends a check under way and all workers, with all they keep (the next check starts from scratch). */
+  end() {
+    this.stopped = this.run;
+    this.wake.splice(0).forEach((go) => go());
+    for (const p of [...this.peers]) this.lose(p, { stopped: true });
+    this.kept.clear();
+  }
 }
