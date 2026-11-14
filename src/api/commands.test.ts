@@ -53,6 +53,17 @@ describe('commands', () => {
     expect(listed.bodies.map((b) => b.name)).toEqual(['Plate', 'Body 2']);
   });
 
+  it("changes a step's values: expressions in their unit, choices and nested fields as given", () => {
+    const { doc, results } = script([
+      ['box', { length: 20, width: 20, height: 10 }],
+      ['hole', (r) => ({ id: r[0], x: 0, y: 0, diameter: 5, depth: 4 })],
+    ]);
+    const next = runCommand(doc, 'step', { step: results[1], values: { depth: '2*3', mode: 'add', through: true, 'source.profiles.0.d': 8, back: 1 } }).doc;
+    const f = next.bodies[0].features[1];
+    expect(f.type === 'extrude' && [f.depth, f.mode, f.through, f.back, f.source.kind === 'own' && f.source.profiles[0]]).toMatchObject([{ e: '2*3', u: 'mm' }, 'add', true, { e: '1', u: 'mm' }, { kind: 'circle', d: { e: '8' } }]);
+    expect(() => runCommand(doc, 'step', { step: 'nope', values: {} })).toThrow(/no step "nope"/);
+  });
+
   it('says what is wrong with bad input', () => {
     expect(() => runCommand(empty(), 'cube')).toThrow(/no command "cube"/);
     expect(() => runCommand(empty(), 'box', { length: 10, width: 10 })).toThrow(/"height" is needed/);

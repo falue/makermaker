@@ -1058,3 +1058,18 @@ describe('coat', () => {
     for (const round of [true, false]) expect(measureVolume(grownShape(rounded, 1, round))).toBeCloseTo(measureVolume(grownShape(l(), 1, round)), 2);
   });
 });
+
+describe('which step made a face', () => {
+  it('tells each face its step: the hole its wall, the push the face it moved (its sides stay the plate sides), a mirror what it mirrors', () => {
+    const push: BuildFeature = { id: 'p', type: 'push', at: [60, 0, 2], n: [1, 0, 0], distance: 5 } as BuildFeature;
+    const mirror: BuildFeature = { id: 'm', type: 'mirror', o: [0, 0, 0], n: [0, 0, 1] } as BuildFeature;
+    const finishing: Finishing = { bases: [], edges: [] };
+    const shape = buildBody([...plate(120), push, mirror], finishing);
+    const { steps, faces } = meshBody(shape, finishing);
+    shape.delete();
+    expect(steps).toHaveLength(faces.length / 2);
+    const count = (id: string) => steps!.filter((s) => s === id).length;
+    // the plate's 6 sides less the pushed one; the hole's one wall; the pushed face
+    expect([count('base'), count('h1'), count('p'), count('m')]).toEqual([5, 1, 1, 0]);
+  });
+});

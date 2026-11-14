@@ -17,7 +17,7 @@ import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, Mat
  * `cad` in main); `run` here stays free of the view and the kernel. Lengths are millimetres, angles degrees; a value
  * may also be an expression string (`'2*$ply'`).
  */
-export type Param = { name: string; type: 'number' | 'boolean' | 'string' | 'id' | 'ids' | 'point2' | 'point3' | 'points2' | 'points3' | 'curves' | 'enum'; doc: string; optional?: true; values?: readonly string[] };
+export type Param = { name: string; type: 'number' | 'boolean' | 'string' | 'id' | 'ids' | 'point2' | 'point3' | 'points2' | 'points3' | 'curves' | 'enum' | 'values'; doc: string; optional?: true; values?: readonly string[] };
 export type Args = Record<string, unknown>;
 export type Result = { doc: Doc; result?: unknown };
 export interface Command {
@@ -45,7 +45,8 @@ function check(name: string, c: Command, args: Args) {
       ((p.type === 'string' || p.type === 'id') && typeof v !== 'string') ||
       (p.type === 'ids' && !(Array.isArray(v) && v.every((x) => typeof x === 'string'))) ||
       (p.type === 'enum' && !p.values!.includes(v as string)) ||
-      ((p.type === 'point2' || p.type === 'point3') && !(Array.isArray(v) && v.length === (p.type === 'point2' ? 2 : 3)));
+      ((p.type === 'point2' || p.type === 'point3') && !(Array.isArray(v) && v.length === (p.type === 'point2' ? 2 : 3))) ||
+      (p.type === 'values' && !(v && typeof v === 'object' && !Array.isArray(v)));
     if (bad) throw new Error(`${name}: "${p.name}" should be ${p.type === 'enum' ? `one of ${p.values!.join(', ')}` : `a ${p.type}`}`);
   }
 }
@@ -108,6 +109,8 @@ function addShape(doc: Doc, args: Args, shape: Profile): Result {
 }
 
 /** An extrusion of its own on the ground, centred on the body's origin. */
+/** A depth as stored: positive, `flip` when a number below 0 goes the other way. */
+const depthOf = (v: unknown) => (typeof v === 'number' && v < 0 ? { depth: len(-v), flip: true as const } : { depth: len(v) });
 const pulled = (profile: Profile, depth: unknown): Feature => ({ id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'base', axis: 'xy', offset: ex(0) }, profiles: [profile] }, depth: len(depth), mode: 'add', through: false });
 const rect = (x: unknown, y: unknown, w: unknown, h: unknown, r: unknown = 0): Profile => ({ id: newId(), kind: 'rect', x: len(x), y: len(y), w: len(w), h: len(h), r: len(r), rot: ex(0) });
 const circle = (x: unknown, y: unknown, d: unknown): Profile => ({ id: newId(), kind: 'circle', x: len(x), y: len(y), d: len(d) });
@@ -250,13 +253,13 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   extrude: {
-    doc: "A new body pulled from a sketch's closed shapes (all, or those named) by `depth` (negative: the other way); it stays linked to the sketch.",
+    doc: "A new body pulled from a sketch's closed shapes (all, or those named) by `depth` (negative: the other way, stored positive and flipped); it stays linked to the sketch.",
     params: [{ name: 'sketch', type: 'id', doc: 'the sketch' }, { name: 'depth', type: 'number', doc: 'mm' }, { name: 'shapes', type: 'ids', doc: 'which shapes (all closed ones if left out)', optional: true }, named],
     run: (doc, a) => {
       const s = doc.sketches[sketchOf(doc, a.sketch)];
       const shapes = (a.shapes as string[] | undefined) ?? s.shapes.filter((q) => q.kind !== 'line' && !q.construction).map((q) => q.id);
       if (!shapes.length) throw new Error('extrude: the sketch has no closed shapes');
-      return addBody(doc, [{ id: newId(), type: 'extrude', source: { kind: 'sketch', sketch: s.id, shapes }, depth: len(a.depth), mode: 'add', through: false }], [0, 0, 0], a.name);
+      return addBody(doc, [{ id: newId(), type: 'extrude', source: { kind: 'sketch', sketch: s.id, shapes }, ...depthOf(a.depth), mode: 'add', through: false }], [0, 0, 0], a.name);
     },
   },
   move: {
@@ -388,7 +391,7 @@ export const COMMANDS: Record<string, Command> = {
       const first = doc.bodies[i].features.find((f) => f.type === 'extrude');
       if (!first) throw new Error('hole: the body has no extrusion to start from');
       const through = a.depth === undefined;
-      const cut: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: first.id }, profiles: [circle(a.x, a.y, a.diameter)] }, depth: through ? ex(0) : len(-num(a.depth)), mode: 'cut', through };
+      const cut: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: first.id }, profiles: [circle(a.x, a.y, a.diameter)] }, depth: through ? ex(0) : len(a.depth), ...(through ? {} : { flip: true as const }), mode: 'cut', through };
       return { doc: withBody(doc, i, { ...doc.bodies[i], features: [...doc.bodies[i].features, cut] }), result: cut.id };
     },
   },
@@ -413,6 +416,18 @@ export const COMMANDS: Record<string, Command> = {
         return { doc: made.doc, result: made.id };
       }
       return { doc: withBody(doc, i, { ...doc.bodies[i], features: [...doc.bodies[i].features, f] }), result: f.id };
+    },
+  },
+  step: {
+    doc: "Changes values of an existing step (in whichever body holds it: a linked copy's are its source's). `values` maps a field of the step (dotted for nested ones: 'depth', 'cutter.offset', 'source.profiles.0.d') to its new value: a length or angle as a number or expression string (kept in the field's unit), true / false, or a choice's word ('cut', 'round').",
+    params: [{ name: 'step', type: 'id', doc: 'the step' }, { name: 'values', type: 'values', doc: "{field: value, …}" }],
+    run: (doc, a) => {
+      const i = doc.bodies.findIndex((b) => b.features.some((f) => f.id === a.step));
+      if (i < 0) throw new Error(`no step "${String(a.step)}"`);
+      const j = doc.bodies[i].features.findIndex((f) => f.id === a.step);
+      let f: Feature = doc.bodies[i].features[j];
+      for (const [key, v] of Object.entries(a.values as Args)) f = withValue(f, key.split('.'), v, doc.units);
+      return { doc: withBody(doc, i, { ...doc.bodies[i], features: doc.bodies[i].features.map((x, k) => (k === j ? f : x)) }) };
     },
   },
   group: {
@@ -517,6 +532,15 @@ export const COMMANDS: Record<string, Command> = {
     run: (doc, a) => ({ doc: { ...doc, units: a.units as Unit } }),
   },
 };
+
+/** `o` with the field at `path` set to `v`: an expression field (or a missing one) takes numbers and text as an expression in its unit, others take `v` as it is. */
+function withValue<T>(o: T, path: string[], v: unknown, units: Unit): T {
+  const [k, ...rest] = path;
+  const now = (o as Record<string, unknown>)[k];
+  const expr = !rest.length && (now === undefined || (!!now && typeof now === 'object' && 'e' in now)) && (typeof v === 'number' || typeof v === 'string');
+  const next = rest.length ? withValue(now, rest, v, units) : expr ? { e: typeof v === 'number' ? String(+v.toFixed(6)) : v, u: (now as Expr | undefined)?.u ?? units } : v;
+  return (Array.isArray(o) ? o.map((x, n) => (n === +k ? next : x)) : { ...o, [k]: next }) as T;
+}
 
 /** A fillet or chamfer by rule on a body. */
 function finish(doc: Doc, a: Args, mode: 'fillet' | 'chamfer'): Result {

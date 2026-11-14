@@ -1,8 +1,7 @@
 import { displayText, fmt, inName, isPlain, negated, UNITS } from '../doc/expr';
-import { fitting, THREADS } from '../doc/threads';
 import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
-import { ex, newFinish } from '../doc/sample';
+import { newFinish } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
@@ -127,10 +126,6 @@ export interface UIContext {
   sectionAxis(i: number): void;
   /** Coat: a body (selected, or clicked next) made thicker all round. */
   coatTool(): void;
-  /** A coat's floating panel. */
-  coatEdit(body: string, feature: string): void;
-  /** A coat whose faces are being picked: its real thickness (stored as 0 meanwhile), else null. */
-  coatHeld(feature: string): Expr | null;
   mirrorTool(): void;
   patternTool(): void;
   threadTool(): void;
@@ -151,8 +146,6 @@ export interface UIContext {
   calibrate(id: string): void;
   /** A work plane hovered in the list: orange in the view for the moment (null: none). */
   lightPlane(id: string | null): void;
-  /** Opens a bulge's panel (`body` holds it). */
-  editBulge(body: string, feature: string): void;
   /** A finger joint's panel (either body's step). */
   editFingers(body: string, feature: string): void;
   /** Opens a work plane's panel. */
@@ -189,9 +182,8 @@ export interface UIContext {
   bulgeTool(): void;
   /** Draft: a flat face turned about its hinge (see main's draftTool). */
   draftTool(): void;
-  editDraft(body: string, feature: string): void;
-  /** Opens a thread's panel. */
-  editThread(body: string, feature: string): void;
+  /** Opens a step's floating panel (its tool's), `body` the one shown (a linked copy: not its source). */
+  editStep(body: string, feature: string): void;
   /** Whether a group is selected (the group tool then ungroups). */
   groupSelected: boolean;
   /** Moves objects before or after another one (into its group), or into a group. */
@@ -1480,21 +1472,23 @@ function selectionPanel(ctx: UIContext): Node[] {
         }),
       ];
   const shape = dimensions(ctx, steps, si);
-  const card = (feature: Feature, j: number) => featureCard(ctx, steps, feature, `bodies.${si}.features.${j}`, setSteps);
+  const first = steps.features[0];
+  // a first step with no Dimensions: a button to its panel
+  const firstRow = first && h('div', { className: 'placing dimensions' }, h('span', {}, 'Dimensions'), button(`${stepName(steps, first)}…`, () => (ctx.selectStep(body.id, first.id), ctx.editStep(body.id, first.id)), 'Click: Edit it in its panel'));
   return [
     h('div', { className: 'head' }, input(`${at}.name`, body.name, (name) => setBody({ ...body, name })), deleteButton('Delete the body (with its cutters)', ctx.remove)),
     ...freeing,
     ...linkedNote(ctx, body),
-    // its first step as Dimensions (else its card)
-    shape ?? card(steps.features[0], 0),
+    // its first step as Dimensions (else a button to its panel)
+    ...[shape ?? firstRow].filter((x): x is HTMLElement => !!x),
     placing(ctx, at),
     ...(failure ? [h('p', { className: 'error', title: COPY_TIP }, `${stepName(steps, steps.features.find((f) => f.id === failure.featureId) ?? steps.features[0])}: ${failure.error}`)] : []),
     ...finishRows(ctx, steps, si, setSteps),
     ...toolsRow(ctx, body),
     ...materialRows(ctx, [body.id], inheritedLabel(ctx, body), colour, false),
-    history(ctx, steps, setSteps, card, body.id),
+    history(ctx, steps, setSteps, body.id),
     // a linked copy's own steps after its source's (a mirror)
-    ...(body.link ? body.features.map((f, j) => featureCard(ctx, body, f, `${at}.features.${j}`, setBody)) : []),
+    ...(body.link && body.features.length ? [history(ctx, body, setBody, body.id, 'Its own steps', false)] : []),
     ...jointCards(ctx, body.id),
   ];
 }
@@ -1518,26 +1512,6 @@ function shapeField(ctx: UIContext, path: string, field: ShapeField, label: stri
   return field === 'w' || field === 'h' || field === 'd' ? sizeHover(ctx, el, path, field) : el;
 }
 
-/** A labelled row as the body's Dimensions, Position and Rotation: its name, then up to three fields. */
-const labelled = (label: string, ...fields: HTMLElement[]) => h('div', { className: 'placing' }, h('span', {}, label), ...fields);
-
-/**
- * A step's shape as the body's own fields: Dimensions (L W or Ø, a regular polygon's sides, then `more`: its H),
- * and with `place` Position (X Y in its plane) and Rotation (its turn).
- */
-function shapeRows(ctx: UIContext, path: string, p: Profile, place: boolean, more: HTMLElement[] = []): HTMLElement[] {
-  const m = ctx.measure(path.split('.'));
-  const u = ctx.doc.units;
-  const mm = (v: number): Expr => ({ e: fmt(v / UNITS[u]), u });
-  const stored = (k: string) => (p as unknown as Record<string, Expr>)[k];
-  const sizes = p.kind === 'ngon' ? [...sizeFields(ctx, path, p), exprField(ctx, `${path}.sides`, 'Sides', true)] : sizeFields(ctx, path, p);
-  return [
-    labelled('Dimensions', ...sizes, ...more),
-    ...(place ? [labelled('Position', shapeField(ctx, path, 'x', 'X', m.centred ? stored('x') : mm(m.x)), shapeField(ctx, path, 'y', 'Y', m.centred ? stored('y') : mm(m.y)))] : []),
-    // degrees: shown as typed, never unit-converted
-    ...(place && 'rot' in p ? [labelled('Rotation', shapeField(ctx, path, 'rot', 'Turn °', stored('rot'), true))] : []),
-  ];
-}
 
 /** A body with tool bodies still listed: how many, and Fold all. */
 function toolsRow(ctx: UIContext, body: Body): Node[] {
@@ -1606,16 +1580,17 @@ function finishRows(ctx: UIContext, steps: Body, k: number, setSteps: (b: Body) 
 }
 
 /**
- * A body's steps in order, folded first (open while one is selected): a row selects its step (its faces lit, its
- * card below it); dragged onto another it moves there (the first, the shape, stays first); the bin deletes it; a boolean's
- * row folds its tool body into it or unfolds it.
+ * A body's steps in order, folded first (open while one is selected): a row selects its step (its faces lit) and opens
+ * its floating panel; dragged onto another it moves there (`fixed`: the first, the shape, stays first); the bin deletes
+ * it; a boolean's row folds its tool body into it or unfolds it. `title`: what the list is.
  */
-function history(ctx: UIContext, body: Body, setBody: (b: Body) => void, card: (f: Feature, j: number) => HTMLElement, shown = body.id): HTMLElement {
+function history(ctx: UIContext, body: Body, setBody: (b: Body) => void, shown = body.id, title = 'Object history', fixed = true): HTMLElement {
   const key = `history:${body.id}`; // in `folded`: open
   const open = ctx.folded.has(key) || body.features.some((f) => f.id === ctx.selectedStep);
-  const head = h('button', { className: `history-head${open ? ' open' : ''}`, title: open ? 'Click: Fold its steps away' : 'Click: Show its steps in order', onclick: () => ctx.toggleFold(key), innerHTML: icon('chevron') }, `Object history (${body.features.length} steps)`);
+  const head = h('button', { className: `history-head${open ? ' open' : ''}`, title: open ? 'Click: Fold its steps away' : 'Click: Show its steps in order', onclick: () => ctx.toggleFold(key), innerHTML: icon('chevron') }, `${title} (${body.features.length} steps)`);
   if (!open) return h('section', { className: 'history' }, head);
   let dragged = -1;
+  const movable = (j: number) => !fixed || j > 0;
   const move = (from: number, to: number) => {
     const list = [...body.features];
     list.splice(to, 0, ...list.splice(from, 1));
@@ -1623,29 +1598,14 @@ function history(ctx: UIContext, body: Body, setBody: (b: Body) => void, card: (
   };
   const rows = body.features.map((f, j) => {
     const on = f.id === ctx.selectedStep;
-    // a step with a panel of its own opens it (its faces lit); the others show their fields below
-    const panel = toolOf(ctx, f);
-    const open = () => (ctx.selectStep(shown, f.id), panel!(shown, f.id));
-    const name = h('button', { className: `item${on ? ' on' : ''}`, title: panel ? 'Click: Edit it in its tool' : on ? 'Click: Close it' : 'Click: Select it: its faces lit, its fields below', onclick: () => (panel ? open() : ctx.selectStep(shown, on ? null : f.id)) }, stepName(body, f)); // lit on the body selected (a linked copy: not its source)
+    // lit on the body selected (a linked copy: not its source)
+    const name = h('button', { className: `item${on ? ' on' : ''}`, title: 'Click: Edit it in its panel (its faces lit)', onclick: () => (ctx.selectStep(shown, f.id), ctx.editStep(shown, f.id)) }, stepName(body, f));
     const tool = f.type === 'boolean' ? ctx.doc.bodies.find((b) => b.id === f.body) : undefined;
     const fold = tool ? [button(tool.folded ? 'Unfold' : 'Fold', () => ctx.foldTool(tool.id, !tool.folded), tool.folded ? 'Click: List its tool body again, as an object of its own' : 'Click: Fold its tool body into this step: it leaves the list, nothing is lost')] : [];
-    // the first step is the shape itself: it stays, and stays first
-    const drop = j ? [deleteButton('Click: Delete this step', () => ctx.removeStep(shown, f.id))] : [];
-    const row = h('div', { className: 'history-row', draggable: j > 0, ondragstart: () => (dragged = j), ondragover: (e) => j > 0 && e.preventDefault(), ondrop: () => dragged > 0 && j > 0 && dragged !== j && move(dragged, j) }, name, ...fold, ...drop);
-    if (!on || panel) return row;
-    // open: its card stands in its row, its title the row (click: close it)
-    const shownCard = card(f, j);
-    shownCard.classList.add('history-card');
-    const title = shownCard.querySelector('h4');
-    if (title) Object.assign(title, { title: 'Click: Close it', onclick: (e: MouseEvent) => e.target === title && ctx.selectStep(shown, null) });
-    return shownCard;
+    const drop = movable(j) ? [deleteButton('Click: Delete this step', () => ctx.removeStep(shown, f.id))] : [];
+    return h('div', { className: 'history-row', draggable: movable(j), ondragstart: () => (dragged = j), ondragover: (e) => movable(j) && e.preventDefault(), ondrop: () => dragged >= 0 && movable(dragged) && movable(j) && dragged !== j && move(dragged, j) }, name, ...fold, ...drop);
   });
   return h('section', { className: 'history' }, head, ...rows);
-}
-
-/** The panel a step is edited in (its tool), if it has one. */
-function toolOf(ctx: UIContext, f: Feature): ((body: string, id: string) => void) | null {
-  return f.type === 'thread' ? ctx.editThread : f.type === 'bulge' ? ctx.editBulge : f.type === 'draft' ? ctx.editDraft : f.type === 'fingers' ? ctx.editFingers : null;
 }
 
 /** A linked copy: whose steps it shares (editing them edits all copies), and Unlink. */
@@ -1920,19 +1880,6 @@ function placing(ctx: UIContext, at: string) {
   );
 }
 
-/**
- * An extrusion of its own shapes on a base plane with its Back folded in (plain numbers in one unit): H the whole
- * height, the plane moved back as far; else as it is.
- */
-function backInto(f: Extract<Feature, { type: 'extrude' }>): Extract<Feature, { type: 'extrude' }> {
-  const { back, depth, source } = f;
-  if (!back || source.kind !== 'own' || source.plane.kind !== 'base') return f;
-  const off = source.plane.offset;
-  if (![back, depth, off].every((x) => isPlain(x.e) && x.u === depth.u)) return f;
-  const s = Math.sign(Number(depth.e)) || 1;
-  const sum = (a: Expr, by: number): Expr => ({ e: fmt(Number(a.e) + by), u: a.u });
-  return { ...f, back: undefined, depth: sum(depth, s * Number(back.e)), source: { ...source, plane: { ...source.plane, offset: sum(off, -s * Number(back.e)) } } };
-}
 
 /**
  * A fillet's or chamfer's row: its size (below 0 it turns into the other kind), which edges, Bake, remove; then the
@@ -1984,175 +1931,3 @@ function stepName(body: Body, f: Feature): string {
   return f.type[0].toUpperCase() + f.type.slice(1);
 }
 
-function featureCard(ctx: UIContext, body: Body, feature: Feature, at: string, setBody: (p: Body) => void) {
-  const setFeature = (next: Feature) => setBody({ ...body, features: body.features.map((s) => (s === feature ? next : s)) });
-  const remove = deleteButton('Remove', () => setBody({ ...body, features: body.features.filter((s) => s !== feature) }));
-  const f = (key: string, label: string) => exprField(ctx, `${at}.${key}`, label);
-
-  switch (feature.type) {
-    case 'extrude': {
-      const extrudes = body.features.filter((t) => t.type === 'extrude');
-      const name = (t: (typeof extrudes)[number]) => stepName(body, t);
-      const through = h('input', { type: 'checkbox', checked: feature.through });
-      through.onchange = () => setFeature({ ...feature, through: through.checked });
-      // how far it reaches behind its sketch plane (left out: 0)
-      const back = exprField(ctx, `${at}.back`, 'Back', false, { value: feature.back ?? { e: '0', u: ctx.doc.units }, set: (x, live) => ctx.setValue([...at.split('.'), 'back'], x, live), error: ctx.exprErrors.get(`${at}.back`) });
-      back.title = 'How far it also reaches behind its sketch plane (Alt while pulling: as far as the depth)';
-      // a body's own shapes: Back only while it is not 0 (unlinking folds it into H and the plane's offset)
-      const backShown = feature.source.kind === 'sketch' || !isPlain(feature.back?.e ?? '0') || Number(feature.back?.e ?? 0) !== 0;
-      const reach = [
-        ...(feature.through ? [] : [sizeHover(ctx, f('depth', 'H'), at, 'depth'), ...(backShown ? [back] : [])]),
-        ...(feature.mode === 'cut' ? [h('label', { className: 'check' }, through, 'Through')] : []),
-      ];
-      const src = feature.source;
-      if (src.kind === 'sketch') {
-        const sketch = ctx.doc.sketches.find((k) => k.id === src.sketch);
-        const shapes = sketch ? src.shapes.flatMap((id) => sketch.shapes.filter((q) => q.id === id)) : [];
-        // unlinking copies the shapes and the plane into the feature: the sketch no longer changes the body
-        // (only planes a feature can hold: a base plane or this body's own end face)
-        const p = sketch?.plane;
-        const plane = p?.kind === 'base' ? p : p?.kind === 'cap' && p.body === body.id ? ({ kind: 'cap', feature: p.feature } as const) : null;
-        const unlink = () => plane && setFeature(backInto({ ...feature, source: { kind: 'own', plane, profiles: structuredClone(shapes), areas: src.areas } }));
-        const link = sketch
-          ? [
-              h('button', { className: 'item', onclick: () => ctx.select(sketch.id), title: 'Select the sketch' }, `${sketch.name}: ${src.areas ? `${src.areas.length} areas` : `${shapes.length} of ${sketch.shapes.length} shapes`}`),
-              ...(plane ? [tool('unlink', 'Unlink: copy the shapes into this feature, so the sketch no longer changes it', unlink)] : []),
-            ]
-          : [h('span', { className: 'error', title: COPY_TIP }, 'its sketch was deleted')];
-        return h('section', {}, h('h4', {}, name(feature), remove), h('div', { className: 'listed' }, h('span', { className: 'hint' }, 'From'), ...link), h('div', { className: 'row reach' }, ...reach));
-      }
-      // its plane and offset are kept, not shown: where it stands comes from the body's place and the face it was drawn on
-      const setSource = (next: Partial<typeof src>) => setFeature({ ...feature, source: { ...src, ...next } });
-      // as the body's own fields: one shape takes H into its Dimensions, several each their rows, H after them
-      const one = src.profiles.length === 1 && !feature.through;
-      const profiles = src.profiles.map((p, k) => {
-        const drop = deleteButton('Remove this shape', () => setSource({ profiles: src.profiles.filter((q) => q !== p) }));
-        // the only shape, at the origin unturned: the body's Position and Rotation place it
-        const alone = src.profiles.length === 1 && 'x' in p && [p.x, p.y, 'rot' in p ? p.rot : ex(0)].every((v) => isPlain(v.e) && Number(v.e) === 0);
-        return h('div', { className: 'profile' }, ...shapeRows(ctx, `${at}.source.profiles.${k}`, p, !alone, one ? [reach[0]] : []), ...(src.profiles.length > 1 ? [drop] : []));
-      });
-      const rest = one ? reach.slice(1) : reach;
-      return h('section', {}, h('h4', {}, name(feature), remove), ...profiles, ...(rest.length ? [h('div', { className: 'row reach' }, ...rest)] : []));
-    }
-    case 'boolean': {
-      const other = ctx.doc.bodies.find((b) => b.id === feature.body);
-      const op = select(feature.op, { union: 'Join', subtract: 'Cut', intersect: 'Intersect' }, (o) => setFeature({ ...feature, op: o }));
-      const tool = other ? h('button', { className: 'item', onclick: () => ctx.select(other.id), title: 'Select the tool body' }, other.name) : h('span', { className: 'error', title: COPY_TIP }, 'its tool body was deleted');
-      const drop = deleteButton('Remove: the tool body becomes a body of its own', () => ctx.commit(freed(ctx.doc, feature.body)));
-      const grow = feature.grow ? [h('div', { className: 'row' }, f('grow', 'Clearance'))] : [];
-      // folded: its tool body's own fields here (it is not listed to select)
-      const ti = other?.folded ? ctx.doc.bodies.indexOf(other) : -1;
-      if (ti >= 0) return h('section', {}, h('div', { className: 'listed boolean' }, op, h('span', { className: 'hint' }, 'folded'), button('Unfold', () => ctx.foldTool(other!.id, false), 'Click: List its tool body again, as an object of its own')), ...[dimensions(ctx, other!, ti)].filter((x): x is HTMLElement => !!x), placing(ctx, `bodies.${ti}`), ...grow);
-      return h('section', {}, h('div', { className: 'listed boolean' }, op, h('span', { className: 'hint' }, feature.along ? `along ${ctx.doc.joints.find((j) => j.id === feature.along)?.name ?? 'a deleted joint'}, with` : 'with'), tool, drop), ...grow);
-    }
-    case 'mesh': {
-      const triangles = Math.floor((feature.triangles.length * 3) / 4 / 12); // base64 → bytes → 3 uint32 per triangle
-      return h(
-        'section',
-        {},
-        h('h4', {}, 'Mesh', remove),
-        h('p', { className: 'hint' }, `Imported from ${feature.source} · ${triangles} triangles · a mesh: no CAD operations on it yet`),
-        h('div', { className: 'row' }, exprField(ctx, `${at}.scale`, 'Scale', true)),
-      );
-    }
-    case 'step':
-      return h('section', {}, h('h4', {}, 'STEP solid', remove), h('p', { className: 'hint' }, `Imported from ${feature.source}`));
-    case 'split': {
-      // which side stays; a plane's turn and offset, a ball's or cylinder's size, or the shape it cuts along
-      const c = feature.cutter;
-      const side = select(String(feature.side) as '1' | '-1', { '1': 'Cut: keep side A', '-1': 'Cut: keep side B' }, (v) => setFeature({ ...feature, side: v === '1' ? 1 : -1 }));
-      const sketch = c.kind === 'shape' ? ctx.doc.sketches.find((k) => k.id === c.sketch) : undefined;
-      const shape = sketch?.shapes.find((q) => c.kind === 'shape' && q.id === c.shape);
-      const what =
-        c.kind === 'plane'
-          ? h('div', { className: 'row' }, f('cutter.offset', 'Offset'), exprField(ctx, `${at}.cutter.turn`, 'Turn °', true))
-          : c.kind === 'sphere' || c.kind === 'cylinder'
-            ? h('div', { className: 'row' }, f('cutter.d', c.kind === 'sphere' ? 'Ball Ø' : 'Cylinder Ø'), f('cutter.offset', 'Offset'))
-            : h('div', { className: 'row' }, h('span', { className: 'hint' }, shape ? `Along ${sketch!.name}: ${shape.kind}` : 'Its cutting shape was deleted'), ...(shape?.kind === 'line' ? [f('cutter.offset', 'Offset')] : []));
-      return h('section', {}, h('h4', {}, side, remove), what);
-    }
-    case 'revolve': {
-      const mode = select(feature.mode, { add: 'Revolve: add', cut: 'Revolve: cut' }, (m) => setFeature({ ...feature, mode: m }));
-      const src = feature.source;
-      const sketch = src.kind === 'sketch' ? ctx.doc.sketches.find((k) => k.id === src.sketch) : undefined;
-      return h('section', {}, h('h4', {}, mode, remove), h('div', { className: 'row' }, f('angle', 'Angle °'), h('span', { className: 'hint' }, sketch ? `From ${sketch.name}` : 'Its sketch was deleted')));
-    }
-    case 'thread': {
-      const kind = select(feature.inside ? 'hole' : 'shaft', { hole: 'Thread: in a hole', shaft: 'Thread: on a shaft' }, (v) => setFeature({ ...feature, inside: v === 'hole' }));
-      // a listed size fills Ø and pitch; Metric / Imperial switches the list
-      const system = THREADS.find((t) => t.name === feature.size)?.system ?? 'metric';
-      const sizes = THREADS.filter((t) => t.system === system);
-      // Custom: its own Ø and pitch, their fields shown only then
-      const custom = !THREADS.some((t) => t.name === feature.size);
-      const size = select(custom ? 'Custom' : feature.size, Object.fromEntries([...sizes.map((t) => [t.name, t.name]), ['Custom', 'Custom']]), (name) => {
-        const t = THREADS.find((x) => x.name === name);
-        setFeature(t ? { ...feature, size: name, d: { e: fmt(t.d / UNITS[ctx.doc.units]), u: ctx.doc.units }, pitch: { e: fmt(t.pitch / UNITS[ctx.doc.units]), u: ctx.doc.units } } : { ...feature, size: 'Custom' });
-      });
-      const units = select(system, { metric: 'Metric', imperial: 'Imperial' }, (v) => {
-        const t = fitting(feature.r * 2, feature.inside, v);
-        setFeature({ ...feature, size: t.name, d: { e: fmt(t.d / UNITS[ctx.doc.units]), u: ctx.doc.units }, pitch: { e: fmt(t.pitch / UNITS[ctx.doc.units]), u: ctx.doc.units } });
-      });
-      const modeled = select(feature.modeled ? 'modeled' : 'drawn', { modeled: 'Modelled', drawn: feature.inside ? 'Pilot' : 'Plain' }, (v) => setFeature({ ...feature, modeled: v === 'modeled' }));
-      return h('section', {}, h('h4', {}, kind, remove), h('div', { className: 'row' }, modeled, units, size), h('div', { className: 'row' }, ...(custom ? [f('d', 'Ø'), f('pitch', 'Pitch')] : []), f('length', 'Length')), h('p', { className: 'hint' }, `On a round face Ø ${fmt(feature.r * 2)} mm · Modelled: cut into the solid; ${feature.inside ? 'Pilot: the tap-drill hole, the thread only drawn' : 'Plain: the shaft, the thread only drawn'}`));
-    }
-    case 'bulge': {
-      const where = feature.on.kind === 'sketch' ? 'sketch shapes' : feature.on.kind === 'round' ? (feature.on.shaft ? 'a round shaft' : 'a round hole') : 'a flat face';
-      return h(
-        'section',
-        {},
-        h('h4', {}, 'Bulge', button('✎', () => ctx.editBulge(body.id, feature.id), 'Edit it in its panel (T: the peak to a point)'), remove),
-        h('div', { className: 'row' }, ...['X', 'Y', 'Z'].map((l, k) => f(`peak.${k}`, l)), exprField(ctx, `${at}.fullness`, 'Fullness', true, undefined, 0.01)),
-        h('p', { className: 'hint' }, `On ${where}: X / Y / Z, its peak from the middle (across the face: its height); Fullness -4 pointy to 4 flat topped`),
-      );
-    }
-    case 'fingers': {
-      const other = ctx.doc.bodies.find((b) => b.id === feature.body);
-      const lead = feature.first ? null : other?.features.find((f) => f.type === 'fingers' && f.body === body.id);
-      return h(
-        'section',
-        {},
-        h('h4', {}, 'Finger joint', button('✎', () => ctx.editFingers(body.id, feature.id), 'Edit it in its panel: fingers, finger length, clearance, from a point'), remove),
-        ...(feature.first
-          ? [h('div', { className: 'row' }, exprField(ctx, `${at}.count`, 'Fingers', true), f('width', 'Finger length'), exprField(ctx, `${at}.clearance`, 'Clearance', false, { value: feature.clearance ?? { e: '0', u: ctx.doc.units }, set: (x, live) => ctx.setValue([...at.split('.'), 'clearance'], x, live), error: ctx.exprErrors.get(`${at}.clearance`) }))]
-          : []),
-        h('p', { className: 'hint' }, other ? `With ${other.name}${lead ? ` (fingers set there)` : ''}; a finger length above 0 replaces the count (exact, from the low end or a point: ✎)` : 'Its partner was deleted: it does nothing'),
-      );
-    }
-    case 'draft':
-      return h(
-        'section',
-        {},
-        h('h4', {}, 'Draft', button('✎', () => ctx.editDraft(body.id, feature.id), 'Edit it in its panel (Set axis: its hinge)'), remove),
-        h('div', { className: 'row' }, exprField(ctx, `${at}.angle`, 'Angle °', true), h('span', { className: 'hint' }, 'a flat face turned about its hinge, inward (negative: outward)')),
-      );
-    case 'push':
-      return h('section', {}, h('h4', {}, 'Push / pull', remove), h('div', { className: 'row' }, f('distance', 'Distance'), h('span', { className: 'hint' }, 'a flat face, out (negative: in)')));
-    case 'mirror':
-      return h('section', {}, h('h4', {}, 'Mirror', remove), h('p', { className: 'hint' }, 'Mirrored across the plane it was made with'));
-    case 'piece':
-      return h('section', {}, h('h4', {}, `Piece ${feature.index + 1}`, remove), h('p', { className: 'hint' }, 'It came apart: this body keeps this piece, the others are bodies of their own'));
-    case 'shell':
-      return h('section', {}, h('h4', {}, 'Shell', remove), h('div', { className: 'row' }, f('thickness', 'Wall'), h('span', { className: 'hint' }, feature.open.length ? `${feature.open.length} face${feature.open.length === 1 ? '' : 's'} open` : 'closed, hollow inside')));
-    case 'coat':
-      return h(
-        'section',
-        {},
-        h('h4', {}, 'Coat', remove),
-        h('div', { className: 'row' }, h('span', { className: 'hint' }, `${ctx.coatHeld(feature.id)?.e ?? feature.thickness.e}${ctx.coatHeld(feature.id) ? ' (hidden while faces are picked)' : ''}, ${feature.corners} corners${feature.exclude.length ? `, ${feature.exclude.length} excluded` : ''}${feature.skin ? ', a skin around it' : ''}`), button('✎', () => ctx.coatEdit(body.id, feature.id), 'Change it')),
-      );
-    case 'sweep': {
-      const name = (q: { sketch: string }) => ctx.doc.sketches.find((k) => k.id === q.sketch)?.name ?? '?';
-      return h('section', {}, h('h4', {}, 'Sweep', remove), h('p', { className: 'hint' }, `${name(feature.profile)} along ${name(feature.path)} (linked: editing either changes it)`));
-    }
-    case 'loft': {
-      const ruled = h('input', { type: 'checkbox', checked: feature.ruled });
-      ruled.onchange = () => setFeature({ ...feature, ruled: ruled.checked });
-      const names = feature.sections.map((q) => ctx.doc.sketches.find((k) => k.id === q.sketch)?.name ?? '?');
-      return h('section', {}, h('h4', {}, 'Loft', remove), h('div', { className: 'row' }, h('span', { className: 'hint' }, `Through ${names.join(' → ')}`), h('label', { className: 'check', title: 'Straight between the shapes, else smooth' }, ruled, 'Ruled')));
-    }
-    case 'sphere':
-      return h('section', {}, h('h4', {}, 'Sphere', remove), h('div', { className: 'row' }, f('x', 'X'), f('y', 'Y'), f('z', 'Z'), f('d', 'Ø')));
-    case 'finish':
-      return h('section', { className: `${feature.enabled ? '' : 'disabled'}${feature.baked ? ' baked' : ''}` }, ...finishParts(ctx, body, feature, at, setFeature, remove));
-  }
-}

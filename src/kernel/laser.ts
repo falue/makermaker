@@ -51,7 +51,33 @@ function loopOf(w: Wire, flat: (p: V3) => P2): { pts: P2[]; curves: ({ mid: P2 }
   return { pts: out.pts.slice(0, -1), curves: out.curves };
 }
 
-/** The faces of a shape. */
+/**
+ * The outline of a body's flat face (through body point `at` facing `n`) and its holes, the outline first, each a loop of
+ * points and its sides' arcs (a whole circle as one), in plane coordinates of `frame` (body-local, `x` and `y` along it).
+ */
+export function faceOutline(features: BuildFeature[], at: V3, n: V3, frame: { o: V3; x: V3; y: V3 }): Cut[] {
+  const shape = buildBody(features);
+  try {
+    const face = new FaceFinder().near(at, 1e-3).find(shape).find((f) => f.geomType === 'PLANE' && dot(unit(f.normalAt(at).toTuple() as V3), unit(n)) > 0.99);
+    if (!face) throw new Error('the face is not flat');
+    return loopsOf(face, (p) => [dot(sub(p, frame.o), frame.x), dot(sub(p, frame.o), frame.y)]);
+  } finally {
+    shape.delete();
+  }
+}
+
+/** A face's outline and holes as cuts (flat: see `sidesOf`), the outline first; a loop of arcs of one circle as that circle. Uses up `f`. */
+function loopsOf(f: Face, flatten: (p: V3) => P2): Cut[] {
+  return [f.clone().outerWire(), ...f.innerWires()].map((w, k): Cut => {
+    const edges = w.edges;
+    const { pts, curves } = loopOf(w, flatten);
+    // all its edges arcs of one circle: one circle (OpenCascade may split it in two)
+    const arc = edges.every((e) => e.geomType === 'CIRCLE') && curves[0] ? arcOf(pts[0], curves[0].mid, pts[1 % pts.length]) : null;
+    const round = arc && pts.every((p, i) => Math.abs(Math.hypot(p[0] - arc.c[0], p[1] - arc.c[1]) - arc.r) < 1e-6 && curves[i] && Math.abs(Math.hypot(curves[i]!.mid[0] - arc.c[0], curves[i]!.mid[1] - arc.c[1]) - arc.r) < 1e-6);
+    return { hole: k > 0, pts, curves, ...(round ? { circle: { c: arc.c, r: arc.r } } : {}) };
+  });
+}
+
 /** A point well inside a face (its middle may lie in a hole): the middle of its mesh's biggest triangle. */
 function insidePoint(face: Face): V3 {
   new (getOC().BRepMesh_IncrementalMesh)(face.wrapped, 0.5, false, 0.5, false).delete();
@@ -130,15 +156,8 @@ export function laserPart(features: BuildFeature[], face?: { at: V3; n: V3 }, ar
     const back = backs.length ? level(backs.reduce((a, b) => (measureArea(b) > measureArea(a) ? b : a)).center.toTuple() as V3) : Math.min(...shape.edges.flatMap((e) => [e.startPoint, e.endPoint]).map((p) => level(p.toTuple() as V3)));
     const solid = prisms(cut.map((f) => f.clone().translate(...(n.map((x) => x * (back - level(f.center.toTuple() as V3))) as V3)) as Face), new Vector(n.map((x) => x * (level(o) - back)) as V3));
     if (!solid) throw new Error('it has no thickness facing that way');
-    // the outlines and each one's holes (both calls use up the face they are called on)
-    const cuts = [...marks, ...cut.flatMap((f) => [f.clone().outerWire(), ...f.clone().innerWires()].map((w, k): Cut => {
-      const edges = w.edges;
-      const { pts, curves } = loopOf(w, flatten);
-      // all its edges arcs of one circle: one circle (OpenCascade may split it in two)
-      const arc = edges.every((e) => e.geomType === 'CIRCLE') && curves[0] ? arcOf(pts[0], curves[0].mid, pts[1 % pts.length]) : null;
-      const round = arc && pts.every((p, i) => Math.abs(Math.hypot(p[0] - arc.c[0], p[1] - arc.c[1]) - arc.r) < 1e-6 && curves[i] && Math.abs(Math.hypot(curves[i]!.mid[0] - arc.c[0], curves[i]!.mid[1] - arc.c[1]) - arc.r) < 1e-6);
-      return { hole: k > 0, pts, curves, ...(round ? { circle: { c: arc.c, r: arc.r } } : {}) };
-    }))];
+    // the outlines and each one's holes
+    const cuts = [...marks, ...cut.flatMap((f) => loopsOf(f.clone(), flatten))];
     return { cuts, solid, anchor: { at: insidePoint(chosen), dir: n } };
   } finally {
     shape.delete();

@@ -2,11 +2,17 @@ import type { Frame } from './frames';
 import type { Resolved } from './resolve';
 import type { BooleanFeature, BuildIn, Feature, FingersFeature, MeshFeature, Sketch, SketchPlacement } from './types';
 
+/** An extrusion as the kernel takes it: `flip` turned into a depth the other way. */
+function signed(f: Resolved<Extract<Feature, { type: 'extrude' }>>) {
+  const { flip, ...rest } = f;
+  return flip ? { ...rest, depth: -rest.depth } : rest;
+}
+
 /**
  * A feature as the kernel builds it: an own extrusion as it is, a linked one with its sketch's plane and chosen
  * shapes. A sketch on a face (or a fixed plane) uses that frame (`faceOf`, in this body's coordinates; undefined
  * while the face's body is not built yet: then null, try again later); on this body's own end face it follows the
- * feature directly. A string says why it cannot be built.
+ * feature directly. `flip` turns into a depth the other way. A string says why it cannot be built.
  */
 export function toBuild(
   feature: Resolved<Exclude<Feature, BooleanFeature | MeshFeature | FingersFeature>>,
@@ -57,7 +63,7 @@ export function toBuild(
     return frame ? { ...feature, on: { kind: 'frame', frame, profiles: profiles as Resolved<Sketch>['shapes'] } } : null;
   }
   if (feature.type !== 'extrude' && feature.type !== 'revolve') return feature;
-  const { source, ...rest } = feature;
+  const { source, ...rest } = feature.type === 'extrude' ? signed(feature) : feature;
   if (source.kind === 'own') return { ...rest, plane: source.plane, profiles: source.profiles, areas: source.areas };
   const sketch = sketches.get(source.sketch);
   if (!sketch) return 'its sketch was deleted';

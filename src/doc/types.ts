@@ -201,9 +201,9 @@ export type DraftFeature = { id: string; type: 'draft'; at: [number, number, num
 export type PieceFeature = { id: string; type: 'piece'; index: number };
 
 export type Feature =
-  /** Shapes pushed along the plane normal by `depth` (negative: the other way), or through everything. */
+  /** Shapes pushed along the plane normal by `depth` (`flip`: the other way, so H stays positive; negative: the other way too), or through everything. */
   /** `back`: how far it also reaches behind its sketch plane (none: 0). */
-  | { id: string; type: 'extrude'; source: ExtrudeSource; depth: Expr; back?: Expr; mode: 'add' | 'cut'; through: boolean }
+  | { id: string; type: 'extrude'; source: ExtrudeSource; depth: Expr; flip?: true; back?: Expr; mode: 'add' | 'cut'; through: boolean }
   | SphereFeature
   | BooleanFeature
   | FinishFeature

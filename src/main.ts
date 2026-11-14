@@ -113,8 +113,6 @@ function pickedAxis(): TurnAxis | null {
 
 /** New sketch: the group it goes in (on that group's base planes; see `startNewSketch`). */
 let sketchGroup: string | null = null;
-/** A coat whose faces to exclude are being picked: its real thickness (0 meanwhile, to show the body without it). */
-let coatHeld: { feature: string; thickness: Expr } | null = null;
 /** By body: per finish its edges held at the largest size they take (from the last build). */
 const cappedEdges = new Map<string, Record<string, CappedEdge[]>>();
 const savedTheme = localStorage.getItem('makermaker.theme');
@@ -992,14 +990,15 @@ function select(id: string | null, how: Pick = false) {
 }
 
 /**
- * The step of a body that made `face` (an extrusion's end or side, its tool body's in a boolean: that boolean), as
- * `stepSel` holds it; null: the body's own first step (the body itself), or none found.
+ * The step of a body that made `face` (an extrusion's end or side, its tool body's in a boolean: that boolean; any
+ * other face: the step its build says, by `index`), as `stepSel` holds it; null: the body's own first step (the body
+ * itself), or none found.
  */
-function stepAt(face: { body: string; point: Vector3; n: Vector3 }): { body: string; feature: string } | null {
+function stepAt(face: { body: string; point: Vector3; n: Vector3; index?: number }): { body: string; feature: string } | null {
   const features = built.get(face.body);
   if (!features) return null;
   const pl = bodyPlace(face.body);
-  const id = faceAt(features, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true))?.feature;
+  const id = faceAt(features, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true))?.feature ?? (face.index === undefined ? undefined : viewer.faceStep(face.body, face.index));
   const doc = history.current;
   const steps = doc.bodies[stepsOf(doc, face.body)];
   if (!id || !steps) return null;
@@ -1015,7 +1014,7 @@ function selectStep(sel: { body: string; feature: string } | null) {
   viewer.setStepMark(
     s && {
       body: s.body,
-      of: (at, n, free) => (stepAt({ body: s.body, point: at, n })?.feature ?? (free ? bulgeNear(s.body, at)?.feature : undefined)) === s.feature,
+      of: (at, n, free, index) => (stepAt({ body: s.body, point: at, n, index })?.feature ?? (free ? bulgeNear(s.body, at)?.feature : undefined)) === s.feature,
     },
   );
 }
@@ -1445,18 +1444,21 @@ function setValue(path: string[], value: unknown, live = false) {
 }
 
 /**
- * A body's first extrude on its own base plane set below 0 (`path` ends in its depth): as deep but positive, the body
- * moved that far the other way, so it fills the same space (H −40 at Z 0: H 40 at Z −40). Not for linked steps or a
- * step reaching back too: there it keeps growing the other way.
+ * An extrusion's depth set below 0 (`path` ends in it): as deep but positive, the extrusion flipped to grow the other
+ * way, so it fills the same space. A body's own first extrude on its base plane (not flipped, not shared, not reaching
+ * back) keeps its way and the body moves that far instead (H −40 at Z 0: H 40 at Z −40).
  */
 function flippedDepth(doc: Doc, path: string[], value: Expr): Doc {
-  if (path.length !== 5 || path[0] !== 'bodies' || path[2] !== 'features' || path[3] !== '0' || path[4] !== 'depth') return doc;
+  if (path.length !== 5 || path[0] !== 'bodies' || path[2] !== 'features' || path[4] !== 'depth') return doc;
   const b = doc.bodies[+path[1]];
-  const f = b?.features[0];
-  if (f?.type !== 'extrude' || f.source.kind !== 'own' || f.source.plane.kind !== 'base' || f.back || b.link || doc.bodies.some((o) => o.link === b.id)) return doc;
-  const lookup = paramLookup(doc.params);
+  const f = b?.features[+path[3]];
   const d = length(value.e);
-  if (d === null || d >= 0) return doc;
+  if (f?.type !== 'extrude' || d === null || d >= 0) return doc;
+  if (path[3] !== '0' || f.flip || f.source.kind !== 'own' || f.source.plane.kind !== 'base' || f.back || b.link || doc.bodies.some((o) => o.link === b.id)) {
+    const { flip, ...rest } = f;
+    return setIn(doc, path.slice(0, 4), { ...rest, depth: { ...value, e: negated(value.e) }, ...(flip ? {} : { flip: true }) });
+  }
+  const lookup = paramLookup(doc.params);
   // the shift along its normal, in its parent's coordinates
   const [world, inverse] = [bodyPlaces.get(b.id) ?? new Matrix4(), parentPlace(b.id).invert()];
   const [p0, p1] = [new Vector3(), new Vector3(...BASE[f.source.plane.axis].n).multiplyScalar(d)].map((q) => q.applyMatrix4(world).applyMatrix4(inverse));
@@ -2400,7 +2402,7 @@ function revolveTool() {
   viewer.pickAxis(around, (a) => (tips.cursorTip(a ? `${a.what}\nClick: the shapes turn around it` : null), viewer.showAxis(a, new Vector3(...f.o), 200)));
 }
 
-/** The revolve being set up: its body shown, a panel at the top middle of the view with the angle; Enter keeps it, Esc leaves nothing. */
+/** The revolve being set up: its body shown, then its panel; Enter keeps it, Esc leaves nothing. */
 function revolvePanel(sketch: string, shapes: string[], axis: { at: [number, number]; dir: [number, number] }) {
   const doc = history.current;
   const feature: Feature = { id: newId(), type: 'revolve', source: { kind: 'sketch', sketch, shapes }, axis, angle: ex(360), mode: 'add' };
@@ -2408,32 +2410,38 @@ function revolvePanel(sketch: string, shapes: string[], axis: { at: [number, num
   const body = newBody(doc.bodies.length, [feature], plane.kind === 'base' ? doc.sketches.find((k) => k.id === sketch)!.group : null);
   [selected, shapeSel] = [[body.id], []];
   commit({ ...doc, bodies: [...doc.bodies, body] });
-  const box = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel' });
-  const input = Object.assign(document.createElement('input'), { value: '360', spellcheck: false });
-  Object.assign(input.dataset, { complete: '', noMeasure: '' });
-  const set = (text: string) => {
-    input.value = text;
-    const ok = length(text) !== null;
-    input.classList.toggle('invalid', !ok);
-    if (!ok) return;
-    const now = history.current;
-    const i = now.bodies.findIndex((b) => b.id === body.id);
-    history.replace(setIn(now, ['bodies', String(i), 'features', '0', 'angle'], { e: text, u: 'mm' }));
-    update();
-  };
-  input.oninput = () => set(input.value || '0');
-  const label = Object.assign(document.createElement('span'), { textContent: 'Angle °' });
-  scrub(label, input, () => input.value, 'mm', settings.minStep, (text) => (set(text), angles.show()), () => (input.focus(), input.select()));
-  const angles = angleControl({
-    input,
+  revolveEdit(feature.id, true);
+}
+
+/**
+ * A revolve's panel: Angle ° (turned with the pointer too, the orange indicator around its axis; a revolve of a body's
+ * own shapes: typed only) and Add / Cut after a body's first step. Live; `fresh`: Esc leaves nothing, else Esc puts it back.
+ */
+function revolveEdit(id: string, fresh = false) {
+  const doc = history.current;
+  const path = stepPath(doc, id);
+  const f = path && (getIn(doc, path) as Feature);
+  if (f?.type !== 'revolve') return;
+  const src = f.source;
+  const first = path![3] === '0';
+  let angles: ReturnType<typeof angleControl> | null = null;
+  const panel = stepPanel(id, `Revolve: type or scrub the angle, or turn it with its button${first ? '' : ' · Add or Cut'} · [Enter] Finalize · [Esc] Abort`, [{ key: 'angle', label: 'Angle °', raw: true, title: 'Angle °: how far the shapes turn around the axis' }], {
+    choices: first ? [] : [{ key: 'mode', options: [['add', 'Add', 'Click: It adds to the body'], ['cut', 'Cut', 'Click: It cuts the body']] }],
+    fix: (d) => (angles?.show(), d),
+    done: () => angles?.end(),
+    fresh,
+  });
+  if (!panel || src.kind !== 'sketch') return;
+  angles = angleControl({
+    input: panel.inputs[0],
     axis: () => {
       // around the axis, from the shapes' middle
-      const s = viewer.sketches.find((k) => k.id === sketch);
-      if (!s) return null;
+      const s = viewer.sketches.find((k) => k.id === src.sketch);
+      const boxes = s?.shapes.filter((q) => src.shapes.includes(q.id)).map(bounds) ?? [];
+      if (!s || !boxes.length) return null;
       const [x, y] = [new Vector3(...s.frame.x), new Vector3(...s.frame.y)];
-      const dir = x.multiplyScalar(axis.dir[0]).add(y.multiplyScalar(axis.dir[1])).normalize();
-      const start = new Vector3(...toWorld(s.frame, ...axis.at));
-      const boxes = s.shapes.filter((q) => shapes.includes(q.id)).map(bounds);
+      const dir = x.multiplyScalar(f.axis.dir[0]).add(y.multiplyScalar(f.axis.dir[1])).normalize();
+      const start = new Vector3(...toWorld(s.frame, ...f.axis.at));
       const mid = new Vector3(...toWorld(s.frame, (Math.min(...boxes.map((b) => b[0])) + Math.max(...boxes.map((b) => b[2]))) / 2, (Math.min(...boxes.map((b) => b[1])) + Math.max(...boxes.map((b) => b[3]))) / 2));
       const at = start.clone().addScaledVector(dir, mid.clone().sub(start).dot(dir));
       const zero = mid.sub(at);
@@ -2441,29 +2449,8 @@ function revolvePanel(sketch: string, shapes: string[], axis: { at: [number, num
       return { at, dir, zero: zero.normalize() };
     },
   });
-  input.addEventListener('input', () => angles.show());
-  const finish = (ok: boolean) => {
-    angles.end();
-    box.remove();
-    removeEventListener('keydown', keys, { capture: true });
-    toolHint = null;
-    if (!ok) return undo();
-    render();
-  };
-  const keys = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return; // the view's Esc ending a turn
-    e.stopImmediatePropagation();
-    e.preventDefault();
-    finish(pressed(e, 'confirm'));
-  };
-  box.append(cell(label, input, angles.buttons()), panelButton('✓', 'Keep it (Enter); Esc: Abort', () => finish(true)));
-  document.body.append(box);
-  atTop(box);
-  toolHint = 'Type or scrub the angle, or turn it with its button · [Enter] Finalize · [Esc] Abort';
-  render();
+  panel.inputs[0].parentElement!.append(angles.buttons());
   angles.show();
-  setTimeout(() => (input.focus(), input.select()));
-  addEventListener('keydown', keys, { capture: true });
 }
 
 /** What angle steps a pointer turn has, for hints. */
@@ -2702,8 +2689,8 @@ function valuePanel(fields: { label: string; value: string; reach?: (p: Vector3)
   // the first field shown (a caller may hide some right after)
   setTimeout(() => {
     const first = inputs.find((i) => i.offsetParent) ?? inputs[0];
-    first.focus();
-    first.select();
+    first?.focus();
+    first?.select();
   });
   addEventListener('keydown', keys, { capture: true });
   return { end, inputs };
@@ -3261,7 +3248,7 @@ function threadAt(body: string, p: Vector3) {
  */
 function threadPanel(body: string, id: string, fresh = false) {
   const doc0 = history.current;
-  const i = doc0.bodies.findIndex((b) => b.id === body);
+  const i = doc0.bodies.findIndex((b) => b.features.some((f) => f.id === id)); // a linked copy: its source holds it
   const j = doc0.bodies[i]?.features.findIndex((f) => f.id === id) ?? -1;
   const feature = doc0.bodies[i]?.features[j];
   if (feature?.type !== 'thread') return;
@@ -3433,7 +3420,7 @@ function draftOn(face: FaceItem) {
  */
 function draftPanel(body: string, id: string, fresh = false, degPerPx = 0.2) {
   const doc0 = history.current;
-  const i = doc0.bodies.findIndex((b) => b.id === body);
+  const i = doc0.bodies.findIndex((b) => b.features.some((f) => f.id === id)); // a linked copy: its source holds it
   const j = doc0.bodies[i]?.features.findIndex((f) => f.id === id) ?? -1;
   if (doc0.bodies[i]?.features[j]?.type !== 'draft') return;
   const path = ['bodies', String(i), 'features', String(j)];
@@ -3615,7 +3602,7 @@ function bulgeOn(on: FaceItem | { sketch: string; shapes: string[] }) {
  */
 function bulgePanel(body: string, id: string, fresh = false) {
   const doc0 = history.current;
-  const i = doc0.bodies.findIndex((b) => b.id === body);
+  const i = doc0.bodies.findIndex((b) => b.features.some((f) => f.id === id)); // a linked copy: its source holds it
   const j = doc0.bodies[i]?.features.findIndex((f) => f.id === id) ?? -1;
   const feature = doc0.bodies[i]?.features[j];
   if (feature?.type !== 'bulge') return;
@@ -3671,6 +3658,236 @@ function bulgePanel(body: string, id: string, fresh = false) {
     (ok) => (ok ? render() : fresh || history.current !== doc0 ? undo() : render()),
     'Bulge: where its peak is · X / Y / Z from the middle; across the face: its height (negative: a dent) · T: the height to a point · Fullness: -4 pointy, 0 pillow, 1 dome, 4 flat top · [Enter] Finalize · [Esc] Abort',
   );
+}
+
+/** Where step `id` is in `doc` (in whichever body holds it: a linked copy's are its source's); null: gone. */
+function stepPath(doc: Doc, id: string) {
+  const i = doc.bodies.findIndex((b) => b.features.some((f) => f.id === id));
+  return i < 0 ? null : ['bodies', String(i), 'features', String(doc.bodies[i].features.findIndex((f) => f.id === id))];
+}
+
+/** A field of a step's panel: `key` in the step (dotted; `step`: another step's), shown as `value` and stored as `put` makes it if given. */
+type StepField = { key: string; label: string; step?: string; value?: string; put?: (text: string) => unknown; raw?: boolean; int?: boolean; title?: string; reach?: (p: Vector3) => number | number[] };
+/** A switch of a step's panel: `key` set to one of `options` ([value, label, title]). */
+type StepChoice = { key: string; options: [unknown, string, string][] };
+
+/**
+ * An existing step's floating panel (opened from its History row): `fields` (the most important first), then `choices`
+ * as switches and `extra` controls (given `set`), all live through the `step` command, one undo step; Esc puts it back.
+ * `fix`: what follows a change (a size held to what fits, say); `done`: called as it closes (kept or not); `fresh`:
+ * the step was just made (the undo step before), Esc leaves nothing; `first`: the choices matter more than the fields.
+ */
+function stepPanel(id: string, hint: string, fields: StepField[], o: { choices?: StepChoice[]; extra?: (set: (values: Args) => void) => HTMLElement[]; fix?: (doc: Doc) => Doc; done?: (ok: boolean) => void; fresh?: boolean; first?: boolean } = {}) {
+  const doc0 = history.current;
+  if (!stepPath(doc0, id)) return null;
+  const read = (step: string, key: string) => {
+    const p = stepPath(history.current, step);
+    return p ? key.split('.').reduce<unknown>((x, k) => (x as Record<string, unknown> | undefined)?.[k], getIn(history.current, p)) : undefined;
+  };
+  const apply = (values: Map<string, Args>) => {
+    let next = history.current;
+    for (const [step, v] of values) if (Object.keys(v).length) next = runCommand(next, 'step', { step, values: v }).doc;
+    if (o.fix) next = o.fix(next);
+    if (next === history.current) return;
+    if (o.fresh || history.current !== doc0) history.replace(next);
+    else history.push(next);
+    update();
+  };
+  const set = (values: Args) => apply(new Map([[id, values]]));
+  const change = (texts: string[]) => {
+    const values = new Map<string, Args>();
+    fields.forEach((f, k) => {
+      const step = f.step ?? id;
+      // a field left out of the step stays out at 0
+      if (read(step, f.key) === undefined && Number(texts[k]) === 0) return;
+      (values.get(step) ?? values.set(step, {}).get(step)!)[f.key] = f.put ? f.put(texts[k]) : texts[k];
+    });
+    apply(values);
+  };
+  const switches = (o.choices ?? []).map((c) => {
+    const box = Object.assign(document.createElement('span'), { className: 'segmented' });
+    for (const [value, label, title] of c.options) {
+      const b = Object.assign(document.createElement('button'), { textContent: label, title, className: read(id, c.key) === value ? 'on' : '' });
+      b.onclick = () => (set({ [c.key]: value }), [...box.children].forEach((x) => x.classList.toggle('on', x === b)));
+      box.append(b);
+    }
+    return box;
+  });
+  const shown = fields.map((f) => ({ label: f.label, value: f.value ?? (read(f.step ?? id, f.key) as Expr | undefined)?.e ?? '0', raw: f.raw, int: f.int, title: f.title, reach: f.reach }));
+  return valuePanel(
+    shown,
+    change,
+    (ok) => {
+      o.done?.(ok);
+      if (ok || !(o.fresh || history.current !== doc0)) render();
+      else undo();
+    },
+    hint,
+    [...(o.first ? [] : switches), ...(o.extra?.(set) ?? [])],
+    o.first ? switches : [],
+  );
+}
+
+/** A hint in a panel, as text among its fields. */
+const panelNote = (text: string) => Object.assign(document.createElement('span'), { className: 'hint', textContent: text });
+
+/** Opens an existing step's panel (its own tool's where it has one), its body `body` (a linked copy: the one shown). */
+function editStep(body: string, id: string) {
+  const doc = history.current;
+  const path = stepPath(doc, id);
+  const f = path && (getIn(doc, path) as Feature);
+  if (!f) return;
+  const end = ' · [Enter] Finalize · [Esc] Abort';
+  const name = (q: { sketch: string }) => doc.sketches.find((k) => k.id === q.sketch)?.name ?? 'a deleted sketch';
+  switch (f.type) {
+    case 'thread':
+      return threadPanel(body, id);
+    case 'bulge':
+      return bulgePanel(body, id);
+    case 'draft':
+      return draftPanel(body, id);
+    case 'fingers':
+      return fingersPanel(body, id);
+    case 'coat':
+      return coatPanel(body, id);
+    case 'push':
+      return stepPanel(id, `Push / pull: how far the face moves out (negative: in)${end}`, [{ key: 'distance', label: 'Distance', title: 'Distance: how far the face moves out (negative: in)' }]);
+    case 'shell':
+      return stepPanel(id, `Shell: the wall thickness · T: to a point${end}`, [{ key: 'thickness', label: 'Wall', reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], { extra: () => [panelNote(f.open.length ? `${f.open.length} face${f.open.length === 1 ? '' : 's'} open` : 'closed, hollow inside')] });
+    case 'sphere':
+      return stepPanel(id, `Sphere: its Ø and where its centre is${end}`, [{ key: 'd', label: 'Ø' }, ...(['x', 'y', 'z'] as const).map((k) => ({ key: k, label: k.toUpperCase(), title: `${k.toUpperCase()}: where its centre is` }))]);
+    case 'piece':
+      return stepPanel(id, `Piece: which piece the body keeps (by their middles along X, then Y, then Z)${end}`, [{ key: 'index', label: 'Piece', int: true, value: String(f.index + 1), put: (t) => Math.max(0, Math.round(Number(t)) - 1), title: 'Piece: which one it keeps, counted from 1' }]);
+    case 'mirror':
+      return stepPanel(id, `Mirror: across the plane it was made with${end}`, [], { extra: () => [panelNote('Mirrored across the plane it was made with')] });
+    case 'mesh':
+      return stepPanel(id, `Mesh: its scale${end}`, [{ key: 'scale', label: 'Scale', raw: true }], { extra: () => [panelNote(`Imported from ${f.source}: a mesh, no CAD operations on it yet`)] });
+    case 'step':
+      return stepPanel(id, `STEP solid${end}`, [], { extra: () => [panelNote(`Imported from ${f.source}`)] });
+    case 'revolve':
+      return revolveEdit(id);
+    case 'extrude':
+      return extrudeEdit(id);
+    case 'loft': {
+      const names = f.sections.map((q) => name(q)).join(' → ');
+      return stepPanel(id, `Loft: through its shapes in order · Ruled: straight between them${end}`, [], { extra: (set) => [panelNote(`Through ${names}`), checkbox('Ruled', 'Click: Straight between the shapes, else smooth', f.ruled, (ruled) => set({ ruled }))] });
+    }
+    case 'sweep':
+      return stepPanel(id, `Sweep: its profile along its path, both linked: edit them in their sketches${end}`, [], { extra: () => [panelNote(`${name(f.profile)} along ${name(f.path)} (linked: editing either changes it)`)] });
+    case 'split': {
+      const c = f.cutter;
+      const sketch = c.kind === 'shape' ? doc.sketches.find((k) => k.id === c.sketch) : undefined;
+      const shape = c.kind === 'shape' ? sketch?.shapes.find((q) => q.id === c.shape) : undefined;
+      const offset: StepField = { key: 'cutter.offset', label: 'Offset', title: 'Offset: how far the cut moves from where it was made' };
+      const fields: StepField[] = c.kind === 'plane' ? [offset, { key: 'cutter.turn', label: 'Turn °', raw: true, title: 'Turn °: the cutting plane turned around its axis' }] : c.kind === 'sphere' || c.kind === 'cylinder' ? [{ key: 'cutter.d', label: c.kind === 'sphere' ? 'Ball Ø' : 'Cylinder Ø' }, offset] : shape?.kind === 'line' ? [offset] : [];
+      const note = c.kind === 'shape' ? [panelNote(shape ? `Along ${sketch!.name}: ${shape.kind}` : 'Its cutting shape was deleted')] : [];
+      return stepPanel(id, `Cut: what stays and where it cuts${end}`, fields, { choices: [{ key: 'side', options: [[1, 'Keep A', 'Click: Keep side A: where the cutter faces, a line\'s left, a shape\'s inside'], [-1, 'Keep B', 'Click: Keep side B: the other side']] }], extra: () => note });
+    }
+    case 'boolean': {
+      const tool = doc.bodies.find((b) => b.id === f.body);
+      // folded: its tool body's first extrusion here too (it is not listed to select)
+      const t0 = tool?.folded ? tool.features[0] : undefined;
+      const toolFields: StepField[] = t0?.type === 'extrude' ? [{ key: 'depth', label: 'H', step: t0.id, title: 'H: how far its tool body reaches' }, ...(t0.source.kind === 'own' && t0.source.profiles.length === 1 ? ownShapeFields(t0.source.profiles, t0.id) : [])] : [];
+      let panel: ReturnType<typeof stepPanel> = null;
+      const toolButton = !tool
+        ? panelNote('Its tool body was deleted')
+        : tool.folded
+          ? panelButton('Unfold', 'Click: List its tool body again, as an object of its own', () => (panel?.end(true), foldTool(tool.id, false)))
+          : panelButton('Select tool body', `Click: Select ${tool.name}, the body it ${f.op === 'union' ? 'joins' : f.op === 'subtract' ? 'cuts with' : 'intersects with'}`, () => (panel?.end(true), select(tool.id)));
+      panel = stepPanel(id, `Join, Cut or Intersect with its tool body · Clearance: a gap all round${end}`, [{ key: 'grow', label: 'Clearance', title: 'Clearance: the tool counts this much bigger all round, so a gap stays' }, ...toolFields], { choices: [{ key: 'op', options: [['union', 'Join', 'Click: Join the tool body to it'], ['subtract', 'Cut', 'Click: Cut the tool body out of it'], ['intersect', 'Intersect', 'Click: Keep only where both are']] }], first: true, extra: () => [toolButton] });
+      return panel;
+    }
+    case 'finish':
+      return stepPanel(id, `${f.mode === 'fillet' ? 'Fillet' : 'Chamfer'}: its size (below 0: the other kind) and which edges${end}`, [{ key: 'size', label: f.mode === 'fillet' ? 'Radius' : 'Chamfer', title: 'Its size; below 0 a fillet turns into a chamfer and back' }], {
+        choices: [
+          { key: 'mode', options: [['fillet', 'Fillet', 'Click: Round the edges'], ['chamfer', 'Chamfer', 'Click: Bevel the edges']] },
+          { key: 'edges', options: [['all', 'All', 'Click: All edges'], ['top', 'Top', 'Click: The top edges'], ['bottom', 'Bottom', 'Click: The bottom edges'], ['vertical', 'Vertical', 'Click: The upright edges']] },
+        ],
+        // picked edges are finished where the step stands anyway: Bake is for rules (and to unbake older files)
+        extra: (set) => (typeof f.edges === 'object' && !f.baked ? [panelNote(`${f.edges.pts.length} picked edges`)] : [checkbox('Baked', 'Baked: stays where it is, so later cuts go through it (else it finishes later cuts too)', f.baked, (baked) => set({ baked }))]),
+        fix: (d) => {
+          const p = stepPath(d, id)!;
+          return finishSize(d, [...p, 'size'], (getIn(d, p) as Extract<Feature, { type: 'finish' }>).size);
+        },
+      });
+  }
+}
+
+/** The size fields (and with several, where each is) of an extrusion's own shapes `profiles` (`step`: that extrusion, if not the panel's). */
+function ownShapeFields(profiles: Profile[], step?: string): StepField[] {
+  return profiles.flatMap((p, k): StepField[] => {
+    const [at, n] = [`source.profiles.${k}`, profiles.length > 1 ? ` ${k + 1}` : ''];
+    const place: StepField[] = profiles.length > 1 && 'x' in p ? [{ key: `${at}.x`, label: `X${n}`, step }, { key: `${at}.y`, label: `Y${n}`, step }] : [];
+    if (p.kind === 'circle' || p.kind === 'ngon') return [{ key: `${at}.d`, label: `Ø${n}`, step }, ...place];
+    if (p.kind === 'rect') return [{ key: `${at}.w`, label: `L${n}`, step }, { key: `${at}.h`, label: `W${n}`, step }, ...place];
+    return [];
+  });
+}
+
+/**
+ * An extrusion's panel: H, Back, its own shapes' sizes (several: where each is too), Join / Cut and Through after the
+ * body's first step; from a sketch: Edit sketch, and Unlink (its shapes and plane copied into it) where it can hold that plane.
+ */
+function extrudeEdit(id: string) {
+  const doc = history.current;
+  const path = stepPath(doc, id);
+  const f = path && (getIn(doc, path) as Feature);
+  if (f?.type !== 'extrude') return;
+  const first = path![3] === '0';
+  const src = f.source;
+  const body = doc.bodies[+path![1]];
+  let panel: ReturnType<typeof stepPanel> = null;
+  const extra = (set: (values: Args) => void) => {
+    const through = first ? [] : [checkbox('Through', 'Click: It reaches through everything (H then counts for nothing)', f.through, (on) => set({ through: on }))];
+    if (src.kind !== 'sketch') return through;
+    const sketch = doc.sketches.find((k) => k.id === src.sketch);
+    if (!sketch) return [...through, panelNote('Its sketch was deleted')];
+    // unlinking copies the shapes and the plane into the step: the sketch no longer changes the body (only planes a
+    // step can hold: a base plane or this body's own end face)
+    const p = sketch.plane;
+    const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === body.id ? ({ kind: 'cap', feature: p.feature } as const) : null;
+    const shapes = src.shapes.flatMap((s) => sketch.shapes.filter((q) => q.id === s));
+    const unlink = () => {
+      const own = backInto({ ...(getIn(history.current, stepPath(history.current, id)!) as typeof f), source: { kind: 'own', plane: plane!, profiles: structuredClone(shapes), areas: src.areas } });
+      set({ source: own.source, depth: own.depth, back: own.back });
+      panel?.end(true);
+    };
+    return [
+      ...through,
+      panelButton(`Edit ${sketch.name}`, `Click: Open ${sketch.name}: its shapes are this step's outline`, () => (panel?.end(true), enterSketch(sketch.id, null, true))),
+      ...(plane ? [panelButton('Unlink', 'Click: Copy the shapes into this step, so the sketch no longer changes it', unlink)] : []),
+    ];
+  };
+  panel = stepPanel(id, `${first ? 'Extrude' : 'Join / Cut'}: H how far it reaches from its plane · Back: behind it${first ? '' : ' · Join or Cut'}${src.kind === 'own' ? ' · its shapes\' sizes' : ''} · [Enter] Finalize · [Esc] Abort`, [
+    { key: 'depth', label: 'H', title: 'H: how far it reaches from its plane' },
+    { key: 'back', label: 'Back', title: 'Back: how far it also reaches behind its plane' },
+    ...(src.kind === 'own' ? ownShapeFields(src.profiles) : []),
+  ], {
+    choices: first ? [] : [{ key: 'mode', options: [['add', 'Join', 'Click: It adds to the body'], ['cut', 'Cut', 'Click: It cuts the body']] }],
+    extra,
+    // H kept below 0: positive, the extrusion flipped (in the same undo step)
+    done: (ok) => {
+      const p = ok && stepPath(history.current, id);
+      const next = p && flippedDepth(history.current, [...p, 'depth'], (getIn(history.current, p) as typeof f).depth);
+      if (next && next !== history.current) history.replace(next);
+    },
+  });
+  return panel;
+}
+
+/**
+ * An extrusion of its own shapes on a base plane with its Back folded in (plain numbers in one unit): H the whole
+ * height, the plane moved back as far; else as it is.
+ */
+function backInto(f: Extract<Feature, { type: 'extrude' }>): Extract<Feature, { type: 'extrude' }> {
+  const { back, depth, source } = f;
+  if (!back || source.kind !== 'own' || source.plane.kind !== 'base') return f;
+  const off = source.plane.offset;
+  if (![back, depth, off].every((x) => isPlain(x.e) && x.u === depth.u)) return f;
+  const s = Math.sign(Number(depth.e)) || 1;
+  const sum = (a: Expr, by: number): Expr => ({ e: fmt(Number(a.e) + by), u: a.u });
+  const way = f.flip ? -s : s; // the way it grows
+  return { ...f, back: undefined, depth: sum(depth, s * Number(back.e)), source: { ...source, plane: { ...source.plane, offset: sum(off, -way * Number(back.e)) } } };
 }
 
 /**
@@ -3987,18 +4204,18 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
   /** The body it coats when it is a new body of its own, made here (reopened later: none). */
   let source: string | null = null;
   let linked = false;
-  const find = (doc: Doc, body: string, feature: string) => {
-    const i = doc.bodies.findIndex((b) => b.id === body);
+  const find = (doc: Doc, feature: string) => {
+    const i = doc.bodies.findIndex((b) => b.features.some((f) => f.id === feature)); // a linked copy: its source holds it
     const k = doc.bodies[i]?.features.findIndex((f) => f.id === feature) ?? -1;
     const f = doc.bodies[i]?.features[k];
     return f?.type === 'coat' ? { i, k, f } : null;
   };
-  const now = () => find(history.current, body, feature);
+  const now = () => find(history.current, feature);
   let changed = isNew;
   const set = (patch: Partial<CoatFeature>) => {
     let next = history.current;
     for (const t of [{ body, feature }, ...also]) {
-      const c = find(next, t.body, t.feature);
+      const c = find(next, t.feature);
       if (c) next = setIn(next, ['bodies', String(c.i), 'features', String(c.k)], { ...c.f, ...patch });
     }
     if (next === history.current) return;
@@ -4065,7 +4282,6 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
     facesButton.textContent = `Done with faces (${c.f.exclude.length})`;
     facesButton.title = 'Click: Show the coat again';
     let chosen = c.f.exclude.flatMap((e) => ({ ...e, item: null as FaceItem | null }));
-    coatHeld = { feature, thickness: c.f.thickness };
     history.replace(setIn(history.current, ['bodies', String(c.i), 'features', String(c.k)], { ...c.f, thickness: len(0) }));
     changed = true;
     update();
@@ -4079,7 +4295,6 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
       viewer.pickFace((face) => {
         if (!face) {
           picking = false;
-          coatHeld = null;
           viewer.markFaces([]);
           facesButton.textContent = faceCount(chosen.length);
           facesButton.title = 'Click: Show the body without its coat, then click faces that stay where they are (again: back)';
@@ -6043,9 +6258,9 @@ function shapesKept(bodies: Body[], sketches: Sketch[]): { bodies: Body[]; users
  * Deletes a step of a body (in its steps: a linked copy's source's). A boolean's: a folded tool body goes with it, a
  * listed one becomes a body of its own (as freeing it does).
  */
-function removeStep({ body, feature }: { body: string; feature: string }) {
+function removeStep({ feature }: { body: string; feature: string }) {
   const doc = history.current;
-  const k = stepsOf(doc, body);
+  const k = doc.bodies.findIndex((b) => b.features.some((f) => f.id === feature)); // a linked copy's: its source's, or its own
   const step = doc.bodies[k]?.features.find((f) => f.id === feature);
   if (!step) return;
   selectStep(null);
@@ -6462,7 +6677,7 @@ function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: s
     const into = bodies.find((b) => b.id === r.target.body);
     if (into && !into.link && (r.op === 'join' || r.op === 'cut')) {
       const source: ExtrudeSource = { kind: 'sketch', sketch: id, shapes: ids, ...(r.areas ? { areas: r.areas } : {}) };
-      const pulled: Feature = { id: newId(), type: 'extrude', source, depth: len(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
+      const pulled: Feature = { id: newId(), type: 'extrude', source, ...depthOf(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
       const tool: Body = { ...newBody(bodies.length, [pulled], into.group), name: `${into.name} ${r.op}`, folded: true };
       const step: Feature = { id: newId(), type: 'boolean', op: r.op === 'cut' ? 'subtract' : 'union', body: tool.id };
       bodies = [...bodies.map((b) => (b === into ? { ...b, features: [...b.features, step] } : b)), tool];
@@ -6484,7 +6699,7 @@ function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: s
     const group = sketch.plane.kind === 'base' ? sketch.group : (host?.group ?? null);
     const made = (r.areas ? [...areaParts.values()].map((areas) => ({ shapes: ids, areas })) : parts.map((shapes) => ({ shapes, areas: undefined }))).map(({ shapes, areas }, k): Body => {
       const source: ExtrudeSource = { kind: 'sketch', sketch: id, shapes, areas };
-      const feature: Feature = { id: newId(), type: 'extrude', source, depth: len(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
+      const feature: Feature = { id: newId(), type: 'extrude', source, ...depthOf(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
       return newBody(bodies.length + k, [feature], group);
     });
     // drawn on a moving part of a joint: they move with it, beside it in the joint (in its moving group: by the group)
@@ -6494,6 +6709,12 @@ function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: s
     return { doc: { ...doc, sketches, bodies, joints }, id, ids, made: made.map((b) => b.id) };
   }
   return { doc: { ...doc, sketches, bodies, joints }, id, ids, made: null };
+}
+
+/** An extrusion's depth as stored: positive, `flip` when it goes the other way (`typed`: as typed). */
+function depthOf(mm: number, typed?: string): { depth: Expr; flip?: true } {
+  const depth = len(mm, typed);
+  return mm < 0 ? { depth: { ...depth, e: negated(depth.e) }, flip: true } : { depth };
 }
 
 function profileOf(drawn: Drawn): Profile {
@@ -6825,6 +7046,7 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
   if (feature?.type !== 'extrude') return push();
   const lookup = paramLookup(doc.params);
   const featurePath = ['bodies', String(bi), 'features', String(fi)];
+  const flip = feature.flip ? -1 : 1; // the stored depth against the way it grows
   if (hit.kind === 'cap') {
     const src = feature.source;
     if (hit.back && !feature.back) {
@@ -6832,14 +7054,15 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
       if (src.kind === 'sketch' || src.plane.kind !== 'base') return push();
       const off = src.plane.offset;
       const [d0, o0] = [feature.depth, off].map((x) => resolve(x, lookup, '', new Map()) as number);
-      const s = Math.sign(d0) || 1;
-      return (d, mm) => setIn(setIn(d, [...featurePath, 'depth'], plus(feature.depth, d0, s * mm * hit.rate)), [...featurePath, 'source', 'plane', 'offset'], plus(off, o0, -s * mm * hit.rate));
+      const s = Math.sign(flip * d0) || 1;
+      return (d, mm) => setIn(setIn(d, [...featurePath, 'depth'], plus(feature.depth, d0, flip * s * mm * hit.rate)), [...featurePath, 'source', 'plane', 'offset'], plus(off, o0, -s * mm * hit.rate));
     }
-    // the end face changes the depth, the face behind the plane how far it reaches back
+    // the end face changes the depth (flipped: the other way), the face behind the plane how far it reaches back
     const key = hit.back ? 'back' : 'depth';
     const value = feature[key] ?? len(0);
     const mm0 = resolve(value, lookup, '', new Map()) as number;
-    return (d, mm) => setIn(d, [...featurePath, key], plus(value, mm0, mm * hit.rate));
+    const k = hit.back ? 1 : flip;
+    return (d, mm) => setIn(d, [...featurePath, key], plus(value, mm0, k * mm * hit.rate));
   }
   const src = feature.source;
   const k = src.kind === 'sketch' ? doc.sketches.findIndex((s) => s.id === src.sketch) : -1;
@@ -6849,6 +7072,36 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
   const path = src.kind === 'sketch' ? ['sketches', String(k), 'shapes', String(j)] : [...featurePath, 'source', 'profiles', String(j)];
   const old = resolve(list[j], lookup, '', new Map()) as DrawnProfile;
   return (d, mm) => setIn(d, path, rewrite(list[j], old, pushed(old, hit.edge, mm * hit.rate)));
+}
+
+/**
+ * Flat faces pulled into new bodies, `depth` out of them (`back` behind): each its outline and holes as a new sketch on
+ * it (as if drawn there), pulled; one undo step, the bodies selected. A face with no outline found is left out.
+ */
+async function facesAsBodies(faces: FaceItem[], depth: number, back: number) {
+  const doc0 = history.current;
+  let doc = doc0;
+  const made: string[] = [];
+  for (const face of faces) {
+    const t = placeOn({ body: face.body, point: face.point, normal: face.n.clone().negate() } as PickedFace, true);
+    const steps = built.get(face.body);
+    if (!t || !steps) continue;
+    const pl = bodyPlace(face.body);
+    const frame = { o: unplaced(pl, t.frame.o), x: unplaced(pl, t.frame.x, true), y: unplaced(pl, t.frame.y, true) };
+    const loops = await kernel.outline(face.body, steps, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true), frame);
+    if (!loops.length) continue;
+    const shapes = loops.map((l): Profile => (l.circle ? { id: newId(), kind: 'circle', x: len(l.circle.c[0]), y: len(l.circle.c[1]), d: len(2 * l.circle.r) } : { id: newId(), kind: 'polygon', pts: roundPts(l.pts), ...(l.curves.some(Boolean) ? { curves: roundCurves(l.curves) } : {}), r: len(0), rot: ex('0') }));
+    const sketch = { ...sketchAt({ ...t, sketch: null }, doc.sketches.length), shapes };
+    // its plane may face into the body (a face behind an extrusion's plane): the pull still goes out of the face
+    const way = new Vector3(...t.frame.n).dot(face.n) < 0 ? -1 : 1;
+    const out = withSketched({ ...doc, sketches: [...doc.sketches, sketch] }, { target: { ...t, sketch: sketch.id }, shapes: shapes.map((q) => q.id), areas: [{ in: [shapes[0].id], out: shapes.slice(1).map((q) => q.id) }], depth: way * depth, back, op: 'new' });
+    doc = out.doc;
+    made.push(...(out.made ?? []));
+  }
+  if (history.current !== doc0) return; // changed meanwhile
+  if (!made.length) return fail('No outline found on that face');
+  [selected, shapeSel] = [made, []];
+  commit(doc);
 }
 
 /** Areas of the shown sketches by id, kept while their shapes stay the same. */
@@ -6904,6 +7157,7 @@ async function startExtrude(start: { faces?: FaceItem[]; sketch?: string; shapes
       resize: (f) => (stopTool(), dragFinish(f.body, f.finish!, f.point)),
       done(r) {
         if (!r) return stopTool(), render();
+        if (r.op === 'new' && r.faces.length && !r.groups.length) return void facesAsBodies(r.faces, r.depth, r.back).then(() => startExtrude());
         let doc = r.faces.length ? pulledFaces(r.faces, r.depth) : history.current;
         undoLive(); // the faces' live step: replaced by the whole pull
         const made: string[] = [];
@@ -7622,8 +7876,6 @@ function render() {
     coatTool,
     sectionAxis,
     showSectionAxis,
-    coatEdit: (body, feature) => coatPanel(body, feature),
-    coatHeld: (feature) => (coatHeld?.feature === feature ? coatHeld.thickness : null),
     mirrorTool,
     patternTool: () => patternTool(),
     threadTool,
@@ -7673,7 +7925,6 @@ function render() {
     editPlane: (id) => planePanel(id),
     measureTool: () => measureTool(),
     fingerJoint,
-    editBulge: bulgePanel,
     editFingers: fingersPanel,
     lightBodies: (ids) => viewer.lightBodies(ids ? contents(history.current, ids) : []),
     unlinkCopy,
@@ -7686,8 +7937,7 @@ function render() {
     loftTool,
     bulgeTool,
     draftTool,
-    editDraft: draftPanel,
-    editThread: (body: string, id: string) => threadPanel(body, id),
+    editStep,
     groupSelected: selected.length === 1 && doc.groups.some((g) => g.id === selected[0]),
     arrange,
     select,

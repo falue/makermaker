@@ -4,7 +4,7 @@ import type { DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
 import type { TopoDS_Shape } from 'replicad-opencascadejs';
 import { lineUses } from '../doc/arrangement';
-import { exactOf, type Exact } from './exact';
+import { byHash, exactOf, surfaceKey, type Exact } from './exact';
 import { stepsKey } from './key';
 import type { Resolved } from '../doc/resolve';
 import type { Area, BooleanOp, BuildIn, Curve, EdgeRule, Profile } from '../doc/types';
@@ -41,6 +41,8 @@ export interface BodyMesh {
   lostEdges: Record<string, number>;
   /** By finish: its edges held at the largest size they take (see `Finishing.capped`). */
   capped: Record<string, CappedEdge[]>;
+  /** Per B-rep face: the step that made it ('': not known; a body of one step: none). */
+  steps?: string[];
   /** Cosmetic threads' lines (segment pairs, xyz, body coordinates): drawn, not in the solid. */
   cosmetic?: Float32Array;
   /** An imported mesh's texture coordinates (u, v per vertex). */
@@ -66,6 +68,8 @@ export interface Finishing {
   lost?: Record<string, number>;
   /** By finish: its edges that could not take its size, each at the largest it takes (`max`), with its faces' normals (as picked edges store them). */
   capped?: Record<string, CappedEdge[]>;
+  /** By surface (`surfaceKey`) of the solid so far: the step that made it, the first one it has been on since (not kept for one step, or too many faces). */
+  steps?: Map<string, string>;
 }
 
 /** A finished edge held at the largest size it takes (`max`, mm): its line before the finish and its faces' normals there. */
@@ -86,6 +90,8 @@ export class FeatureError extends Error {
 type Circle = [number, number, number];
 
 const EPS = 1e-3;
+/** A solid of more faces than this: which step made each is not followed (a big import). */
+const STEPS_MOST = 2000;
 /** How near (mm) a point from the view's triangles lies to the face it was picked on (replicad's own 1e-6 misses it far from the origin). */
 const ON_FACE = 1e-3;
 
@@ -122,12 +128,24 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
   let bare: { steps: number; shape: Shape3D } | undefined;
   // the first step to break a sound solid is told (a lone step, as a big STEP file, is not checked); finishes check themselves
   let sound = !!finishing && features.length > 1;
-  const apply = (id: string, fn: (s: Shape3D | null) => Shape3D, check = true) => {
+  // which step made each surface: a surface keeps the step it came with (a mirror's faces: those they mirror)
+  const track = (id: string, before: Shape3D | null, next: Shape3D, mirror: boolean) => {
+    const was = finishing?.steps;
+    if (!was) return;
+    const faces = facesIn(next);
+    if (faces.length > STEPS_MOST) return void (finishing!.steps = undefined);
+    const keys = faces.map(surfaceKey);
+    const from = mirror && before ? facesIn(before).map(surfaceKey) : keys;
+    finishing!.steps = new Map(keys.map((k, i) => [k, was.get(from[i] ?? k) ?? id]));
+  };
+  if (finishing && features.length > 1) finishing.steps ??= new Map();
+  const apply = (id: string, fn: (s: Shape3D | null) => Shape3D, check = true, mirror = false) => {
     const next = run(id, () => fn(shape));
     if (sound && check && !valid(next)) {
       sound = false;
       if (shape) finishing!.broken = id;
     }
+    track(id, shape, next, mirror);
     shape?.delete();
     shape = next;
   };
@@ -148,7 +166,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
     if (kept?.shape && saved) {
       shape = kept.shape.clone();
       circles.push(...kept.circles!);
-      Object.assign(finishing!, { bases: saved.bases.map((b) => b.clone()), broken: saved.broken, lost: saved.lost && { ...saved.lost }, capped: saved.capped && { ...saved.capped } });
+      Object.assign(finishing!, { bases: saved.bases.map((b) => b.clone()), broken: saved.broken, lost: saved.lost && { ...saved.lost }, capped: saved.capped && { ...saved.capped }, steps: saved.steps && new Map(saved.steps) });
       finishing!.edges.push(...saved.edges);
     } else {
       // a run of unbaked finishes, from the solid as it is now
@@ -173,7 +191,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
         }
         if (s.type === 'mirror') {
           for (const f of features.slice(0, n)) if (f.type === 'thread' && f.modeled && !early.has(f.id)) apply(f.id, (cur) => thread(cur, f), false), early.add(f.id);
-          apply(s.id, (cur) => cur!.clone().mirror(s.n, s.o), false);
+          apply(s.id, (cur) => cur!.clone().mirror(s.n, s.o), false, true);
           if (finishing) {
             finishing.bases = finishing.bases.map((b) => b.mirror(s.n, s.o));
             // their lines where they are now (`mid` stays: left out edges are matched before the mirror)
@@ -207,7 +225,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
       if (kept) {
         dropBase(kept);
         const now = finishing!;
-        Object.assign(kept, { key, shape: (shape as Shape3D).clone(), circles: [...circles], finishing: { bases: now.bases.map((b) => b.clone()), broken: now.broken, edges: [...now.edges], lost: now.lost && { ...now.lost }, capped: now.capped && { ...now.capped } } });
+        Object.assign(kept, { key, shape: (shape as Shape3D).clone(), circles: [...circles], finishing: { bases: now.bases.map((b) => b.clone()), broken: now.broken, edges: [...now.edges], lost: now.lost && { ...now.lost }, capped: now.capped && { ...now.capped }, steps: now.steps && new Map(now.steps) } });
       }
     }
     for (const s of features) if (s.type === 'finish' && late(s)) apply(s.id, (cur) => finish(cur, s, circles, finishing), false);
@@ -301,6 +319,7 @@ export function meshBody(shape: Shape3D, finishing?: Finishing, tolerance = 0.05
     finishes: finishing?.edges.map(({ feature, mid }) => ({ feature, mid })) ?? [],
     lostEdges: finishing?.lost ?? {},
     capped: finishing?.capped ?? {},
+    ...(finishing?.steps ? { steps: ((faces) => m.faceGroups.map((g) => (faces.has(g.faceId) ? (finishing.steps!.get(surfaceKey(faces.get(g.faceId)!)) ?? '') : '')))(byHash<BRepFace>(shape, 'face')) } : {}),
     pieces: shape.solids.length,
     ...((ids) => (exact ? { exact: exactOf(shape, ids.faces, ids.edges) } : { later: ids }))({ faces: m.faceGroups.map((g) => g.faceId), edges: e.edgeGroups.map((g) => g.edgeId) }),
   };
