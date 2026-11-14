@@ -72,7 +72,7 @@ function cutTest(): Body[] {
   return [{ ...block, features: [...block.features, op(ball, 'subtract'), op(pipe, 'subtract'), op(post, 'union')] }, ball, pipe, post];
 }
 
-/** Test pieces for Interference and clearance: two overlapping, two 0.05 mm apart, an arm on a hinge that hits a post as it turns. */
+/** Test pieces for Interference and clearance: two overlapping (and a pin in a box, a ball in a plate), two 0.05 mm apart, an arm on a hinge that hits a post as it turns. */
 function clashTests(): { bodies: Body[]; joint: Joint } {
   const y = 240;
   const base = solid('Hinge base', '#d0b0b0', [60, y, 0], [rect(16, 16)], 10);
@@ -82,6 +82,11 @@ function clashTests(): { bodies: Body[]; joint: Joint } {
     bodies: [
       solid('Overlap A', '#d0b0b0', [-120, y, 0], [rect(30, 30)], 20),
       solid('Overlap B', '#d09090', [-100, y, 8], [rect(30, 30)], 20),
+      // the line views draw where they cross (`Creases`): a ring around the pin, a circle around the ball
+      solid('Overlap: box', '#c8b8d8', [-120, y + 50, 0], [rect(30, 30)], 20),
+      solid('Overlap: pin in the box', '#a898c8', [-120, y + 50, 10], [circle(0, 0, 12)], 25),
+      solid('Overlap: plate', '#c8b8d8', [-75, y + 50, 0], [rect(30, 30)], 4),
+      { ...solid('Overlap: ball in the plate', '#a898c8', [-75, y + 50, 9], [], 0), features: [{ id: newId(), type: 'sphere', x: ex(0), y: ex(0), z: ex(0), d: ex(20) }] },
       solid('Gap A', '#b0d0b0', [-40, y, 0], [rect(20, 20)], 20),
       solid('Gap B: 0.05 mm away', '#90d090', [-19.95, y, 0], [rect(20, 20)], 20),
       base,
