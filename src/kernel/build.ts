@@ -884,7 +884,7 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
  * `t` times its slope). Null: no inside, or an open face without one across.
  */
 function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
-  const inner = (s: Shape3D) => offset(s, -t, true, true) ?? offset(s, -t, false, true);
+  const inner = (s: Shape3D) => offset(s, -t, true, true) ?? offset(s, -t, false, true) ?? offset(s, -t, true, false) ?? offset(s, -t, false, false);
   let inside = inner(shape);
   if (!inside) {
     // its convex rounds no bigger than the walls squared first: inside it is the same
@@ -1054,20 +1054,22 @@ function withoutSmallHollows(shape: Shape3D, by: number, convex = false): Shape3
 
 /**
  * What a ball `t` in radius sweeps rolled over the faces of `solid` (`skip` left out) on one side (`outside`, else
- * inside), as solids to fuse, all exact: each face thickened, a tube along each edge where faces meet at an angle, a
- * ball at those edges' ends. A round face more curved than `t` is thickened to just short of its axis and its edges
- * get tubes too: they reach the rest. Null: a face that cannot be thickened.
+ * inside), as solids to fuse, all exact: each face thickened, a tube along each edge where faces meet at an angle
+ * towards that side (a ridge outside, a groove inside), a ball at those edges' ends. A round face more curved than `t`
+ * is thickened halfway to its axis (beyond, its own sides reach); inside, a fillet not at all (the faces it rounds off
+ * reach all it would). Null: a face that cannot be thickened.
  */
 function rolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[] = []): Shape3D[] | null {
   const parts: Shape3D[] = [];
   const keep = (f: BRepFace) => !skip.some((g) => g.isSame(f));
-  const loose: BRepFace[] = [];
   for (const f of solid.faces.filter(keep)) {
     let piece = thickened(f, t, outside);
     const r = piece ? Infinity : roundness(f);
     if (!piece && r < t) {
-      piece = thickened(f, r * 0.999, outside);
-      loose.push(f);
+      // inside a fillet more curved than that the faces it rounds off reach all it would (thickened it breaks the fuse)
+      const { uMin, uMax, vMin, vMax } = f.UVBounds;
+      if (!outside && (f.geomType === 'CYLINDRE' ? uMax - uMin : f.geomType === 'TORUS' ? vMax - vMin : Infinity) < Math.PI) continue;
+      piece = thickened(f, r / 2, outside);
     }
     if (!piece) {
       for (const p of parts) p.delete();
@@ -1078,7 +1080,8 @@ function rolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[] = 
   const ends: Vector[] = [];
   for (const { edge, faces } of edgeFaces(solid)) {
     if (!faces.some(keep)) continue;
-    if (tangent(edge, faces) && !faces.some((f) => loose.some((g) => g.isSame(f)))) continue; // the faces' own cover it
+    // the faces' own cover it where they meet smoothly, or bend away from the side it rolls on
+    if (faces[1] && (tangent(edge, faces) || convex(edge, faces) !== outside)) continue;
     parts.push(tube(edge, t));
     for (const p of [edge.startPoint, edge.endPoint]) if (!ends.some((q) => q.sub(p).Length < 1e-7)) ends.push(p);
   }
@@ -1107,12 +1110,19 @@ function tangent(e: Edge, [a, b]: BRepFace[]) {
   return !!b && a.normalAt(mid).dot(b.normalAt(mid)) > 1 - 1e-6;
 }
 
-/** Whether all faces of `solid` meet smoothly: grown sharp or round, it is the same. */
-const smooth = (solid: Shape3D) => edgeFaces(solid).every(({ edge, faces }) => tangent(edge, faces));
+/** Whether the two faces at edge `e` (as the first face holds it) meet at a ridge, not in a groove (at its middle). */
+function convex(e: Edge, [a, b]: BRepFace[]) {
+  const mid = e.pointAt(0.5);
+  const along = e.tangentAt(0.5).multiply(e.wrapped.Orientation() === getOC().TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1);
+  // a face lies left of its edges, seen from outside
+  return a.normalAt(mid).cross(along).dot(b.normalAt(mid)) < 0;
+}
+
+/** Whether `solid` has no ridges (its faces meet smoothly or in grooves): grown sharp or round, it is the same. */
+const smooth = (solid: Shape3D) => edgeFaces(solid).every(({ edge, faces }) => !!faces[1] && (tangent(edge, faces) || !convex(edge, faces)));
 
 /** Face `f` thickened by `d` to one side (`outside`, else inside); null: not sound (a round face more curved than `d`). */
 function thickened(f: BRepFace, d: number, outside: boolean): Shape3D | null {
-  if (f.geomType === 'PLANE') return basicFaceExtrusion(f, f.normalAt().multiply(outside ? d : -d)) as Shape3D;
   const maker = new (getOC().BRepOffsetAPI_MakeThickSolid)();
   try {
     // inwards along its normal; the face turned round for outwards
@@ -1167,6 +1177,10 @@ function withRolled(solid: Shape3D, t: number, outside: boolean, skip: BRepFace[
   if (!parts) return null;
   const band = fusedAll(parts);
   try {
+    // the fuse can lose parts among many touching ones: then it is no bigger than its biggest part, or broken
+    const sizes = parts.map((p) => measureVolume(p));
+    const v = measureVolume(band);
+    if (!isSolid(band) || !valid(band) || v < Math.max(...sizes) * (1 - 1e-6) || v > sizes.reduce((a, b) => a + b) * (1 + 1e-6)) return null;
     return make(band);
   } finally {
     band.delete();
