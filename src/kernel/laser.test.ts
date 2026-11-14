@@ -1,16 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
-import { measureVolume, setOC } from 'replicad';
+import { setOC } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildBody, type BuildFeature } from './build';
+import type { BuildFeature } from './build';
 import { area, bounds } from '../doc/profiles';
 import { dxfOf } from '../io/cutfile';
-import { laserCuts, laserPart, laserSvg, withKerf } from './laser';
+import { laserCuts, laserSvg, withKerf } from './laser';
 
 beforeAll(async () => setOC(await init({ wasmBinary: readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm')) })), 60_000);
 
 const ground = { kind: 'base', axis: 'xy', offset: 0 } as const;
+type V3 = [number, number, number];
 
 describe('laserSvg', () => {
   it('draws the biggest flat face with its holes at 1:1, without finishes', () => {
@@ -80,35 +81,37 @@ describe('laserSvg', () => {
   });
 });
 
-describe('laser parts beside other bodies', () => {
-  // side views (x, y; extruded 50 along z), seen from the top (y 8)
-  const side = (pts: [number, number][]): BuildFeature[] => [{ id: 'p', type: 'extrude', plane: ground, profiles: [{ id: 'q', kind: 'polygon', pts, r: 0, rot: 0 }], depth: 50, mode: 'add', through: false }];
-  const top = { at: [50, 8, 25] as [number, number, number], n: [0, 1, 0] as [number, number, number] };
-  const width = (features: BuildFeature[], around: BuildFeature[][] = [], parts: BuildFeature[][] = []) => {
-    const [a, p] = [around.map((f) => buildBody(f)), parts.map((f) => buildBody(f))];
-    const { cuts, solid } = laserPart(features, top, a, p);
-    [...a, ...p, solid].forEach((s) => s.delete());
-    const [x0, , x1] = bounds({ kind: 'polygon', pts: cuts.find((c) => !c.mark)!.pts, curves: cuts.find((c) => !c.mark)!.curves, r: 0, rot: 0 });
-    return { width: x1 - x0, marks: cuts.filter((c) => c.mark).length };
+describe("the ZOO's laser boards (src/doc/sample.ts), each cut as modelled", () => {
+  // as `laserTests` there: rects centred on the body's origin, the other board's place relative to this one
+  const board = (w: number, h: number, depth: number): BuildFeature => ({ id: 'p', type: 'extrude', plane: ground, profiles: [{ id: 'r', kind: 'rect', x: 0, y: 0, w, h, r: 0, rot: 0 }], depth, mode: 'add', through: false });
+  const draft = (at: V3, n: V3, axis: V3, dir: V3, angle: number) => ({ id: 'd', type: 'draft', at, n, axis: { at: axis, dir }, angle }) as BuildFeature;
+  const outlines = (features: BuildFeature[]) => {
+    const cuts = laserCuts(features);
+    const outline = cuts.filter((c) => !c.mark && !c.hole);
+    expect(outline).toHaveLength(1);
+    const p = { kind: 'polygon', pts: outline[0].pts, curves: outline[0].curves, r: 0, rot: 0 } as const;
+    const [x0, y0, x1, y1] = bounds(p);
+    return { w: x1 - x0, h: y1 - y0, area: area(p), marks: cuts.filter((c) => c.mark).length };
   };
 
-  it('a slanted end lying on another body: cut at its inner edge, not marked', () => {
-    // seen from the top: the end runs out to x 103 below; the other body lies on it
-    const out = side([[0, 0], [103, 0], [100, 8], [0, 8]]);
-    expect(width(out)).toEqual({ width: expect.closeTo(103, 3), marks: 1 });
-    expect(width(out, [side([[103, 0], [120, 0], [120, 8], [100, 8]])])).toEqual({ width: expect.closeTo(100, 3), marks: 0 });
-    // undercut: the top reaches x 103, the other body fills below it
-    const under = side([[0, 0], [100, 0], [103, 8], [0, 8]]);
-    expect(width(under).width).toBeCloseTo(103, 3);
-    expect(width(under, [side([[100, 0], [120, 0], [120, 8], [103, 8]])]).width).toBeCloseTo(100, 3);
+  it('miter boards keep their full 45° ends: their outer faces, nothing cut back', () => {
+    // Miter board A (60 × 6, 40 high) and B (6 × 60), each end drafted 45° about the frame's outer corner, lying on the other
+    const a = outlines([board(60, 6, 40), draft([30, 0, 20], [1, 0, 0], [30, -3, 0], [0, 0, 1], 45)]);
+    const b = outlines([board(6, 60, 40), draft([0, -30, 20], [0, -1, 0], [3, -30, 0], [0, 0, 1], 45)]);
+    for (const o of [a, b]) expect(o).toEqual({ w: expect.closeTo(60, 3), h: expect.closeTo(40, 3), area: expect.closeTo(2400, 3), marks: 0 });
   });
 
-  it('makes room for another laser part pushing into it; the part is the outline through the sheet', () => {
-    const plate = side([[0, 0], [100, 0], [100, 8], [0, 8]]);
-    expect(width(plate, [], [side([[95, 0], [110, 0], [110, 8], [95, 8]])]).width).toBeCloseTo(95, 3);
-    const { solid } = laserPart(side([[0, 0], [103, 0], [100, 8], [0, 8]]), top);
-    expect(measureVolume(solid)).toBeCloseTo(103 * 8 * 50, 2);
-    solid.delete();
+  it('finger jointed boards lose only each other\'s fingers; the bevelled sheet keeps its bevel', () => {
+    // Jointed board A (60 × 4) and B (4 × 40, 28 right and 18 up of A), 40 high, 5 fingers along their 4 × 4 × 40 overlap
+    const fingers = (other: BuildFeature, offset: V3, first: boolean) => ({ id: 'f', type: 'fingers', features: [other], place: { offset, axis: [0, 0, 1], angle: 0 }, count: 5, width: 0, first }) as BuildFeature;
+    const [ba, bb] = [board(60, 4, 40), board(4, 40, 40)];
+    const a = outlines([ba, fingers(bb, [28, 18, 0], true)]);
+    const b = outlines([bb, fingers(ba, [-28, -18, 0], false)]);
+    // between them the five 4 × 8 fingers go, each from one board, no more
+    expect(2400 - a.area + (1600 - b.area)).toBeCloseTo(5 * 4 * 8, 3);
+    expect([a.w, a.h, b.w, b.h].map((v) => +v.toFixed(3))).toEqual([60, 40, 40, 40]);
+    // Bevelled sheet: 60 × 40, 6 thick, one end drafted 30° in from the top: its bottom face, whole
+    expect(outlines([board(60, 40, 6), draft([30, 0, 3], [1, 0, 0], [30, -20, 0], [0, 1, 0], 30)])).toEqual({ w: expect.closeTo(60, 3), h: expect.closeTo(40, 3), area: expect.closeTo(2400, 3), marks: 0 });
   });
 });
 

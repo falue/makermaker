@@ -159,17 +159,16 @@ export class Kernel {
 
   /**
    * The files of an export (see the worker's export), and the names of the bodies that could not be made. Exports and
-   * checks build anew, in the worker that built most of the bodies (`ids`, see `home`). `around`: bodies a laser cut
-   * must stay out of besides `bodies`.
+   * checks build anew, in the worker that built most of the bodies (`ids`, see `home`).
    */
-  async export(format: ExportFormat, bodies: ExportBody[], around: Pick<ExportBody, 'features' | 'place'>[] = [], apart = false, ids: string[] = []): Promise<{ files: ExportFile[]; failed: string[] }> {
-    const answer = await this.ask(this.home(ids), { kind: 'export', format, id: this.nextAsk++, bodies, around, apart });
+  async export(format: ExportFormat, bodies: ExportBody[], apart = false, ids: string[] = []): Promise<{ files: ExportFile[]; failed: string[] }> {
+    const answer = await this.ask(this.home(ids), { kind: 'export', format, id: this.nextAsk++, bodies, apart });
     return answer.kind === 'export' ? answer : { files: [], failed: [] };
   }
 
   /** The laser pieces of `bodies`, as an export would cut them (see the worker's `laserPieces`): for a preview. */
-  async laser(bodies: ExportBody[], around: Pick<ExportBody, 'features' | 'place'>[] = [], ids: string[] = []): Promise<{ pieces: Piece[]; failed: string[] }> {
-    const answer = await this.ask(this.home(ids), { kind: 'laser', id: this.nextAsk++, bodies, around });
+  async laser(bodies: ExportBody[], ids: string[] = []): Promise<{ pieces: Piece[]; failed: string[] }> {
+    const answer = await this.ask(this.home(ids), { kind: 'laser', id: this.nextAsk++, bodies });
     return answer.kind === 'laser' ? answer : { pieces: [], failed: [] };
   }
 

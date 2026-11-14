@@ -8074,8 +8074,8 @@ function meshesLeft() {
 const nothingToExport = () =>
   !selected.length && !history.current.bodies.some((b) => b.visible) ? 'No objects visible, toggle them on' : `Nothing to export: select bodies that build (tool bodies are part of their owner)${meshesLeft()}`;
 
-/** Exports bodies (default: `exportable`) as files (`extra`: a laser face and kerf per body; `around`: bodies laser cuts stay out of besides them). */
-async function exportBodies(format: ExportFormat, bodies = exportable(), extra: (b: Body) => Partial<ExportBody> = () => ({}), around: Body[] = []) {
+/** Exports bodies (default: `exportable`) as files (`extra`: a laser face and kerf per body). */
+async function exportBodies(format: ExportFormat, bodies = exportable(), extra: (b: Body) => Partial<ExportBody> = () => ({})) {
   if (!bodies.length) return fail(nothingToExport());
   const taken = new Map<string, number>();
   const nameOf = (b: Body) => {
@@ -8086,7 +8086,7 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
   };
   const names = bodies.map(nameOf);
   const sheet = format === 'svg' || format === 'dxf';
-  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), around.map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) })), sheet && exportChoice.apart, bodies.map((b) => b.id));
+  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && exportChoice.apart, bodies.map((b) => b.id));
   const type = { stl: 'model/stl', '3mf': 'model/3mf', step: 'model/step', svg: 'image/svg+xml', dxf: 'image/vnd.dxf' }[format];
   // laser: one sheet of all (named after the body when it is one), or a file per piece in a ZIP
   if (sheet && files.length === 1) download(new Blob([files[0].data], { type }), `${bodies.length === 1 ? names[0] : project()}.${format}`);
@@ -8145,8 +8145,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         notify(`Exported ${pieces.length} flat piece${pieces.length === 1 ? '' : 's'} of ${chosen.length} bod${chosen.length === 1 ? 'y' : 'ies'}${key ? ' and a key drawing' : ''} as ${files.length === 1 ? `one ${format.toUpperCase()} file` : `${files.length} ${format.toUpperCase()} files in a ZIP`}`);
       });
     const kerf = length(sheetValues().kerf) ?? 0;
-    // the ones switched off still stand by them
-    void run(() => exportBodies(exportChoice.laser, chosen, (b) => ({ face: faces.get(b.id), kerf }), bodies.filter((b) => !on.has(b.id))));
+    void run(() => exportBodies(exportChoice.laser, chosen, (b) => ({ face: faces.get(b.id), kerf })));
   };
   const keys = (e: KeyboardEvent) => {
     if (e.defaultPrevented || (!pressed(e, 'confirm') && !pressed(e, 'cancel'))) return;
@@ -8217,8 +8216,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     laserKey = key;
     if (!chosen.length) return (lasered = null), showPreview();
     const kerf = length(sheetValues().kerf) ?? 0;
-    const off = bodies.filter((b) => !on.has(b.id)).map((b) => ({ features: built.get(b.id)!, place: bodyPlace(b.id) }));
-    void kernel.laser(chosen.map((b) => ({ name: b.id, label: b.name, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id), face: faces.get(b.id), kerf })), off, chosen.map((b) => b.id)).then((r) => {
+    void kernel.laser(chosen.map((b) => ({ name: b.id, label: b.name, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id), face: faces.get(b.id), kerf })), chosen.map((b) => b.id)).then((r) => {
       if (key !== laserKey || !box.isConnected) return;
       lasered = r;
       showPreview();
