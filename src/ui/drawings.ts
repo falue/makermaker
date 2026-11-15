@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { fieldOf, filled, frame, FRAME, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, withBlock, withValue } from '../doc/sheets';
+import { EYES, fieldOf, filled, frame, FRAME, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValue } from '../doc/sheets';
 import { picturesFrom } from './titleBlocks';
 import { newId } from '../doc/sample';
 import type { Dimension, Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
@@ -94,7 +94,7 @@ const across = (dir: Dimension['dir'], a: P2, b: P2): P2 => {
   return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
 };
 
-/** A drawing's points, circles and arcs (picture mm): line ends, corners and straight sides' middles, circles' centres and quadrants, arcs' centres; arcs going round together a whole circle. */
+/** A drawing's points, circles and arcs (picture mm): line ends, corners and straight sides' middles, circles' centres and quadrants, arcs' centres and quadrants; arcs going round together a whole circle. */
 function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
   const pts: P2[] = [];
   const rounds: Round[] = [];
@@ -111,7 +111,12 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
       const [a, b] = [c.pts[i], c.pts[(i + 1) % c.pts.length]];
       if (!q && (i < c.pts.length - 1 || !c.open)) pts.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
       const arc = q && 'mid' in q ? arcOf(a, q.mid, b) : null;
-      if (arc) arcs.push({ c: arc.c, r: arc.r, turn: Math.abs(arc.a1 - arc.a0) }), pts.push(arc.c);
+      if (!arc) return;
+      arcs.push({ c: arc.c, r: arc.r, turn: Math.abs(arc.a1 - arc.a0) });
+      pts.push(arc.c);
+      // its quadrant points along it (a slot's ends: the widest)
+      const q4 = Math.PI / 2;
+      for (let k = Math.ceil(Math.min(arc.a0, arc.a1) / q4); k * q4 <= Math.max(arc.a0, arc.a1); k++) pts.push([arc.c[0] + arc.r * Math.cos(k * q4), arc.c[1] + arc.r * Math.sin(k * q4)]);
     });
   }
   // arcs on one circle (as halves, say): a whole one when together they go all round
@@ -287,6 +292,74 @@ export function drawingsUI(host: DrawingsHost) {
     const box = one ? b.get(chosen[0]) : undefined;
     dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
     host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: preview, rings, snaps: border });
+    autoDim(s);
+  }
+
+  /** Drawings just made, waiting to be drawn for their main sizes (see `mainDims`); the design right after they were made. */
+  const autoFor = new Set<string>();
+  let autoDoc: Doc | null = null;
+  const autoDims = (ids: string[]) => {
+    for (const id of ids) autoFor.add(id);
+    autoDoc = host.doc();
+  };
+  /** Sheet `s`'s drawings waiting in `autoFor`, once all are drawn: their main sizes added (into their undo step if nothing came between). */
+  function autoDim(s: Sheet) {
+    const waiting = s.views.filter((v) => autoFor.has(v.id));
+    if (!waiting.length || waiting.some((v) => straight(v) && !lastShown.has(v.id))) return;
+    for (const v of waiting) autoFor.delete(v.id);
+    const made = mainDims(s, waiting);
+    const join = host.doc() === autoDoc;
+    if (made.length) queueMicrotask(() => changeSheet(s.id, (x) => ({ ...x, dims: [...x.dims, ...made.filter((d) => x.views.some((v) => v.id === d.view))] }), join));
+  }
+  /**
+   * The main sizes of drawings `vs` on sheet `s`, as last drawn: each one's width and height, `away` paper mm outside
+   * it (below or above, right or left: where nothing lies), unless a drawing of the same objects on the page has that
+   * size (along the same axis) already, or an earlier one of `vs`.
+   */
+  function mainDims(s: Sheet, vs: SheetView[], away = 10): Dimension[] {
+    // the axis a straight drawing's width or height runs along, with what it shows
+    const keyOf = (v: SheetView, dir: Dimension['dir']) => {
+      const [x, eye] = [VIEW_X[v.dir], EYES[v.dir]].map((a) => a.findIndex((c) => c !== 0));
+      return JSON.stringify([[...v.show].sort(), [...v.hide].sort(), v.fresh, v.group, dir === 'h' ? x : 3 - x - eye]);
+    };
+    const taken = new Set(s.dims.flatMap((d) => {
+      const v = s.views.find((x) => x.id === d.view);
+      return v && d.kind === 'linear' && d.dir !== 'aligned' ? [keyOf(v, d.dir)] : [];
+    }));
+    const [w, h] = paperSize(s);
+    const out: Dimension[] = [];
+    const bands: Box[] = [];
+    for (const v of vs) {
+      const [g, box] = [geometry.get(v.id), boxes.get(v.id)];
+      if (!g || !box) continue;
+      const others = [...[...boxes].filter(([id]) => id !== v.id).map(([, b]) => b), ...bands];
+      for (const dir of ['h', 'v'] as const) {
+        // k: along the dimension, c: across it
+        const [k, c] = dir === 'h' ? [0, 1] : [1, 0];
+        const along = g.pts.map((p) => p[k]);
+        const [lo, hi] = [Math.min(...along), Math.max(...along)];
+        const key = keyOf(v, dir);
+        if (hi - lo < 1e-6 || taken.has(key)) continue;
+        taken.add(key);
+        // its line and value's room on a side (−1: below / left), clear of the rest and inside the border
+        const bandOf = (side: number): Box => {
+          const level = side < 0 ? box[c] - away : box[c + 2] + away;
+          const [a0, a1] = [level - DIM.text - 2 * DIM.gap, level + DIM.text + 2 * DIM.gap];
+          return dir === 'h' ? [box[0], a0, box[2], a1] : [a0, box[1], a1, box[3]];
+        };
+        const clear = (b: Box) => b[0] >= FRAME.left && b[1] >= FRAME.margin && b[2] <= w - FRAME.margin && b[3] <= h - FRAME.margin && others.every((o) => o[0] > b[2] || o[2] < b[0] || o[1] > b[3] || o[3] < b[1]);
+        const sides = dir === 'h' ? [-1, 1] : [1, -1];
+        const side = sides.find((sd) => clear(bandOf(sd))) ?? sides[0];
+        // from its outermost points, those nearest that side
+        const end = (at: number) => g.pts.filter((p) => Math.abs(p[k] - at) < 1e-6).reduce((a, p) => (side * (p[c] - a[c]) > 0 ? p : a));
+        const [a, b] = [end(lo), end(hi)];
+        const level = side < 0 ? box[c] - away : box[c + 2] + away;
+        out.push({ id: newId(), view: v.id, kind: 'linear', pts: [a, b], dir, offset: +(level - g.map(a)[c]).toFixed(2), r: 0, at: [0, 0] });
+        bands.push(bandOf(side));
+        others.push(bandOf(side));
+      }
+    }
+    return out;
   }
 
   /** The point of a straight drawing nearest paper point `p` (within `PICK.snap` px; of drawing `only` if given): its drawing and picture point. */
@@ -737,12 +810,16 @@ export function drawingsUI(host: DrawingsHost) {
     const placed = views.map((v) => ({ ...v, at: [+(v.at[0] + p[0] - mid[0]).toFixed(2), +(v.at[1] + p[1] - mid[1]).toFixed(2)] as P2 }));
     chosen = placed.map((v) => v.id);
     change((x) => ({ ...x, views: [...x.views, ...placed] }));
+    autoDims(chosen);
   }
 
   /** A new sheet of the selection, opened. */
   function add() {
     const id = host.newSheet();
-    if (id) go(id), host.refresh();
+    if (!id) return;
+    autoDims(sheets().find((s) => s.id === id)!.views.map((v) => v.id));
+    go(id);
+    host.refresh();
   }
 
   /** Drawing mode without pages: the model hidden, `empty` over the view. */
@@ -909,6 +986,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (!s) return;
       const v = newView(s);
       changeSheet(id, (x) => ({ ...x, views: [...x.views, v] }));
+      autoDims([v.id]);
       go(id);
       chosen = [v.id];
       picked();
