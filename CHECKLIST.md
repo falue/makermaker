@@ -14,11 +14,14 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-15
 
+- [ ] Drawings: turning shown live, text size and colour shown while chosen, web-safe fonts in every list, sections along a group's axes, right-click page of the whole selection (d89838e)
+- [ ] Drawing mode: Text as a toolbar tool under the line tool, no floating bar over the paper, its hint in the footer (5d46c09)
+- [ ] Strict paper mode: no group turn, off-screen arrow, Ctrl previews or model info on a page; Fit frames the page (817e320)
 - [ ] Drawings seen along their group's axes, perspective and turning by a blue point, snapping guides, objects and pictures dropped onto pages, border switch, snap points and size scrubbing in the editor, section sliders per drawing; DXF written as full R12 (Illustrator) (e9bd064)
 - [ ] Drawing mode: the tools above the view stay, the green button back to the model at their end (01d5d19)
 - [ ] Drawing mode: the left toolbar keeps its drawing tools (the green button only above the view) (dbdbe86)
 - [ ] Drawing mode: a green button back to the 3D model where the model's tools were, as in a sketch (c3f3d41)
-- [ ] Laser export marks where a miter or bevel meets the back of the board, in green (119aa86)
+- [x] Laser export marks where a miter or bevel meets the back of the board, in green (119aa86)
 - [ ] Drawings button only switches between the 3D model and drawing mode (last page, else no pages yet); pages made on purpose: + in the tab, New page, right-click, command box (b7cf92b)
 - [ ] Text style bar as one editor toolbar line: font, size, colour swatch, joined bold/italic, alignment and wrap buttons (21f0ddc)
 - [ ] ISO 7200 title blocks exactly (180 x 27 default, 180 x 36), Rect and exact places in the editor, line breaks in texts, fonts added to the design (DIN from the system, embedded in PDF), a Text button on the page (4c07ad8)
