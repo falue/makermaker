@@ -330,7 +330,7 @@ export function drawingsUI(host: DrawingsHost) {
     const waiting = s.views.filter((v) => autoFor.has(v.id));
     if (!waiting.length || waiting.some((v) => straight(v) && !lastShown.has(v.id))) return;
     for (const v of waiting) autoFor.delete(v.id);
-    const made = mainDims(s, waiting);
+    const made = mainDims(s, waiting, true);
     const join = host.doc() === autoDoc;
     if (made.length) queueMicrotask(() => changeSheet(s.id, (x) => ({ ...x, dims: [...x.dims, ...made.filter((d) => x.views.some((v) => v.id === d.view))] }), join));
   }
@@ -944,12 +944,12 @@ export function drawingsUI(host: DrawingsHost) {
       dimNote();
       picked();
     },
-    /** Drawings `ids` of the open page get each their main sizes they lack (see `mainDims`); how many were added. */
-    mainSizes(ids: string[]) {
+    /** Drawings `ids` of the open page get again the automatic dimensions each lacks (see `mainDims`). */
+    autoDimensions(ids: string[]) {
       const s = sheet();
       const made = s ? mainDims(s, s.views.filter((v) => ids.includes(v.id) && straight(v)), true) : [];
       if (made.length) change((x) => ({ ...x, dims: [...x.dims, ...made] }));
-      else host.notify(s?.views.some((v) => ids.includes(v.id) && straight(v)) ? 'Nothing to add: they have their main sizes' : 'Main sizes go on straight drawings: not turned, not in perspective, not the angled one', true);
+      else host.notify(s?.views.some((v) => ids.includes(v.id) && straight(v)) ? 'Nothing to add: they have their automatic dimensions' : 'Automatic dimensions go on straight drawings: not turned, not in perspective, not the angled one', true);
     },
     /** Dimensions `ids` of the open page changed by `fn`. */
     setDims(ids: string[], fn: (d: Dimension) => Dimension) {

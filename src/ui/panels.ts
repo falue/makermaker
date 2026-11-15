@@ -260,8 +260,8 @@ export interface UIContext {
     dimMode: 'linear' | 'chain' | 'cumulative' | null;
     dimTool(): void;
     setDims(ids: string[], fn: (d: Dimension) => Dimension): void;
-    /** The selected drawings' main sizes added (width, height, holes), those each lacks. */
-    mainSizes(ids: string[]): void;
+    /** The selected drawings' automatic dimensions added again (width, height, holes), those each lacks. */
+    autoDimensions(ids: string[]): void;
     /** Texts `ids` shown in look `patch` at once (null: as they are), while it is being chosen. */
     previewTexts(ids: string[], patch: Partial<TextStyle> | null): void;
     editBlock(id: string): void;
@@ -865,9 +865,9 @@ export function commands(): Command[] {
       if (!o.selected) out.set(`choice ${select.dataset.command} ${o.value}`, { name: o.text, hint: `${select.dataset.command} · ${o.title}`, run: () => ((select.value = o.value), select.dispatchEvent(new Event('change'))) });
   // a drawing page (otherwise only + in the Drawings tab and an object's right-click)
   out.set('new page', { name: 'New drawing page', hint: 'A page of the selected objects (else all shown), its drawings placed by themselves; drawing mode opens on it', run: latest.drawings.add });
-  // the selected drawings' main sizes (otherwise their settings' button)
+  // the selected drawings' automatic dimensions again (otherwise their settings' button)
   const views = latest.drawings.open ? latest.drawings.chosen : [];
-  if (views.length) out.set('main sizes', { name: 'Main sizes', hint: "Dimension the selected drawings' width, height and holes (those each lacks)", run: () => latest!.drawings.mainSizes(views) });
+  if (views.length) out.set('automatic dimensions', { name: 'Automatic dimensions', hint: "Add the selected drawings' automatic dimensions again: width, height and holes (those each lacks)", run: () => latest!.drawings.autoDimensions(views) });
   return [...out.values()];
 }
 
@@ -1660,7 +1660,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${VIEW_NAMES[views[0].dir]} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale, scales)),
-    h('div', { className: 'row' }, button('Main sizes', () => ctx.drawings.mainSizes(ids), `Click: Dimension ${views.length === 1 ? 'its' : 'each one\'s'} width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`)),
+    h('div', { className: 'row' }, button('Automatic dimensions', () => ctx.drawings.autoDimensions(ids), `Click: Add ${views.length === 1 ? 'its' : 'each one\'s'} automatic dimensions again: width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`)),
     toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
     toggleRow('Perspective', 'On: seen in perspective (the eye twice its size away); off: straight on (orthographic), as drawings usually are', same((v) => v.perspective), (on) => setViews((v) => ({ ...v, perspective: on })), locked),
     // turned by its blue point on the page: how far, and back
