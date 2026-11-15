@@ -279,13 +279,14 @@ export function drawingsUI(host: DrawingsHost) {
     const s = sheet();
     if (!s) return;
     const { page, boxes: b, geo } = pageOf(s, sheets());
+    const border = borderOf(s).lines;
     [boxes, geometry] = [b, geo];
     chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (id === BLOCK && b.has(BLOCK)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
     // one drawing selected: its blue point to turn it by, in its middle
     const box = one ? b.get(chosen[0]) : undefined;
     dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
-    host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: preview, rings });
+    host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: preview, rings, snaps: border });
   }
 
   /** The point of a straight drawing nearest paper point `p` (within `PICK.snap` px; of drawing `only` if given): its drawing and picture point. */

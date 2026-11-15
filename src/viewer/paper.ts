@@ -82,9 +82,9 @@ function imagePlane(im: Page['images'][number], redraw: () => void) {
 /**
  * What is drawn over a sheet: `marks` (x0, y0, x1, y1) outlined orange a little outside, with grips at their `corners`;
  * `dot`: the blue point a drawing turns by; `guides`: orange dashed lines a drag snapped to; `orange`: a tool's preview
- * (polylines); `rings`: snap points a tool would take (paper mm).
+ * (polylines); `rings`: snap points a tool would take; `snaps`: the page's own lines drawing tools snap to (paper mm).
  */
-export type PaperOverlay = { marks?: [number, number, number, number][]; corners?: boolean; dot?: P2 | null; guides?: [P2, P2][]; orange?: P2[][]; rings?: P2[] };
+export type PaperOverlay = { marks?: [number, number, number, number][]; corners?: boolean; dot?: P2 | null; guides?: [P2, P2][]; orange?: P2[][]; rings?: P2[]; snaps?: P2[][] };
 
 /**
  * A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its pictures, lines

@@ -38,7 +38,7 @@ import { backdropCss, drawSky, groundShift, SKIES, twoColours } from './sky';
 import { axisHtml, sizeHtml } from '../ui/axes';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
 import type { Settings } from '../ui/settings';
-import { divideMore, edgeKey, FRONT, linePoints, outline, pictureSnap, pictureSnaps, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
+import { divideMore, edgeKey, FRONT, linePoints, outline, pageSnaps, pictureSnap, pictureSnaps, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
 import { picksFace, pressed, role, send, toggles, type ModEvent } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 
@@ -1213,6 +1213,8 @@ export class Viewer implements ToolView {
     for (const g of this.paperView.children.splice(0)) disposePaper(g as THREE.Group);
     const was = !!this.sheet;
     this.sheet = id && page ? { id, w: page.size[0], h: page.size[1] } : null;
+    this.paperSnaps = pageSnaps(this.sheet ? (overlay.snaps ?? []) : []);
+    this.joinSnaps();
     if (id && page) this.paperView.add(paperGroup(page, this.el.clientWidth, this.el.clientHeight, overlay, 1 / this.pixelsPerMm(new THREE.Vector3()), () => this.render()));
     if (was !== !!this.sheet) {
       // paper: nothing of the model's frame or marks there (the group frame back when leaving)
@@ -1231,8 +1233,13 @@ export class Viewer implements ToolView {
     this.render();
   }
 
-  /** Their corners, edge middles, centres and edges to snap to. */
+  /** Their corners, edge middles, centres and edges to snap to; on a page also its border's and title block's lines (`paperSnaps`). */
   imageSnaps = pictureSnaps([]);
+  private paperSnaps = pageSnaps([]);
+  private joinSnaps() {
+    const pictures = pictureSnaps(this.images);
+    this.imageSnaps = { lines: [...pictures.lines, ...this.paperSnaps.lines], points: [...pictures.points, ...this.paperSnaps.points] };
+  }
   private imageList: { id: string; name: string; data: string; frame: Frame; width: number; opacity: number; key: string | null; tolerance: number; selected: boolean }[] = [];
   private imageMark = new THREE.Group();
   /** Pictures as textures, by image and colour key; 'loading' while their file is read. */
@@ -1280,7 +1287,7 @@ export class Viewer implements ToolView {
       }
       if (im.selected) this.imageMark.add(Object.assign(marks(corners.map((c) => c.clone().applyMatrix4(place)), 0x2f80ed, 9), { renderOrder: 1e6 }));
     }
-    this.imageSnaps = pictureSnaps(this.images);
+    this.joinSnaps();
     this.render();
   }
 
@@ -6836,7 +6843,7 @@ function fitDepth(camera: THREE.PerspectiveCamera, target: THREE.Vector3) {
 }
 
 /** Whether a snap is a point along an edge (anywhere on it, or a fraction of it: '1/2' …), not one of its own points (a corner, a centre). */
-export const alongEdge = (what: string) => what === 'on edge' || what === 'on picture edge' || what === 'picture edge middle' || /^\d+\/\d+$/.test(what);
+export const alongEdge = (what: string) => what === 'on edge' || what === 'on picture edge' || what === 'on page line' || what === 'picture edge middle' || /^\d+\/\d+$/.test(what);
 
 type Tri = { p: THREE.Vector3[]; n: THREE.Vector3; c: number; box: THREE.Box3 };
 

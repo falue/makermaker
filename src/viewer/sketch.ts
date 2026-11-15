@@ -93,7 +93,7 @@ export interface ToolView {
   images: { id: string; name: string; frame: Frame; w: number; h: number }[];
   /** The drawing sheet shown (see Viewer's `sheet`): sketch tools draw on its paper. */
   sheet: { id: string; w: number; h: number } | null;
-  /** The pictures' snaps (see `pictureSnaps`). */
+  /** The pictures' snaps (see `pictureSnaps`), on a page also its border's and title block's (see `pageSnaps`). */
   imageSnaps: ReturnType<typeof pictureSnaps>;
   overlay: THREE.Group;
   /** The step a drag moves in near `at` (mm), by the zoom and modifiers (Shift ×10 unless `coarse` is false, Ctrl the minimum). */
@@ -2544,6 +2544,16 @@ export function pictureSnaps(images: { frame: Frame; w: number; h: number }[]) {
     lines.push(...cs.map((a, i): SnapLine => ({ segs: [[a, cs[(i + 1) % 4]]], what: 'on picture edge', picture: true })));
   }
   return { lines, points };
+}
+
+/** A page's own lines (its border, its title block; paper mm, on z 0): lines to snap along (their middles from `linePoints`), their ends. */
+export function pageSnaps(lines: [number, number][][]): ReturnType<typeof pictureSnaps> {
+  const at = ([x, y]: [number, number]) => new THREE.Vector3(x, y, 0);
+  const ends = new Map(lines.flatMap((pts) => [pts[0], pts[pts.length - 1]]).map((p) => [`${p[0].toFixed(3)} ${p[1].toFixed(3)}`, p]));
+  return {
+    lines: lines.flatMap((pts) => pts.slice(1).map((b, i): SnapLine => ({ segs: [[at(pts[i]), at(b)]], what: 'on page line' }))),
+    points: [...ends.values()].map((p) => ({ at: at(p), what: 'page line end' })),
+  };
 }
 
 /** Per body edge (its segments): its key for A / Shift A and, for its split `m`, its points from `linePoints` (shared: not to be changed). */
