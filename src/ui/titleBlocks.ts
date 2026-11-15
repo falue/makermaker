@@ -108,7 +108,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     'div',
     // files dropped beside the drawing: not opened by the app either
     { className: 'settings title-block', ondrop: (e: DragEvent) => (e.preventDefault(), e.stopPropagation()) },
-    html('div', { className: 'box' }, html('div', { className: 'head' }, html('h2', {}, 'Title block'), name, closeButton('Close (Esc)', close)), html('div', { className: 'row tools' }, modes, addPicture, wLabel, hLabel, imageLabel, remove, reset), placeRow, styleRow, svg, hint),
+    html('div', { className: 'box' }, html('div', { className: 'head' }, html('h2', {}, 'Title block'), name, closeButton('Close (Esc)', close)), html('div', { className: 'row tools' }, modes, addPicture, wLabel, hLabel, imageLabel, remove, reset), html('div', { className: 'picked-row' }, placeRow, styleRow), svg, hint),
   );
 
   /** Pointer (client px) to block mm, y up; and px per mm. */

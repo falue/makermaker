@@ -30,19 +30,25 @@ export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) 
   } });
   const fonts = [...Object.entries(FONTS).map(([id, f]) => ({ id, name: f.name })), ...fontSource.list()];
   font.append(...fonts.map((f) => make('option', { value: f.id, selected: f.id === style.font }, f.name)), make('option', { value: '+' }, 'Add font…'));
-  const number = (value: number, title: string, apply: (v: number) => void) => {
-    const el = make('input', { value: String(+value.toFixed(2)), title, onchange: () => (+el.value > 0 ? apply(+el.value) : (el.value = String(value))) });
+  const number = (value: number, title: string, apply: (v: number) => void, className: string) => {
+    const el = make('input', { className, value: String(+value.toFixed(2)), title, spellcheck: false, onchange: () => (+el.value > 0 ? apply(+el.value) : (el.value = String(value))) });
     return el;
   };
-  const size = make('label', { className: 'field' }, make('span', {}, 'Size'), number(style.size, 'Font size (mm)', (v) => set({ size: v })));
-  const color = make('input', { type: 'color', className: 'color', value: style.color, title: 'Colour', onchange: () => set({ color: color.value }) });
-  const toggle = (label: string, on: boolean, title: string, apply: () => void, className: string) => make('button', { textContent: label, title, className: `${className}${on ? ' on' : ''}`, onclick: apply });
-  const bold = toggle('B', style.bold, 'Bold', () => set({ bold: !style.bold }), 'bold');
-  const italic = toggle('I', style.italic, 'Italic', () => set({ italic: !style.italic }), 'italic');
-  const align = make('span', { className: 'segmented' }, ...(['left', 'center', 'right'] as const).map((a) => toggle({ left: '⇤', center: '↔', right: '⇥' }[a], style.align === a, `Align ${a === 'center' ? 'the middle' : a}`, () => set({ align: a }), '')));
-  const wrap = toggle('Wrap', style.wrap !== null, style.wrap === null ? 'Click: Wrap its words at a width' : 'Click: One line, not wrapped', () => set({ wrap: style.wrap === null ? 40 : null }), '');
-  const width = style.wrap === null ? [] : [make('label', { className: 'field' }, make('span', {}, 'W'), number(style.wrap, 'The width its words wrap at (mm)', (v) => set({ wrap: v })))];
-  return make('div', { className: 'row text-style' }, font, size, color, bold, italic, align, wrap, ...width);
+  const size = number(style.size, 'Font size (mm)', (v) => set({ size: v }), 'size');
+  // the colour as a swatch: a click opens the picker
+  const color = make('input', { type: 'color', value: style.color, title: 'Text colour', onchange: () => set({ color: color.value }) });
+  const swatch = make('label', { className: 'swatch', title: 'Text colour' }, color);
+  swatch.style.setProperty('--color', style.color);
+  const button = (html: string, on: boolean, title: string, apply: () => void) => make('button', { innerHTML: html, title, className: on ? 'on' : '', onclick: apply });
+  const group = (...buttons: HTMLElement[]) => make('span', { className: 'group' }, ...buttons);
+  const lines = (rows: [number, number][]) => `<svg viewBox="0 0 16 16">${rows.map(([x, w], k) => `<rect x="${x}" y="${3 + 3 * k}" width="${w}" height="1.5" rx=".5"/>`).join('')}</svg>`;
+  const faces = group(button('<b>B</b>', style.bold, 'Bold', () => set({ bold: !style.bold })), button('<i>I</i>', style.italic, 'Italic', () => set({ italic: !style.italic })));
+  const ALIGN = { left: lines([[2, 12], [2, 8], [2, 12], [2, 6]]), center: lines([[2, 12], [4, 8], [2, 12], [5, 6]]), right: lines([[2, 12], [6, 8], [2, 12], [8, 6]]) };
+  const align = group(...(['left', 'center', 'right'] as const).map((a) => button(ALIGN[a], style.align === a, `Align ${a === 'center' ? 'to the middle' : a}`, () => set({ align: a }))));
+  // wrapping: on, its width beside it
+  const wrapIcon = '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="1.5" rx=".5"/><path d="M2 8.2h9.5a2.3 2.3 0 0 1 0 4.6H8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.5 10.8 7.5 12.8l2 2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+  const wrap = group(button(wrapIcon, style.wrap !== null, style.wrap === null ? 'Wrap its words at a width' : 'One line, not wrapped', () => set({ wrap: style.wrap === null ? 40 : null })), ...(style.wrap === null ? [] : [number(style.wrap, 'The width its words wrap at (mm)', (v) => set({ wrap: v }), 'width')]));
+  return make('div', { className: 'text-style' }, font, size, swatch, faces, align, wrap);
 }
 
 /**
