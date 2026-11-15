@@ -102,6 +102,24 @@ const across = (dir: Dimension['dir'], a: P2, b: P2): P2 => {
   return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
 };
 
+/** Whether segment p–q passes through box `b` (x0, y0, x1, y1). */
+function crosses(p: P2, q: P2, [x0, y0, x1, y1]: Box) {
+  // the part of the segment inside the box, by its parameter range (Liang–Barsky)
+  let [t0, t1] = [0, 1];
+  const d: P2 = [q[0] - p[0], q[1] - p[1]];
+  for (const [num, den] of [[p[0] - x0, -d[0]], [x1 - p[0], d[0]], [p[1] - y0, -d[1]], [y1 - p[1], d[1]]]) {
+    if (Math.abs(den) < 1e-12) {
+      if (num < 0) return false;
+      continue;
+    }
+    const t = num / den;
+    if (den < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
 /** A drawing's points, circles and arcs (picture mm): line ends, corners and straight sides' middles, circles' centres and quadrants, arcs' centres and quadrants; arcs going round together a whole circle. */
 function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
   const pts: P2[] = [];
@@ -213,7 +231,8 @@ export function drawingsUI(host: DrawingsHost) {
     const r = g.rounds.filter((o) => dist(o.c, c) < 0.01).reduce((best, o) => (Math.abs(o.r - d.r) < Math.abs(best - d.r) ? o.r : best), Infinity);
     const now = Number.isFinite(r) ? r : d.r;
     const thread = d.kind === 'diameter' && threads().find((t) => dist(t.c, c) < 0.05 && Math.abs(t.r - now) < t.r * 0.3);
-    return round(g.map(c), now * g.scale, d.at, thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now, places)}` : `R${dimText(now, places)}`);
+    const value = thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now, places)}` : `R${dimText(now, places)}`;
+    return round(g.map(c), now * g.scale, d.at, value, measureWidth(value, DIM_LOOK), d.kind === 'diameter');
   };
   /** The decimal places dimension `d` on sheet `s` shows: its own, else its drawing's, its page's, the document's, else 2. */
   const placesOf = (s: Sheet, d: Dimension) => d.decimals ?? s.views.find((v) => v.id === d.view)?.decimals ?? s.decimals ?? host.doc().decimals ?? 2;
@@ -236,7 +255,8 @@ export function drawingsUI(host: DrawingsHost) {
     const cut = (pts: P2[]) => ({ hole: false, pts, curves: pts.slice(1).map(() => null), open: true });
     const lines = [...drawn.lines.map((pts) => ({ cut: cut(pts), pen: 'dim' as const })), ...drawn.ticks.map((pts) => ({ cut: cut(pts), pen: 'tick' as const }))];
     const [x0, y0, x1, y1] = linesBox(texts);
-    const main = drawn.lines[drawn.lines.length === 2 ? 0 : 2];
+    // a linear one's dimension line (after its two extension lines), a round one's leader or line across
+    const main = drawn.lines[drawn.ticks.length ? 2 : 0];
     const box: Box = [Math.min(x0, ...main.map((p) => p[0])), Math.min(y0, ...main.map((p) => p[1])), Math.max(x1, ...main.map((p) => p[0])), Math.max(y1, ...main.map((p) => p[1]))];
     return { lines, texts, box };
   };
@@ -421,6 +441,12 @@ export function drawingsUI(host: DrawingsHost) {
         bands.push(bandOf(side));
         others.push(bandOf(side));
       }
+      // the drawing's own lines on the paper (curves by their chords) and circles, for values kept clear of them
+      const placed = placedView(v, lastShown.get(v.id)!).map((p) => p.cut);
+      const segs = placed.flatMap((k) => k.pts.slice(1).map((q, i) => [k.pts[i], q] as [P2, P2]));
+      const circles = placed.flatMap((k) => (k.circle ? [k.circle] : []));
+      // a circle's line passes through box b: its centre's nearest point in b inside it, its farthest corner outside
+      const onCircle = ({ c: [x, y], r }: { c: P2; r: number }, b: Box) => Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3])) <= r && Math.max(...[[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].map(([u, w]) => Math.hypot(u - x, w - y))) >= r;
       // holes seen whole as circles, by size: the one furthest out, its leader away from the drawing's middle
       const mid: P2 = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
       const holes = (lastShown.get(v.id)?.holes ?? []).flatMap((h) => g.rounds.filter((o) => o.seen && o.full && dist(o.c, h.c) < 1e-3 && Math.abs(o.r - h.r) < 1e-3).slice(0, 1));
@@ -429,18 +455,30 @@ export function drawingsUI(host: DrawingsHost) {
         if (taken.has(key)) continue;
         taken.add(key);
         const c = g.map(h.c);
-        // at 45°, out past the drawing's box by half `away`: away from its middle, else the first way its value lies clear
+        const rp = h.r * g.scale;
+        const text = measureWidth(`Ø${dimText(2 * h.r)}`, DIM_LOOK);
+        // room inside for the value and both arrows: there, across the circle
+        if (2 * rp >= text + 2 * DIM.arrow + 4 * DIM.gap) {
+          out.push({ id: newId(), view: v.id, kind: 'diameter', pts: [h.c], dir: 'h', offset: 0, r: h.r, at: [0.01, 0] });
+          continue;
+        }
+        // else at 45°: just past the rim where its value lies clear of the drawing's lines and the rest, else past the
+        // drawing (away from its middle first)
         const [sx, sy] = [Math.sign(c[0] - mid[0]) || 1, Math.sign(c[1] - mid[1]) || 1];
-        const wide = DIM.shoulder + measureWidth(`Ø${dimText(2 * h.r)}`, DIM_LOOK);
-        const ways = ([[sx, sy], [-sx, sy], [sx, -sy], [-sx, -sy]] as P2[]).map(([x, y]) => {
+        const wide = DIM.shoulder + text;
+        const dirs = [[sx, sy], [-sx, sy], [sx, -sy], [-sx, -sy]] as P2[];
+        // from just past the rim outwards in 3 mm steps, each diagonal at each step, then past the drawing
+        const way = ([x, y]: P2, far: boolean, reach: number) => {
           const u: P2 = [x * Math.SQRT1_2, y * Math.SQRT1_2];
           const exit = Math.min(...([0, 1] as const).map((k) => ((u[k] > 0 ? box[k + 2] : box[k]) - c[k]) / u[k]));
-          const at: P2 = [0, 1].map((k) => u[k] * (Math.max(h.r * g.scale, exit) + away / 2)) as P2;
+          const at: P2 = [0, 1].map((k) => u[k] * (far ? Math.max(rp, exit) + away / 2 : reach)) as P2;
           const end: P2 = [c[0] + at[0], c[1] + at[1]];
           const label: Box = [Math.min(end[0], end[0] + x * wide), end[1] - DIM.gap, Math.max(end[0], end[0] + x * wide), end[1] + DIM.lift + DIM.text + DIM.gap];
-          return { at, label };
-        });
-        const { at, label } = ways.find((o) => clear(o.label)) ?? ways[0];
+          return { at, label, inside: !far && end[0] > box[0] && end[0] < box[2] && end[1] > box[1] && end[1] < box[3] };
+        };
+        const near = Array.from({ length: 8 }, (_, i) => rp + 4 + 3 * i).flatMap((reach) => dirs.map((d) => way(d, false, reach))).filter((o) => o.inside);
+        const ways = [...near, ...dirs.map((d) => way(d, true, 0))];
+        const { at, label } = ways.find((o) => clear(o.label) && !segs.some(([p, q]) => crosses(p, q, o.label)) && !circles.some((k) => onCircle(k, o.label))) ?? ways[near.length];
         out.push({ id: newId(), view: v.id, kind: 'diameter', pts: [h.c], dir: 'h', offset: 0, r: h.r, at: [+at[0].toFixed(2), +at[1].toFixed(2)] });
         bands.push(label);
         others.push(label);
