@@ -376,10 +376,12 @@ export function drawingsUI(host: DrawingsHost) {
         const flat = straight(v);
         if (!geometries.has(l)) geometries.set(l, flat ? geometryOf(l) : { pts: [], rounds: [], segs: [] });
         const own = geometries.get(l)!;
-        // corners only where the drawing has lines (a model edge it draws nothing of: none)
+        // points only where the drawing has lines (a model edge it draws nothing of, a nearly straight curve's far
+        // centre: none; they would also count as its size)
         const [x0, y0, x1, y1] = boxOf(l.lines) as Box;
-        const corners = l.corners.filter(({ p: [x, y] }) => x >= x0 - 1e-3 && x <= x1 + 1e-3 && y >= y0 - 1e-3 && y <= y1 + 1e-3);
-        geo.set(v.id, { pts: [...own.pts, ...corners.map((c) => c.p)], rounds: own.rounds, segs: own.segs, corners, straight: flat, scale: v.scale, map: toPaper.get(v.id)! });
+        const within = ([x, y]: P2) => x >= x0 - 1e-3 && x <= x1 + 1e-3 && y >= y0 - 1e-3 && y <= y1 + 1e-3;
+        const corners = l.corners.filter((c) => within(c.p));
+        geo.set(v.id, { pts: [...own.pts.filter(within), ...corners.map((c) => c.p)], rounds: own.rounds, segs: own.segs, corners, straight: flat, scale: v.scale, map: toPaper.get(v.id)! });
       }
       // a detail view: only what lies in its circle, the circle round it
       if (v.detail) {

@@ -511,7 +511,11 @@ export class SketchTool implements Tool {
     if (m) showMode(this.view.toggles, this.kind!, m, this.host.construction());
   }
 
+  /** The tool ended: it draws nothing more. */
+  private disposed = false;
+
   dispose() {
+    this.disposed = true;
     this.view.el.querySelector('.mode-note')?.remove();
     clearTimeout(this.dwell.timer);
     removeEventListener('keyup', this.keyUp);
@@ -2123,6 +2127,8 @@ export class SketchTool implements Tool {
 
   /** Redraws the preview and the size labels. */
   private update() {
+    // ended (an Esc or click that stopped it is still being handled): nothing drawn any more
+    if (this.disposed) return;
     // a line hovered long enough gets a guide, a point two (along the plane's axes)
     const point = this.snapSeg ? null : this.snapPoint;
     const frame = this.lastPoint?.[1].frame;

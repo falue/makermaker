@@ -555,7 +555,7 @@ kernel.setTolerance(settings.meshDetail);
  * the world's); their box in those axes. Null: nothing to draw.
  */
 function drawingOf(doc: Doc, ids: string[]) {
-  const shown = exportable().map((b) => b.id);
+  const shown = exportable(false, ids).map((b) => b.id);
   const chosen = ids.filter((id) => contents(doc, [id]).some((b) => shown.includes(b)));
   const inside = chosen.length ? contents(doc, chosen).filter((id) => shown.includes(id)) : shown;
   const isGroup = (id: string) => doc.groups.some((g) => g.id === id);
@@ -8382,11 +8382,11 @@ function render() {
  * and joins are in their owners). stl: for 3D print, placed as in the world; svg: for the laser, the outline of the
  * body's biggest flat face at 1:1 without fillets and chamfers.
  */
-/** The bodies an export takes: the selected ones (groups: their bodies), else all shown; tool bodies are part of their owner. */
-function exportable(meshes = false) {
+/** The bodies an export takes: those of `of` (the selection; groups: their bodies), else all shown; tool bodies are part of their owner. */
+function exportable(meshes = false, of = selected) {
   const doc = history.current;
   const tools = new Set(ownersOf(doc).keys());
-  const chosen = contents(doc, selected).filter((id) => doc.bodies.some((b) => b.id === id));
+  const chosen = contents(doc, of).filter((id) => doc.bodies.some((b) => b.id === id));
   return doc.bodies.filter((b) => (chosen.length ? chosen.includes(b.id) : b.visible) && !tools.has(b.id) && built.has(b.id) && meshOnly(b.id) === meshes);
 }
 

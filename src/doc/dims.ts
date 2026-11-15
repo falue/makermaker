@@ -77,7 +77,9 @@ export function angular(c: P2, a: P2, b: P2, r: number, reach: [number, number],
   // arrows along the arc, each pointing out at its end
   const lines: P2[][] = [[p, q], arrowHead(p, on(ta + DIM.arrow / r)), arrowHead(q, on(tb - DIM.arrow / r))];
   for (const [t, d] of [[ta, reach[0]], [tb, reach[1]]]) if (r > d + DIM.off) lines.push([on(t, d + DIM.off), on(t, r + DIM.over)]);
-  const out = on((ta + tb) / 2, r + DIM.lift + DIM.text / 2);
+  // clear of the arc: as far out as half its box reaches along the middle's direction
+  const tm = (ta + tb) / 2;
+  const out = on(tm, r + DIM.lift + (width / 2) * Math.abs(Math.cos(tm)) + (DIM.text / 2) * Math.abs(Math.sin(tm)));
   return { lines, ticks: [], curves: [{ mid: m }], text: { at: [out[0] - width / 2, out[1] - DIM.text / 2], text: value, align: 'left' } };
 }
 
