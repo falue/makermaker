@@ -3,6 +3,7 @@
 Only what is still open: limits of finished work, things not tried yet, ideas waiting. Done work goes to STATUS.md (decisions kept so: its "Left aside on purpose"; failed tries: "Tried and dropped"; numbers: "Speed, measured"). The goal is an empty file: a loose end that comes up is fixed right away where it can be; what still has to stay is listed here, never left unmentioned.
 
 ## To do (user list)
+- Reference for later (2026-11-16): testdata/references/general-dimensioning.png, a general dimensioning example: dimensions from a datum (termination symbols: a small circle at the datum), centre lines, "32 crs" (centres), auxiliary dimensions in brackets "(55)", negative values "-10" from the datum.
 - Reminder for the user (2026-11-12): in testdata/türkartenleser-2.mmk delete "montage block wand mirrored" (made before copies got their own tool bodies, so it does not build), then mirror, move and join again.
 
 ## Lines and polygons

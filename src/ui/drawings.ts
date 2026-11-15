@@ -111,6 +111,23 @@ function arcPoints(a: P2, mid: P2, b: P2): P2[] {
   return Array.from({ length: 33 }, (_, i) => [o.c[0] + o.r * Math.cos(o.a0 + ((o.a1 - o.a0) * i) / 32), o.c[1] + o.r * Math.sin(o.a0 + ((o.a1 - o.a0) * i) / 32)] as P2);
 }
 
+/**
+ * A way from `a` to `b` clear of boxes `avoid`: straight (null), else a round arc bowing to one side, a little first,
+ * then more (its middle); straight when none is clear.
+ */
+function shyWay(a: P2, b: P2, avoid: Box[]): { mid: P2 } | null {
+  const clear = (pts: P2[]) => !avoid.some((box) => pts.slice(1).some((q, i) => crosses(pts[i], q, box)));
+  if (clear([a, b])) return null;
+  const d = dist(a, b);
+  const n: P2 = [-(b[1] - a[1]) / d, (b[0] - a[0]) / d];
+  for (let k = 0.1; k <= 0.6; k += 0.05)
+    for (const side of [1, -1]) {
+      const mid: P2 = [(a[0] + b[0]) / 2 + n[0] * side * k * d, (a[1] + b[1]) / 2 + n[1] * side * k * d];
+      if (clear(arcPoints(a, mid, b))) return { mid };
+    }
+  return null;
+}
+
 /** Where the lines through segments a and b meet; null: parallel. */
 function meet([a0, a1]: [P2, P2], [b0, b1]: [P2, P2]): P2 | null {
   const [d1, d2] = [[a1[0] - a0[0], a1[1] - a0[1]], [b1[0] - b0[0], b1[1] - b0[1]]];
@@ -375,36 +392,18 @@ export function drawingsUI(host: DrawingsHost) {
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
       return placed;
     });
-    // each detail's circle on the drawing it shows again, and the line between them
-    const marks = s.views.flatMap((v) => {
-      const from = v.detail && toPaper.get(v.detail.of);
-      if (!v.detail || !from) return [];
-      const of = s.views.find((x) => x.id === v.detail!.of)!;
-      const [c, r] = [from(v.detail.c), v.detail.r * of.scale];
-      const ring = { hole: false, pts: [], curves: [], circle: { c, r } };
-      const R = v.detail.r * v.scale;
-      const d = dist(c, v.at) || 1;
-      const u: P2 = [(v.at[0] - c[0]) / d, (v.at[1] - c[1]) / d];
-      const link = v.detail.link && d > r + R ? [{ hole: false, pts: [[c[0] + u[0] * r, c[1] + u[1] * r], [v.at[0] - u[0] * R, v.at[1] - u[1] * R]] as P2[], curves: [null], open: true }] : [];
-      return [ring, ...link].map((cut) => ({ cut, pen: 'dim' as const }));
-    });
     // each text laid out with its variables and parameters filled in; where it lies, for picking
     const doc = host.doc();
     const params = (text: string) => withParams(text, paramLookup(doc.params), doc.units);
     const own = textLook ? s.texts.map((t) => (textLook!.ids.includes(t.id) ? restyled(t, textLook!.patch, measureWidth) : t)) : s.texts;
-    const labels: Page['lines'] = [];
+    const leaders: { id: string; tip: P2; box: Box }[] = [];
     const texts = [...border.texts, ...own].flatMap((t) => {
       // a title block's own page: its {variables} as typed
       const lines = layout(s.block ? t.text : filled(t.text, s, all, params), t.at, t, measureWidth).filter((l) => l.text);
       if (lines.length) out.set(t.id, linesBox(lines));
       // a title block value left empty: where it would be, to find and double-click
       else if (variables([t]).length) out.set(t.id, linesBox(layout(t.text, t.at, t, measureWidth)));
-      // a label: the line it stands on, the leader from its nearer end to the tip, an arrow there
-      if (t.leader && lines.length) {
-        const [x0, y0, x1] = linesBox(lines);
-        const end: P2 = [t.leader[0] < (x0 + x1) / 2 ? x0 : x1, y0];
-        for (const pts of [[[x0, y0], [x1, y0]], [t.leader, end], arrowHead(t.leader, end)] as P2[][]) labels.push({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen: 'dim' as const });
-      }
+      if (t.leader && lines.length) leaders.push({ id: t.id, tip: t.leader, box: linesBox(lines) });
       return lines;
     });
     // dimensions on drawings drawn now (on others they wait)
@@ -420,6 +419,30 @@ export function drawingsUI(host: DrawingsHost) {
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
     const right = paperSize(s)[0] - FRAME.margin;
     if (bw && bh && !s.block) out.set(BLOCK, [right - bw, FRAME.margin, right, FRAME.margin + bh]);
+    // a label: the line it stands on, the leader from its nearer end to the tip (round past what lies between; not the
+    // drawing it points at), an arrow there along it
+    const labels = leaders.flatMap(({ id, tip, box: [x0, y0, x1] }) => {
+      const end: P2 = [tip[0] < (x0 + x1) / 2 ? x0 : x1, y0];
+      const avoid = [...out].filter(([k, b]) => k !== id && !(tip[0] >= b[0] && tip[0] <= b[2] && tip[1] >= b[1] && tip[1] <= b[3])).map(([, b]) => b);
+      const bow = shyWay(end, tip, avoid);
+      const back = bow ? arcPoints(end, bow.mid, tip).at(-2)! : end;
+      return [{ pts: [[x0, y0], [x1, y0]] as P2[] }, { pts: [end, tip], curves: [bow] }, { pts: arrowHead(tip, back) }].map(({ pts, curves }) => ({ cut: { hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true }, pen: 'dim' as const }));
+    });
+    // each detail's circle on the drawing it shows again, and the line between them
+    const marks = s.views.flatMap((v) => {
+      const from = v.detail && toPaper.get(v.detail.of);
+      if (!v.detail || !from) return [];
+      const of = s.views.find((x) => x.id === v.detail!.of)!;
+      const [c, r] = [from(v.detail.c), v.detail.r * of.scale];
+      const ring = { hole: false, pts: [], curves: [], circle: { c, r } };
+      const R = v.detail.r * v.scale;
+      const d = dist(c, v.at) || 1;
+      const u: P2 = [(v.at[0] - c[0]) / d, (v.at[1] - c[1]) / d];
+      const [a, b]: P2[] = [[c[0] + u[0] * r, c[1] + u[1] * r], [v.at[0] - u[0] * R, v.at[1] - u[1] * R]];
+      // round past what lies between (the two drawings it joins left out)
+      const link = v.detail.link && d > r + R ? [{ hole: false, pts: [a, b], curves: [shyWay(a, b, [...out].filter(([id]) => ![v.id, of.id].includes(id) && ![v.id, of.id].includes(s.dims.find((x) => x.id === id)?.view ?? '')).map(([, x]) => x))], open: true }] : [];
+      return [ring, ...link].map((cut) => ({ cut, pen: 'dim' as const }));
+    });
     // its own pictures, for picking too
     const images = s.images ?? [];
     for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
