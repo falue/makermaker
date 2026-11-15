@@ -392,7 +392,7 @@ export function drawingsUI(host: DrawingsHost) {
         const R = v.detail.r * v.scale;
         const ring = { cut: { hole: false, pts: [], curves: [], circle: { c: v.at, r: R } }, pen: 'dim' as const };
         out.set(v.id, [v.at[0] - R, v.at[1] - R, v.at[0] + R, v.at[1] + R]);
-        return [...insideCircle(placedView(v, l, 2, mid), v.at, R), ring];
+        return [...insideCircle(placedView(v, l, 2, mid), v.at, R), ...(v.detail.ring === false ? [] : [ring])];
       }
       const placed = placedView(v, l);
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
@@ -695,11 +695,9 @@ export function drawingsUI(host: DrawingsHost) {
     const p = paperAt(e);
     if (!p) return;
     [lastMove, slanted] = [e, e.shiftKey];
-    // the Detail tool's first circle drawn: it stays orange, a line from its middle to the pointer
+    // the Detail tool's first circle drawn: it stays orange; where the second would go, at the next standard scale
     if (detailFrom) {
-      const { at, R } = detailFrom;
-      preview = [Array.from({ length: 65 }, (_, k) => [at[0] + R * Math.cos((k * Math.PI) / 32), at[1] + R * Math.sin((k * Math.PI) / 32)] as P2), [at, p]];
-      trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show()));
+      detailPreview(p, detailFrom.r * nextScale());
       return;
     }
     if (host.viewer.activeTool) return;
@@ -749,6 +747,52 @@ export function drawingsUI(host: DrawingsHost) {
     if (JSON.stringify([preview, rings]) !== before) trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show()));
   }
   let trackFrame = 0;
+  /** The first standard scale above the Detail tool's drawing's (its second circle's at first). */
+  const nextScale = () => {
+    const k = sheet()?.views.find((v) => v.id === detailFrom?.view)?.scale ?? 1;
+    return SCALES.filter((x) => x > k).at(-1) ?? k * 2;
+  };
+  /** The Detail tool's two circles orange (the second around paper point `c`, `R` mm), a line between their edges. */
+  function detailPreview(c: P2, R: number) {
+    if (!detailFrom) return;
+    const { at, R: R0 } = detailFrom;
+    const ring = (m: P2, r: number) => Array.from({ length: 65 }, (_, k) => [m[0] + r * Math.cos((k * Math.PI) / 32), m[1] + r * Math.sin((k * Math.PI) / 32)] as P2);
+    const d = dist(at, c) || 1;
+    const u: P2 = [(c[0] - at[0]) / d, (c[1] - at[1]) / d];
+    preview = [ring(at, R0), ring(c, R), ...(d > R0 + R ? [[[at[0] + u[0] * R0, at[1] + u[1] * R0], [c[0] - u[0] * R, c[1] - u[1] * R]] as P2[]] : [])];
+    trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show()));
+  }
+  /**
+   * The Detail tool's second circle: pressed at its middle, dragged to its size: the scale it gives shows beside the
+   * pointer, almost any (three digits; Shift: the standard ones); let go, the detail is made there (a click: at the next
+   * standard scale), selected.
+   */
+  function placeDetail(c: P2) {
+    const from = detailFrom!;
+    let scale = nextScale();
+    const move = (m: PointerEvent) => {
+      const q = paperAt(m);
+      if (!q || dist(c, q) < 1) return;
+      const k = dist(c, q) / from.r;
+      scale = m.shiftKey ? nearestScale(k) : +k.toPrecision(3);
+      showScale(m, scale);
+      detailPreview(c, from.r * scale);
+    };
+    const up = () => {
+      removeEventListener('pointermove', move, { capture: true });
+      removeEventListener('pointerup', up, { capture: true });
+      valueLabel.remove();
+      [detailFrom, preview] = [null, []];
+      const src = sheet()?.views.find((x) => x.id === from.view);
+      if (!src) return show();
+      const v: SheetView = { ...src, id: newId(), at: [+c[0].toFixed(2), +c[1].toFixed(2)], scale, detail: { of: src.id, c: from.c, r: from.r, link: true } };
+      change((x) => ({ ...x, views: [...x.views, v] }));
+      chosen = [v.id];
+      picked();
+    };
+    addEventListener('pointermove', move, { capture: true });
+    addEventListener('pointerup', up, { capture: true });
+  }
   /** The Detail tool's first circle (paper `at`, `R` mm): what it shows of drawing `view` (picture `c`, `r` model mm). */
   let detailFrom: { view: string; c: P2; r: number; at: P2; R: number } | null = null;
   /** The title block value under the pointer (no tool on), lit. */
@@ -925,6 +969,12 @@ export function drawingsUI(host: DrawingsHost) {
     if (!open || e.button !== 0 || host.viewer.activeTool || !(e.target instanceof HTMLCanvasElement)) return;
     const p = paperAt(e);
     if (!p) return;
+    // the Detail tool's second circle
+    if (detailFrom) {
+      e.stopPropagation();
+      e.preventDefault();
+      return placeDetail(p);
+    }
     // the Dimension tool on, nothing picked yet: a dimension clicked where nothing snaps is selected as without it
     const onDim = dimMode && !dimStep && under(p)?.kind === 'dim' && !(dimMode === 'angle' ? segAt(p) : pointAt(p) ?? roundAt(p));
     if (dimMode && !onDim) {
@@ -1088,6 +1138,7 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */
   function keys(e: KeyboardEvent) {
+    if (detailFrom && pressed(e, 'cancel')) return e.stopPropagation(), (detailFrom = null), (preview = []), picked();
     if (dimMode && !(e.target as HTMLElement).closest('input, textarea, select')) {
       // Alt: the next mode, Shift + Alt the one before (as the drawing tools)
       if (e.key === 'Alt' && !e.repeat) return e.preventDefault(), dimSwitch(e.shiftKey ? -1 : 1);
@@ -1306,34 +1357,22 @@ export function drawingsUI(host: DrawingsHost) {
       picked();
     },
     /**
-     * The Detail tool's circle around paper point `p`, `r` mm: the first over a drawing marks what it shows again; the
-     * second places that, at the scale its size gives (at least the next standard one above the drawing's), selected.
-     * Whether the detail is made (the tool ends).
+     * The Detail tool's first circle (around paper point `p`, `r` mm, drawn as the circle tool draws): over a drawing it
+     * marks what the detail shows (see `placeDetail` for the second); whether it did.
      */
     detailCircle(p: P2, r: number): boolean {
       const s = sheet();
-      if (!s) return true;
-      if (!detailFrom) {
-        const inBox = (b: Box | undefined) => b && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
-        const v = [...s.views].reverse().find((x) => !x.detail && lastShown.has(x.id) && inBox(boxes.get(x.id)));
-        if (!v) return host.notify('Detail: draw the first circle over a drawing', true), false;
-        const mid = viewMiddle(lastShown.get(v.id)!.lines);
-        detailFrom = { view: v.id, c: [+(mid[0] + (p[0] - v.at[0]) / v.scale).toFixed(3), +(mid[1] + (p[1] - v.at[1]) / v.scale).toFixed(3)], r: +(r / v.scale).toFixed(3), at: p, R: r };
-        show();
-        return false;
-      }
-      const from = detailFrom;
-      detailFrom = null;
-      preview = [];
-      const src = s.views.find((x) => x.id === from.view);
-      if (!src) return true;
-      const next = SCALES.filter((k) => k > src.scale).at(-1) ?? src.scale * 2;
-      const scale = Math.max(nearestScale(r / from.r), next);
-      const v: SheetView = { ...src, id: newId(), at: [+p[0].toFixed(2), +p[1].toFixed(2)], scale, detail: { of: src.id, c: from.c, r: from.r, link: true } };
-      change((x) => ({ ...x, views: [...x.views, v] }));
-      chosen = [v.id];
-      picked();
+      const inBox = (b: Box | undefined) => b && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
+      const v = s && [...s.views].reverse().find((x) => !x.detail && lastShown.has(x.id) && inBox(boxes.get(x.id)));
+      if (!v) return host.notify('Detail: draw the first circle over a drawing', true), false;
+      const mid = viewMiddle(lastShown.get(v.id)!.lines);
+      detailFrom = { view: v.id, c: [+(mid[0] + (p[0] - v.at[0]) / v.scale).toFixed(3), +(mid[1] + (p[1] - v.at[1]) / v.scale).toFixed(3)], r: +(r / v.scale).toFixed(3), at: p, R: r };
+      show();
       return true;
+    },
+    /** The Detail tool waiting for its second circle. */
+    get detailPending() {
+      return !!detailFrom;
     },
     /** The Detail tool's first circle dropped (the tool ended). */
     detailOff() {
