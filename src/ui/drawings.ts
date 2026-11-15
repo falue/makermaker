@@ -333,6 +333,8 @@ export function drawingsUI(host: DrawingsHost) {
       // a title block's own page: its {variables} as typed
       const lines = layout(s.block ? t.text : filled(t.text, s, all, params), t.at, t, measureWidth).filter((l) => l.text);
       if (lines.length) out.set(t.id, linesBox(lines));
+      // a title block value left empty: where it would be, to find and double-click
+      else if (variables([t]).length) out.set(t.id, linesBox(layout(t.text, t.at, t, measureWidth)));
       return lines;
     });
     // dimensions on drawings drawn now (on others they wait)
@@ -372,7 +374,7 @@ export function drawingsUI(host: DrawingsHost) {
     const box = one ? b.get(chosen[0]) : undefined;
     dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
     // selected dimensions: their own lines orange, the rest an orange box
-    host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings, snaps });
+    host.viewer.setPaper(s.id, page, { marks: [...chosen, ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings, snaps });
     autoDim(s);
   }
 
@@ -571,9 +573,16 @@ export function drawingsUI(host: DrawingsHost) {
   }
   /** The Dimension tool following the pointer: the snap point under it, the dimension a click would make (orange), its value beside it. */
   function track(e: PointerEvent) {
-    if (!dimMode || !open || host.viewer.activeTool) return;
+    if (!open || host.viewer.activeTool) return;
     const p = paperAt(e);
     if (!p) return;
+    // no tool: a title block value under the pointer lit (an empty one is found so)
+    if (!dimMode) {
+      const hit = under(p);
+      const field = hit?.kind === 'field' ? hit.id : null;
+      if (field !== hovered) (hovered = field), (trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show())));
+      return;
+    }
     const st = dimStep;
     const g = st && geometry.get(st.view);
     const before = JSON.stringify([preview, rings]);
@@ -607,6 +616,8 @@ export function drawingsUI(host: DrawingsHost) {
     if (JSON.stringify([preview, rings]) !== before) trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show()));
   }
   let trackFrame = 0;
+  /** The title block value under the pointer (no tool on), lit. */
+  let hovered: string | null = null;
   /**
    * A click with the Dimension tool at paper point `p`: a point or circle picked, or the dimension made; a chain or
    * cumulative series takes points until a click beside them (or a drag's letting go there) places it.
