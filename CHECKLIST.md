@@ -14,6 +14,15 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-15
 
+- [ ] PDF: every letter — design fonts embedded by glyph, a font of this computer for letters the built-in ones lack, € and quotes in WinAnsi (79fb2cf)
+- [ ] Moving a group takes its sketches on work planes along (across the plane: onto a fixed plane) (7a15f26)
+- [ ] Shapes' reference points saved in the file; an unturned polygon keeps a chosen one when its sides follow parameters (aaf8503)
+- [ ] Drawings: touching parts' cut faces hatched differently (45°, 135°, then closer) (f1955cb)
+- [ ] Drawing tools on a page snap to its border and title block lines (1346f82)
+- [ ] Drawings: hidden lines left out where seen lines lie on them (0a81fe7)
+- [ ] Page sketches drawn in the paper's black on screen, not their sketch colour over it (719c7e0)
+- [ ] Dimensions: snap to straight sides' middles; a value too wide for its line goes past the far tick (825e04f)
+- [ ] Title blocks made in the design can be deleted (their pages get ISO 7200) (6dad4b3)
 - [ ] Perspective drawings: both outlines of a cylinder seen, also far from the origin (1a6588f)
 - [ ] Drawings: ISO dimensions — linear, chain and cumulative with oblique ticks, Ø / R on circles and arcs, threads read as their size (M16) (f295ae8)
 - [ ] Fixes from bug reports: one right-click menu in the view, the view cube turns around the selection, no list hover outlines on a page, shapes on a page stay flat; Tab through title block fields (f327f59)
