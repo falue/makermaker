@@ -91,14 +91,17 @@ describe("the ZOO's laser boards (src/doc/sample.ts), each cut as modelled", () 
     expect(outline).toHaveLength(1);
     const p = { kind: 'polygon', pts: outline[0].pts, curves: outline[0].curves, r: 0, rot: 0 } as const;
     const [x0, y0, x1, y1] = bounds(p);
-    return { w: x1 - x0, h: y1 - y0, area: area(p), marks: cuts.filter((c) => c.mark).length };
+    // each mark: its length, and how far in from the nearer end
+    const marks = cuts.filter((c) => c.mark).map((m) => ({ long: Math.hypot(m.pts[1][0] - m.pts[0][0], m.pts[1][1] - m.pts[0][1]), in: Math.min(m.pts[0][0] - x0, x1 - m.pts[0][0]) }));
+    return { w: x1 - x0, h: y1 - y0, area: area(p), marks };
   };
+  const across = (from: number) => [{ long: expect.closeTo(40, 3), in: expect.closeTo(from, 3) }];
 
-  it('miter boards keep their full 45° ends: their outer faces, nothing cut back', () => {
+  it('miter boards keep their full 45° ends: their outer faces, nothing cut back, a mark where the miter meets the back', () => {
     // Miter board A (60 × 6, 40 high) and B (6 × 60), each end drafted 45° about the frame's outer corner, lying on the other
     const a = outlines([board(60, 6, 40), draft([30, 0, 20], [1, 0, 0], [30, -3, 0], [0, 0, 1], 45)]);
     const b = outlines([board(6, 60, 40), draft([0, -30, 20], [0, -1, 0], [3, -30, 0], [0, 0, 1], 45)]);
-    for (const o of [a, b]) expect(o).toEqual({ w: expect.closeTo(60, 3), h: expect.closeTo(40, 3), area: expect.closeTo(2400, 3), marks: 0 });
+    for (const o of [a, b]) expect(o).toEqual({ w: expect.closeTo(60, 3), h: expect.closeTo(40, 3), area: expect.closeTo(2400, 3), marks: across(6) });
   });
 
   it('finger jointed boards lose only each other\'s fingers; the bevelled sheet keeps its bevel', () => {
@@ -110,8 +113,8 @@ describe("the ZOO's laser boards (src/doc/sample.ts), each cut as modelled", () 
     // between them the five 4 × 8 fingers go, each from one board, no more
     expect(2400 - a.area + (1600 - b.area)).toBeCloseTo(5 * 4 * 8, 3);
     expect([a.w, a.h, b.w, b.h].map((v) => +v.toFixed(3))).toEqual([60, 40, 40, 40]);
-    // Bevelled sheet: 60 × 40, 6 thick, one end drafted 30° in from the top: its bottom face, whole
-    expect(outlines([board(60, 40, 6), draft([30, 0, 3], [1, 0, 0], [30, -20, 0], [0, 1, 0], 30)])).toEqual({ w: expect.closeTo(60, 3), h: expect.closeTo(40, 3), area: expect.closeTo(2400, 3), marks: 0 });
+    // Bevelled sheet: 60 × 40, 6 thick, one end drafted 30° in from the top: its bottom face, whole, the bevel's top edge marked
+    expect(outlines([board(60, 40, 6), draft([30, 0, 3], [1, 0, 0], [30, -20, 0], [0, 1, 0], 30)])).toEqual({ w: expect.closeTo(60, 3), h: expect.closeTo(40, 3), area: expect.closeTo(2400, 3), marks: across(6 * Math.tan(Math.PI / 6)) });
   });
 });
 

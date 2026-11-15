@@ -101,7 +101,8 @@ function facesOf(shape: Shape3D): Face[] {
  * A body's cuts for the laser: a flat face (the one through body point `at` facing `n`; else its biggest) with its
  * holes, at 1:1 in mm; with fillets, chamfers or flat faces at an angle to it (a slanted part), the whole finished body
  * as seen from the face (rounded corners show, rounded or chamfered edges do not shrink it), where its flat faces meet
- * at an angle (as modelled, before fillets and chamfers) as marks. Looking at the face from outside; x as level as possible.
+ * at an angle (as modelled, before fillets and chamfers) as marks; a slanted cut through it from that face (a miter, a
+ * bevel) marked where it meets the back. Looking at the face from outside; x as level as possible.
  */
 export function laserCuts(features: BuildFeature[], face?: { at: V3; n: V3 }): Cut[] {
   return laserPart(features, face).cuts;
@@ -135,6 +136,14 @@ export function laserPart(features: BuildFeature[], face?: { at: V3; n: V3 }): {
       cut = projected(whole, faces.filter(exact).flatMap((f) => seen(f, n)), faces.filter((f) => !exact(f)).flatMap((f) => meshSeen(f, n)), n, slices);
       // the angles as modelled: not where fillets and chamfers meet
       marks = creases(flat.filter((f) => sees(f, n)), flatten);
+    }
+    // a slanted face behind, from the face's edge through to the back (a miter): where it meets the back, seen through
+    const facing = (f: Face) => dot(unit(f.normalAt(f.center).toTuple() as V3), n);
+    const rim = new Set(chosen.edges.map(edgeKey));
+    const back = new Set(flat.filter((f) => facing(f) < -1 + 1e-6).flatMap((f) => f.edges.map(edgeKey)));
+    for (const f of flat) {
+      if (facing(f) >= -1e-6 || facing(f) < -1 + 1e-6 || !f.edges.some((e) => rim.has(edgeKey(e)))) continue;
+      for (const e of f.edges) if (back.has(edgeKey(e))) marks.push({ hole: false, ...sidesOf(e, flatten), open: true, mark: true });
     }
     // the outlines and each one's holes
     const cuts = [...marks, ...cut.flatMap((f) => loopsOf(f.clone(), flatten))];
