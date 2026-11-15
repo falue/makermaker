@@ -94,25 +94,16 @@ export function arrowHead(tip: P2, from: P2, size = DIM.arrow): P2[] {
 }
 
 /**
- * A diameter (`across`) or radius dimension of a circle around paper point `c`, `r` paper mm, its value at `at`
- * (paper, from `c`). Outside the circle: a leader from the rim, an arrow there, a shoulder towards that side and the
- * value on it. Inside: the line across the circle through its centre (a radius: from the centre), arrows at the rim,
- * the value on it at `at`, turned along it (`width`: its width, mm).
+ * A diameter or radius dimension of a circle around paper point `c`, `r` paper mm, its value at `at` (paper, from
+ * `c`): a leader from the rim on that side, an arrow there pointing at the circle, a shoulder and the value on it
+ * (outside: away from the circle, inside: towards its middle).
  */
-export function round(c: P2, r: number, at: P2, value: string, width = 0, across = true): DimDrawn {
+export function round(c: P2, r: number, at: P2, value: string): DimDrawn {
   const d = unit(at);
   const rim = add(c, d, r);
   const end = add(c, at);
-  if (len(at) <= r) {
-    // read along the line, never upside down; the value above it, centred on `at`
-    const u: P2 = d[0] > 1e-9 || (Math.abs(d[0]) <= 1e-9 && d[1] > 0) ? d : [-d[0], -d[1]];
-    const turn = +((Math.atan2(u[1], u[0]) * 180) / Math.PI).toFixed(6);
-    const from = across ? add(c, d, -r) : c;
-    const text: DimDrawn['text'] = { at: add(add(end, [-u[1], u[0]], DIM.lift), u, -width / 2), text: value, align: 'left', ...(turn ? { turn } : {}) };
-    return { lines: [[from, rim], arrowHead(rim, c), ...(across ? [arrowHead(from, c)] : [])], ticks: [], text };
-  }
   const tip = rim;
-  const side = (end[0] >= c[0] ? 1 : -1) as 1 | -1;
+  const side = (len(at) > r ? (end[0] >= c[0] ? 1 : -1) : d[0] > 0 ? -1 : 1) as 1 | -1;
   const shoulder: P2 = [end[0] + side * DIM.shoulder, end[1]];
   return { lines: [[tip, end, shoulder], arrowHead(tip, end)], ticks: [], text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
 }

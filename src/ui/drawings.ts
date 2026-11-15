@@ -270,11 +270,10 @@ export function drawingsUI(host: DrawingsHost) {
     }
     if (d.kind === 'angle') return angleDrawn(d, g, places);
     const c = d.pts[0];
-    const r = g.rounds.filter((o) => dist(o.c, c) < 0.01).reduce((best, o) => (Math.abs(o.r - d.r) < Math.abs(best - d.r) ? o.r : best), Infinity);
-    const now = Number.isFinite(r) ? r : d.r;
-    const thread = d.kind === 'diameter' && threads().find((t) => dist(t.c, c) < 0.05 && Math.abs(t.r - now) < t.r * 0.3);
+    const now = radiusNow(d, g);
+    const thread = threadOf(d, now, threads);
     const value = d.text ? dimLabel(d.text, d.kind === 'diameter' ? 2 * now : now, places, paramLookup(host.doc().params)) : thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now, places)}` : `R${dimText(now, places)}`;
-    return round(g.map(c), now * g.scale, d.at, value, measureWidth(value, DIM_LOOK), d.kind === 'diameter');
+    return round(g.map(c), now * g.scale, d.at, value);
   };
   /**
    * Angle dimension `d` on paper: between its two lines (picture mm, `pts` two each), its arc around where they meet
@@ -296,6 +295,13 @@ export function drawingsUI(host: DrawingsHost) {
     const value = d.text ? dimLabel(d.text, deg, places, paramLookup(host.doc().params)) : `${dimText(deg, places)}°`;
     return angular(c, ra, rb, Math.hypot(...d.at), [reach(ia, ra), reach(ib, rb)], value, measureWidth(value, DIM_LOOK));
   };
+  /** A round dimension's circle's radius as drawn now (the one around its centre nearest its own), else as picked. */
+  const radiusNow = (d: Dimension, g: Geometry) => {
+    const r = g.rounds.filter((o) => dist(o.c, d.pts[0]) < 0.01).reduce((best, o) => (Math.abs(o.r - d.r) < Math.abs(best - d.r) ? o.r : best), Infinity);
+    return Number.isFinite(r) ? r : d.r;
+  };
+  /** The thread a diameter dimension of radius `r` measures (seen end on there, near its size), if any. */
+  const threadOf = (d: Dimension, r: number, threads: () => { c: P2; r: number; size: string }[]) => (d.kind === 'diameter' && threads().find((t) => dist(t.c, d.pts[0]) < 0.05 && Math.abs(t.r - r) < t.r * 0.3)) || null;
   /** The decimal places dimension `d` on sheet `s` shows: its own, else its drawing's, its page's, the document's, else 2. */
   const placesOf = (s: Sheet, d: Dimension) => d.decimals ?? s.views.find((v) => v.id === d.view)?.decimals ?? s.decimals ?? host.doc().decimals ?? 2;
   /** A shape drawn on a page as it goes on it: its lines in its own look (`LinePen`), an open line's arrowheads too. */
@@ -562,9 +568,9 @@ export function drawingsUI(host: DrawingsHost) {
         const c = g.map(h.c);
         const rp = h.r * g.scale;
         const text = measureWidth(`Ø${dimText(2 * h.r)}`, DIM_LOOK);
-        // room inside for the value and both arrows: there, across the circle
-        if (2 * rp >= text + 2 * DIM.arrow + 4 * DIM.gap) {
-          out.push({ id: newId(), view: v.id, kind: 'diameter', pts: [h.c], dir: 'h', offset: 0, r: h.r, at: [0.01, 0] });
+        // room inside for the value on its shoulder: there, its leader to the rim down left
+        if (2 * rp >= text + DIM.shoulder + 4 * DIM.gap) {
+          out.push({ id: newId(), view: v.id, kind: 'diameter', pts: [h.c], dir: 'h', offset: 0, r: h.r, at: [+(-rp * 0.35).toFixed(2), +(-rp * 0.35).toFixed(2)] });
           continue;
         }
         // else at 45°: just past the rim where its value lies clear of the drawing's lines and the rest, else past the
@@ -1106,7 +1112,10 @@ export function drawingsUI(host: DrawingsHost) {
     const d = sheet()?.dims.find((x) => x.id === id);
     const at = values.get(id);
     if (!d || !at) return;
-    const plain = d.kind === 'linear' ? '{value}' : d.kind === 'diameter' ? 'Ø{value}' : 'R{value}';
+    // as it shows now: a thread its size
+    const g = geometry.get(d.view);
+    const thread = g && threadOf(d, radiusNow(d, g), () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!));
+    const plain = thread ? thread.size : d.kind === 'linear' ? '{value}' : d.kind === 'diameter' ? 'Ø{value}' : d.kind === 'radius' ? 'R{value}' : '{value}°';
     editOnPaper({ ...DIM_LOOK, id: '', at, text: '' }, d.text ?? plain, (text) => {
       const own = text.trim() && text !== plain ? text : undefined;
       if (own !== d.text) change((s) => ({ ...s, dims: s.dims.map((x) => (x.id === id ? { ...x, text: own } : x)) }));
