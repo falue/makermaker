@@ -174,7 +174,7 @@ export function frame(s: Sheet, block: TitleBlock): { lines: P2[][]; texts: Shee
   const at = ([x, y]: P2): P2 => [x1 - block.size[0] + x, y0 + y];
   return {
     origin: at([0, 0]),
-    lines: [...(block.border ? [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]] as P2[]] : []), ...block.lines.map(([a, b]) => [at(a), at(b)])],
+    lines: [...((s.border ?? block.border) ? [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]] as P2[]] : []), ...block.lines.map(([a, b]) => [at(a), at(b)])],
     texts: block.texts.map((t) => ({ ...t, id: `hdr:${t.id}`, at: at(t.at) })),
     images: block.images.map((im) => ({ ...im, at: at(im.at) })),
   };

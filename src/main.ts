@@ -657,9 +657,9 @@ const drawings = drawingsUI({
   },
   sheetShapes: (id) => [...viewer.sketches, ...viewer.hiddenSketches].filter((s) => s.placement.kind === 'sheet' && s.placement.sheet === id).flatMap((s) => s.shapes),
   selection: () => selected.filter((id) => history.current.bodies.some((b) => b.id === id) || history.current.groups.some((g) => g.id === id)),
-  newSheet() {
+  newSheet(all = false) {
     const doc = history.current;
-    const of = drawingOf(doc, selected);
+    const of = drawingOf(doc, all ? [] : selected);
     if (!of) return fail(nothingToExport()), null;
     const made = runCommand(doc, 'drawing', { ...of.objects, box: [of.box.min.toArray(), of.box.max.toArray()], ...(of.frame ? { frame: of.frame } : {}) });
     commit(made.doc);
@@ -8305,7 +8305,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (viewer.activeTool === 'text' ? stopTool() : (drawings.dimOff(), startTool('text')), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; } },
+    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (viewer.activeTool === 'text' ? stopTool() : (drawings.dimOff(), startTool('text')), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; } },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;

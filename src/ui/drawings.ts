@@ -38,8 +38,8 @@ export interface DrawingsHost {
   sheetShapes(id: string): DrawnProfile[];
   /** The selected bodies and groups. */
   selection(): string[];
-  /** A new sheet of the selection (the `drawing` command); its id, or null (said why). */
-  newSheet(): string | null;
+  /** A new sheet of the selection (`all`: of all shown objects; the `drawing` command); its id, or null (said why). */
+  newSheet(all?: boolean): string | null;
   /** Front, top, side and angled views of objects `ids` for sheet `s`, laid out on its paper (see `autoSheet`); null: nothing to draw. */
   viewsFor(ids: string[], s: Sheet): SheetView[] | null;
   viewer: {
@@ -274,8 +274,9 @@ export function drawingsUI(host: DrawingsHost) {
   };
 
   /** A sheet as it goes on paper, where its views and texts lie, and how many views are still being worked out (left out). */
-  const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry> } => {
+  const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]> } => {
     const out = new Map<string, Box>();
+    const dimLines = new Map<string, P2[][]>();
     const geo = new Map<string, Geometry>();
     let waiting = 0;
     const border = borderOf(s);
@@ -318,6 +319,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (!g) return [];
       const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!), placesOf(s, d)));
       out.set(d.id, placed.box);
+      dimLines.set(d.id, placed.lines.map((l) => l.cut.pts));
       return [placed];
     });
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
@@ -326,14 +328,14 @@ export function drawingsUI(host: DrawingsHost) {
     // its own pictures, for picking too
     const images = s.images ?? [];
     for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
   function show() {
     const s = sheet();
     if (!s) return;
-    const { page, boxes: b, geo } = pageOf(s, sheets());
+    const { page, boxes: b, geo, dimLines } = pageOf(s, sheets());
     // what drawing tools snap to besides drawings: the border and title block, dimensions' lines, texts' outlines
     const around = ([x0, y0, x1, y1]: Box): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
     const snaps = [...borderOf(s).lines, ...page.lines.filter((l) => l.pen === 'dim').map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : []))];
@@ -343,7 +345,8 @@ export function drawingsUI(host: DrawingsHost) {
     // one drawing selected: its blue point to turn it by, in its middle
     const box = one ? b.get(chosen[0]) : undefined;
     dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
-    host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: preview, rings, snaps });
+    // selected dimensions: their own lines orange, the rest an orange box
+    host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings, snaps });
     autoDim(s);
   }
 
@@ -970,9 +973,9 @@ export function drawingsUI(host: DrawingsHost) {
     autoDims(chosen);
   }
 
-  /** A new sheet of the selection, opened. */
-  function add() {
-    const id = host.newSheet();
+  /** A new sheet of the selection (`all`: of all shown objects), opened. */
+  function add(all = false) {
+    const id = host.newSheet(all);
     if (!id) return;
     autoDims(sheets().find((s) => s.id === id)!.views.map((v) => v.id));
     go(id);
@@ -1093,9 +1096,10 @@ export function drawingsUI(host: DrawingsHost) {
     toggle() {
       if (editing) return leaveBlock();
       if (active) return close();
+      // the page open last; none yet: one of all shown objects
       const s = sheets().find((x) => x.id === (last ?? host.doc().openSheet)) ?? sheets()[0];
       if (s) go(s.id);
-      else noPages();
+      else add(true);
     },
     editBlock,
     /** The title block edited on its own page (its id), else null. */

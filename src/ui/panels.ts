@@ -1264,7 +1264,7 @@ function left(ctx: UIContext): Node[] {
     el.ondrop = (e) => ours(e) && (e.preventDefault(), el.classList.remove('drop'), ctx.drawings.moveViews(JSON.parse(e.dataTransfer!.getData('application/x-drawings')), to));
   };
   const drawingRows = (doc.sheets ?? []).flatMap((s, i) => {
-    const views = s.views.filter((v) => matches(VIEW_NAMES[v.dir]) || matches(s.name));
+    const views = s.views.filter((v) => matches(viewName(ctx.doc, v)) || matches(s.name));
     if (!views.length && !matches(s.name)) return [];
     const unfolded = !ctx.folded.has(`sheet:${s.id}`) || !!filter;
     const chevron = h('span', { className: `fold${unfolded ? ' open' : ''}`, innerHTML: icon('chevron'), title: unfolded ? 'Fold' : 'Unfold', onclick: (e) => (e.stopPropagation(), ctx.toggleFold(`sheet:${s.id}`)) });
@@ -1276,7 +1276,7 @@ function left(ctx: UIContext): Node[] {
     takesDrawings(page, s.id);
     const drawn = (v: SheetView) => {
       const on = ctx.drawings.open === s.id && ctx.drawings.chosen.includes(v.id);
-      const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), h('span', { className: 'name', textContent: `${VIEW_NAMES[v.dir]}${v.orbit[0] || v.orbit[1] ? ' ↻' : ''}${v.perspective ? ' (perspective)' : ''}` }));
+      const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), h('span', { className: 'name', textContent: `${viewName(ctx.doc, v)}${v.orbit[0] || v.orbit[1] ? ' ↻' : ''}${v.perspective ? ' (perspective)' : ''}` }));
       item.title = 'Click: Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more) · drag onto another page: it moves there (the selected ones with it)';
       const lock = v.locked ? [h('span', { className: 'lock-mark', innerHTML: icon('lock'), title: 'Locked: as it was when locked, the model\'s changes not taken' })] : [];
       const el = h('div', { className: 'listed', draggable: true }, item, marked([h('small', { textContent: scaleText(v.scale) }), ...lock]));
@@ -1525,6 +1525,13 @@ function inheritedLabel(ctx: UIContext, body: Body) {
   return m ? `From its group${m.name ? `: ${m.name}` : ''}` : 'Material: Colour only';
 }
 
+/** A drawing's name: the objects it was made of (their names, two at most), then where it looks from; of all shown objects: where it looks from. */
+function viewName(doc: Doc, v: SheetView) {
+  const names = v.show.flatMap((id) => [...doc.bodies, ...doc.groups].find((o) => o.id === id)?.name ?? []);
+  if (!names.length) return VIEW_NAMES[v.dir];
+  return `${names.slice(0, 2).join(', ')}${names.length > 2 ? ' …' : ''} ${VIEW_NAMES[v.dir].toLowerCase()}`;
+}
+
 /** The Drawings workspace's right column: the selected drawings' settings (several: all at once), else the selected pages' (also with the title block or a text selected on the paper). */
 function drawingsPanel(ctx: UIContext): Node[] {
   const sheets = ctx.doc.sheets ?? [];
@@ -1591,7 +1598,6 @@ function blockPanel(ctx: UIContext, b: TitleBlock): Node[] {
   return [
     h('div', { className: 'head' }, input(`blocks.${b.id}.name`, b.name, (name) => save({ ...b, name }))),
     h('div', { className: 'row' }, size(0), size(1)),
-    toggleRow('Border', "The page's border (ISO 5457) drawn with it", b.border, (border) => save({ ...b, border })),
     ...(preset ? [h('div', { className: 'row' }, button('As built in', () => ctx.commit({ ...ctx.doc, titleBlocks: (ctx.doc.titleBlocks ?? []).filter((x) => x.id !== b.id), sketches: ctx.doc.sketches.filter((x) => !(x.plane.kind === 'sheet' && x.plane.sheet === b.id)) }), 'Click: This preset as built in again (your changes go; undo brings them back)'))] : []),
     h('p', { className: 'hint' }, "Editing the title block: every page using it shows the changes. Draw its lines with the drawing tools, place texts with the Text tool, drop pictures onto it. In its texts {title}, {scale}, {sheet}, {sheets} and {date} fill in; any other {variable} is a value each page types. ✓ goes back to the page."),
   ];
@@ -1725,6 +1731,7 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
       : h('div', { className: 'head' }, h('span', { className: 'title' }, `${list.length} pages`)),
     h('div', { className: 'row' }, mixed(same((s) => s.paper), papers, (v) => setAll((s) => ({ ...s, paper: v }))), mixed(same((s) => (s.landscape ? 'landscape' : 'portrait')), { portrait: 'Portrait', landscape: 'Landscape' }, (v) => setAll((s) => ({ ...s, landscape: v === 'landscape' })))),
     h('div', { className: 'row' }, choose, edit, ...(own ? [own] : [])),
+    toggleRow('Border', 'The border around the paper (ISO 5457: 20 mm left, 10 mm elsewhere)', same((s) => s.border ?? titleBlockOf(doc, s.titleBlock).border), (border) => setAll((s) => ({ ...s, border }))),
     h('div', { className: 'row' }, decimalsField(ctx, 'pages.decimals', list.every((s) => s.decimals === list[0].decimals) ? list[0].decimals : null, doc.decimals ?? 2, (decimals) => setAll((s) => ({ ...s, decimals })), "Decimal places its dimensions show (empty: the document's, set in Settings)")),
     ...(fields.length ? [h('h3', {}, 'Title block'), ...fields] : []),
     h('p', { className: 'hint' }, `${one ? '' : 'Each change goes to all selected pages. '}A value per {variable} in the title block's texts; {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves. A new page takes the last page's values. A double-click on a value on the paper edits it there too; Shift or ⌘ / Ctrl click in the Drawings tab selects more pages.`),
@@ -1764,7 +1771,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
     return el;
   });
   return [
-    h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${VIEW_NAMES[views[0].dir]} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
+    h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${viewName(doc, views[0])} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale, scales)),
     h('div', { className: 'row' }, decimalsField(ctx, `sheets.${i}.decimals`, views.every((v) => v.decimals === views[0].decimals) ? views[0].decimals : null, s.decimals ?? doc.decimals ?? 2, (decimals) => setViews((v) => ({ ...v, decimals })), "Decimal places its dimensions show (empty: its page's)")),
     h('div', { className: 'row' }, button('Automatic dimensions', () => ctx.drawings.autoDimensions(ids), `Click: Add ${views.length === 1 ? 'its' : 'each one\'s'} automatic dimensions again: width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`)),
