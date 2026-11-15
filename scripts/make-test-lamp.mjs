@@ -122,7 +122,7 @@ const drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="400
 const image = { id: id(), name: 'Blueprint', data: `data:image/svg+xml;base64,${Buffer.from(drawing).toString('base64')}`, frame: { o: [0, 110, 130], x: [1, 0, 0], y: [0, 0, 1], n: [0, -1, 0] }, width: 260, opacity: 0.6, key: null, tolerance: 0.1, visible: true };
 
 const doc = {
-  schema: 38,
+  schema: 39,
   units: 'mm',
   params: { $plinth_w: ex(240), $base_d: ex(110), $arm_l: ex(200), $post_h: ex(170) },
   bodies: [plinth, drawer, knob, boardA, boardB, paperweight, wedge, sign, foot, notch, screw, ...copies, post, plate, plateCopy, pin, weight, shade, finial, bulb, cable],

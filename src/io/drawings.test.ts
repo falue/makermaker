@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hatchLines, pageDxf, pagesPdf, pageSvg, placedView, type Page } from './drawings';
+import { hatchLines, hatchStyles, pageDxf, pagesPdf, pageSvg, placedView, type Page } from './drawings';
 
 const page: Page = {
   size: [420, 297],
@@ -43,6 +43,14 @@ describe('drawing files', () => {
     }
     // the diagonal: corner to corner in one piece
     expect(lines.some(([a, b]) => Math.hypot(a[0], a[1]) < 1e-9 && Math.hypot(b[0] - 10, b[1] - 10) < 1e-9)).toBe(true);
+  });
+  it('hatches touching parts differently: 135° next to 45°, then both closer; apart ones alike', () => {
+    const square = (x: number, y: number) => [x, y, x + 10, y, x + 10, y + 10, x, y, x + 10, y + 10, x, y + 10];
+    const styles = hatchStyles([square(0, 0), square(10, 0), square(5, 10), square(50, 50)]);
+    expect(styles).toEqual([{ flip: false, gap: 1 }, { flip: true, gap: 1 }, { flip: false, gap: 0.5 }, { flip: false, gap: 1 }]);
+    const lines = hatchLines(square(0, 0), 2, true);
+    expect(lines.every(([a, b]) => Math.abs(b[0] - a[0] + (b[1] - a[1])) < 1e-9)).toBe(true); // 135°: x falls as y rises
+    expect(lines.length).toBe(hatchLines(square(0, 0), 2).length);
   });
   it('writes a DXF y up, each pen a layer, the texts as text', () => {
     const dxf = pageDxf(page).split('\r\n').map((l) => l.trim());

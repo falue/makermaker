@@ -265,7 +265,7 @@ function slantedPlane(): WorkPlane {
 }
 
 /** A design with nothing in it. */
-export const emptyDoc = (units: Unit = 'mm'): Doc => ({ schema: 38, units, params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
+export const emptyDoc = (units: Unit = 'mm'): Doc => ({ schema: 39, units, params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
 
 /**
  * A playground: a plate drawn as a sketch (the holes are circles inside the rectangle), a disc built from own shapes,
@@ -347,7 +347,7 @@ export function sampleDoc(): Doc {
   // its hole an M16 thread (shown, not modelled): a drawing's Ø dimension on it reads M16
   const nut: Body = { ...hex, features: [...hex.features, { id: newId(), type: 'thread', at: [0, 0, 0], dir: [0, 0, 1], r: 7, inside: true, size: 'M16', d: ex(16), pitch: ex(2), length: ex(10), modeled: false }] };
   return {
-    schema: 38,
+    schema: 39,
     units: 'mm',
     params: { $ply: ex('4mm') },
     bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...shellCoatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest()],

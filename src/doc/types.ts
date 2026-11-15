@@ -615,7 +615,7 @@ export interface Joint {
 export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
 
 export interface Doc {
-  schema: 38;
+  schema: 39;
   units: Unit;
   params: Record<string, Expr>;
   bodies: Body[];

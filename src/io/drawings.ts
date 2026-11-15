@@ -32,18 +32,41 @@ export function viewMiddle(lines: DrawLine[]): P2 {
   return [(x0 + x1) / 2, (y0 + y1) / 2];
 }
 
-/** A view on the sheet: its lines scaled around their middle, which goes to its `at`; its cut faces hatched (`gap` paper mm apart). */
+/**
+ * A view on the sheet: its lines scaled around their middle, which goes to its `at`; its parts' cut faces hatched
+ * (`gap` paper mm apart), touching ones differently (see `hatchStyles`).
+ */
 export function placedView(view: Pick<SheetView, 'at' | 'scale'>, { lines, hatch }: ViewDrawing, gap = 2): { cut: Cut; pen: Pen }[] {
   const [mx, my] = viewMiddle(lines);
   const f = ([x, y]: P2): P2 => [view.at[0] + (x - mx) * view.scale, view.at[1] + (y - my) * view.scale];
-  const tris = hatch.map((v, i) => (i % 2 ? view.at[1] + (v - my) * view.scale : view.at[0] + (v - mx) * view.scale));
-  const hatched = hatchLines(tris, gap).map((pts) => ({ cut: { hole: false, pts, curves: [null], open: true }, pen: 'hatch' as const }));
+  const parts = hatch.map((tris) => tris.map((v, i) => (i % 2 ? view.at[1] + (v - my) * view.scale : view.at[0] + (v - mx) * view.scale)));
+  const styles = hatchStyles(parts);
+  const hatched = parts.flatMap((tris, k) => hatchLines(tris, gap * styles[k].gap, styles[k].flip)).map((pts) => ({ cut: { hole: false, pts, curves: [null], open: true }, pen: 'hatch' as const }));
   // hidden first: seen ones drawn over them where they lie on each other
   return [...hatched, ...[...lines].sort((a, b) => +!a.hidden - +!b.hidden).map(({ hidden, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : ('seen' as const) }))];
 }
 
-/** Hatching over triangles (x0, y0, x1, y1, x2, y2 …): lines at 45°, `gap` apart, each one piece where triangles meet. */
-export function hatchLines(tris: number[], gap: number): P2[][] {
+/**
+ * How each part's cut faces (triangles, paper mm) are hatched: 45° or (`flip`) 135°, the gap times `gap`; each the
+ * first of 45°, 135°, then both half as far apart, that no part it touches has (by their boxes, 0.1 mm apart or less).
+ */
+export function hatchStyles(parts: number[][]): { flip: boolean; gap: number }[] {
+  const STYLES = [{ flip: false, gap: 1 }, { flip: true, gap: 1 }, { flip: false, gap: 0.5 }, { flip: true, gap: 0.5 }];
+  const boxes = parts.map((t) => [0, 1].flatMap((k) => { const v = t.filter((_, i) => i % 2 === k); return [Math.min(...v), Math.max(...v)]; }));
+  const touch = (a: number[], b: number[]) => a[0] <= b[1] + 0.1 && b[0] <= a[1] + 0.1 && a[2] <= b[3] + 0.1 && b[2] <= a[3] + 0.1;
+  const picked: number[] = [];
+  boxes.forEach((b, k) => {
+    const taken = new Set(boxes.slice(0, k).flatMap((o, j) => (touch(b, o) ? [picked[j]] : [])));
+    const free = STYLES.findIndex((_, s) => !taken.has(s));
+    picked.push(free < 0 ? 0 : free);
+  });
+  return picked.map((s) => STYLES[s]);
+}
+
+/** Hatching over triangles (x0, y0, x1, y1, x2, y2 …): lines at 45° (`flip`: 135°), `gap` apart, each one piece where triangles meet. */
+export function hatchLines(tris: number[], gap: number, flip = false): P2[][] {
+  // 135°: the 45° hatching of the mirror image, mirrored back
+  if (flip) return hatchLines(tris.map((v, i) => (i % 2 ? v : -v)), gap).map((l) => l.map(([x, y]) => [-x, y] as P2));
   const r = Math.SQRT1_2;
   // along u (up right), the lines at v = k · gap (v: up left)
   const spans = new Map<number, [number, number][]>();

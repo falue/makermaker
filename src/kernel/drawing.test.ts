@@ -74,14 +74,18 @@ describe('drawing views', () => {
     const box = makeBox([10, 0, 0], [50, 30, 20]).cut(makeCylinder(5, 20, [30, 15, 0]));
     const front = project(box, [0, -1, 0], false, { boxes: [[[null, null], [15, null], [null, null]]], planes: [] });
     const area = (t: number[]) => Array.from({ length: t.length / 6 }, (_, k) => Math.abs((t[6 * k + 2] - t[6 * k]) * (t[6 * k + 5] - t[6 * k + 1]) - (t[6 * k + 4] - t[6 * k]) * (t[6 * k + 3] - t[6 * k + 1])) / 2).reduce((a, b) => a + b, 0);
-    expect(area(front.hatch)).toBeCloseTo(40 * 20 - 10 * 20, 3);
+    expect(area(front.hatch.flat())).toBeCloseTo(40 * 20 - 10 * 20, 3);
     // the hole's sides now show, seen through the cut
     expect(front.lines.some((l) => l.pts.length && Math.abs(l.pts[0][0] - 25) < 1e-6)).toBe(true);
     // the same by a plane keeping what lies behind y 15 (its normal along +y)
     const plane = project(box, [0, -1, 0], false, { boxes: [[[null, null], [null, null], [null, null]]], planes: [{ point: [0, 15, 0], normal: [0, 1, 0] }] });
-    expect(area(plane.hatch)).toBeCloseTo(area(front.hatch), 6);
+    expect(area(plane.hatch.flat())).toBeCloseTo(area(front.hatch.flat()), 6);
     // seen from above, the cut face is edge-on: nothing hatched
     expect(project(box, [0, 0, 1], false, { boxes: [[[null, null], [15, null], [null, null]]], planes: [] }).hatch).toEqual([]);
+    // two parts side by side, cut: each its own cut face
+    const two = makeCompound([makeBox([0, 0, 0], [10, 10, 10]), makeBox([10, 0, 0], [20, 10, 10])]) as Shape3D;
+    expect(project(two, [0, -1, 0], false, { boxes: [[[null, null], [5, null], [null, null]]], planes: [] }).hatch.map(area).map((a) => +a.toFixed(6))).toEqual([100, 100]);
+    two.delete();
     box.delete();
   });
   it('cuts along a turned frame: its boxes in those axes', () => {
@@ -90,8 +94,8 @@ describe('drawing views', () => {
     const area = (t: number[]) => Array.from({ length: t.length / 6 }, (_, k) => Math.abs((t[6 * k + 2] - t[6 * k]) * (t[6 * k + 5] - t[6 * k + 1]) - (t[6 * k + 4] - t[6 * k]) * (t[6 * k + 3] - t[6 * k + 1])) / 2).reduce((a, b) => a + b, 0);
     const turned = project(box, [1, 0, 0], false, { boxes: [[[null, null], [-30, null], [null, null]]], planes: [], place: { axis: [0, 0, 1], angle: 90, offset: [0, 0, 0] } });
     const world = project(box, [1, 0, 0], false, { boxes: [[[null, 30], [null, null], [null, null]]], planes: [] });
-    expect(area(turned.hatch)).toBeCloseTo(30 * 20 - 10 * 20, 3);
-    expect(area(turned.hatch)).toBeCloseTo(area(world.hatch), 6);
+    expect(area(turned.hatch.flat())).toBeCloseTo(30 * 20 - 10 * 20, 3);
+    expect(area(turned.hatch.flat())).toBeCloseTo(area(world.hatch.flat()), 6);
     box.delete();
   });
 });

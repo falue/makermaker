@@ -71,8 +71,8 @@ export type DrawLine = Cut & { hidden?: boolean };
 /** A perspective: the middle the picture plane goes through, how far in front of it the eye is (mm). */
 type Perspective = { at: V3; far: number };
 
-/** A drawing view: its lines, and its cut faces as triangles to hatch (x0, y0, x1, y1, x2, y2 … in the picture plane, model mm). */
-export type ViewDrawing = { lines: DrawLine[]; hatch: number[] };
+/** A drawing view: its lines, and its cut faces as triangles to hatch, per part (x0, y0, x1, y1, x2, y2 … in the picture plane, model mm). */
+export type ViewDrawing = { lines: DrawLine[]; hatch: number[][] };
 
 /**
  * A section of a drawing (mm): what is kept is the union of `boxes` (per axis [from, to], null open; in the axes of
@@ -236,7 +236,10 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
     const line = lineOf(edge);
     lines.push(seen ? line : { ...line, hidden: true });
   }, right, persp);
-  const hatch = part.planes.length ? cutFaces(part.shape, part.planes, eye, right, persp) : [];
+  // per solid: touching parts are hatched differently
+  const solids = part.planes.length ? part.shape.solids : [];
+  const hatch = solids.map((s) => cutFaces(s, part.planes, eye, right, persp)).filter((t) => t.length);
+  solids.forEach((s) => s.delete());
   if (part.shape !== shape) part.shape.delete();
   return { lines: hidden ? withoutDoubled(lines) : lines, hatch };
 }
