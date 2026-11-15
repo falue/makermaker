@@ -7,7 +7,7 @@ import type { Profile } from '../doc/types';
 import { placed, type Place } from '../doc/frames';
 import { cutFiles, type Cut, type Label } from '../io/cutfile';
 import { legend, type Anchor } from './legend';
-import { project, type DrawLine } from './drawing';
+import { project, type DrawCut, type ViewDrawing } from './drawing';
 import { faceOutline, laserPart, withKerf } from './laser';
 import { unwrap, type Side, type UnwrapPiece } from './unwrap';
 import { answer, Solid, type MeasureAnswer, type MeasureAsk } from './measure';
@@ -40,7 +40,7 @@ export type Request =
   | { kind: 'unwrap'; id: number; bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[] }
   | { kind: 'laser'; id: number; bodies: ExportBody[] }
   | { kind: 'legend'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; anchors: (Anchor & { body: number })[] }
-  | { kind: 'project'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; eye: V3; hidden: boolean }
+  | { kind: 'project'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; eye: V3; hidden: boolean; cut: DrawCut | null }
   | { kind: 'measure'; id: number; asks: MeasureAsk[] }
   | { kind: 'outline'; id: number; features: BuildFeature[]; at: V3; n: V3; frame: { o: V3; x: V3; y: V3 } }
   | { kind: 'share'; id: number; bodies: string[] }
@@ -58,7 +58,7 @@ export type Response =
   | { kind: 'unwrap'; id: number; results: Unwrapped[] }
   | { kind: 'laser'; id: number; pieces: Piece[]; failed: string[] }
   | { kind: 'legend'; id: number; piece: Piece | null }
-  | { kind: 'project'; id: number; lines: DrawLine[] }
+  | { kind: 'project'; id: number; drawing: ViewDrawing }
   | { kind: 'measure'; id: number; answers: MeasureAnswer[] }
   | { kind: 'outline'; id: number; loops: Cut[] }
   | { kind: 'share'; id: number; solids: SharedSolid[] }
@@ -303,19 +303,19 @@ async function handle(data: Request) {
   if (data.kind === 'project') {
     for (const b of data.bodies) await loadImports(b.features);
     const shapes = placedShapes(data.bodies);
-    let lines: DrawLine[] = [];
+    let drawing: ViewDrawing = { lines: [], hatch: [] };
     if (shapes.length) {
       // as one: each hides what lies behind it of the others
       const all = makeCompound(shapes) as Shape3D;
       try {
-        lines = project(all, data.eye, data.hidden);
+        drawing = project(all, data.eye, data.hidden, data.cut);
       } catch {
         // nothing to draw
       }
       all.delete();
     }
     for (const s of shapes) s.delete();
-    return postMessage({ kind: 'project', id: data.id, lines } satisfies Response);
+    return postMessage({ kind: 'project', id: data.id, drawing } satisfies Response);
   }
   if (data.kind === 'unwrap') {
     for (const b of data.bodies) await loadImports(b.features);

@@ -9,7 +9,7 @@ import { PENS, type Page, type Pen } from '../io/drawings';
 type P2 = [number, number];
 
 /** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's half size (px). */
-const LOOK = { px: { seen: 1.8, hidden: 1, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4 };
+const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4 };
 
 /** A cut's polyline (arcs and curves in short pieces), for the screen only. */
 function polyline(c: Cut, steps = 48): P2[] {

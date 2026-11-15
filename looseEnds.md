@@ -46,6 +46,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - Views are built anew from the bodies' steps in the worker for every change of them (as the key drawing is): slow for big STEP designs; imported meshes are left out of views.
 - Border and title block are drawn from the page's settings, not a sketch: drawing tools do not snap to their lines. A page sketch's lines show twice on screen: black on the paper, its sketch colour over them.
 - A hidden edge lying right behind a seen one is drawn too (dashed under the solid line: printed it looks solid).
+- Cut faces are hatched also where other parts lie in front of them (angled views of several parts), all parts at the same 45° (drawings alternate it between touching parts).
 
 ## Laser export
 - A round face turning away from the view: tori, splines, cones and other rounds by their mesh, so where one makes the outline it is a polyline up to ~0.015 mm off. Where OpenCascade breaks fusing those (a torus cut at a slant) they are left out (the outline too small there) and that body takes 7–35 s instead of ~1 s. Green lines come only where flat faces as modelled meet, not at fillets or chamfers.

@@ -18,8 +18,8 @@ describe('drawing views', () => {
   it('a box from the front: its outline in world x and z; the edges behind only when hidden lines are asked for', () => {
     // a box with a hole through it from the top: the hole shows only as hidden lines from the front
     const box = makeBox([10, 0, 0], [50, 30, 20]).cut(makeCylinder(5, 20, [30, 15, 0]));
-    const seen = project(box, [0, -1, 0]);
-    const all = project(box, [0, -1, 0], true);
+    const seen = project(box, [0, -1, 0]).lines;
+    const all = project(box, [0, -1, 0], true).lines;
     box.delete();
     const xs = seen.flatMap((l) => l.pts.map((p) => p[0]));
     const ys = seen.flatMap((l) => l.pts.map((p) => p[1]));
@@ -31,12 +31,28 @@ describe('drawing views', () => {
   });
   it('keeps circles and arcs exact', () => {
     const can = makeCylinder(10, 30, [5, 5, 0]);
-    const top = project(can, [0, 0, 1]);
+    const top = project(can, [0, 0, 1]).lines;
     can.delete();
     const circles = top.filter((l) => l.circle);
     expect(circles).toHaveLength(1);
     expect(circles[0].circle!.r).toBeCloseTo(10, 9);
     expect(circles[0].circle!.c[0]).toBeCloseTo(5, 9);
     expect(circles[0].circle!.c[1]).toBeCloseTo(5, 9);
+  });
+  it('cuts by a section: what is kept, its cut face to hatch, none where nothing is cut', () => {
+    // a 40 × 30 × 20 box with a Ø10 hole from the top, cut at y 15 (the front half gone): the cut face is the box's
+    // middle less the hole, 40 × 20 less 10 × 20
+    const box = makeBox([10, 0, 0], [50, 30, 20]).cut(makeCylinder(5, 20, [30, 15, 0]));
+    const front = project(box, [0, -1, 0], false, { boxes: [[[null, null], [15, null], [null, null]]], planes: [] });
+    const area = (t: number[]) => Array.from({ length: t.length / 6 }, (_, k) => Math.abs((t[6 * k + 2] - t[6 * k]) * (t[6 * k + 5] - t[6 * k + 1]) - (t[6 * k + 4] - t[6 * k]) * (t[6 * k + 3] - t[6 * k + 1])) / 2).reduce((a, b) => a + b, 0);
+    expect(area(front.hatch)).toBeCloseTo(40 * 20 - 10 * 20, 3);
+    // the hole's sides now show, seen through the cut
+    expect(front.lines.some((l) => l.pts.length && Math.abs(l.pts[0][0] - 25) < 1e-6)).toBe(true);
+    // the same by a plane keeping what lies behind y 15 (its normal along +y)
+    const plane = project(box, [0, -1, 0], false, { boxes: [[[null, null], [null, null], [null, null]]], planes: [{ point: [0, 15, 0], normal: [0, 1, 0] }] });
+    expect(area(plane.hatch)).toBeCloseTo(area(front.hatch), 6);
+    // seen from above, the cut face is edge-on: nothing hatched
+    expect(project(box, [0, 0, 1], false, { boxes: [[[null, null], [15, null], [null, null]]], planes: [] }).hatch).toEqual([]);
+    box.delete();
   });
 });

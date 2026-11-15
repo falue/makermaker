@@ -1,12 +1,12 @@
 import { arcOf } from '../doc/profiles';
 import type { SheetView } from '../doc/types';
-import type { DrawLine } from '../kernel/drawing';
+import type { DrawLine, ViewDrawing } from '../kernel/drawing';
 import { boxOf, dxfOf, svgShape, xml, type Cut } from './cutfile';
 
 type P2 = [number, number];
 
-/** Pens (ISO 128): a view's seen edges thick, its hidden ones thin dashed, what is drawn on the sheet medium. */
-export const PENS = { seen: { width: 0.5 }, hidden: { width: 0.25, dash: [3, 1.5] }, drawn: { width: 0.35 } } as const;
+/** Pens (ISO 128): a view's seen edges thick, its hidden ones thin dashed, its cut faces' hatching thin, what is drawn on the sheet medium. */
+export const PENS = { seen: { width: 0.5 }, hidden: { width: 0.25, dash: [3, 1.5] }, hatch: { width: 0.18 }, drawn: { width: 0.35 } } as const;
 export type Pen = keyof typeof PENS;
 
 /** A sheet as it goes on paper (mm, y up from its bottom left): its lines with their pens, its texts (baseline left, size mm). */
@@ -26,12 +26,45 @@ export function viewMiddle(lines: DrawLine[]): P2 {
   return [(x0 + x1) / 2, (y0 + y1) / 2];
 }
 
-/** A view's lines on the sheet: scaled around their middle, which goes to its `at`. */
-export function placedLines(view: Pick<SheetView, 'at' | 'scale'>, lines: DrawLine[]): { cut: Cut; pen: Pen }[] {
+/** A view on the sheet: its lines scaled around their middle, which goes to its `at`; its cut faces hatched (`gap` paper mm apart). */
+export function placedView(view: Pick<SheetView, 'at' | 'scale'>, { lines, hatch }: ViewDrawing, gap = 2): { cut: Cut; pen: Pen }[] {
   const [mx, my] = viewMiddle(lines);
   const f = ([x, y]: P2): P2 => [view.at[0] + (x - mx) * view.scale, view.at[1] + (y - my) * view.scale];
+  const tris = hatch.map((v, i) => (i % 2 ? view.at[1] + (v - my) * view.scale : view.at[0] + (v - mx) * view.scale));
+  const hatched = hatchLines(tris, gap).map((pts) => ({ cut: { hole: false, pts, curves: [null], open: true }, pen: 'hatch' as const }));
   // hidden first: seen ones drawn over them where they lie on each other
-  return [...lines].sort((a, b) => +!a.hidden - +!b.hidden).map(({ hidden, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? 'hidden' : 'seen' }));
+  return [...hatched, ...[...lines].sort((a, b) => +!a.hidden - +!b.hidden).map(({ hidden, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : ('seen' as const) }))];
+}
+
+/** Hatching over triangles (x0, y0, x1, y1, x2, y2 …): lines at 45°, `gap` apart, each one piece where triangles meet. */
+export function hatchLines(tris: number[], gap: number): P2[][] {
+  const r = Math.SQRT1_2;
+  // along u (up right), the lines at v = k · gap (v: up left)
+  const spans = new Map<number, [number, number][]>();
+  for (let i = 0; i + 5 < tris.length; i += 6) {
+    const uv = [0, 1, 2].map((j) => [(tris[i + 2 * j] + tris[i + 2 * j + 1]) * r, (tris[i + 2 * j + 1] - tris[i + 2 * j]) * r]);
+    const vs = uv.map((p) => p[1]);
+    for (let k = Math.ceil(Math.min(...vs) / gap); k * gap <= Math.max(...vs); k++) {
+      const v = k * gap;
+      const us = [[0, 1], [1, 2], [2, 0]].flatMap(([a, b]) => ((uv[a][1] - v) * (uv[b][1] - v) <= 0 && uv[a][1] !== uv[b][1] ? [uv[a][0] + ((uv[b][0] - uv[a][0]) * (v - uv[a][1])) / (uv[b][1] - uv[a][1])] : []));
+      if (us.length >= 2) spans.set(k, [...(spans.get(k) ?? []), [Math.min(...us), Math.max(...us)]]);
+    }
+  }
+  const out: P2[][] = [];
+  for (const [k, list] of spans) {
+    const v = k * gap;
+    const at = (u: number): P2 => [(u - v) * r, (u + v) * r];
+    list.sort((a, b) => a[0] - b[0]);
+    let [s, e] = list[0];
+    for (const [a, b] of [...list.slice(1), [Infinity, Infinity]]) {
+      if (a <= e + 1e-6) e = Math.max(e, b);
+      else {
+        if (e - s > 1e-6) out.push([at(s), at(e)]);
+        [s, e] = [a, b];
+      }
+    }
+  }
+  return out;
 }
 
 const f = (x: number) => +x.toFixed(4);

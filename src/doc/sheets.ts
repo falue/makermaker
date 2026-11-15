@@ -1,6 +1,6 @@
 import { parentOf } from './groups';
 import { newId } from './sample';
-import type { Doc, Header, Paper, Sheet, SheetText, SheetView, ViewDir } from './types';
+import type { Doc, Header, Paper, Sheet, SheetText, SheetView, ViewCut, ViewDir } from './types';
 
 type V3 = [number, number, number];
 type P2 = [number, number];
@@ -153,13 +153,16 @@ export function boxSizes(lo: V3, hi: V3): Record<'front' | 'top' | 'left' | 'iso
   return { front: [d[0], d[2]], top: [d[0], d[1]], left: [d[1], d[2]], iso: [span(x), span(y)] };
 }
 
+/** A drawing's section that cuts nothing. */
+export const NO_CUT: ViewCut = { sections: { x: [null, null], y: [null, null], z: [null, null] }, inverted: { x: false, y: false, z: false }, custom: [] };
+
 /** Which objects a view shows (see `SheetView`). */
 export type Shown = Pick<SheetView, 'show' | 'hide' | 'fresh'>;
 
 /** A new sheet named `name` with front, top, side and angled views of `objects` (their world box `lo`–`hi`), placed by `autoLayout`. */
 export function autoSheet(name: string, objects: Shown, lo: V3, hi: V3, paper: Paper = 'A3', landscape = true) {
   const layout = autoLayout(boxSizes(lo, hi), paperSize({ paper, landscape }));
-  const views: SheetView[] = AUTO_VIEWS.map((dir) => ({ id: newId(), ...objects, dir, scale: layout?.scale ?? SCALES.at(-1)!, at: layout?.at[dir] ?? [0, 0], hiddenLines: false, locked: null }));
+  const views: SheetView[] = AUTO_VIEWS.map((dir) => ({ id: newId(), ...objects, dir, scale: layout?.scale ?? SCALES.at(-1)!, at: layout?.at[dir] ?? [0, 0], hiddenLines: false, locked: null, cut: NO_CUT, joints: {} }));
   return newSheet(name, paper, landscape, views);
 }
 
@@ -224,10 +227,10 @@ export function scaledViews(views: SheetView[], id: string, scale: number): Shee
   return views.map((x) => (group.includes(x) ? { ...x, scale } : x));
 }
 
-/** A drawing for sheet `s`: from the front, the objects and scale of its first drawing (none: all at 1:1), in the middle of its paper. */
+/** A drawing for sheet `s`: from the front, the objects, section, joints and scale of its first drawing (none: all at 1:1), in the middle of its paper. */
 export function newView(s: Sheet): SheetView {
   const [w, h] = paperSize(s);
   const first = s.views[0];
-  const objects: Shown = first ? { show: first.show, hide: first.hide, fresh: first.fresh } : { show: [], hide: [], fresh: true };
-  return { id: newId(), ...objects, dir: 'front', scale: first?.scale ?? 1, at: [(FRAME.left + w - FRAME.margin) / 2, h / 2], hiddenLines: false, locked: null };
+  const like = first ? { show: first.show, hide: first.hide, fresh: first.fresh, cut: first.cut, joints: first.joints } : { show: [], hide: [], fresh: true, cut: NO_CUT, joints: {} };
+  return { id: newId(), ...like, dir: 'front', scale: first?.scale ?? 1, at: [(FRAME.left + w - FRAME.margin) / 2, h / 2], hiddenLines: false, locked: null };
 }

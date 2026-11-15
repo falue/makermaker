@@ -1,12 +1,12 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { filled, frame, movedViews, newView, scaledViews, nearestScale, paperSize, shownBodies, withValue } from '../doc/sheets';
+import { filled, frame, movedViews, newView, scaledViews, nearestScale, paperSize, withValue } from '../doc/sheets';
 import { newId } from '../doc/sample';
-import type { Doc, Sheet, SheetText, SheetView, ViewDir } from '../doc/types';
+import type { Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
 import { boxOf, sketchCuts } from '../io/cutfile';
-import { mapCut, pageDxf, pagesPdf, pageSvg, placedLines, type Page } from '../io/drawings';
-import type { DrawLine } from '../kernel/drawing';
+import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, type Page } from '../io/drawings';
+import type { ViewDrawing } from '../kernel/drawing';
 import { closeButton } from './icons';
 import { pressed, role } from './keys';
 
@@ -19,8 +19,8 @@ export interface DrawingsHost {
   commit(next: Doc, join?: boolean): void;
   /** The panels drawn again (what is selected on the paper changed). */
   refresh(): void;
-  /** A view's lines (bodies `of`, as built now) and what they depend on; null: nothing of them built. */
-  project(of: string[], dir: ViewDir, hidden: boolean): { key: string; lines: () => Promise<DrawLine[]> } | null;
+  /** A view as the model is built now (its bodies, section and joints) and what it depends on; null: nothing of it built. */
+  project(v: SheetView): { key: string; drawing: () => Promise<ViewDrawing> } | null;
   /** The shapes of the sketches on sheet `id` (resolved, plane mm). */
   sheetShapes(id: string): DrawnProfile[];
   /** The selected bodies and groups. */
@@ -56,8 +56,8 @@ export function drawingsUI(host: DrawingsHost) {
   let open: string | null = null;
   /** The views and texts selected on the open sheet (none: the sheet itself). */
   let chosen: string[] = [];
-  /** Lines of views by what they depend on (see `project`), asked once. */
-  const lines = new Map<string, DrawLine[] | Promise<DrawLine[]>>();
+  /** Views by what they depend on (see `project`), asked once. */
+  const lines = new Map<string, ViewDrawing | Promise<ViewDrawing>>();
   /** Where each view and text lies on the open sheet (paper mm), as last drawn. */
   let boxes = new Map<string, Box>();
   const bar = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel drawing-bar', onmousedown: (e: MouseEvent) => e.stopPropagation() });
@@ -71,22 +71,22 @@ export function drawingsUI(host: DrawingsHost) {
   const change = (fn: (s: Sheet) => Sheet, join = false) => open && changeSheet(open, fn, join);
   const changeText = (id: string, fn: (t: SheetText) => SheetText, join = false) => change((s) => ({ ...s, texts: s.texts.map((t) => (t.id === id ? fn(t) : t)) }), join);
 
-  /** A view's lines: its locked ones, else asked once per state of its bodies. */
-  const linesOf = (v: SheetView): DrawLine[] | Promise<DrawLine[]> => {
+  /** A view's drawing: its locked one, else asked once per state of what it shows. */
+  const linesOf = (v: SheetView): ViewDrawing | Promise<ViewDrawing> => {
     if (v.locked) return v.locked;
-    const asked = host.project(shownBodies(host.doc(), v), v.dir, v.hiddenLines);
-    if (!asked) return [];
+    const asked = host.project(v);
+    if (!asked) return { lines: [], hatch: [] };
     const got = lines.get(asked.key);
     if (got) return got;
-    const p = asked.lines();
+    const p = asked.drawing();
     lines.set(asked.key, p);
     void p.then((l) => (lines.set(asked.key, l), show()));
     return p;
   };
-  /** A view's lines if they are there (else drawn again once they come). */
-  const viewLines = (v: SheetView): DrawLine[] | null => {
+  /** A view's drawing if it is there (else drawn again once it comes). */
+  const viewLines = (v: SheetView): ViewDrawing | null => {
     const l = linesOf(v);
-    return Array.isArray(l) ? l : null;
+    return l instanceof Promise ? null : l;
   };
 
   /** A sheet as it goes on paper, where its views and texts lie, and how many views are still being worked out (left out). */
@@ -98,7 +98,7 @@ export function drawingsUI(host: DrawingsHost) {
     const views = s.views.flatMap((v) => {
       const l = viewLines(v);
       if (!l) return waiting++, [];
-      const placed = placedLines(v, l);
+      const placed = placedView(v, l);
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
       return placed;
     });
@@ -151,7 +151,8 @@ export function drawingsUI(host: DrawingsHost) {
    * Shift or ⌘ / Ctrl adds one to the selection or takes it away.
    */
   function press(e: PointerEvent) {
-    if (!open || e.button !== 0 || host.viewer.activeTool) return;
+    // the view's drawers and buttons lie over the paper: only the paper itself counts
+    if (!open || e.button !== 0 || host.viewer.activeTool || !(e.target instanceof HTMLCanvasElement)) return;
     const p = paperAt(e);
     if (!p) return;
     const resizing = cornerAt(p);
@@ -200,7 +201,7 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** A double click: a text or title block value edited in place; on empty paper a new text there. */
   function twice(e: MouseEvent) {
-    if (!open || host.viewer.activeTool) return;
+    if (!open || host.viewer.activeTool || !(e.target instanceof HTMLCanvasElement)) return;
     const p = paperAt(e);
     if (!p) return;
     const hit = under(p);
@@ -384,6 +385,22 @@ export function drawingsUI(host: DrawingsHost) {
     },
     removeViews,
     exportAs,
+    /** The drawings the Section view and Joint animation drawers set: the selected ones, else all on the open page (locked ones left out). */
+    targets(): SheetView[] {
+      const views = sheet()?.views ?? [];
+      const picked = views.filter((v) => chosen.includes(v.id));
+      return (picked.length ? picked : views).filter((v) => !v.locked);
+    },
+    /** The target drawings' section (see `targets`) changed by `fn`; `join`: into the last undo step (a drag). */
+    setCut(fn: (c: ViewCut) => ViewCut, join = false) {
+      const ids = this.targets().map((v) => v.id);
+      if (ids.length) change((s) => ({ ...s, views: s.views.map((v) => (ids.includes(v.id) ? { ...v, cut: fn(v.cut) } : v)) }), join);
+    },
+    /** Joint `id` at `value` (degrees or mm) in the target drawings; `join`: into the last undo step (a drag). */
+    setJoint(id: string, value: number, join = false) {
+      const ids = this.targets().map((v) => v.id);
+      if (ids.length) change((s) => ({ ...s, views: s.views.map((v) => (ids.includes(v.id) ? { ...v, joints: { ...v.joints, [id]: value } } : v)) }), join);
+    },
     /** A drawing added to sheet `id` (see `newView`), opened and selected. */
     addView(id: string) {
       const s = sheets().find((x) => x.id === id);

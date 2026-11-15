@@ -1,4 +1,4 @@
-import type { DrawLine } from '../kernel/drawing';
+import type { ViewDrawing } from '../kernel/drawing';
 
 export type Unit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
 
@@ -498,7 +498,8 @@ export interface Sheet {
  * A view on a sheet (a drawing): bodies seen from `dir`, `scale` paper mm per model mm (0.5: 1:2), the middle of what it
  * shows at `at`; `hiddenLines`: hidden edges drawn too, thin dashed. Which bodies: the nearest of a body and its groups
  * listed in `show` or `hide` decides, none listed: `fresh` (new objects show). `locked`: its lines as they were when it
- * was locked, the model's changes not taken; null: it follows the model.
+ * was locked, the model's changes not taken; null: it follows the model. `cut`: its own section; `joints`: its own
+ * joint positions (degrees or mm, by joint id; one left out: where the model has it).
  */
 export interface SheetView {
   id: string;
@@ -509,7 +510,16 @@ export interface SheetView {
   show: string[];
   hide: string[];
   fresh: boolean;
-  locked: DrawLine[] | null;
+  locked: ViewDrawing | null;
+  cut: ViewCut;
+  joints: Record<string, number>;
+}
+
+/** A drawing's section, as the Section view drawer sets it: per axis the range kept (world mm, null: open), inverted (what lies outside kept), and the custom sections switched on (`Doc.sections` ids). */
+export interface ViewCut {
+  sections: Record<'x' | 'y' | 'z', [number | null, number | null]>;
+  inverted: Record<'x' | 'y' | 'z', boolean>;
+  custom: string[];
 }
 
 /** A text on a sheet: its baseline's left end, `size` mm high; {scale}, {sheet}, {sheets}, {date}, {name} are filled in. */

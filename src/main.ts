@@ -32,9 +32,10 @@ import { faceAt, pushed, sideFrame } from './doc/pull';
 import { alignedFrames, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, toPlace, turnOf } from './doc/origins';
 import { carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, within } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
-import type { CoatFeature } from './doc/types';
+import type { CoatFeature, ViewCut } from './doc/types';
+import type { DrawCut } from './kernel/drawing';
 import { drawingsUI } from './ui/drawings';
-import { EYES } from './doc/sheets';
+import { EYES, NO_CUT, shownBodies } from './doc/sheets';
 import { stepsKey } from './kernel/key';
 import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
@@ -452,9 +453,33 @@ viewer.onHover = (id) => {
 
 const sections = sectionControls(
   document.getElementById('viewport')!,
-  (axis, from, to, inverted) => viewer.setSection(axis, from, to, inverted),
+  (axis, from, to, inverted) => {
+    if (!drawings.open) return viewer.setSection(axis, from, to, inverted);
+    // on a page: the selected drawings' own section (none selected: all on it), one undo step per drag
+    const join = cutDrag;
+    if (pressing && !cutDrag) (cutDrag = true), onLetGo.push(() => (cutDrag = false));
+    const end = (v: number) => (Number.isFinite(v) ? v : null);
+    drawings.setCut((c) => ({ ...c, sections: { ...c.sections, [axis]: [end(from), end(to)] }, inverted: { ...c.inverted, [axis]: inverted } }), join);
+  },
   newSection,
 );
+/** A section slider dragged on a page: its changes go into one undo step. */
+let cutDrag = false;
+/** What the Section view and Joint animation drawers last showed (see `syncDrawers`). */
+let drawersFor = '';
+/** The drawers show the model's section and joints, or on a page the drawings' they set (see `targets`). */
+function syncDrawers() {
+  const views = drawings.open ? drawings.targets() : null;
+  const key = JSON.stringify(views ? views.map((v) => [v.id, v.cut, v.joints]) : 'model');
+  if (key === drawersFor) return;
+  drawersFor = key;
+  const c = views ? (views[0]?.cut ?? NO_CUT) : null;
+  const open = (v: number | null, end: number) => v ?? end;
+  sections.load(c ? { sections: { x: [open(c.sections.x[0], -Infinity), open(c.sections.x[1], Infinity)], y: [open(c.sections.y[0], -Infinity), open(c.sections.y[1], Infinity)], z: [open(c.sections.z[0], -Infinity), open(c.sections.z[1], Infinity)] }, inverted: c.inverted } : viewer.sectionState());
+  sections.paper(!!drawings.open);
+  jointsKey = '';
+  renderJoints();
+}
 viewer.onBounds = sections.bounds;
 
 /** The settings of this browser, in the view. */
@@ -516,6 +541,33 @@ const renderSoon = () => (renderFrame ||= requestAnimationFrame(() => ((renderFr
 
 kernel.setTolerance(settings.meshDetail);
 
+/** Custom section `i` of `doc` as a plane (world; it keeps the side its normal points to); none while a value of it is wrong. */
+function sectionPlane(doc: Doc, i: number, errors = new Map<string, string>()): { point: V3; normal: V3 }[] {
+  const c = doc.sections[i];
+  const lookup = paramLookup(doc.params);
+  const offset = resolve(c.offset, lookup, `sections.${i}.offset`, errors);
+  const turn = c.turn ? resolve(c.turn, lookup, `sections.${i}.turn`, errors) : 0;
+  if (!Number.isFinite(offset) || !Number.isFinite(turn)) return [];
+  const n = new Vector3(...c.normal);
+  const x = new Vector3(0, 0, 1).cross(n);
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
+  const f = cutPlane({ o: c.origin, x: x.normalize().toArray(), n: c.normal, turn, axis: c.axis ?? null, offset });
+  return [{ point: f.o, normal: f.n }];
+}
+
+/** A drawing's section for the geometry worker: its boxes kept (inverted axes: what lies outside), its custom planes; null: it cuts nothing. */
+function drawCut(doc: Doc, cut: ViewCut): DrawCut | null {
+  const spans = (a: 'x' | 'y' | 'z'): [number | null, number | null][] => {
+    const [lo, hi] = cut.sections[a];
+    if (!cut.inverted[a] || (lo === null && hi === null)) return [[lo, hi]];
+    return [...(lo === null ? [] : [[null, lo] as [null, number]]), ...(hi === null ? [] : [[hi, null] as [number, null]])];
+  };
+  const planes = doc.sections.flatMap((c, i) => (cut.custom.includes(c.id) ? sectionPlane(doc, i) : []));
+  const open = (['x', 'y', 'z'] as const).every((a) => cut.sections[a].every((v) => v === null));
+  if (open && !planes.length) return null;
+  return { boxes: spans('x').flatMap((x) => spans('y').flatMap((y) => spans('z').map((z) => [x, y, z]))), planes };
+}
+
 /** The camera before a sheet was opened, back when the model is. */
 let modelCamera: CameraState | null = null;
 /** The Drawings workspace (src/ui/drawings.ts): a sheet shown instead of the model while one is open. */
@@ -523,13 +575,17 @@ const drawings = drawingsUI({
   doc: () => history.current,
   commit,
   refresh: () => renderSoon(),
-  project(of, dir, hidden) {
+  project(v) {
     const doc = history.current;
     const tools = new Set(ownersOf(doc).keys());
-    const ids = contents(doc, of).filter((id) => built.has(id) && !tools.has(id) && !meshOnly(id));
+    const ids = shownBodies(doc, v).filter((id) => built.has(id) && !tools.has(id) && !meshOnly(id));
     if (!ids.length) return null;
-    const bodies = ids.map((id) => ({ features: built.get(id)!, place: bodyPlace(id) }));
-    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place]), dir, hidden]), lines: () => kernel.project(bodies, EYES[dir], hidden, ids) };
+    // its own joint positions: everything placed anew with them
+    const lookup = paramLookup(doc.params);
+    const moved = Object.keys(v.joints).length ? jointed(doc, ownPlaces, (j) => v.joints[j.id] ?? jointValue(j, lookup)).placed : null;
+    const bodies = ids.map((id) => ({ features: built.get(id)!, place: moved?.has(id) ? toPlace(moved.get(id)!) : bodyPlace(id) }));
+    const cut = drawCut(doc, v.cut);
+    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place]), v.dir, v.hiddenLines, cut]), drawing: () => kernel.project(bodies, EYES[v.dir], v.hiddenLines, cut, ids) };
   },
   sheetShapes: (id) => [...viewer.sketches, ...viewer.hiddenSketches].filter((s) => s.placement.kind === 'sheet' && s.placement.sheet === id).flatMap((s) => s.shapes),
   selection: () => selected.filter((id) => history.current.bodies.some((b) => b.id === id) || history.current.groups.some((g) => g.id === id)),
@@ -850,18 +906,7 @@ function update() {
   });
   const shown = allSketches.flatMap((x) => (x.visible ? [x.sketch] : []));
   viewer.hiddenSketches = allSketches.flatMap((x) => (x.visible ? [] : [x.sketch]));
-  viewer.setCustomSections(
-    doc.sections.flatMap((c, i) => {
-      const offset = resolve(c.offset, lookup, `sections.${i}.offset`, exprErrors);
-      const turn = c.turn ? resolve(c.turn, lookup, `sections.${i}.turn`, exprErrors) : 0;
-      if (!c.enabled || !Number.isFinite(offset) || !Number.isFinite(turn)) return [];
-      const n = new Vector3(...c.normal);
-      const x = new Vector3(0, 0, 1).cross(n);
-      if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
-      const f = cutPlane({ o: c.origin, x: x.normalize().toArray(), n: c.normal, turn, axis: c.axis ?? null, offset });
-      return [{ point: f.o, normal: f.n }];
-    }),
-  );
+  viewer.setCustomSections(doc.sections.flatMap((c, i) => (c.enabled ? sectionPlane(doc, i, exprErrors) : [])));
   const ids = new Set(doc.bodies.map((p) => p.id));
   for (const id of kernelErrors.keys()) if (!ids.has(id)) kernelErrors.delete(id);
   for (const id of brokenSteps.keys()) if (!ids.has(id)) brokenSteps.delete(id);
@@ -6132,7 +6177,7 @@ const playing = new Map<string, { phase: number; end: number; last: number; keep
 const once = new Set<string>();
 function renderJoints() {
   const doc = history.current;
-  const key = JSON.stringify([doc.joints.map((j) => [j.id, j.name, j.kind, j.min, j.max, j.kind === 'revolve' && j.speed]), jointProblems, [...playing.keys()], [...once], doc.units]);
+  const key = JSON.stringify([doc.joints.map((j) => [j.id, j.name, j.kind, j.min, j.max, j.kind === 'revolve' && j.speed]), jointProblems, [...playing.keys()], [...once], doc.units, !!drawings.open]);
   if (key !== jointsKey) {
     jointsKey = key;
     // an attach does not move: not here
@@ -6140,9 +6185,10 @@ function renderJoints() {
     jointsDrawer.hidden = !moving.length;
     jointsBox.replaceChildren(...moving.map(jointRow), ...jointProblems.map((p) => Object.assign(document.createElement('p'), { className: 'error', title: COPY_TIP, textContent: p })));
   }
-  // the sliders and fields show where the joints are now (not the one being typed in)
+  // the sliders and fields show where the joints are now (not the one being typed in); on a page in the drawings it sets
   const lookup = paramLookup(doc.params);
-  for (const j of doc.joints) if (!playing.has(j.id)) showValue(j.id, jointValue(j, lookup), j.value.e);
+  const own = drawings.open ? (drawings.targets()[0]?.joints ?? {}) : {};
+  for (const j of doc.joints) if (!playing.has(j.id)) (j.id in own ? showValue(j.id, own[j.id]) : showValue(j.id, jointValue(j, lookup), j.value.e));
 }
 
 /** A joint's slider and Now field at `v` (degrees or mm; `text`: as typed). */
@@ -6161,6 +6207,13 @@ function jointRow(j: Joint) {
   /** Where it is now, written (one undo step per drag or typing); it stops playing. */
   let dragging = false;
   const setValue = (text: string) => {
+    if (drawings.open) {
+      // on a page: the selected drawings' own position (none selected: all on it), one undo step per drag
+      const v = resolve({ e: text, u: turns(j) ? 'mm' : doc.units }, paramLookup(history.current.params), 'joint', new Map());
+      if (Number.isFinite(v)) drawings.setJoint(j.id, v, dragging);
+      dragging = true;
+      return;
+    }
     playing.delete(j.id);
     const k = at(j.id);
     const next = setIn(history.current, ['joints', String(k)], { ...history.current.joints[k], value: { e: text, u: turns(j) ? 'mm' : doc.units } });
@@ -6185,6 +6238,8 @@ function jointRow(j: Joint) {
   const spins = j.kind === 'revolve';
   const play = Object.assign(document.createElement('button'), { className: `icon${on ? ' on' : ''}`, innerHTML: icon(on ? 'pause' : 'play'), title: on ? 'Pause (it stays there)' : spins ? 'Spin, endlessly at its RPM' : 'Play to the max (Repeat: back and forth)' });
   play.onclick = () => (on ? pause(j.id) : start(j.id));
+  // a drawing stands still: on a page the slider sets where it stands
+  if (drawings.open) Object.assign(play, { disabled: true, title: 'On a page: drag the slider to set where it stands in the selected drawings (none selected: all on the page)' });
   const repeat = Object.assign(document.createElement('button'), { className: `icon${once.has(j.id) ? '' : ' on'}`, innerHTML: icon('loop'), title: 'Repeat: play back and forth until paused' });
   repeat.onclick = () => (once.has(j.id) ? once.delete(j.id) : once.add(j.id), render());
   const edit = Object.assign(document.createElement('button'), { className: 'icon', innerHTML: icon('edit'), title: 'Edit the joint: kind, limits, speed, direction', onclick: () => jointPanel(j.id, false) });
@@ -8162,7 +8217,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews },
+    drawings: { open: drawings.open, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn) },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;
@@ -8221,6 +8276,7 @@ function render() {
   };
   renderUI(ctx);
   renderJoints();
+  syncDrawers();
   showNote();
 }
 

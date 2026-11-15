@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { pageDxf, pagesPdf, pageSvg, placedLines, type Page } from './drawings';
+import { hatchLines, pageDxf, pagesPdf, pageSvg, placedView, type Page } from './drawings';
 
 const page: Page = {
   size: [420, 297],
   lines: [
-    ...placedLines({ at: [100, 200], scale: 0.5 }, [
-      { hole: false, pts: [[0, 0], [40, 0]], curves: [null], open: true },
-      { hole: false, pts: [[0, 0], [40, 20]], curves: [null], open: true, hidden: true },
-      { hole: false, pts: [], curves: [], circle: { c: [20, 10], r: 10 } },
-    ]),
+    ...placedView({ at: [100, 200], scale: 0.5 }, {
+      lines: [
+        { hole: false, pts: [[0, 0], [40, 0]], curves: [null], open: true },
+        { hole: false, pts: [[0, 0], [40, 20]], curves: [null], open: true, hidden: true },
+        { hole: false, pts: [], curves: [], circle: { c: [20, 10], r: 10 } },
+      ],
+      hatch: [],
+    }),
     { cut: { hole: false, pts: [[0, 0], [10, 0], [10, 10]], curves: [null, { mid: [10 - Math.SQRT1_2 * 10 + 10 - 10, 10 - Math.SQRT1_2 * 10 + 0] }, null] }, pen: 'drawn' },
   ],
   texts: [{ at: [300, 20], text: 'Größe (1:2)', size: 3.5 }],
@@ -28,6 +31,17 @@ describe('drawing files', () => {
     expect(svg).toContain('<circle cx="100" cy="97" r="5"/>');
     expect(svg).toContain('stroke-dasharray="3 1.5"');
     expect(svg).toContain('Größe (1:2)');
+  });
+  it('hatches triangles at 45°, one line across where they meet', () => {
+    // a 10 × 10 square as two triangles, 2 apart: lines up and to the right, each whole across the square
+    const lines = hatchLines([0, 0, 10, 0, 10, 10, 0, 0, 10, 10, 0, 10], 2);
+    expect(lines.length).toBe(Math.floor((10 * Math.SQRT1_2) / 2) * 2 + 1);
+    for (const [a, b] of lines) {
+      expect(b[0] - a[0]).toBeCloseTo(b[1] - a[1], 9);
+      expect([...a, ...b].every((c) => c > -1e-9 && c < 10 + 1e-9)).toBe(true);
+    }
+    // the diagonal: corner to corner in one piece
+    expect(lines.some(([a, b]) => Math.hypot(a[0], a[1]) < 1e-9 && Math.hypot(b[0] - 10, b[1] - 10) < 1e-9)).toBe(true);
   });
   it('writes a DXF y up, each pen a layer, the texts as text', () => {
     const dxf = pageDxf(page).split('\n');

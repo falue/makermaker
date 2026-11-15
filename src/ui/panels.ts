@@ -3,11 +3,11 @@ import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { newFinish } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, HEADERS, PAPERS, parseScale, scaledViews, scaleText, showsIn, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
+import { FIELDS, fieldOf, HEADERS, NO_CUT, PAPERS, parseScale, scaledViews, scaleText, showsIn, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
-import type { Body, BooleanOp, Doc, Expr, Feature, Group, Header, Joint, Material, Paper, Profile, RenderTo, Sheet, SheetView, Unit, ViewDir } from '../doc/types';
+import type { Body, BooleanOp, Doc, Expr, Feature, Group, Header, Joint, Material, Paper, Profile, RenderTo, Sheet, SheetView, Unit, ViewCut, ViewDir } from '../doc/types';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
 import type { ToolKind } from '../viewer/sketch';
 import type { CappedEdge } from '../kernel/build';
@@ -244,6 +244,9 @@ export interface UIContext {
     exportAs(format: 'pdf' | 'svg' | 'dxf'): void;
     addView(sheet: string): void;
     moveViews(ids: string[], to: string): void;
+    /** The drawings the section and joint drawers set (the selected ones, else all on the page), and setting their section. */
+    targets(): SheetView[];
+    setCut(fn: (c: ViewCut) => ViewCut): void;
   };
   /** Snapshot: downloads the view as a PNG (and keeps it in the renders). */
   renderImage(): void;
@@ -919,8 +922,10 @@ function customSections(ctx: UIContext): Node[] {
   const set = (i: number, next: Partial<(typeof doc.sections)[number]>) =>
     ctx.commit({ ...doc, sections: doc.sections.map((c, k) => (k === i ? { ...c, ...next } : c)) });
   return doc.sections.map((c, i) => {
-    const on = h('input', { type: 'checkbox', checked: c.enabled, title: 'Show this section' });
-    on.onchange = () => set(i, { enabled: on.checked });
+    // on a page: switched on or off in the drawings the drawer sets
+    const views = ctx.drawings.open ? ctx.drawings.targets() : null;
+    const on = h('input', { type: 'checkbox', checked: views ? views.length > 0 && views.every((v) => v.cut.custom.includes(c.id)) : c.enabled, title: views ? 'Cut the selected drawings by it (none selected: all on the page)' : 'Show this section' });
+    on.onchange = () => (views ? ctx.drawings.setCut((cut) => ({ ...cut, custom: on.checked ? [...cut.custom.filter((x) => x !== c.id), c.id] : cut.custom.filter((x) => x !== c.id) })) : set(i, { enabled: on.checked }));
     const name = input(`sections.${i}.name`, c.name, (text) => set(i, { name: text }));
     // flipping keeps the plane where it is: the offset turns with the normal
     const e = c.offset.e.trim();
@@ -1549,6 +1554,9 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
     toggleRow('Locked', 'On: it stays as it is now, the model\'s changes not taken (its view and objects then cannot change). Off: it follows the model.', same((v) => !!v.locked), (on) => ctx.drawings.lock(ids, on)),
     toggleRow('New objects show', 'Objects made later (and those not set below) show in it', same((v) => v.fresh), (on) => setViews((v) => ({ ...v, fresh: on })), locked),
     ...((doc.sheets ?? []).length > 1 ? [h('div', { className: 'row' }, h('span', {}, 'On page'), select(s.id, Object.fromEntries(doc.sheets!.map((x) => [x.id, x.name])), (to) => ctx.drawings.moveViews(ids, to)))] : []),
+    h('h3', {}, 'Section and joints'),
+    h('p', { className: 'hint' }, `${views.some((v) => JSON.stringify(v.cut) !== JSON.stringify(NO_CUT)) ? 'Cut by its own section. ' : ''}${views.some((v) => Object.keys(v.joints).length) ? 'Its own joint positions. ' : ''}The Section view and Joint animation drawers at the bottom of the view set ${views.length > 1 ? 'these drawings' : 'this drawing'} (nothing selected: all on the page); cut faces are hatched.`),
+    h('div', { className: 'row' }, Object.assign(button('As the model', () => setViews((v) => ({ ...v, cut: NO_CUT, joints: {} })), 'Click: No section of its own, the joints where the model has them'), { disabled: locked })),
     h('h3', {}, 'Objects'),
     ...objects,
     h('p', { className: 'hint' }, `${views.length > 1 ? 'Each change goes to all selected drawings. ' : ''}The eye shows or hides an object in ${views.length > 1 ? 'them' : 'it'} (a group: all inside it). Shift or ⌘ / Ctrl click in the Drawings tab or on the page selects more.`),

@@ -11,6 +11,7 @@ import { icon } from './icons';
  */
 export function sectionControls(host: HTMLElement, set: (axis: Axis, from: number, to: number, inverted: boolean) => void, add?: () => void, start?: { sections: Record<Axis, [number, number]>; inverted: Record<Axis, boolean> }) {
   const spans: ((box: { min: Record<Axis, number>; max: Record<Axis, number> }) => void)[] = [];
+  const loads: ((state: NonNullable<typeof start>) => void)[] = [];
   const panel = Object.assign(document.createElement('div'), { className: 'sections' });
   const tips: Record<Axis, [string, string]> = {
     x: ['Show only a slice left to right', 'Drag the handles to cut the 3D view left / right (they snap at 0) · double-click to reset'],
@@ -60,6 +61,11 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
       span = [Math.min(box.min[axis], ...cut.filter(Number.isFinite)), Math.max(box.max[axis], ...cut.filter(Number.isFinite))];
       show();
     });
+    loads.push((state) => {
+      cut = [...state.sections[axis]];
+      invert.classList.toggle('active', state.inverted[axis]);
+      show();
+    });
     const reset = () => {
       cut = [-Infinity, Infinity];
       invert.classList.remove('active');
@@ -98,5 +104,12 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
     },
     /** The bodies' bounding box changed: the sliders span it (and the cuts). */
     bounds: (box: { min: Record<Axis, number>; max: Record<Axis, number> }) => spans.forEach((f) => f(box)),
+    /** The sliders showing `state` (another section's: a drawing's), nothing set. */
+    load: (state: NonNullable<typeof start>) => loads.forEach((f) => f(state)),
+    /** On a drawing page: + Section (it picks in the 3D view) is off. */
+    paper(on: boolean) {
+      more.disabled = on;
+      more.title = on ? 'Made in the 3D view (back to the model); on a page: switch the sections on for the selected drawings' : 'A section parallel to a face you click: slanted planes too';
+    },
   };
 }

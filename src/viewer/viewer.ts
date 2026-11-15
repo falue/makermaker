@@ -2839,6 +2839,11 @@ export class Viewer implements ToolView {
   }
 
   /** Shows only `from` to `to` (world mm, ±Infinity: open) along `axis`; inverted: only what is outside. */
+  /** The main view's section by axis: the range shown (mm, ±Infinity open) and whether it is inverted. */
+  sectionState(): SectionCut {
+    return { sections: { ...this.sections }, inverted: { ...this.inverted } };
+  }
+
   setSection(axis: Axis, from: number, to: number, inverted: boolean) {
     this.sections[axis] = [from, to];
     this.inverted[axis] = inverted;
