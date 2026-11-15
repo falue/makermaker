@@ -130,7 +130,7 @@ const cubeDoc = (units?: Unit) => runCommand(emptyDoc(units), 'box', { length: 5
 /** Per shape (by id): the reference point of its fields (-1, 0, 1 per own axis; default the centre). */
 const shapeRefs = new Map<string, [number, number]>();
 const refOf = (id: string): [number, number] => shapeRefs.get(id) ?? [0, 0];
-const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, (next, prev) => followPatterns(followSizes(next, prev, refOf), prev));
+const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, (next, prev) => followPatterns(followSizes(next, prev, (id) => shapeRefs.get(id)), prev));
 /** Selected objects (bodies and sketches) and, inside a single selected sketch, its selected shapes. */
 let selected: string[] = history.current.bodies.slice(0, 1).map((p) => p.id);
 let shapeSel: string[] = [];
@@ -7243,7 +7243,7 @@ function setSide(path: string[], side: number, key: 'l' | 'deg' | 'd', value: Ex
   const asked = resolve({ ...shape, sizes }, paramLookup(doc.params), '', errors) as unknown as Extract<DrawnProfile, { pts: unknown }>;
   if (errors.size) return fail([...errors.values()][0]);
   if (key !== 'deg' && !(asked.sizes![side]![key]! > 0)) return fail(`${key === 'd' ? 'A diameter' : 'A length'} above 0`);
-  const next = sizedAround(asked, refOf(shape.id));
+  const next = sizedAround(asked, shapeRefs.get(shape.id));
   // a plain number it could not reach: what it reached
   const reached = sideNow(next, side).d;
   if (key === 'd' && reached !== null && isPlain(value.e)) sizes[side] = { ...sizes[side], d: len(reached) };
@@ -9460,6 +9460,9 @@ async function run(task: () => Promise<unknown>) {
 function load(opened: Doc, f: Omit<typeof file, 'saved'>) {
   // a design without its own background keeps the one last chosen from now on (a later choice does not change it)
   const doc = opened.background ? opened : { ...opened, background: settings.background };
+  // its shapes' reference points as chosen when saved
+  shapeRefs.clear();
+  for (const [id, r] of Object.entries(doc.shapeRefs ?? {})) shapeRefs.set(id, r);
   history.reset(doc);
   file = { ...f, saved: doc };
   void remember('lastDesign', f.handle); // opened again on the next start (`reopenLast`); a new design: none
@@ -9548,7 +9551,7 @@ function undo(redo = false) {
 }
 
 /** The document as its file keeps it: with how it is looked at now (no undo step: looking around changes nothing). */
-const withViews = (doc: Doc): Doc => ({ ...doc, views: viewer.viewsState(), openSheet: drawings.last ?? doc.openSheet });
+const withViews = (doc: Doc): Doc => ({ ...doc, views: viewer.viewsState(), openSheet: drawings.last ?? doc.openSheet, shapeRefs: Object.fromEntries(shapeRefs) });
 
 /** `as`: into a new file, picked. */
 async function save(as = false) {

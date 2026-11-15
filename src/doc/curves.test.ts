@@ -277,6 +277,15 @@ describe('sides keep their formulas', () => {
       expect(Math.hypot(s.pts[1][0] - s.pts[0][0], s.pts[1][1] - s.pts[0][1])).toBeCloseTo(50, 3);
     }
   });
+  it('an unturned polygon keeps its chosen reference point; none chosen, its first point', () => {
+    const shape = { id: 'u', kind: 'polygon', pts: [[0, 0], [30, 0], [30, 10], [0, 10]], r: ex2('0'), rot: ex2('0'), sizes: [{ l: ex2('$w') }, null, null, null] };
+    const prev = { params: { $w: ex2('30') }, bodies: [], sketches: [{ shapes: [shape] }] } as unknown as Doc;
+    const next = { ...prev, params: { $w: ex2('50') } };
+    const pts = (ref?: UV) => (followSizes(next, prev, () => ref).sketches[0].shapes[0] as unknown as { pts: UV[] }).pts;
+    expect(pts([1, 1])[2]).toEqual([30, 10]); // the top right corner stays
+    expect(pts([1, 1])[0]).toEqual([-20, 0]);
+    expect(pts()[0]).toEqual([0, 0]);
+  });
   it("an arc's sweep stays: its start and the way it leaves it stay, its end and what follows move", () => {
     // straight on, then a quarter arc of R 10 turning left, then straight up
     const line = (deg: string) => ({ id: 'q', kind: 'line', pts: [[0, 0], [10, 0], [20, 10], [20, 30]], curves: [null, { mid: [10 + 10 * Math.SQRT1_2, 10 - 10 * Math.SQRT1_2] }, null], sizes: [null, { deg: ex2(deg) }, null] });

@@ -8,7 +8,6 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## Lines and polygons
 - What follows a changed side moves along rigidly; a polygon's last point stays, so the side before it takes up the change. A shape meant to close differently (its last side at a fixed angle) can shift otherwise than wanted. Only sides changed through a formula; dragging a point moves that point.
 - Mirroring drops typed angles, an arc's sweep too. `cad.line` and `cad.polygon` take plain points, no side formulas.
-- A polygon's reference point (the diamond in its card) is not saved: after reopening it is the centre again. An unturned polygon keeps its first point whatever the diamond.
 - Tangent lines: none tangent to two curves (a line ends tangent only from a corner in the plane); no lasting link to the curve; not in bezier or arc mode; a typed angle no tangent of a short arc runs at is ignored. A body's elliptic or spline edge only on an exact body lying in the plane.
 - 3D lines: no point handles yet; a typed length or angle without an axis lock lands on the plane; switched to bezier or arc mode they stay flat; their own points snap only on the plane while drawing; sketch Offset, Mirror and laser / DXF use their plane projection; in one-line mode a click on a snap off the plane keeps the mesh point. To talk through with the wire tool (user, 2026-11-13).
 

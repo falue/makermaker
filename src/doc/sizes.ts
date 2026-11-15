@@ -72,17 +72,20 @@ export function sized<T extends Pathed>(p: T): T {
   return { ...p, pts: q.pts, ...(q.curves ? { curves: q.curves } : {}) };
 }
 
-/** `sized`; a turned polygon keeps its reference point `ref` (see `anchorAt`) in place, not its first point, as its turn's middle moves. */
-export const sizedAround = <T extends Pathed>(p: T, ref: UV): T => (p.kind === 'polygon' && p.rot ? (placed(sized(p), ref, anchorAt(p, ref)) as T) : sized(p));
+/**
+ * `sized`; a polygon keeps its reference point `ref` (see `anchorAt`; undefined: none chosen) in place: a turned one
+ * always (none chosen: its centre, as its turn's middle moves), an unturned one when one is chosen (else its last point).
+ */
+export const sizedAround = <T extends Pathed>(p: T, ref?: UV): T => (p.kind === 'polygon' && (p.rot || ref) ? (placed(sized(p), ref ?? [0, 0], anchorAt(p, ref ?? [0, 0])) as T) : sized(p));
 
 const round = (q: UV): UV => [+q[0].toFixed(4), +q[1].toFixed(4)];
 export const roundedCurves = (curves: (Curve | null)[]) => curves.map((c) => (!c ? null : 'c1' in c ? { c1: round(c.c1), c2: round(c.c2) } : { mid: round(c.mid) }));
 
 /**
- * Parameters changed: every line and polygon follows its sides' sizes; a turned polygon keeps its reference point
- * (`refOf`, by shape id). What does not move stays the same object.
+ * Parameters changed: every line and polygon follows its sides' sizes; a polygon keeps its reference point (`refOf`, by
+ * shape id: the one chosen, if any; see `sizedAround`). What does not move stays the same object.
  */
-export function followSizes(next: Doc, prev: Doc, refOf: (id: string) => UV = () => [0, 0]): Doc {
+export function followSizes(next: Doc, prev: Doc, refOf: (id: string) => UV | undefined = () => undefined): Doc {
   if (next.params === prev.params) return next;
   const lookup = paramLookup(next.params);
   const walk = <T>(o: T): T => {
