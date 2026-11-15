@@ -1,12 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { paramLookup } from './resolve';
-import { layout, linesBox, PLAIN_TEXT, roughWidth, withParams } from './text';
+import { layout, linesBox, PLAIN_TEXT, restyled, roughWidth, withParams } from './text';
 
 // a letter 1 mm wide at size 2: easy widths
 const width = (text: string) => text.length;
 const style = { ...PLAIN_TEXT, size: 2 };
 
 describe('texts', () => {
+  it('keeps the top left of a restyled text: bigger, it grows right and down (centred too)', () => {
+    const corner = (t: Parameters<typeof restyled>[0]) => {
+      const b = linesBox(layout(t.text, t.at, t, roughWidth));
+      return [b[0], b[3]].map((v) => +v.toFixed(2));
+    };
+    for (const align of ['left', 'center', 'right'] as const) {
+      const t = { ...PLAIN_TEXT, align, at: [50, 80] as [number, number], text: 'Two\nlines' };
+      const big = restyled(t, { size: 7 }, roughWidth);
+      expect(big.size).toBe(7);
+      expect(corner(big)).toEqual(corner(t));
+    }
+  });
   it('lays a text out on one line, aligned to where it stands', () => {
     expect(layout('abcd', [10, 20], style, width).map((l) => [l.text, l.at])).toEqual([['abcd', [10, 20]]]);
     expect(layout('abcd', [10, 20], { ...style, align: 'center' }, width)[0].at).toEqual([8, 20]);

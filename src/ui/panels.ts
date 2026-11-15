@@ -16,8 +16,8 @@ import { closeButton, deleteButton, icon, tool, type IconName } from './icons';
 import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
 import type { Command } from './commandBox';
 import { rocket } from './rocket';
-import { textStyleBar, wordsField } from './textStyle';
-import type { TextStyle } from '../doc/text';
+import { measureWidth, textStyleBar, wordsField } from './textStyle';
+import { restyled, type TextStyle } from '../doc/text';
 
 /** On error notes (a click copies them: see main). */
 export const COPY_TIP = 'Copy warning';
@@ -744,7 +744,7 @@ function toolbar(ctx: UIContext): Node[] {
   const dimTip = { linear: 'Dimension: two points, then where its line goes; a circle or arc: its Ø or R (a thread: its size)', chain: 'Chain dimensions: each from the last point, on one line', cumulative: 'Cumulative dimensions: each from the first point, stacked' }[mode];
   const text = ctx.drawings.open
     ? [
-        tool('text', 'Text: click the page where a new text goes, then type (a double click on empty paper does it too; Esc: not)', ctx.drawings.placeText, ctx.drawings.placing),
+        tool('text', 'Text: click the page where a new text goes, type, Enter keeps it; the tool stays on for the next (Esc ends it; a double click on empty paper makes one too)', ctx.drawings.placeText, ctx.drawings.placing),
         tool(`dimension-${mode}`, `${dimTip} (ISO, on straight drawings)${MODE_TIP.replace(' (or Alt)', '')}`, ctx.drawings.dimTool, !!ctx.drawings.dimMode && !ctx.active),
       ]
     : [];
@@ -1562,7 +1562,7 @@ function textPanel(ctx: UIContext, s: Sheet, i: number, texts: SheetText[]): Nod
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, texts.length === 1 ? 'Text' : `${texts.length} texts`), deleteButton(`Delete ${texts.length === 1 ? 'this text' : 'these texts'} (undo brings ${texts.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     ...(texts.length === 1 ? [h('div', { className: 'row' }, words)] : []),
-    textStyleBar(texts[0], (patch) => setTexts((t) => ({ ...t, ...patch })), (patch) => ctx.drawings.previewTexts(ids, patch)),
+    textStyleBar(texts[0], (patch) => setTexts((t) => restyled(t, patch, measureWidth)), (patch) => ctx.drawings.previewTexts(ids, patch)),
     h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}). Double-click it on the page to type there; Shift + Enter breaks the line."),
   ];
 }

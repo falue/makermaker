@@ -1090,6 +1090,10 @@ canvas.drawing,
 .picking canvas {
   cursor: crosshair !important;
 }
+/* the Text tool on a page */
+.placing-text canvas {
+  cursor: text !important;
+}
 .size-labels {
   position: absolute;
   inset: 0;

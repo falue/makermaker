@@ -13,7 +13,7 @@ import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, viewMiddle, winAnsi, ty
 import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
-import { layout, linesBox, PLAIN_TEXT, withParams } from '../doc/text';
+import { layout, linesBox, PLAIN_TEXT, restyled, withParams } from '../doc/text';
 import { fallbackFont, fromBase64 } from './fonts';
 import { editInPlace, measureWidth } from './textStyle';
 import type { ViewDrawing } from '../kernel/drawing';
@@ -139,6 +139,10 @@ export function drawingsUI(host: DrawingsHost) {
   let pages: string[] = [];
   /** The Text tool on: the next click on the paper places a text. */
   let placing = false;
+  const setPlacing = (on: boolean) => {
+    placing = on;
+    host.viewer.el.classList.toggle('placing-text', on);
+  };
   /** The Dimension tool's mode (null: off), how far its dimension got, and Tab's switch (Ø ↔ R, along the points ↔ level). */
   let dimMode: DimMode | null = null;
   let dimStep: DimStep | null = null;
@@ -260,7 +264,7 @@ export function drawingsUI(host: DrawingsHost) {
     // each text laid out with its variables and parameters filled in; where it lies, for picking
     const doc = host.doc();
     const params = (text: string) => withParams(text, paramLookup(doc.params), doc.units);
-    const own = textLook ? s.texts.map((t) => (textLook!.ids.includes(t.id) ? { ...t, ...textLook!.patch } : t)) : s.texts;
+    const own = textLook ? s.texts.map((t) => (textLook!.ids.includes(t.id) ? restyled(t, textLook!.patch, measureWidth) : t)) : s.texts;
     const texts = [...border.texts, ...own].flatMap((t) => {
       const lines = layout(filled(t.text, s, all, params), t.at, t, measureWidth).filter((l) => l.text);
       if (lines.length) out.set(t.id, linesBox(lines));
@@ -606,8 +610,6 @@ export function drawingsUI(host: DrawingsHost) {
     if (placing) {
       e.stopPropagation();
       e.preventDefault(); // its focus would take the field's away
-      placing = false;
-      host.refresh();
       return void requestAnimationFrame(() => newText(p));
     }
     if (dimMode) {
@@ -728,7 +730,7 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */
   function keys(e: KeyboardEvent) {
-    if (placing && pressed(e, 'cancel')) return e.stopPropagation(), (placing = false), picked();
+    if (placing && pressed(e, 'cancel') && !(e.target as HTMLElement).closest('input, textarea')) return e.stopPropagation(), setPlacing(false), picked();
     if (dimMode && !(e.target as HTMLElement).closest('input, textarea, select')) {
       // Esc: the picks go, else the tool; Tab: Ø ↔ R, or along the points ↔ level
       if (pressed(e, 'cancel')) return e.stopPropagation(), dimReset(!dimStep), picked();
@@ -869,7 +871,7 @@ export function drawingsUI(host: DrawingsHost) {
     open = null;
     chosen = [];
     empty.remove();
-    placing = false;
+    setPlacing(false);
     dimReset(true);
     listening = false;
     host.viewer.el.removeEventListener('pointerdown', press, { capture: true });
@@ -901,7 +903,7 @@ export function drawingsUI(host: DrawingsHost) {
       return dimMode;
     },
     dimTool() {
-      placing = false;
+      setPlacing(false);
       dimReset();
       dimMode = dimMode ? (DIM_MODES[(DIM_MODES.indexOf(dimMode) + 1) % DIM_MODES.length] as DimMode) : 'linear';
       picked();
@@ -942,7 +944,7 @@ export function drawingsUI(host: DrawingsHost) {
       return placing;
     },
     placeText() {
-      placing = !placing;
+      setPlacing(!placing);
       dimReset(true);
       show();
       host.refresh();

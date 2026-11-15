@@ -86,6 +86,13 @@ export function linesBox(lines: TextLine[]): [number, number, number, number] {
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
+/** Text `t` in look `patch`, its top left kept where it was (bigger: it grows right and down). */
+export function restyled<T extends TextStyle & { at: P2; text: string }>(t: T, patch: Partial<TextStyle>, measure: Measure): T {
+  const next = { ...t, ...patch };
+  const [a, b] = [linesBox(layout(t.text, t.at, t, measure)), linesBox(layout(next.text, t.at, next, measure))];
+  return { ...next, at: [+(t.at[0] + a[0] - b[0]).toFixed(2), +(t.at[1] + a[3] - b[3]).toFixed(2)] };
+}
+
 /**
  * `text` with parameters filled in: `{…}` holding a $name evaluated as an expression (`{$ply * 2}`), a bare $name its
  * value; in `units`, no unit written. Unknown or wrong ones stay as typed.

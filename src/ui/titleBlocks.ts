@@ -2,7 +2,7 @@ import { newId } from '../doc/sample';
 import { merged, PRESETS, titleBlockOf, withBlock } from '../doc/sheets';
 import type { Doc, PageImage, SheetText, TitleBlock } from '../doc/types';
 import { pictureSize } from '../io/raster';
-import { cssFamily, layout, linesBox, PLAIN_TEXT } from '../doc/text';
+import { cssFamily, layout, linesBox, PLAIN_TEXT, restyled } from '../doc/text';
 import { editInPlace, measureWidth, textStyleBar } from './textStyle';
 import { closeButton, deleteButton } from './icons';
 import { pressed } from './keys';
@@ -191,7 +191,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     b.lines.forEach(([a, c], i) => parts.push(svgEl('line', { x1: a[0], y1: Y(a[1]), x2: c[0], y2: Y(c[1]), class: picked?.kind === 'line' && picked.i === i ? 'on' : '' })));
     for (const kept of b.texts) {
       const on = picked?.kind === 'text' && picked.id === kept.id;
-      const t = on && look ? { ...kept, ...look } : kept; // the look being chosen, at once
+      const t = on && look ? restyled(kept, look, measureWidth) : kept; // the look being chosen, at once
       for (const l of linesOf(t)) {
         const el = svgEl('text', { x: l.at[0], y: Y(l.at[1]), 'font-size': l.size, 'font-family': cssFamily(l.font), 'font-weight': l.bold ? 'bold' : 'normal', 'font-style': l.italic ? 'italic' : 'normal', fill: on ? '#ff8c1a' : l.color });
         el.textContent = l.text;
@@ -240,7 +240,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     const key = text ? JSON.stringify(text) : '';
     if (key !== styleFor) {
       styleFor = key;
-      styleRow.replaceChildren(...(text ? [textStyleBar(text, (patch) => save({ ...block(), texts: block().texts.map((t) => (t.id === text.id ? { ...t, ...patch } : t)) }), (patch) => ((look = patch), draw()))] : []));
+      styleRow.replaceChildren(...(text ? [textStyleBar(text, (patch) => save({ ...block(), texts: block().texts.map((t) => (t.id === text.id ? restyled(t, patch, measureWidth) : t)) }), (patch) => ((look = patch), draw()))] : []));
     }
     const image = picked?.kind === 'image' ? b.images.find((im) => im.id === (picked as { id: string }).id) : undefined;
     imageLabel.style.display = image ? '' : 'none';
