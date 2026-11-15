@@ -9,12 +9,12 @@ import { DIM, dimText, linear, linearSize, round, type DimDrawn } from '../doc/d
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
-import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, viewMiddle, type Page } from '../io/drawings';
+import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, viewMiddle, winAnsi, type Page } from '../io/drawings';
 import type { PaperOverlay } from '../viewer/paper';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
-import { cssFont, layout, linesBox, PLAIN_TEXT, withParams } from '../doc/text';
-import { fromBase64 } from './fonts';
+import { layout, linesBox, PLAIN_TEXT, withParams } from '../doc/text';
+import { fallbackFont, fromBase64 } from './fonts';
 import { editInPlace, measureWidth } from './textStyle';
 import type { ViewDrawing } from '../kernel/drawing';
 import { pressed, role } from './keys';
@@ -658,20 +658,16 @@ export function drawingsUI(host: DrawingsHost) {
         // the design's fonts the texts use
         const used = (host.doc().fonts ?? []).filter((font) => pages.some((p) => p.texts.some((t) => t.font === font.id)));
         if (format === 'pdf') {
-          // the pictures' pixels, each once; the fonts' files and letter widths
+          // the pictures' pixels, each once; the fonts' files
           const srcs = [...new Set(pages.flatMap((p) => p.images.map((im) => im.src)))];
           const pixels = new Map(await Promise.all(srcs.map(async (src) => [src, await pixelsOf(src)] as const)));
-          const fonts = new Map(
-            await Promise.all(
-              used.map(async (font) => {
-                await document.fonts.load(cssFont({ ...PLAIN_TEXT, font: font.id }, 10));
-                const widths = Array.from({ length: 224 }, (_, k) => measureWidth(String.fromCharCode(32 + k), { ...PLAIN_TEXT, font: font.id, size: 1000 }));
-                return [font.id, { name: font.name, data: fromBase64(font.data), format: font.format, widths }] as const;
-              }),
-            ),
-          );
-          host.download(new Blob([pagesPdf(pages, pixels, fonts)], { type: 'application/pdf' }), `${host.name()}.pdf`);
-          return host.notify(`Exported ${count} as one PDF`);
+          const fonts = new Map(used.map((font) => [font.id, { name: font.name, data: fromBase64(font.data), format: font.format }] as const));
+          // letters the built-in fonts lack: a font of this computer that has them stands in
+          const lacking = [...new Set(pages.flatMap((p) => p.texts.filter((t) => !fonts.has(t.font)).flatMap((t) => [...t.text].filter((ch) => winAnsi(ch) === undefined))))];
+          const fallback = lacking.length ? await fallbackFont(lacking) : null;
+          host.download(new Blob([pagesPdf(pages, pixels, fonts, fallback ?? undefined)], { type: 'application/pdf' }), `${host.name()}.pdf`);
+          if (lacking.length && !fallback) return host.notify(`Exported ${count} as one PDF; ${lacking.slice(0, 5).join(' ')} became ? (no font of this computer could be read for them: add one to the design for these texts)`, true);
+          return host.notify(`Exported ${count} as one PDF${fallback ? `; ${fallback.name} stands in for ${lacking.slice(0, 5).join(' ')}${lacking.length > 5 ? ' …' : ''}` : ''}`);
         }
         const faces = new Map(used.map((font) => [font.id, font]));
         const files = pages.map((p, k) => ({ name: `${host.name()} ${of[k].name}.${format}`, text: format === 'svg' ? pageSvg(p, faces) : pageDxf(p) }));

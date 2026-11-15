@@ -1,10 +1,11 @@
-import { zlibSync } from 'fflate';
+import { strToU8, zlibSync } from 'fflate';
 import { arcOf } from '../doc/profiles';
 import type { SheetView } from '../doc/types';
 import { builtIn, cssFamily, FONTS, type TextLine } from '../doc/text';
 import type { DrawLine, ViewDrawing } from '../kernel/drawing';
 import { boxOf, dxfOf, svgShape, xml, type Cut } from './cutfile';
 import type { Pixels } from './raster';
+import { fontMetrics } from './sfnt';
 
 type P2 = [number, number];
 
@@ -149,17 +150,39 @@ function pdfPath(c: Cut): string {
   return `${pt(c.pts[0])} m\n${sides.join('\n')}\n${c.open ? 'S' : 'h S'}`;
 }
 
-/** A text as PDF's built-in fonts take it (WinAnsi): letters it lacks become ?, ( ) \ escaped. */
-const pdfText = (t: string) => [...t].map((ch) => (ch.charCodeAt(0) < 256 ? ch : '?')).join('').replace(/[\\()]/g, '\\$&');
+/** WinAnsi's letters from 128 to 159 (where Latin-1 has none): € ‚ ƒ „ … † ‡ ˆ ‰ Š ‹ Œ Ž ‘ ’ “ ” • – — ˜ ™ š › œ ž Ÿ, by code point. */
+const WIN_ANSI = new Map([0x20ac, 0, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0, 0x17d, 0, 0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0, 0x17e, 0x178].flatMap((cp, k) => (cp ? [[cp, 0x80 + k] as const] : [])));
+/** A letter's code in WinAnsi, the built-in fonts' encoding; undefined: they lack it. */
+export const winAnsi = (ch: string): number | undefined => {
+  const cp = ch.codePointAt(0)!;
+  return cp < 0x80 || (cp >= 0xa0 && cp < 0x100) ? cp : WIN_ANSI.get(cp);
+};
+/** A text as the built-in fonts take it: letters they lack become ?, ( ) \\ escaped. */
+const pdfText = (t: string) => [...t].map((ch) => String.fromCharCode(winAnsi(ch) ?? 63)).join('').replace(/[\\()]/g, '\\$&');
 
-/** A font of the design as the PDF embeds it: its name, file and kind, its letters' widths (per 1000 of its size) from code 32 to 255. */
-export type PdfFont = { name: string; data: Uint8Array; format: 'truetype' | 'opentype'; widths: number[] };
+/** A font the PDF embeds (one of the design's, or one standing in for letters the built-in fonts lack): its name, file and kind. */
+export type PdfFont = { name: string; data: Uint8Array; format: 'truetype' | 'opentype' };
+/** The key of the font standing in for the built-in ones (see `pagesPdf`'s `fallback`). */
+const FALLBACK = '*fallback';
+
+/** A ToUnicode CMap (glyph to letters, for copying text out of the PDF) of glyphs `used` (glyph → code point). */
+function toUnicode(used: Map<number, number>) {
+  const hex = (n: number) => n.toString(16).padStart(4, '0');
+  const utf16 = (cp: number) => (cp > 0xffff ? hex(0xd800 + ((cp - 0x10000) >> 10)) + hex(0xdc00 + ((cp - 0x10000) & 0x3ff)) : hex(cp));
+  const pairs = [...used].map(([g, cp]) => `<${hex(g)}> <${utf16(cp)}>`);
+  const blocks = Array.from({ length: Math.ceil(pairs.length / 100) }, (_, k) => pairs.slice(100 * k, 100 * k + 100)).map((b) => `${b.length} beginbfchar\n${b.join('\n')}\nendbfchar`);
+  return `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Adobe-Identity-UCS def /CMapType 2 def\n1 begincodespacerange <0000> <FFFF> endcodespacerange\n${blocks.join('\n')}\nendcmap CMapName currentdict /CMap defineresource pop end end`;
+}
 
 /** Bytes as a string of one character each (PDF streams in a Latin-1 file). */
 const bytes = (b: Uint8Array) => Array.from({ length: Math.ceil(b.length / 8192) }, (_, k) => String.fromCharCode(...b.subarray(k * 8192, (k + 1) * 8192))).join('');
 
-/** Pages as one PDF, each at true size when printed at 100 % (mm; PDF's built-in fonts, none embedded); their pictures from `pixels` (by data URL; one missing: left out). */
-export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), added = new Map<string, PdfFont>()): Uint8Array<ArrayBuffer> {
+/**
+ * Pages as one PDF, each at true size when printed at 100 % (mm); their pictures from `pixels` (by data URL; one
+ * missing: left out). Texts in PDF's built-in fonts (nothing embedded), in the design's fonts `added` (embedded, every
+ * letter they have); a line in a built-in font holding letters it lacks in `fallback` (embedded), none: those become ?.
+ */
+export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), added = new Map<string, PdfFont>(), fallback?: PdfFont): Uint8Array<ArrayBuffer> {
   const objects: string[] = [];
   const add = (body: string) => objects.push(body);
   add('<< /Type /Catalog /Pages 2 0 R >>');
@@ -168,20 +191,44 @@ export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), adde
     const packed = zlibSync(data);
     return `<< ${dict} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n${bytes(packed)}\nendstream`;
   };
-  // each font the texts use, once: a built-in face by its name, a font of the design embedded (its faces drawn: see `textOps`)
-  const fontKey = (t: TextLine) => (builtIn(t.font) ? FONTS[t.font].pdf[face(t)] : added.has(t.font) ? t.font : FONTS.sans.pdf[face(t)]);
+  // each font the texts use, once: a built-in face by its name; an embedded one (the design's, the fallback) by its
+  // glyphs (Identity-H: two bytes a glyph), its faces drawn (see `textOps`)
+  const embedded = new Map([...added, ...(fallback ? [[FALLBACK, fallback] as const] : [])]);
+  const fontKey = (t: TextLine) => {
+    if (added.has(t.font)) return t.font;
+    if (fallback && [...t.text].some((ch) => winAnsi(ch) === undefined)) return FALLBACK;
+    return (builtIn(t.font) ? FONTS[t.font] : FONTS.sans).pdf[face(t)];
+  };
+  // per embedded font: its metrics, the glyphs used (glyph → code point)
+  const metrics = new Map([...embedded].map(([k, font]) => [k, fontMetrics(font.data)]));
+  const used = new Map<string, Map<number, number>>();
+  const glyphs = (key: string, text: string) => {
+    const m = metrics.get(key)!;
+    const seen = used.get(key) ?? used.set(key, new Map()).get(key)!;
+    return [...text].map((ch) => {
+      const g = m.glyph(ch.codePointAt(0)!);
+      if (g) seen.set(g, ch.codePointAt(0)!);
+      return g;
+    });
+  };
+  const texts = pages.flatMap((p) => p.texts).filter((t) => t.text);
+  for (const t of texts) if (embedded.has(fontKey(t))) glyphs(fontKey(t), t.text);
   const fonts = new Map<string, number>();
-  for (const t of pages.flatMap((p) => p.texts)) {
-    const key = fontKey(t);
-    if (fonts.has(key)) continue;
-    const font = added.get(key);
+  for (const key of new Set(texts.map(fontKey))) {
+    const font = embedded.get(key);
     if (!font) add(`<< /Type /Font /Subtype /Type1 /BaseFont /${key} /Encoding /WinAnsiEncoding >>`);
     else {
       const name = font.name.replace(/[^A-Za-z0-9-]/g, '') || 'Font';
       const tt = font.format === 'truetype';
+      const m = metrics.get(key)!;
+      const list = [...(used.get(key) ?? [])].sort((a, b) => a[0] - b[0]);
       add(stream(tt ? `/Length1 ${font.data.length}` : '/Subtype /OpenType', font.data));
       add(`<< /Type /FontDescriptor /FontName /${name} /Flags 32 /FontBBox [-500 -300 1500 1000] /ItalicAngle 0 /Ascent 900 /Descent -250 /CapHeight 700 /StemV 80 /${tt ? 'FontFile2' : 'FontFile3'} ${objects.length} 0 R >>`);
-      add(`<< /Type /Font /Subtype /${tt ? 'TrueType' : 'Type1'} /BaseFont /${name} /FirstChar 32 /LastChar 255 /Widths [${font.widths.map((w) => Math.round(w)).join(' ')}] /Encoding /WinAnsiEncoding /FontDescriptor ${objects.length} 0 R >>`);
+      const widths = list.map(([g]) => `${g} [${Math.round((m.advance(g) * 1000) / m.em)}]`).join(' ');
+      add(`<< /Type /Font /Subtype /${tt ? 'CIDFontType2' : 'CIDFontType0'} /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${objects.length} 0 R /DW 0 /W [${widths}]${tt ? ' /CIDToGIDMap /Identity' : ''} >>`);
+      const cid = objects.length;
+      add(stream('', strToU8(toUnicode(new Map(list)))));
+      add(`<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /DescendantFonts [${cid} 0 R] /ToUnicode ${objects.length} 0 R >>`);
     }
     fonts.set(key, objects.length);
   }
@@ -190,10 +237,11 @@ export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), adde
   /** A text line as PDF operators: in a font of the design, bold by stroking its letters too, italic by slanting them. */
   const textOps = (t: TextLine) => {
     const key = fontKey(t);
-    const own = added.has(key);
+    const own = embedded.has(key);
     const bold = own && t.bold ? `${rgb(t.color)} RG 2 Tr ${f(t.size * 0.03)} w ` : '';
     const at = own && t.italic ? `1 0 0.21 1 ${f(t.at[0])} ${f(t.at[1])} Tm` : `${f(t.at[0])} ${f(t.at[1])} Td`;
-    return `q ${rgb(t.color)} rg ${bold}BT /F${fonts.get(key)} ${f(t.size)} Tf ${at} (${pdfText(t.text)}) Tj ET Q`;
+    const shown = own ? `<${glyphs(key, t.text).map((g) => g.toString(16).padStart(4, '0')).join('')}>` : `(${pdfText(t.text)})`;
+    return `q ${rgb(t.color)} rg ${bold}BT /F${fonts.get(key)} ${f(t.size)} Tf ${at} ${shown} Tj ET Q`;
   };
   const kids: number[] = [];
   const pt = 72 / 25.4;

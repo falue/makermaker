@@ -1,3 +1,4 @@
+import { fontMetrics } from '../io/sfnt';
 import type { FontFile } from '../doc/types';
 import { closeButton } from './icons';
 import { pressed } from './keys';
@@ -81,6 +82,30 @@ export async function systemFont(family: string): Promise<Omit<FontFile, 'id'> |
   if (!face) return null;
   const file = fontFile(new Uint8Array(await (await face.blob()).arrayBuffer()), face.postscriptName);
   return file && { name: family, data: toBase64(file.data), format: file.format };
+}
+
+/** Families tried, in order, for letters PDF's built-in fonts lack: wide ones first, then by script (macOS, Windows, Linux). */
+const FALLBACKS = ['Arial Unicode MS', 'Noto Sans', 'DejaVu Sans', 'Segoe UI', 'Arial', 'Helvetica Neue', 'Lucida Grande', 'PingFang SC', 'Hiragino Sans', 'Apple SD Gothic Neo', 'Microsoft YaHei', 'Yu Gothic', 'Malgun Gothic', 'Noto Sans CJK SC', 'Nirmala UI', 'Kohinoor Devanagari', 'Apple Symbols', 'Segoe UI Symbol'];
+
+/**
+ * A font from this computer with every one of `letters` (the first of `FALLBACKS` that has them all, else the one with
+ * the most); null: none has any, or the browser does not let the page see its fonts.
+ */
+export async function fallbackFont(letters: string[]): Promise<{ name: string; data: Uint8Array; format: FontFile['format'] } | null> {
+  const query = (window as unknown as { queryLocalFonts?: () => Promise<LocalFont[]> }).queryLocalFonts;
+  const all = (await query?.().catch(() => [])) ?? [];
+  let best: { name: string; data: Uint8Array; format: FontFile['format']; has: number } | null = null;
+  for (const family of FALLBACKS) {
+    const faces = all.filter((f) => f.family === family);
+    const face = faces.find((f) => /^(regular|normal|roman|book)$/i.test(f.style)) ?? faces[0];
+    const file = face && fontFile(new Uint8Array(await (await face.blob()).arrayBuffer()), face.postscriptName);
+    if (!file) continue;
+    const m = fontMetrics(file.data);
+    const has = letters.filter((ch) => m.glyph(ch.codePointAt(0)!)).length;
+    if (has > (best?.has ?? 0)) best = { name: family, ...file, has };
+    if (has === letters.length) break;
+  }
+  return best && { name: best.name, data: best.data, format: best.format };
 }
 
 /**

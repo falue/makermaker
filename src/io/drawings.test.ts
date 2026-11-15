@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { hatchLines, hatchStyles, pageDxf, pagesPdf, pageSvg, placedView, type Page } from './drawings';
+import { hatchLines, hatchStyles, pageDxf, pagesPdf, pageSvg, placedView, winAnsi, type Page } from './drawings';
+import { readFileSync } from 'node:fs';
+
+/** A TrueType font that comes with the packages: Monaco's icons (letters in the private use area). */
+const ICONS_TTF = new Uint8Array(readFileSync('node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.ttf'));
 
 const page: Page = {
   size: [420, 297],
@@ -61,6 +65,25 @@ describe('drawing files', () => {
     expect(dxf.slice(c, c + 14)).toEqual(expect.arrayContaining(['10', '100', '20', '200', '40', '5']));
     expect(dxf).toContain('Gr\\U+00F6\\U+00DFe (1:2)');
   });
+  it('writes WinAnsi letters in the built-in fonts (€ and quotes too), the others in a font embedded by glyph', () => {
+    expect(['A', 'ö', '€', '“', '–', 'Ж', '中'].map(winAnsi)).toEqual([65, 0xf6, 0x80, 0x93, 0x96, undefined, undefined]);
+    const line = (text: string, font = 'sans') => ({ ...page.texts[0], text, font });
+    const font = { name: 'Icons', data: ICONS_TTF, format: 'truetype' as const };
+    const pdf = (texts: Page['texts'], fallback?: typeof font) => String.fromCharCode(...pagesPdf([{ ...page, texts }], new Map(), new Map([['own', font]]), fallback));
+    // built in: € as its WinAnsi byte; no font embedded
+    const plain = pdf([line('5 €')]);
+    expect(plain).toContain('(5 \x80) Tj');
+    expect(plain).not.toContain('/Type0');
+    // the design's font: Type0, Identity-H, glyph ids, a ToUnicode map
+    const own = pdf([line('\uea60\uea61', 'own')]);
+    expect(own).toMatch(/\/Subtype \/Type0 \/BaseFont \/Icons \/Encoding \/Identity-H/);
+    expect(own).toContain('/CIDFontType2');
+    expect(own).toContain('<02830127> Tj');
+    expect(own).toContain('/W [295 [1000] 643 [1000]]');
+    // a built-in line with letters it lacks: in the fallback when there is one, else ?
+    expect(pdf([line('Ж\uea62')], font)).toContain('<000000ae> Tj'); // Ж: the font has none (glyph 0)
+    expect(pdf([line('Ж')])).toContain('(?) Tj');
+  });
   it('writes texts in their font, face and colour', () => {
     const styled: Page = { ...page, texts: [{ ...page.texts[0], font: 'serif', bold: true, italic: true, color: '#ff0000' }] };
     const text = String.fromCharCode(...pagesPdf([styled]));
@@ -68,13 +91,12 @@ describe('drawing files', () => {
     expect(text).toMatch(/1 0 0 rg BT \/F\d+ 3.5 Tf/);
     expect(pageSvg(styled)).toContain('font-weight="bold" font-style="italic" fill="#ff0000"');
   });
-  it('embeds a font of the design once, its widths; bold drawn by stroking, italic slanted', () => {
+  it('embeds a font of the design once; bold drawn by stroking, italic slanted', () => {
     const din = { ...page.texts[0], font: 'din1', bold: true, italic: true };
-    const font = { name: 'DIN Regular', data: new Uint8Array([0, 1, 0, 0]), format: 'truetype' as const, widths: Array(224).fill(500) };
+    const font = { name: 'DIN Regular', data: ICONS_TTF, format: 'truetype' as const };
     const text = String.fromCharCode(...pagesPdf([{ ...page, texts: [din, { ...din, bold: false }] }], new Map(), new Map([['din1', font]])));
     expect(text.match(/\/FontFile2/g)).toHaveLength(1);
     expect(text).toContain('/BaseFont /DINRegular');
-    expect(text).toMatch(/\/Widths \[500 500/);
     expect(text).toMatch(/2 Tr [\d.]+ w BT/);
     expect(text).toContain('1 0 0.21 1 300 20 Tm');
   });
