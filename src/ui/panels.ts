@@ -747,7 +747,7 @@ function toolbar(ctx: UIContext): Node[] {
   // on a page: Text under the line tool (a click on the paper places one there)
   const text = ctx.drawings.open
     ? [
-        tool('text', 'Text: click the page where a new text goes, type, Enter keeps it; the tool stays on for the next (Esc ends it; a double click on empty paper makes one too)', ctx.drawings.placeText, ctx.drawings.placing),
+        tool('text', 'Text: click the page where a new text goes, type, Enter keeps it; the tool stays on for the next (Esc ends it; a double click on empty paper makes one too). Modes: Text, Label (an arrow, then its text) · this button again (or Alt): the next mode', ctx.drawings.placeText, ctx.drawings.placing),
         tool('dimension-linear', `Dimension (ISO): two points, then where its line goes (a turned or angled drawing: two model corners, their true distance); a circle or arc: its Ø or R (a thread: its size). Modes: one at a time, chain (each from the last point), cumulative (each from the first)${MODE_TIP}`, ctx.drawings.dimTool, !!ctx.drawings.dimMode && !ctx.active),
       ]
     : [];

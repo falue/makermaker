@@ -11,7 +11,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import type { EdgePath } from '../kernel/paths';
-import { comboText, keysOf, MODIFIER_NAMES, MODIFIER_SIGNS, pressed, role, roleKey, roleKeyName, type Action, type ModEvent } from '../ui/keys';
+import { comboText, KEYS, keysOf, MODIFIER_NAMES, MODIFIER_SIGNS, pressed, role, roleKey, roleKeyName, type Action, type ModEvent } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
 import { inName } from '../doc/expr';
@@ -70,8 +70,9 @@ export interface SketchResult {
   areas?: Area[];
   /** A ball (world centre on the plane), instead of shapes. */
   sphere?: { center: V3; d: number; typed?: string };
-  /** The Text tool's point (world), instead of shapes: the tool goes on. */
+  /** The Text tool's point (world), instead of shapes: the tool goes on; `tip`: a label's arrow tip. */
   point?: V3;
+  tip?: V3;
   depth: number;
   depthTyped?: string;
   /** Pulled on a body: what it does to it (see `pullOp`); else a new body. */
@@ -454,6 +455,8 @@ export class SketchTool implements Tool {
    * (G): those stay until G again or sketch mode ends (`dropGuides`).
    */
   private static guides: { at: THREE.Vector3; dir: THREE.Vector3; fixed: boolean }[] = [];
+  /** The Text tool's label: its arrow's tip, clicked first (world). */
+  private labelTip: V3 | null = null;
   /** Hover time (ms) on a line before it gets a guide (Settings → General). */
   static guideMs = 333;
   /** The straight line or edge the pointer is on (world), for a guide. */
@@ -605,7 +608,14 @@ export class SketchTool implements Tool {
       }
       const at = this.spaceAt(e, target) ?? this.point(e, target);
       if (!at) return true;
-      if (this.kind === 'text') return this.host.done({ target, depth: 0, point: v3(toWorld(target.frame, ...at)).toArray() as V3 }), true;
+      if (this.kind === 'text') {
+        const point = v3(toWorld(target.frame, ...at)).toArray() as V3;
+        // a label: its arrow's tip first, then where its text goes
+        if (this.drawMode()?.id === 'label' && !this.labelTip) return (this.labelTip = point), this.host.hint('Label: click where its text goes · [Esc] starts over'), true;
+        const tip = this.labelTip;
+        this.labelTip = null;
+        return this.host.done({ target, depth: 0, point, ...(tip ? { tip } : {}) }), true;
+      }
       this.view.markFace();
       this.litPlane(null);
       // a tangent circle starts on a line
@@ -1049,6 +1059,8 @@ export class SketchTool implements Tool {
       return false;
     } else if (pressed(e, 'cancel')) {
       if (this.reaching) return (this.reaching = false), (this.aimed = null), this.view.aimAt(null), this.update(), true; // only the aiming ends
+      // a label's tip picked: only that goes
+      if (ph.kind === 'hover' && this.labelTip) return (this.labelTip = null), this.host.hint(this.hoverHint()), true;
       if (ph.kind === 'hover') return this.host.done(null), true;
       if (ph.kind === 'pull') return this.commit(true), this.update(), true; // a drawn shape stays flat
       if (ph.kind === 'polygon' && ph.pts.length >= 2) return this.finishLine(), this.update(), true;
@@ -1123,7 +1135,7 @@ export class SketchTool implements Tool {
   private hoverHint(target?: Target) {
     if (this.ballMode()) return this.ballHint();
     if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Click: Open this sketch' : `Click ${target ? target.name : 'a top face or empty space'} to draw on it`} · [Esc] Abort`;
-    if (this.kind === 'text') return 'Click where a new text goes (it snaps as the drawing tools do), type it, Enter keeps it; the tool goes on · [Esc] stops';
+    if (this.kind === 'text') return `${this.drawMode()?.id === 'label' ? 'Click what the label points at, then where its text goes' : 'Click where a new text goes'} (it snaps as the drawing tools do), type it, Enter keeps it; the tool goes on · [Alt] or the button again: ${this.drawMode()?.id === 'label' ? 'Text' : 'Label'} · [Esc] stops`;
     const m = this.drawMode();
     const how = this.kind === 'line' ? ({ polygon: 'Click points', bezier: 'Click points, drag to pull handles', arc: 'Click a start and an end, then the bulge' }[m?.id ?? ''] ?? 'Click two points') : m?.lines ? 'Click a line' : m && m.clicks > 2 ? 'Click three times' : 'Drag (or click twice)';
     const modes = m ? ` · ${m.name} ([Alt], or the tool's button again: the next mode)` : '';
@@ -2369,6 +2381,10 @@ const SHAPE_HINT = 'Drag to size, or type it · [Tab] other side or number of si
 type Mode = { id: string; name: string; clicks: number; lines?: true; next?: string };
 /** The drawing modes of the shapes that have several (Alt cycles them, Shift Alt back). */
 const MODES: Partial<Record<ToolKind, Mode[]>> = {
+  text: [
+    { id: 'text', name: 'Text: click where it goes', clicks: 1 },
+    { id: 'label', name: 'Label: click what its arrow points at, then where its text goes', clicks: 2 },
+  ],
   rect: [
     { id: 'corners', name: 'Rectangle: two corners', clicks: 2 },
     { id: 'centre', name: 'Rectangle: from the centre', clicks: 2 },
@@ -2406,8 +2422,10 @@ const BALL_POINTS: Record<string, number> = { diameter: 2, three: 3, four: 4 };
 
 /** The drawing mode's pictogram (dashed: construction lines), name and how to change it, top left in the view for a moment. */
 function showMode(toggles: HTMLElement, kind: ToolKind, m: Mode, construction: boolean) {
-  const q = kind === 'sphere' ? '' : ` · ${comboText(keysOf('construction')[0])}: ${construction ? 'normal lines' : 'construction lines'}`;
-  modeNote(toggles, `${kind}-${m.id}`, m.name, `Change with ${comboText(keysOf(kind as Action)[0])} or Alt${q}`, construction && kind !== 'sphere');
+  const lines = kind !== 'sphere' && kind !== 'text';
+  const q = lines ? ` · ${comboText(keysOf('construction')[0])}: ${construction ? 'normal lines' : 'construction lines'}` : '';
+  const key = kind in KEYS ? keysOf(kind as Action)[0] : undefined;
+  modeNote(toggles, `${kind}-${m.id}`, m.name, `Change with ${key ? comboText(key) : 'its button'} or Alt${q}`, construction && lines);
 }
 
 /** A tool's drawing mode shown for `ms`, top left above `toggles`: its icon, name, and how to change it (`construction`: dashed). */

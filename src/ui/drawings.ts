@@ -329,12 +329,19 @@ export function drawingsUI(host: DrawingsHost) {
     const doc = host.doc();
     const params = (text: string) => withParams(text, paramLookup(doc.params), doc.units);
     const own = textLook ? s.texts.map((t) => (textLook!.ids.includes(t.id) ? restyled(t, textLook!.patch, measureWidth) : t)) : s.texts;
+    const labels: Page['lines'] = [];
     const texts = [...border.texts, ...own].flatMap((t) => {
       // a title block's own page: its {variables} as typed
       const lines = layout(s.block ? t.text : filled(t.text, s, all, params), t.at, t, measureWidth).filter((l) => l.text);
       if (lines.length) out.set(t.id, linesBox(lines));
       // a title block value left empty: where it would be, to find and double-click
       else if (variables([t]).length) out.set(t.id, linesBox(layout(t.text, t.at, t, measureWidth)));
+      // a label: the line it stands on, the leader from its nearer end to the tip, an arrow there
+      if (t.leader && lines.length) {
+        const [x0, y0, x1] = linesBox(lines);
+        const end: P2 = [t.leader[0] < (x0 + x1) / 2 ? x0 : x1, y0];
+        for (const pts of [[[x0, y0], [x1, y0]], [t.leader, end], arrowHead(t.leader, end)] as P2[][]) labels.push({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen: 'dim' as const });
+      }
       return lines;
     });
     // dimensions on drawings drawn now (on others they wait)
@@ -353,7 +360,7 @@ export function drawingsUI(host: DrawingsHost) {
     // its own pictures, for picking too
     const images = s.images ?? [];
     for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...labels, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
@@ -876,8 +883,8 @@ export function drawingsUI(host: DrawingsHost) {
   }
 
   /** A new text at paper point `p`, typed in place (left empty it goes). */
-  function newText(p: P2) {
-    const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: '' };
+  function newText(p: P2, tip?: P2) {
+    const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: '', ...(tip ? { leader: [+tip[0].toFixed(2), +tip[1].toFixed(2)] as P2 } : {}) };
     change((s) => ({ ...s, texts: [...s.texts, t] }));
     editText(t.id);
   }
@@ -1187,11 +1194,11 @@ export function drawingsUI(host: DrawingsHost) {
       show();
     },
     /** The Text tool's point (paper mm): a new text there, typed in place (after the click, so its focus stays). */
-    textAt(p: P2) {
+    textAt(p: P2, tip?: P2) {
       dimReset(true);
-      // on a dimension: its text edited instead
-      const hit = under([p[0], p[1]]);
-      requestAnimationFrame(() => (hit?.kind === 'dim' ? editDim(hit.id) : newText([p[0], p[1]])));
+      // on a dimension: its text edited instead; a label: its arrow from `tip`
+      const hit = tip ? null : under([p[0], p[1]]);
+      requestAnimationFrame(() => (hit?.kind === 'dim' ? editDim(hit.id) : newText([p[0], p[1]], tip)));
     },
     /** The Dimension tool off (the Text tool or a drawing tool starts). */
     dimOff() {
