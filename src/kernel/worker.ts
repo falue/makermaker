@@ -40,7 +40,7 @@ export type Request =
   | { kind: 'unwrap'; id: number; bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[] }
   | { kind: 'laser'; id: number; bodies: ExportBody[] }
   | { kind: 'legend'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; anchors: (Anchor & { body: number })[] }
-  | { kind: 'project'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; eye: V3; hidden: boolean; cut: DrawCut | null }
+  | { kind: 'project'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; eye: V3; right: V3; hidden: boolean; cut: DrawCut | null; perspective: boolean }
   | { kind: 'measure'; id: number; asks: MeasureAsk[] }
   | { kind: 'outline'; id: number; features: BuildFeature[]; at: V3; n: V3; frame: { o: V3; x: V3; y: V3 } }
   | { kind: 'share'; id: number; bodies: string[] }
@@ -308,7 +308,7 @@ async function handle(data: Request) {
       // as one: each hides what lies behind it of the others
       const all = makeCompound(shapes) as Shape3D;
       try {
-        drawing = project(all, data.eye, data.hidden, data.cut);
+        drawing = project(all, data.eye, data.hidden, data.cut, data.right, data.perspective);
       } catch {
         // nothing to draw
       }

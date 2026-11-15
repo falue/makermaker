@@ -1,3 +1,4 @@
+import { turned } from './frames';
 import { parentOf } from './groups';
 import { newId } from './sample';
 import { PLAIN_TEXT, type TextStyle } from './text';
@@ -33,6 +34,9 @@ export const nearestScale = (s: number) => SCALES.reduce((a, b) => (Math.abs(Mat
 
 /** Each view's name in the lists. */
 export const VIEW_NAMES: Record<ViewDir, string> = { front: 'Front', back: 'Back', top: 'Top', bottom: 'Bottom', left: 'From the left', right: 'From the right', iso: 'Angled' };
+
+/** Each view's right (its picture's x), in the axes it is seen along. */
+export const VIEW_X: Record<ViewDir, V3> = { front: [1, 0, 0], back: [-1, 0, 0], top: [1, 0, 0], bottom: [1, 0, 0], left: [0, -1, 0], right: [0, 1, 0], iso: [Math.SQRT1_2, Math.SQRT1_2, 0] };
 
 /** Where each view looks from: toward the viewer. */
 export const EYES: Record<ViewDir, V3> = { front: [0, -1, 0], back: [0, 1, 0], top: [0, 0, 1], bottom: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0], iso: [1, -1, 1] };
@@ -78,7 +82,7 @@ function preset(id: string, name: string, size: P2, cells: Cell[]): TitleBlock {
     ...(label ? [{ ...PLAIN_TEXT, id: `${key ?? label} label`, at: [x + 1.2, y + h - 2.4] as P2, text: label, size: 1.8 }] : []),
     ...(key ? [{ ...PLAIN_TEXT, ...look, id: key, at: [x + (at?.[0] ?? 1.2), y + (at?.[1] ?? 1.8)] as P2, text: value ?? `{${key}}` }] : []),
   ]);
-  return { id, name, size, lines, texts, images: [] };
+  return { id, name, size, lines, texts, images: [], border: true };
 }
 
 /** ISO 7200's lower part from `x` on (its title, identification number, revision, date of issue, language, sheet): 106 wide, 18 high. */
@@ -125,11 +129,17 @@ export const PRESETS: Record<string, TitleBlock> = {
     { box: [85, 0, 20, 10], key: 'sheet', label: 'Sheet', value: '{sheet}/{sheets}' },
     { box: [105, 0, 25, 10], key: 'date', label: 'Date', value: '{date}' },
   ]),
-  none: preset('none', 'Border only', [0, 0], []),
+  none: preset('none', 'No title block', [0, 0], []),
 };
 
 /** The title blocks to choose from: the presets (as edited in `doc`), then those made in it. */
 export const titleBlocks = (doc: Doc): TitleBlock[] => [...Object.values(PRESETS).map((p) => doc.titleBlocks?.find((b) => b.id === p.id) ?? p), ...(doc.titleBlocks ?? []).filter((b) => !(b.id in PRESETS))];
+
+/** `doc` keeping title block `b` (an edited preset under its id). */
+export const withBlock = (doc: Doc, b: TitleBlock): Doc => {
+  const list = doc.titleBlocks ?? [];
+  return { ...doc, titleBlocks: list.some((x) => x.id === b.id) ? list.map((x) => (x.id === b.id ? b : x)) : [...list, b] };
+};
 
 /** Title block `id` of `doc` (gone: the ISO one). */
 export const titleBlockOf = (doc: Doc, id: string): TitleBlock => doc.titleBlocks?.find((b) => b.id === id) ?? PRESETS[id] ?? PRESETS.iso;
@@ -154,7 +164,7 @@ export function withValue(s: Sheet, key: string, text: string): Sheet {
 export const fieldOf = (s: Sheet, key: string) => (key === 'title' ? s.name : (s.fields[key] ?? FIELDS[key] ?? ''));
 
 /**
- * A sheet's border and title block `block`: their lines (paper mm), the block's texts (ids `hdr:` and the text's),
+ * A sheet's border (if its title block has one) and title block `block`: their lines (paper mm), the block's texts (ids `hdr:` and the text's),
  * variables not filled in, and its pictures.
  */
 export function frame(s: Sheet, block: TitleBlock): { lines: P2[][]; texts: SheetText[]; images: PageImage[] } {
@@ -162,7 +172,7 @@ export function frame(s: Sheet, block: TitleBlock): { lines: P2[][]; texts: Shee
   const [x0, y0, x1, y1] = [FRAME.left, FRAME.margin, w - FRAME.margin, h - FRAME.margin];
   const at = ([x, y]: P2): P2 => [x1 - block.size[0] + x, y0 + y];
   return {
-    lines: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], ...block.lines.map(([a, b]) => [at(a), at(b)])],
+    lines: [...(block.border ? [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]] as P2[]] : []), ...block.lines.map(([a, b]) => [at(a), at(b)])],
     texts: block.texts.map((t) => ({ ...t, id: `hdr:${t.id}`, at: at(t.at) })),
     images: block.images.map((im) => ({ ...im, at: at(im.at) })),
   };
@@ -236,11 +246,12 @@ export type Shown = Pick<SheetView, 'show' | 'hide' | 'fresh'>;
 
 /**
  * A new sheet named `name` looking like `look` with front, top, side and angled views of `objects` (their world box
- * `lo`–`hi`), placed by `autoLayout` above its title block (`block` mm high).
+ * `lo`–`hi`, in the axes of `group`, the world's if null), placed by `autoLayout` above its title block (`block` mm
+ * high), seen along those axes.
  */
-export function autoSheet(name: string, objects: Shown, lo: V3, hi: V3, look: PageLook = FIRST_PAGE, block = PRESETS.iso.size[1]) {
+export function autoSheet(name: string, objects: Shown, lo: V3, hi: V3, look: PageLook = FIRST_PAGE, block = PRESETS.iso.size[1], group: string | null = null) {
   const layout = autoLayout(boxSizes(lo, hi), paperSize(look), block);
-  const views: SheetView[] = AUTO_VIEWS.map((dir) => ({ id: newId(), ...objects, dir, scale: layout?.scale ?? SCALES.at(-1)!, at: layout?.at[dir] ?? [0, 0], hiddenLines: false, locked: null, cut: NO_CUT, joints: {} }));
+  const views: SheetView[] = AUTO_VIEWS.map((dir) => ({ id: newId(), ...objects, dir, scale: layout?.scale ?? SCALES.at(-1)!, at: layout?.at[dir] ?? [0, 0], hiddenLines: false, locked: null, cut: NO_CUT, joints: {}, group, orbit: [0, 0], perspective: false }));
   return newSheet(name, look, views);
 }
 
@@ -278,9 +289,20 @@ export function withShown<T extends Shown>(doc: Doc, v: T, id: string, on: boole
  * side; `v` alone if it is angled, another front view, or has no front view.
  */
 function projected(views: SheetView[], v: SheetView): SheetView[] {
-  const front = views.find((x) => x.dir === 'front' && sameObjects(x, v));
-  if (!front || v.dir === 'iso' || (v.dir === 'front' && v !== front)) return [v];
-  return views.filter((x) => x === front || (x.dir !== 'iso' && x.dir !== 'front' && sameObjects(x, front)));
+  // a view turned or in perspective is no projection of the front
+  const straight = (x: SheetView) => !x.orbit[0] && !x.orbit[1] && !x.perspective;
+  const front = views.find((x) => x.dir === 'front' && straight(x) && sameObjects(x, v));
+  if (!front || !straight(v) || v.dir === 'iso' || (v.dir === 'front' && v !== front)) return [v];
+  return views.filter((x) => x === front || (x.dir !== 'iso' && x.dir !== 'front' && straight(x) && sameObjects(x, front)));
+}
+
+/** Where view `v` looks from and its right, in the axes it is seen along (its `dir` turned by its `orbit`). */
+export function viewAxes(v: Pick<SheetView, 'dir' | 'orbit'>): { eye: V3; right: V3 } {
+  const [yaw, pitch] = v.orbit;
+  const e0 = EYES[v.dir];
+  const n = Math.hypot(...e0);
+  const [eye, right] = [turned(e0.map((c) => c / n) as V3, [0, 0, 1], yaw), turned(VIEW_X[v.dir], [0, 0, 1], yaw)];
+  return { eye: turned(eye, right, -pitch), right };
 }
 
 /**
@@ -309,6 +331,6 @@ export function scaledViews(views: SheetView[], id: string, scale: number): Shee
 export function newView(s: Sheet): SheetView {
   const [w, h] = paperSize(s);
   const first = s.views[0];
-  const like = first ? { show: first.show, hide: first.hide, fresh: first.fresh, cut: first.cut, joints: first.joints } : { show: [], hide: [], fresh: true, cut: NO_CUT, joints: {} };
-  return { id: newId(), ...like, dir: 'front', scale: first?.scale ?? 1, at: [(FRAME.left + w - FRAME.margin) / 2, h / 2], hiddenLines: false, locked: null };
+  const like = first ? { show: first.show, hide: first.hide, fresh: first.fresh, cut: first.cut, joints: first.joints, group: first.group } : { show: [], hide: [], fresh: true, cut: NO_CUT, joints: {}, group: null };
+  return { id: newId(), ...like, dir: 'front', scale: first?.scale ?? 1, at: [(FRAME.left + w - FRAME.margin) / 2, h / 2], hiddenLines: false, locked: null, orbit: [0, 0], perspective: false };
 }

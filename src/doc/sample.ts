@@ -265,7 +265,7 @@ function slantedPlane(): WorkPlane {
 }
 
 /** A design with nothing in it. */
-export const emptyDoc = (units: Unit = 'mm'): Doc => ({ schema: 36, units, params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
+export const emptyDoc = (units: Unit = 'mm'): Doc => ({ schema: 37, units, params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
 
 /**
  * A playground: a plate drawn as a sketch (the holes are circles inside the rectangle), a disc built from own shapes,
@@ -345,7 +345,7 @@ export function sampleDoc(): Doc {
   const turned = turnedGroup();
   const nut = solid('Hex nut', '#e3d48f', [110, 0, 4], [{ id: newId(), kind: 'ngon', x: ex(0), y: ex(0), d: ex(30), sides: ex(6), rot: ex(0) }, circle(0, 0, 14)], 10);
   return {
-    schema: 36,
+    schema: 37,
     units: 'mm',
     params: { $ply: ex('4mm') },
     bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...shellCoatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest()],

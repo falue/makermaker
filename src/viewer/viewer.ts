@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import { disposePaper, paperGroup } from './paper';
+import { disposePaper, paperGroup, type PaperOverlay } from './paper';
 import type { Page } from '../io/drawings';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -1209,12 +1209,12 @@ export class Viewer implements ToolView {
   private modelHelpers = [true, true];
 
   /** Shows a sheet instead of the model's surroundings (grid, origin), or (null) the model again. */
-  /** `marks`: boxes on it outlined orange (paper mm: x0, y0, x1, y1), with `corners` to drag. */
-  setPaper(id: string | null, page: Page | null, marks: [number, number, number, number][] = [], corners = false) {
+  /** `overlay`: what is drawn over it (see `PaperOverlay`). */
+  setPaper(id: string | null, page: Page | null, overlay: PaperOverlay = {}) {
     for (const g of this.paperView.children.splice(0)) disposePaper(g as THREE.Group);
     const was = !!this.sheet;
     this.sheet = id && page ? { id, w: page.size[0], h: page.size[1] } : null;
-    if (id && page) this.paperView.add(paperGroup(page, this.el.clientWidth, this.el.clientHeight, marks, corners, 1 / this.pixelsPerMm(new THREE.Vector3()), () => this.render()));
+    if (id && page) this.paperView.add(paperGroup(page, this.el.clientWidth, this.el.clientHeight, overlay, 1 / this.pixelsPerMm(new THREE.Vector3()), () => this.render()));
     if (was !== !!this.sheet) {
       // grid and origin as they were switched before; on paper the view only pans and zooms (no view cube, no perspective)
       if (this.sheet) this.modelHelpers = [this.grid.visible, this.axes.visible];
@@ -2839,6 +2839,20 @@ export class Viewer implements ToolView {
   }
 
   /** Shows only `from` to `to` (world mm, ±Infinity: open) along `axis`; inverted: only what is outside. */
+  /** Bodies `ids`' box in other axes (`into`: world to those), from their mesh points, tight however they are turned (empty: none shown yet). */
+  boxAlong(ids: string[], into: THREE.Matrix4): THREE.Box3 {
+    const [box, at, m] = [new THREE.Box3(), new THREE.Vector3(), new THREE.Matrix4()];
+    for (const id of ids) {
+      const g = this.bodies.get(id);
+      const mesh = g?.children[0] as THREE.Mesh | undefined;
+      if (!mesh?.geometry) continue;
+      m.multiplyMatrices(into, g!.matrix);
+      const pos = mesh.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) box.expandByPoint(at.fromBufferAttribute(pos, i).applyMatrix4(m));
+    }
+    return box;
+  }
+
   /** The main view's section by axis: the range shown (mm, ±Infinity open) and whether it is inverted. */
   sectionState(): SectionCut {
     return { sections: { ...this.sections }, inverted: { ...this.inverted } };

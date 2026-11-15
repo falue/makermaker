@@ -10,8 +10,8 @@ import { cssFont } from '../doc/text';
 
 type P2 = [number, number];
 
-/** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's half size (px). */
-const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4 };
+/** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's half size, the turning point's radius (px). */
+const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4, dot: 7 };
 
 /** A cut's polyline (arcs and curves in short pieces), for the screen only. */
 function polyline(c: Cut, steps = 48): P2[] {
@@ -80,10 +80,16 @@ function imagePlane(im: Page['images'][number], redraw: () => void) {
 }
 
 /**
- * A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its pictures, lines and texts;
- * each of `marks` (x0, y0, x1, y1) outlined orange a little outside, with grips at its `corners` (`mmPerPx`: their size).
+ * What is drawn over a sheet: `marks` (x0, y0, x1, y1) outlined orange a little outside, with grips at their `corners`;
+ * `dot`: the blue point a drawing turns by; `guides`: orange dashed lines a drag snapped to (paper mm).
  */
-export function paperGroup(page: Page, w: number, h: number, marks: [number, number, number, number][] = [], corners = false, mmPerPx = 0.2, redraw = () => {}): THREE.Group {
+export type PaperOverlay = { marks?: [number, number, number, number][]; corners?: boolean; dot?: P2 | null; guides?: [P2, P2][] };
+
+/**
+ * A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its pictures, lines
+ * and texts, and `overlay` over them (`mmPerPx`: the size of its grips and point).
+ */
+export function paperGroup(page: Page, w: number, h: number, { marks = [], corners = false, dot = null, guides = [] }: PaperOverlay = {}, mmPerPx = 0.2, redraw = () => {}): THREE.Group {
   const group = new THREE.Group();
   const [pw, ph] = page.size;
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -114,6 +120,18 @@ export function paperGroup(page: Page, w: number, h: number, marks: [number, num
     const material = new LineMaterial({ color: 0xff8c1a, linewidth: 1.5 });
     material.resolution.set(w, h);
     group.add(new LineSegments2(new LineSegmentsGeometry().setPositions([x0, y0, 0.03, x1, y0, 0.03, x1, y0, 0.03, x1, y1, 0.03, x1, y1, 0.03, x0, y1, 0.03, x0, y1, 0.03, x0, y0, 0.03, ...squares]), material));
+  }
+  if (guides.length) {
+    const material = new LineMaterial({ color: 0xff8c1a, linewidth: 1, dashed: true, dashSize: 6 * mmPerPx, gapSize: 4 * mmPerPx });
+    material.resolution.set(w, h);
+    const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(guides.flatMap(([a, b]) => [a[0], a[1], 0.03, b[0], b[1], 0.03])), material);
+    lines.computeLineDistances();
+    group.add(lines);
+  }
+  if (dot) {
+    const point = new THREE.Mesh(new THREE.CircleGeometry(LOOK.dot * mmPerPx, 24), new THREE.MeshBasicMaterial({ color: 0x2f7cf6 }));
+    point.position.set(dot[0], dot[1], 0.04);
+    group.add(point);
   }
   return group;
 }

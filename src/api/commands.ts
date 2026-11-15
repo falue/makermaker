@@ -198,6 +198,7 @@ export const COMMANDS: Record<string, Command> = {
       { name: 'of', type: 'ids', doc: 'the bodies and groups shown' },
       { name: 'fresh', type: 'boolean', doc: 'objects not listed in `of` or `hide` (new ones too) shown (false if left out)', optional: true },
       { name: 'hide', type: 'ids', doc: 'bodies and groups hidden (with `fresh`)', optional: true },
+      { name: 'frame', type: 'string', doc: "a group whose axes the views are seen along (`box` then in that group's axes); the world's if left out", optional: true },
       { name: 'box', type: 'points3', doc: 'their world box: [lowest corner, highest corner] mm' },
       { name: 'paper', type: 'enum', values: Object.keys(PAPERS), doc: 'paper size (the last page\'s if left out, else A3)', optional: true },
       { name: 'landscape', type: 'boolean', doc: 'lying (the last page\'s if left out, else true)', optional: true },
@@ -212,7 +213,7 @@ export const COMMANDS: Record<string, Command> = {
       // looking like the last page: paper, title block and its values
       const last = doc.sheets?.at(-1) ?? FIRST_PAGE;
       const look = { paper: (a.paper as Paper | undefined) ?? last.paper, landscape: typeof a.landscape === 'boolean' ? a.landscape : last.landscape, titleBlock: last.titleBlock, fields: last.fields };
-      const sheet = autoSheet(name, { show: a.of as string[], hide: (a.hide as string[] | undefined) ?? [], fresh: a.fresh === true }, lo, hi, look, titleBlockOf(doc, look.titleBlock).size[1]);
+      const sheet = autoSheet(name, { show: a.of as string[], hide: (a.hide as string[] | undefined) ?? [], fresh: a.fresh === true }, lo, hi, look, titleBlockOf(doc, look.titleBlock).size[1], typeof a.frame === 'string' ? a.frame : null);
       return { doc: { ...doc, sheets: [...(doc.sheets ?? []), sheet] }, result: sheet.id };
     },
   },

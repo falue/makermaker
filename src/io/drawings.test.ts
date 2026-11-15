@@ -45,13 +45,13 @@ describe('drawing files', () => {
     expect(lines.some(([a, b]) => Math.hypot(a[0], a[1]) < 1e-9 && Math.hypot(b[0] - 10, b[1] - 10) < 1e-9)).toBe(true);
   });
   it('writes a DXF y up, each pen a layer, the texts as text', () => {
-    const dxf = pageDxf(page).split('\n');
+    const dxf = pageDxf(page).split('\r\n').map((l) => l.trim());
     const layers = dxf.flatMap((l, k) => (l === '8' ? [dxf[k + 1]] : []));
     expect(new Set(layers)).toEqual(new Set(['HIDDEN', 'SEEN', 'DRAWN', 'LABEL']));
     // the circle at (100, 200), y as on the page
     const c = dxf.indexOf('CIRCLE');
     expect(dxf.slice(c, c + 14)).toEqual(expect.arrayContaining(['10', '100', '20', '200', '40', '5']));
-    expect(dxf).toContain('Größe (1:2)');
+    expect(dxf).toContain('Gr\\U+00F6\\U+00DFe (1:2)');
   });
   it('writes texts in their font, face and colour', () => {
     const styled: Page = { ...page, texts: [{ ...page.texts[0], font: 'serif', bold: true, italic: true, color: '#ff0000' }] };

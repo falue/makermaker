@@ -133,13 +133,17 @@ export function sheetSvg(pieces: Placed[], margin = 2, stroke = 25.4 / 72): stri
 /**
  * A DXF (R12, mm) of the cuts on layer CUT in red: closed (or open) polylines (arcs as bulges, beziers as arcs within
  * 1 µm) and circles, y up as DXF has it; marks on layer MARK in green, key lines on layer KEY in black (its folds green); the labels as
- * text on layer LABEL in black (colour 7: black on white); `layerOf`: a cut's layer and colour instead.
+ * text on layer LABEL in black (colour 7: black on white); `layerOf`: a cut's layer and colour instead. Written whole
+ * as AutoCAD R12 writes it, for strict readers (Illustrator): its version, line type, layer and text style tables, an
+ * empty blocks section, codes right-aligned, CRLF, letters outside ASCII as \U+ escapes.
  */
 export function dxfOf(cuts: Cut[], labels: Label[] = [], layerOf?: (c: Cut) => [string, number]): string {
-  const out: (string | number)[] = [0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES'];
+  const out: (string | number)[] = [];
+  const layers = new Map<string, number>(labels.length ? [['LABEL', 7]] : []);
   for (const c of cuts) {
     // a key's fold: green, on the key's layer
     const [layer, colour] = layerOf?.(c) ?? (c.key ? ['KEY', c.mark ? 3 : 7] : c.mark ? ['MARK', 3] : ['CUT', 1]);
+    if (!layers.has(layer)) layers.set(layer, colour);
     if (c.circle) {
       out.push(0, 'CIRCLE', 8, layer, 62, colour, 10, f(c.circle.c[0]), 20, f(-c.circle.c[1]), 30, 0, 40, f(c.circle.r));
       continue;
@@ -163,9 +167,20 @@ export function dxfOf(cuts: Cut[], labels: Label[] = [], layerOf?: (c: Cut) => [
     });
     out.push(0, 'SEQEND', 8, layer);
   }
-  for (const l of labels) out.push(0, 'TEXT', 8, 'LABEL', 62, 7, 10, f(l.at[0]), 20, f(-l.at[1]), 30, 0, 40, f(l.size), 1, l.text);
-  out.push(0, 'ENDSEC', 0, 'EOF');
-  return out.join('\n') + '\n';
+  const ascii = (t: string) => [...t].map((ch) => (ch.charCodeAt(0) < 128 ? ch : `\\U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`)).join('');
+  for (const l of labels) out.push(0, 'TEXT', 8, 'LABEL', 62, 7, 10, f(l.at[0]), 20, f(-l.at[1]), 30, 0, 40, f(l.size), 1, ascii(l.text), 7, 'STANDARD');
+  const table = (name: string, rows: (string | number)[][]) => [0, 'TABLE', 2, name, 70, rows.length, ...rows.flat(), 0, 'ENDTAB'];
+  const head = [
+    ...[0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC'],
+    ...[0, 'SECTION', 2, 'TABLES'],
+    ...table('LTYPE', [[0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, 0]]),
+    ...table('LAYER', [['0', 7], ...layers].map(([name, colour]) => [0, 'LAYER', 2, name, 70, 0, 62, colour, 6, 'CONTINUOUS'])),
+    ...table('STYLE', [[0, 'STYLE', 2, 'STANDARD', 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, 2.5, 3, 'txt', 4, '']]),
+    ...[0, 'ENDSEC', 0, 'SECTION', 2, 'BLOCKS', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES'],
+  ];
+  const all = [...head, ...out, 0, 'ENDSEC', 0, 'EOF'];
+  // pairs of lines: the code right-aligned in three, then its value
+  return all.map((v, k) => (k % 2 ? String(v) : String(v).padStart(3))).join('\r\n') + '\r\n';
 }
 
 

@@ -38,7 +38,7 @@ import { drawingsUI } from './ui/drawings';
 import { titleBlockEditor } from './ui/titleBlocks';
 import { pickFont, useFonts } from './ui/fonts';
 import { fontSource } from './ui/textStyle';
-import { EYES, NO_CUT, shownBodies } from './doc/sheets';
+import { autoSheet, NO_CUT, shownBodies, titleBlockOf, viewAxes } from './doc/sheets';
 import { stepsKey } from './kernel/key';
 import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
@@ -480,10 +480,14 @@ function syncDrawers() {
   const open = (v: number | null, end: number) => v ?? end;
   sections.load(c ? { sections: { x: [open(c.sections.x[0], -Infinity), open(c.sections.x[1], Infinity)], y: [open(c.sections.y[0], -Infinity), open(c.sections.y[1], Infinity)], z: [open(c.sections.z[0], -Infinity), open(c.sections.z[1], Infinity)] }, inverted: c.inverted } : viewer.sectionState());
   sections.paper(!!drawings.open);
+  // the sliders span the drawing's objects (back in the model: all shown)
+  const doc = history.current;
+  const box = (views ? shownBodies(doc, views[0] ?? { show: [], hide: [], fresh: false }) : exportable().map((b) => b.id)).reduce((b, id) => (worldBox(doc, id) ? b.union(worldBox(doc, id)!) : b), new Box3());
+  if (!box.isEmpty()) sections.bounds({ min: { x: box.min.x, y: box.min.y, z: box.min.z }, max: { x: box.max.x, y: box.max.y, z: box.max.z } });
   jointsKey = '';
   renderJoints();
 }
-viewer.onBounds = sections.bounds;
+viewer.onBounds = (box) => !drawings.active && sections.bounds(box); // on a page the drawing's objects (see `syncDrawers`)
 
 /** The settings of this browser, in the view. */
 function applySettings() {
@@ -544,6 +548,25 @@ const renderSoon = () => (renderFrame ||= requestAnimationFrame(() => ((renderFr
 
 kernel.setTolerance(settings.meshDetail);
 
+/**
+ * What a drawing page of objects `ids` needs (none: all shown, new ones too, those hidden now hidden in it): the
+ * `drawing` command's objects; the group whose axes it is seen along (one group, or objects all in one group; else
+ * the world's); their box in those axes. Null: nothing to draw.
+ */
+function drawingOf(doc: Doc, ids: string[]) {
+  const shown = exportable().map((b) => b.id);
+  const chosen = ids.filter((id) => contents(doc, [id]).some((b) => shown.includes(b)));
+  const inside = chosen.length ? contents(doc, chosen).filter((id) => shown.includes(id)) : shown;
+  const isGroup = (id: string) => doc.groups.some((g) => g.id === id);
+  const around = new Set(chosen.map((id) => (isGroup(id) ? doc.groups.find((g) => g.id === id)!.parent : (doc.bodies.find((b) => b.id === id)?.group ?? null))));
+  const frame = chosen.length === 1 && isGroup(chosen[0]) ? chosen[0] : around.size === 1 ? [...around][0] : null;
+  // in a group's axes: from the triangles there (a turned body's world box would be too big)
+  const boxes = frame ? [viewer.boxAlong(inside, groupPlace(frame).clone().invert())].filter((b) => !b.isEmpty()) : inside.flatMap((id) => worldBox(doc, id) ?? []);
+  if (!boxes.length) return null;
+  const objects = chosen.length ? { of: chosen } : { of: [], fresh: true, hide: [...doc.bodies, ...doc.groups].filter((o) => !o.visible).map((o) => o.id) };
+  return { objects, frame: frame && doc.groups.some((g) => g.id === frame) ? frame : null, box: boxes.reduce((a, b) => a.union(b), new Box3()) };
+}
+
 /** Custom section `i` of `doc` as a plane (world; it keeps the side its normal points to); none while a value of it is wrong. */
 function sectionPlane(doc: Doc, i: number, errors = new Map<string, string>()): { point: V3; normal: V3 }[] {
   const c = doc.sections[i];
@@ -598,23 +621,29 @@ const drawings = drawingsUI({
     const moved = Object.keys(v.joints).length ? jointed(doc, ownPlaces, (j) => v.joints[j.id] ?? jointValue(j, lookup)).placed : null;
     const bodies = ids.map((id) => ({ features: built.get(id)!, place: moved?.has(id) ? toPlace(moved.get(id)!) : bodyPlace(id) }));
     const cut = drawCut(doc, v.cut);
-    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place]), v.dir, v.hiddenLines, cut]), drawing: () => kernel.project(bodies, EYES[v.dir], v.hiddenLines, cut, ids) };
+    // seen along its group's axes as turned now (else the world's)
+    const turn = v.group ? new Quaternion().setFromRotationMatrix(groupPlace(v.group)) : null;
+    const axis = (d: V3): V3 => (turn ? (new Vector3(...d).applyQuaternion(turn).toArray() as V3) : d);
+    const local = viewAxes(v);
+    const [eye, right] = [axis(local.eye), axis(local.right)];
+    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place]), eye, right, v.hiddenLines, v.perspective, cut]), drawing: () => kernel.project(bodies, eye, right, v.hiddenLines, cut, v.perspective, ids) };
   },
   sheetShapes: (id) => [...viewer.sketches, ...viewer.hiddenSketches].filter((s) => s.placement.kind === 'sheet' && s.placement.sheet === id).flatMap((s) => s.shapes),
   selection: () => selected.filter((id) => history.current.bodies.some((b) => b.id === id) || history.current.groups.some((g) => g.id === id)),
   newSheet() {
     const doc = history.current;
-    const shown = exportable().map((b) => b.id);
-    // the selected objects; none: all, new ones too, those hidden now hidden in it
-    const chosen = selected.filter((id) => contents(doc, [id]).some((b) => shown.includes(b)));
-    const inside = chosen.length ? contents(doc, chosen).filter((id) => shown.includes(id)) : shown;
-    const boxes = inside.map((id) => worldBox(doc, id)).filter((b) => !!b);
-    if (!boxes.length) return fail(nothingToExport()), null;
-    const box = boxes.reduce((a, b) => a.union(b), new Box3());
-    const objects = chosen.length ? { of: chosen } : { of: [], fresh: true, hide: [...doc.bodies, ...doc.groups].filter((o) => !o.visible).map((o) => o.id) };
-    const made = runCommand(doc, 'drawing', { ...objects, box: [box.min.toArray(), box.max.toArray()] });
+    const of = drawingOf(doc, selected);
+    if (!of) return fail(nothingToExport()), null;
+    const made = runCommand(doc, 'drawing', { ...of.objects, box: [of.box.min.toArray(), of.box.max.toArray()], ...(of.frame ? { frame: of.frame } : {}) });
     commit(made.doc);
     return made.result as string;
+  },
+  viewsFor(ids, s) {
+    const doc = history.current;
+    const of = drawingOf(doc, ids);
+    if (!of) return null;
+    const objects = { show: of.objects.of, hide: of.objects.hide ?? [], fresh: of.objects.fresh ?? false };
+    return autoSheet('', objects, of.box.min.toArray(), of.box.max.toArray(), s, titleBlockOf(doc, s.titleBlock).size[1], of.frame).views;
   },
   viewer,
   enter([w, h]) {

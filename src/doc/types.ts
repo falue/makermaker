@@ -487,6 +487,8 @@ export interface TitleBlock {
   lines: [[number, number], [number, number]][];
   texts: SheetText[];
   images: PageImage[];
+  /** The page's border (ISO 5457) drawn with it. */
+  border: boolean;
 }
 
 /** A font added to a design: its name in the lists, its file (TrueType or OpenType) in base64. */
@@ -529,7 +531,9 @@ export interface Sheet {
  * shows at `at`; `hiddenLines`: hidden edges drawn too, thin dashed. Which bodies: the nearest of a body and its groups
  * listed in `show` or `hide` decides, none listed: `fresh` (new objects show). `locked`: its lines as they were when it
  * was locked, the model's changes not taken; null: it follows the model. `cut`: its own section; `joints`: its own
- * joint positions (degrees or mm, by joint id; one left out: where the model has it).
+ * joint positions (degrees or mm, by joint id; one left out: where the model has it). `group`: whose axes it is seen
+ * along (front, top … of that group as turned now); null: the world's. `orbit`: turned from where `dir` looks (degrees
+ * around up, then around its right); `perspective`: seen in perspective, else straight (orthographic).
  */
 export interface SheetView {
   id: string;
@@ -543,6 +547,9 @@ export interface SheetView {
   locked: ViewDrawing | null;
   cut: ViewCut;
   joints: Record<string, number>;
+  group: string | null;
+  orbit: [number, number];
+  perspective: boolean;
 }
 
 /** A drawing's section, as the Section view drawer sets it: per axis the range kept (world mm, null: open), inverted (what lies outside kept), and the custom sections switched on (`Doc.sections` ids). */
@@ -589,7 +596,7 @@ export interface Joint {
 export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
 
 export interface Doc {
-  schema: 36;
+  schema: 37;
   units: Unit;
   params: Record<string, Expr>;
   bodies: Body[];

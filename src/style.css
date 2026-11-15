@@ -3915,6 +3915,15 @@ textarea.words {
 .title-block-canvas text {
   user-select: none;
 }
+.title-block-canvas circle.end {
+  fill: #9aa3ad;
+}
+.title-block-canvas circle.snap {
+  fill: none;
+  stroke: #ff8c1a;
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
 .title-block-canvas rect.wrap {
   fill: none;
   stroke: #ff8c1a;
@@ -3943,6 +3952,7 @@ textarea.words {
 }
 .text-style input.size,
 .text-style input.width {
+  cursor: ew-resize;
   width: 30px;
   padding: 0 3px;
   text-align: right;
@@ -4040,4 +4050,16 @@ textarea.words {
 }
 .drawings-empty p {
   margin: 0;
+}
+
+/* a drawing being turned: its angles by the pointer, orange as every angle shown while it changes */
+.orbit-label {
+  position: fixed;
+  z-index: 40;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #ff8c1a;
+  color: #fff;
+  font: 600 12px/1.4 system-ui, sans-serif;
+  pointer-events: none;
 }

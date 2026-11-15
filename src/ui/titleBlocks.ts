@@ -1,5 +1,5 @@
 import { newId } from '../doc/sample';
-import { merged, PRESETS, titleBlockOf } from '../doc/sheets';
+import { merged, PRESETS, titleBlockOf, withBlock } from '../doc/sheets';
 import type { Doc, PageImage, SheetText, TitleBlock } from '../doc/types';
 import { pictureSize } from '../io/raster';
 import { cssFamily, layout, linesBox, PLAIN_TEXT } from '../doc/text';
@@ -34,6 +34,34 @@ function html<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTML
   return el;
 }
 
+/**
+ * Picture files as pictures of a title block `high` mm high (SVG, PNG, JPG; others and unreadable ones named by
+ * `notify` and left out), each `PICTURES.height` mm high (at most the block's), the first's bottom left at `at`, the
+ * next ones beside it.
+ */
+export async function picturesFrom(files: File[], high: number, at: P2, notify: TitleBlockHost['notify']): Promise<PageImage[]> {
+  const [ok, not] = [files.filter((f) => PICTURES.types.includes(f.type)), files.filter((f) => !PICTURES.types.includes(f.type))];
+  if (not.length) notify(`Only SVG, PNG and JPG pictures: ${not.map((f) => f.name).join(', ')} left out`, true);
+  const out: PageImage[] = [];
+  let x = at[0];
+  for (const f of ok) {
+    const src = await new Promise<string>((done) => {
+      const reader = new FileReader();
+      reader.onload = () => done(reader.result as string);
+      reader.readAsDataURL(f);
+    });
+    const size = await pictureSize(src).catch(() => null);
+    if (!size) {
+      notify(`${f.name} could not be read as a picture`, true);
+      continue;
+    }
+    const h = Math.min(PICTURES.height, high - 2 > 0 ? high - 2 : PICTURES.height);
+    out.push({ id: newId(), at: [x, at[1]], size: [(h * size[0]) / size[1], h], src });
+    x += out.at(-1)!.size[0] + 1;
+  }
+  return out;
+}
+
 /** A point's distance to the segment a–b. */
 function toSegment([x, y]: P2, [a, b]: [P2, P2]) {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
@@ -63,9 +91,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
   let editing = false;
   const block = () => titleBlockOf(host.doc(), id);
   const save = (b: TitleBlock, join = false) => {
-    const doc = host.doc();
-    const list = doc.titleBlocks ?? [];
-    host.commit({ ...doc, titleBlocks: list.some((x) => x.id === id) ? list.map((x) => (x.id === id ? b : x)) : [...list, b] }, join);
+    host.commit(withBlock(host.doc(), b), join);
     draw();
   };
 
@@ -99,6 +125,9 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     picked = null;
     draw();
   } });
+  // the page's border with it, or not
+  const borderBox = html('input', { type: 'checkbox', onchange: () => save({ ...block(), border: borderBox.checked }) });
+  const border = html('label', { className: 'check', title: "The page's border (ISO 5457) drawn with this title block" }, borderBox, 'Border');
   const hint = html('p', { className: 'hint', textContent: "Line: drag to draw, click a line to select it · Rect: drag a rectangle · Text: click to place one · a selected one's place typed above (mm) · drag a text or picture to move it, double-click a text to edit it, a selected text's font, size, colour, bold, italic, alignment and wrapping above · drop SVG, PNG or JPG files to add pictures · Del removes · in a text {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves; any other {variable} becomes a value in the page settings; $parameters fill in ($ply, {$ply * 2})." });
   const close = () => {
     dialog.remove();
@@ -108,7 +137,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     'div',
     // files dropped beside the drawing: not opened by the app either
     { className: 'settings title-block', ondrop: (e: DragEvent) => (e.preventDefault(), e.stopPropagation()) },
-    html('div', { className: 'box' }, html('div', { className: 'head' }, html('h2', {}, 'Title block'), name, closeButton('Close (Esc)', close)), html('div', { className: 'row tools' }, modes, addPicture, wLabel, hLabel, imageLabel, remove, reset), html('div', { className: 'picked-row' }, placeRow, styleRow), svg, hint),
+    html('div', { className: 'box' }, html('div', { className: 'head' }, html('h2', {}, 'Title block'), name, closeButton('Close (Esc)', close)), html('div', { className: 'row tools' }, modes, addPicture, wLabel, hLabel, border, imageLabel, remove, reset), html('div', { className: 'picked-row' }, placeRow, styleRow), svg, hint),
   );
 
   /** Pointer (client px) to block mm, y up; and px per mm. */
@@ -118,12 +147,17 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     return [p.x, block().size[1] - p.y];
   };
   const pxPerMm = () => svg.getScreenCTM()!.a;
-  const snap = (p: P2): P2 => {
+  /** A line's end near `p` (within `LOOK.reach` px), if any. */
+  const endNear = (p: P2) => {
     const reach = LOOK.reach / pxPerMm();
-    const ends = block().lines.flat();
-    const near = ends.find((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < reach);
+    return block().lines.flat().find((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < reach);
+  };
+  const snap = (p: P2): P2 => {
+    const near = endNear(p);
     return near ? [...near] : [Math.round(p[0] / LOOK.step) * LOOK.step, Math.round(p[1] / LOOK.step) * LOOK.step];
   };
+  /** Where the pointer is over the drawing (mm), for the snap point it would take. */
+  let pointer: P2 | null = null;
   /** The text, else the line, under `p`. */
   const under = (p: P2): typeof picked => {
     const reach = LOOK.reach / pxPerMm();
@@ -167,9 +201,15 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
       }
     }
     if (drawing) for (const [a, c] of mode === 'rect' ? sides(drawing) : [drawing]) parts.push(svgEl('line', { x1: a[0], y1: Y(a[1]), x2: c[0], y2: Y(c[1]), class: 'on' }));
+    // the snap points: each line's end a small dot, the one the pointer would take an orange ring
+    const px = 1 / pxPerMm();
+    for (const [x, y] of [...new Set(b.lines.flat().map((q) => `${q[0]} ${q[1]}`))].map((k) => k.split(' ').map(Number))) parts.push(svgEl('circle', { cx: x, cy: Y(y), r: 2.5 * px, class: 'end' }));
+    const near = pointer && endNear(pointer);
+    if (near) parts.push(svgEl('circle', { cx: near[0], cy: Y(near[1]), r: 6 * px, class: 'snap' }));
     svg.replaceChildren(...parts);
     // the fields: what it is now (not the one typed in)
     for (const [el, v] of [[name, b.name], [wField, String(b.size[0])], [hField, String(b.size[1])]] as const) if (document.activeElement !== el) el.value = v;
+    borderBox.checked = b.border;
     const text = picked?.kind === 'text' ? b.texts.find((t) => t.id === (picked as { id: string }).id) : undefined;
     // the selected one's place as fields: a line's ends, a text's or picture's corner
     const item = picked?.kind === 'line' ? b.lines[picked.i] : picked?.kind === 'text' ? text : picked?.kind === 'image' ? b.images.find((im) => im.id === (picked as { id: string }).id) : undefined;
@@ -222,27 +262,10 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
    * its bottom left at `at` (else 1 mm in), the next ones beside it; the last one selected.
    */
   async function addFiles(files: File[], at: P2 = [1, 1]) {
-    const [ok, not] = [files.filter((f) => PICTURES.types.includes(f.type)), files.filter((f) => !PICTURES.types.includes(f.type))];
-    if (not.length) host.notify(`Only SVG, PNG and JPG pictures: ${not.map((f) => f.name).join(', ')} left out`, true);
-    let x = at[0];
-    for (const f of ok) {
-      const src = await new Promise<string>((done) => {
-        const reader = new FileReader();
-        reader.onload = () => done(reader.result as string);
-        reader.readAsDataURL(f);
-      });
-      const size = await pictureSize(src).catch(() => null);
-      if (!size) {
-        host.notify(`${f.name} could not be read as a picture`, true);
-        continue;
-      }
-      const [pw, ph] = size;
-      const h = Math.min(PICTURES.height, block().size[1] - 2 > 0 ? block().size[1] - 2 : PICTURES.height);
-      const im: PageImage = { id: newId(), at: [x, at[1]], size: [(h * pw) / ph, h], src };
-      x += im.size[0] + 1;
-      save({ ...block(), images: [...block().images, im] });
-      picked = { kind: 'image', id: im.id };
-    }
+    const added = await picturesFrom(files, block().size[1], at, host.notify);
+    if (!added.length) return;
+    save({ ...block(), images: [...block().images, ...added] });
+    picked = { kind: 'image', id: added.at(-1)!.id };
     draw();
   }
 
@@ -324,6 +347,8 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     svg.classList.remove('drop');
     void addFiles([...(e.dataTransfer?.files ?? [])], snap(mmAt(e)));
   };
+  svg.onpointermove = (e) => ((pointer = mmAt(e)), draw());
+  svg.onpointerleave = () => ((pointer = null), draw());
   svg.ondblclick = (e) => {
     const hit = under(mmAt(e));
     if (hit?.kind === 'text') editText(hit.id);

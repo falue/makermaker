@@ -1248,7 +1248,7 @@ function left(ctx: UIContext): Node[] {
     takesDrawings(page, s.id);
     const drawn = (v: SheetView) => {
       const on = ctx.drawings.open === s.id && ctx.drawings.chosen.includes(v.id);
-      const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), h('span', { className: 'name', textContent: VIEW_NAMES[v.dir] }));
+      const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), h('span', { className: 'name', textContent: `${VIEW_NAMES[v.dir]}${v.orbit[0] || v.orbit[1] ? ' ↻' : ''}${v.perspective ? ' (perspective)' : ''}` }));
       item.title = 'Click: Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more) · drag onto another page: it moves there (the selected ones with it)';
       const lock = v.locked ? [h('span', { className: 'lock-mark', innerHTML: icon('lock'), title: 'Locked: as it was when locked, the model\'s changes not taken' })] : [];
       const el = h('div', { className: 'listed', draggable: true }, item, marked([h('small', { textContent: scaleText(v.scale) }), ...lock]));
@@ -1529,6 +1529,9 @@ function textPanel(ctx: UIContext, s: Sheet, i: number, texts: SheetText[]): Nod
   ];
 }
 
+/** The objects list of a drawing's settings unfolded (folded at first). */
+let objectsOpen = false;
+
 /** A switch row: its label, and a checkbox; `on` undefined: some of what it sets are on, some off. */
 function toggleRow(label: string, title: string, on: boolean | undefined, set: (on: boolean) => void, disabled = false) {
   const box = h('input', { type: 'checkbox', checked: !!on, indeterminate: on === undefined, disabled, onchange: () => set(box.checked) });
@@ -1611,14 +1614,20 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
     h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${VIEW_NAMES[views[0].dir]} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale)),
     toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
+    toggleRow('Perspective', 'On: seen in perspective (the eye twice its size away); off: straight on (orthographic), as drawings usually are', same((v) => v.perspective), (on) => setViews((v) => ({ ...v, perspective: on })), locked),
+    // turned by its blue point on the page: how far, and back
+    ...(views.some((v) => v.orbit[0] || v.orbit[1])
+      ? [h('div', { className: 'row' }, h('span', { className: 'hint' }, views.length === 1 ? `Turned ↻ ${views[0].orbit[0]}°  ↕ ${views[0].orbit[1]}°` : 'Turned'), Object.assign(button('Straight', () => setViews((v) => ({ ...v, orbit: [0, 0] })), 'Click: Seen straight from where it is set again'), { disabled: locked }))]
+      : [h('p', { className: 'hint' }, 'Drag its blue point on the page to turn it.')]),
     toggleRow('Locked', 'On: it stays as it is now, the model\'s changes not taken (its view and objects then cannot change). Off: it follows the model.', same((v) => !!v.locked), (on) => ctx.drawings.lock(ids, on)),
     toggleRow('New objects show', 'Objects made later (and those not set below) show in it', same((v) => v.fresh), (on) => setViews((v) => ({ ...v, fresh: on })), locked),
     ...((doc.sheets ?? []).length > 1 ? [h('div', { className: 'row' }, h('span', {}, 'On page'), select(s.id, Object.fromEntries(doc.sheets!.map((x) => [x.id, x.name])), (to) => ctx.drawings.moveViews(ids, to)))] : []),
     h('h3', {}, 'Section and joints'),
     h('p', { className: 'hint' }, `${views.some((v) => JSON.stringify(v.cut) !== JSON.stringify(NO_CUT)) ? 'Cut by its own section. ' : ''}${views.some((v) => Object.keys(v.joints).length) ? 'Its own joint positions. ' : ''}The Section view and Joint animation drawers at the bottom of the view set ${views.length > 1 ? 'these drawings' : 'this drawing'} (nothing selected: all on the page); cut faces are hatched.`),
     h('div', { className: 'row' }, Object.assign(button('As the model', () => setViews((v) => ({ ...v, cut: NO_CUT, joints: {} })), 'Click: No section of its own, the joints where the model has them'), { disabled: locked })),
-    h('h3', {}, 'Objects'),
-    ...objects,
+    // the objects folded away at first (a long list)
+    h('h3', { className: 'fold-head', title: objectsOpen ? 'Click: Fold the objects away' : 'Click: Show the objects, each with an eye', onclick: () => ((objectsOpen = !objectsOpen), renderUI(latest!)) }, h('span', { className: `fold${objectsOpen ? ' open' : ''}`, innerHTML: icon('chevron') }), `Objects (${objects.length})`),
+    ...(objectsOpen ? objects : []),
     h('p', { className: 'hint' }, `${views.length > 1 ? 'Each change goes to all selected drawings. ' : ''}The eye shows or hides an object in ${views.length > 1 ? 'them' : 'it'} (a group: all inside it). Shift or ⌘ / Ctrl click in the Drawings tab or on the page selects more.`),
   ];
 }

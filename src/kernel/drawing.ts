@@ -11,11 +11,14 @@ const unit = (v: V3): V3 => {
   return [v[0] / l, v[1] / l, v[2] / l];
 };
 
-/** The picture's axes seen from `eye` (toward the viewer): x right, y up; world z up, else (seen along z) world x right. */
-export function pictureAxes(eye: V3) {
+/**
+ * The picture's axes seen from `eye` (toward the viewer): x right (`right` if given: a group's turned view), y up;
+ * else world z up, seen along z world x right.
+ */
+export function pictureAxes(eye: V3, right?: V3) {
   const e = unit(eye);
   const side = cross([0, 0, 1], e);
-  const x = Math.hypot(...side) < 1e-9 ? ([1, 0, 0] as V3) : unit(side);
+  const x = right ? unit(right) : Math.hypot(...side) < 1e-9 ? ([1, 0, 0] as V3) : unit(side);
   return { eye: e, x, y: cross(e, x) };
 }
 
@@ -26,13 +29,14 @@ export type LineKind = 'sharp' | 'smooth' | 'seam' | 'outline';
  * OpenCascade's hidden line removal of `shape` seen from `eye`: `each` gets every edge of the kinds asked for (seen, and
  * hidden when `hidden`), in the picture plane (its x and y are the picture's, see `pictureAxes`). Edges are freed after.
  */
-export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: boolean, each: (edge: Edge, seen: boolean) => void) {
+export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: boolean, each: (edge: Edge, seen: boolean) => void, right?: V3, persp?: Perspective) {
   const oc = getOC();
-  const { eye: e, x } = pictureAxes(eye);
-  const camera = new ProjectionCamera([0, 0, 0], e, x);
+  const { eye: e, x } = pictureAxes(eye, right);
+  // in perspective the picture plane goes through its middle, the eye `persp.far` in front of it
+  const camera = new ProjectionCamera(persp?.at ?? [0, 0, 0], e, x);
   const algo = new oc.HLRBRep_Algo();
   algo.Add(shape.wrapped, 0);
-  const projector = new oc.HLRAlgo_Projector(camera.wrapped);
+  const projector = persp ? new oc.HLRAlgo_Projector(camera.wrapped, persp.far) : new oc.HLRAlgo_Projector(camera.wrapped);
   algo.Projector(projector);
   algo.Update();
   algo.Hide();
@@ -59,6 +63,9 @@ export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: 
 
 /** A drawing's line: a path (arcs exact) or a circle, `hidden`: behind the shape (drawn thin dashed). */
 export type DrawLine = Cut & { hidden?: boolean };
+
+/** A perspective: the middle the picture plane goes through, how far in front of it the eye is (mm). */
+type Perspective = { at: V3; far: number };
 
 /** A drawing view: its lines, and its cut faces as triangles to hatch (x0, y0, x1, y1, x2, y2 … in the picture plane, model mm). */
 export type ViewDrawing = { lines: DrawLine[]; hatch: number[] };
@@ -103,9 +110,17 @@ function sectioned(shape: Shape3D, cut: DrawCut): { shape: Shape3D; planes: { po
 }
 
 /** The faces of `shape` lying on one of `planes` (its cut faces) seen from `eye`, as triangles in the picture plane; edge-on ones left out. */
-function cutFaces(shape: Shape3D, planes: { point: V3; normal: V3 }[], eye: V3): number[] {
-  const { eye: e, x, y } = pictureAxes(eye);
+function cutFaces(shape: Shape3D, planes: { point: V3; normal: V3 }[], eye: V3, right?: V3, persp?: Perspective): number[] {
+  const { eye: e, x, y } = pictureAxes(eye, right);
   const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  // a point in the picture as `hiddenLines` sets it: straight along the eye, or (perspective) toward it
+  const from = persp && persp.at.map((c, i) => c + e[i] * persp.far);
+  const picture = (p: number[]) => {
+    if (!from) return [dot(p, x), dot(p, y)];
+    const r = p.map((c, i) => c - from[i]);
+    const k = persp!.far / -dot(r, e);
+    return [dot(r, x) * k, dot(r, y) * k];
+  };
   const out: number[] = [];
   for (const face of shape.faces) {
     if (face.geomType !== 'PLANE') continue;
@@ -115,8 +130,7 @@ function cutFaces(shape: Shape3D, planes: { point: V3; normal: V3 }[], eye: V3):
     if (!on || Math.abs(dot(n, e)) < 0.05) continue;
     const m = face.mesh({ tolerance: 0.05, angularTolerance: 0.2 });
     for (const k of m.triangles) {
-      const p = [m.vertices[3 * k], m.vertices[3 * k + 1], m.vertices[3 * k + 2]];
-      out.push(dot(p, x), dot(p, y));
+      out.push(...picture([m.vertices[3 * k], m.vertices[3 * k + 1], m.vertices[3 * k + 2]]));
     }
   }
   return out;
@@ -146,18 +160,21 @@ function lineOf(edge: Edge): Cut {
 
 /**
  * A drawing view of `shape` seen from `eye` (toward the viewer): its sharp and smooth edges and outlines where they show,
- * and (`hidden`) where they are hidden behind it, in the picture plane (mm; x right, y up, see `pictureAxes`); with `cut`
+ * and (`hidden`) where they are hidden behind it, in the picture plane (mm; x right, y up, see `pictureAxes`; `right`: its x); with `cut`
  * what it keeps, its cut faces to hatch (all of them, also where they lie behind other parts).
  */
-export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | null = null): ViewDrawing {
+export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | null = null, right?: V3, perspective = false): ViewDrawing {
   const part = cut ? sectioned(shape, cut) : { shape, planes: [] };
   if (!part) return { lines: [], hatch: [] };
+  // perspective: the eye twice the shape's size away from its middle
+  const [lo, hi] = part.shape.boundingBox.bounds as [V3, V3];
+  const persp = perspective ? { at: lo.map((c, i) => (c + hi[i]) / 2) as V3, far: 2 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1 } : undefined;
   const lines: DrawLine[] = [];
   hiddenLines(part.shape, eye, ['sharp', 'smooth', 'outline'], hidden, (edge, seen) => {
     const line = lineOf(edge);
     lines.push(seen ? line : { ...line, hidden: true });
-  });
-  const hatch = part.planes.length ? cutFaces(part.shape, part.planes, eye) : [];
+  }, right, persp);
+  const hatch = part.planes.length ? cutFaces(part.shape, part.planes, eye, right, persp) : [];
   if (part.shape !== shape) part.shape.delete();
   return { lines, hatch };
 }

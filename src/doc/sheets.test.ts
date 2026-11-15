@@ -34,7 +34,7 @@ describe('sheets', () => {
   it('fills in a title block, its values typed or by default; hidden pages not counted', () => {
     const sheet = newSheet('Bracket');
     const other = { ...newSheet('Cover'), hidden: true };
-    sheet.views.push({ id: 'v', dir: 'front', scale: 0.5, at: [0, 0], hiddenLines: false, show: [], hide: [], fresh: true, locked: null, cut: NO_CUT, joints: {} });
+    sheet.views.push({ id: 'v', dir: 'front', scale: 0.5, at: [0, 0], hiddenLines: false, show: [], hide: [], fresh: true, locked: null, cut: NO_CUT, joints: {}, group: null, orbit: [0, 0], perspective: false });
     const doc = emptyDoc();
     // the ISO block's value texts (each label's text is followed by its value's)
     const values = (s: typeof sheet) => frame(s, titleBlockOf(doc, s.titleBlock)).texts.filter((t) => !t.id.endsWith(' label')).map((t) => filled(t.text, s, [other, s], undefined, new Date('2026-11-14T12:00:00Z')));
@@ -73,7 +73,7 @@ describe('sheets', () => {
     const own = { ...PRESETS.small, id: 'mine', name: 'Mine', texts: [...PRESETS.small.texts, { ...PLAIN_TEXT, id: 'x', at: [0, 0] as [number, number], text: 'Rev {new var} of {sheets} · {$ply}', size: 3 }] };
     const edited = { ...PRESETS.iso, name: 'ISO, ours' };
     const doc: Doc = { ...emptyDoc(), titleBlocks: [edited, own] };
-    expect(titleBlocks(doc).map((b) => b.name)).toEqual(['ISO, ours', 'ISO 7200 with names (180 × 36)', 'Small title block (130 × 10)', 'Border only', 'Mine']);
+    expect(titleBlocks(doc).map((b) => b.name)).toEqual(['ISO, ours', 'ISO 7200 with names (180 × 36)', 'Small title block (130 × 10)', 'No title block', 'Mine']);
     expect(variables(own.texts)).toEqual(['title', 'new var']); // {$ply}: a parameter, no value of its own
     const sheet = withValue({ ...newSheet('P'), titleBlock: 'mine' }, 'new var', 'B');
     expect(filled('Rev {new var} of {sheets}', sheet, [sheet])).toBe('Rev B of 1');

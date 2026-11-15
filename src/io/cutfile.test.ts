@@ -21,7 +21,7 @@ describe('sketch drawings', () => {
   it('writes an open line without closing it', () => {
     const [line] = sketchCuts(shapes);
     expect(svgOf([line])).toMatch(/<path d="M0 0L10 0L10 -5"\/>/);
-    const dxf = dxfOf([line]).split('\n');
+    const dxf = dxfOf([line]).split('\r\n').map((l) => l.trim());
     const at = dxf.indexOf('POLYLINE');
     expect(dxf[at + dxf.slice(at).indexOf('70') + 1]).toBe('0'); // flag 70: open
     expect(dxf.filter((l) => l === 'VERTEX')).toHaveLength(3);
@@ -45,7 +45,7 @@ describe('sketch drawings', () => {
     expect(svg).toContain('stroke-width="0.3528"');
     expect(svg).toMatch(/<g id="big_tall">\s*<g fill="none" stroke="#ff0000"[^>]*>\s*<path[^>]*\/>\s*<\/g>\s*<text[^>]*fill="#000000">big &amp; tall<\/text>\s*<\/g>/);
     expect(svg.match(/<g id=/g)).toHaveLength(2);
-    expect(dxfOf(cuts, labels)).toMatch(/\nTEXT\n8\nLABEL\n62\n7\n/);
+    expect(dxfOf(cuts, labels)).toMatch(/\r\nTEXT\r\n  8\r\nLABEL\r\n 62\r\n7\r\n/);
     // tiny pieces with long names: the names do not run into each other
     const named = sheetOf([{ name: 'a long name for a tiny piece', cuts: square(2) }, { name: 'another long name', cuts: square(2) }]);
     const ends = named.map((p) => [p.label.at[0], p.label.at[0] + p.label.text.length * p.label.size * 0.6]).sort((x, y) => x[0] - y[0]);
@@ -57,9 +57,20 @@ describe('sketch drawings', () => {
     const svg = svgOf(cuts);
     expect(svg.match(/stroke="#00ff00"[^]*?<\/g>/)![0]).toContain('M0 5');
     expect(svg.match(/stroke="#000000"[^]*?<\/g>/)![0]).not.toContain('M0 5');
-    const dxf = dxfOf(cuts).split('\n');
+    const dxf = dxfOf(cuts).split('\r\n').map((l) => l.trim());
     const polylines = dxf.flatMap((v, i) => (v === 'POLYLINE' ? [[dxf[i + 2], dxf[i + 4]]] : []));
     expect(polylines).toEqual([['KEY', '7'], ['KEY', '3']]);
+  });
+  it('writes a whole R12 file as strict readers want it: version, tables of its layers, CRLF, letters outside ASCII escaped', () => {
+    const line = (y: number): Cut => ({ hole: false, pts: [[0, y], [10, y]], curves: [null, null], open: true });
+    const text = dxfOf([{ ...line(0), mark: true }, line(5)], [{ at: [0, 0], text: 'Größe', size: 3 }]);
+    expect(text.startsWith('  0\r\nSECTION\r\n  2\r\nHEADER\r\n  9\r\n$ACADVER\r\n  1\r\nAC1009\r\n')).toBe(true);
+    const dxf = text.split('\r\n').map((l) => l.trim());
+    const layers = dxf.flatMap((v, i) => (v === 'LAYER' && dxf[i - 1] === '0' ? [dxf[i + 2]] : []));
+    expect(layers).toEqual(['0', 'LABEL', 'MARK', 'CUT']);
+    expect(dxf).toContain('Gr\\U+00F6\\U+00DFe');
+    expect(text.endsWith('  0\r\nEOF\r\n')).toBe(true);
+    expect(text).not.toMatch(/[^\r]\n/);
   });
   it('writes pieces on one sheet, or each a file of its own, named after it', () => {
     const square = (x: number): Cut => ({ hole: false, pts: [[x, 0], [x + 10, 0], [x + 10, 10], [x, 10]], curves: [null, null, null, null] });

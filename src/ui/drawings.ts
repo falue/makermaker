@@ -1,11 +1,13 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { fieldOf, filled, frame, FRAME, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, withValue } from '../doc/sheets';
+import { fieldOf, filled, frame, FRAME, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, withBlock, withValue } from '../doc/sheets';
+import { picturesFrom } from './titleBlocks';
 import { newId } from '../doc/sample';
 import type { Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
 import { boxOf, sketchCuts } from '../io/cutfile';
 import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, type Page } from '../io/drawings';
+import type { PaperOverlay } from '../viewer/paper';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
 import { cssFont, layout, linesBox, PLAIN_TEXT, withParams } from '../doc/text';
@@ -32,10 +34,12 @@ export interface DrawingsHost {
   selection(): string[];
   /** A new sheet of the selection (the `drawing` command); its id, or null (said why). */
   newSheet(): string | null;
+  /** Front, top, side and angled views of objects `ids` for sheet `s`, laid out on its paper (see `autoSheet`); null: nothing to draw. */
+  viewsFor(ids: string[], s: Sheet): SheetView[] | null;
   viewer: {
     el: HTMLElement;
     activeTool: unknown;
-    setPaper(id: string | null, page: Page | null, marks?: Box[], corners?: boolean): void;
+    setPaper(id: string | null, page: Page | null, overlay?: PaperOverlay): void;
     pointOnPlane(e: MouseEvent, at: Vector3, n: Vector3): Vector3 | null;
     pixelsPerMm(at: Vector3): number;
     toScreen(p: Vector3): [number, number];
@@ -50,8 +54,8 @@ export interface DrawingsHost {
   notify(text: string, bad?: boolean): void;
 }
 
-/** The look of selection on the paper: its handles' reach (px). */
-const PICK = { px: 8 };
+/** The look of selection on the paper: its handles' reach, how near a dragged view snaps (px); degrees a turning point's pixel turns, and its steps. */
+const PICK = { px: 8, snap: 6, orbit: 0.5, orbitStep: 5 };
 
 /** What lies on the paper: a view, a text, a title block text holding a value (`hdr:` and its id), or the rest of the title block (`BLOCK`). */
 type Hit = { kind: 'view' | 'text' | 'field' | 'block'; id: string };
@@ -147,8 +151,61 @@ export function drawingsUI(host: DrawingsHost) {
     boxes = b;
     chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || (id === BLOCK && b.has(BLOCK)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
-    host.viewer.setPaper(s.id, page, chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), one);
+    // one drawing selected: its blue point to turn it by, in its middle
+    const box = one ? b.get(chosen[0]) : undefined;
+    dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
+    host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides });
     drawBar(s);
+  }
+  /** The selected drawing's turning point (paper mm), as last drawn; the lines a dragged view snapped to. */
+  let dot: P2 | null = null;
+  let guides: [P2, P2][] = [];
+
+  /**
+   * View `id` dragged from `from` (its box `start` then) to `at`: its box's edges and middle snap to the other views'
+   * (within `PICK.snap` px), each axis on its own; the lines they meet on as guides across the paper.
+   */
+  function snapped(id: string, start: Box | undefined, from: P2, at: P2): P2 {
+    guides = [];
+    if (!start) return at;
+    const [dx, dy] = [at[0] - from[0], at[1] - from[1]];
+    const mine = [start[0] + dx, start[1] + dy, start[2] + dx, start[3] + dy];
+    const others = [...boxes].filter(([k]) => k !== id && sheet()!.views.some((v) => v.id === k)).map(([, b]) => b);
+    const reach = PICK.snap / pxPerMm();
+    const [w, h] = paperSize(sheet()!);
+    const out: P2 = [...at];
+    for (const k of [0, 1] as const) {
+      const lines = (b: number[]) => [b[k], (b[k] + b[k + 2]) / 2, b[k + 2]];
+      let best: { by: number; on: number } | null = null;
+      for (const o of others) for (const a of lines(mine)) for (const c of lines(o)) if (Math.abs(c - a) < reach && (!best || Math.abs(c - a) < Math.abs(best.by))) best = { by: c - a, on: c };
+      if (!best) continue;
+      out[k] += best.by;
+      guides.push(k ? [[0, best.on], [w, best.on]] : [[best.on, 0], [best.on, h]]);
+    }
+    return [+out[0].toFixed(2), +out[1].toFixed(2)];
+  }
+
+  /** The selected drawing turned by dragging its blue point (`PICK.orbit` degrees a pixel, in `PICK.orbitStep` steps; Alt: any); kept when let go. */
+  function orbit(e: PointerEvent, v: SheetView) {
+    const [x0, y0] = [e.clientX, e.clientY];
+    const label = Object.assign(document.createElement('div'), { className: 'orbit-label' });
+    document.body.append(label);
+    let turn = v.orbit;
+    const move = (m: PointerEvent) => {
+      const step = m.altKey ? 1 : PICK.orbitStep;
+      const round = (d: number) => Math.round(d / step) * step;
+      turn = [round(v.orbit[0] + (m.clientX - x0) * PICK.orbit), Math.max(-90, Math.min(90, round(v.orbit[1] - (m.clientY - y0) * PICK.orbit)))];
+      label.textContent = `↻ ${turn[0]}°  ↕ ${turn[1]}°`;
+      Object.assign(label.style, { left: `${m.clientX + 14}px`, top: `${m.clientY + 14}px` });
+    };
+    const up = () => {
+      removeEventListener('pointermove', move, { capture: true });
+      removeEventListener('pointerup', up, { capture: true });
+      label.remove();
+      if (turn !== v.orbit) change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, orbit: turn } : x)) }));
+    };
+    addEventListener('pointermove', move, { capture: true });
+    addEventListener('pointerup', up, { capture: true });
   }
   /** The selection on the paper changed: drawn again, the panels too. */
   const picked = () => (show(), host.refresh());
@@ -194,6 +251,13 @@ export function drawingsUI(host: DrawingsHost) {
       placing = false;
       return void requestAnimationFrame(() => newText(p));
     }
+    // the selected drawing's blue point: turning it
+    const turning = dot && Math.hypot(p[0] - dot[0], p[1] - dot[1]) < PICK.px / pxPerMm() && sheet()!.views.find((v) => v.id === chosen[0]);
+    if (turning) {
+      e.stopPropagation();
+      e.preventDefault();
+      return orbit(e, turning);
+    }
     const resizing = cornerAt(p);
     const hit = resizing ? { kind: 'view' as const, id: chosen[0] } : under(p);
     if (!hit) return chosen.length && ((chosen = []), picked());
@@ -208,6 +272,7 @@ export function drawingsUI(host: DrawingsHost) {
     const v = s.views.find((x) => x.id === hit.id);
     const t = s.texts.find((x) => x.id === hit.id);
     const from: P2 = (v ?? t)!.at;
+    const start = boxes.get(hit.id);
     const reach = Math.hypot(p[0] - from[0], p[1] - from[1]) || 1;
     let first = true;
     const move = (m: PointerEvent) => {
@@ -222,7 +287,7 @@ export function drawingsUI(host: DrawingsHost) {
         return;
       }
       const at: P2 = [+(from[0] + q[0] - p[0]).toFixed(2), +(from[1] + q[1] - p[1]).toFixed(2)];
-      if (v) change((s) => ({ ...s, views: movedViews(s.views, v.id, at) }), join);
+      if (v) change((s) => ({ ...s, views: movedViews(s.views, v.id, snapped(v.id, start, from, at)) }), join);
       else if (t) changeText(t.id, (x) => ({ ...x, at }), join);
     };
     // the view's own handling never sees this press: its letting go and click go nowhere else
@@ -231,6 +296,7 @@ export function drawingsUI(host: DrawingsHost) {
       removeEventListener('pointermove', move, { capture: true });
       removeEventListener('pointerup', up, { capture: true });
       setTimeout(() => ['pointerup', 'click'].forEach((k) => host.viewer.el.removeEventListener(k, swallow, { capture: true })));
+      guides = [];
       if (many && first) chosen = [hit.id];
       picked();
     };
@@ -364,10 +430,47 @@ export function drawingsUI(host: DrawingsHost) {
       document.body.append(bar);
       host.viewer.el.addEventListener('pointerdown', press, { capture: true });
       host.viewer.el.addEventListener('dblclick', twice, { capture: true });
+      host.viewer.el.addEventListener('dragover', over);
+      host.viewer.el.addEventListener('drop', drop);
       addEventListener('keydown', keys, { capture: true });
     }
     if (first) host.enter(paperSize(s));
     show();
+  }
+
+  /** Objects dragged from the Objects tab (their ids as JSON text) over the open page: they may be dropped; files too (pictures for its title block). */
+  const objectsIn = (e: DragEvent) => open && e.dataTransfer?.types.includes('text/plain') && !e.dataTransfer.types.includes('Files');
+  const filesIn = (e: DragEvent) => open && e.dataTransfer?.types.includes('Files');
+  function over(e: DragEvent) {
+    if (objectsIn(e) || filesIn(e)) e.preventDefault();
+  }
+  /**
+   * Dropped onto the open page: objects get their own front, top, side and angled views, their middle where they land,
+   * selected; picture files go into its title block where they land (elsewhere on the paper: said where they go).
+   */
+  function drop(e: DragEvent) {
+    if (!objectsIn(e) && !filesIn(e)) return;
+    e.preventDefault();
+    e.stopPropagation(); // not the app's drop (it opens files)
+    const s = sheet()!;
+    const p = paperAt(e);
+    if (filesIn(e)) {
+      const b = boxes.get(BLOCK);
+      if (!p || !b || p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3]) return host.notify('Drop pictures onto the title block (or into its editor: ✎ in the page settings)', true);
+      const block = titleBlockOf(host.doc(), s.titleBlock);
+      void picturesFrom([...e.dataTransfer!.files], block.size[1], [+(p[0] - b[0]).toFixed(1), +(p[1] - b[1]).toFixed(1)], host.notify).then((added) => {
+        const now = titleBlockOf(host.doc(), s.titleBlock);
+        if (added.length) host.commit(withBlock(host.doc(), { ...now, images: [...now.images, ...added] }));
+      });
+      return;
+    }
+    const ids = JSON.parse(e.dataTransfer!.getData('text/plain')) as string[];
+    const views = p && host.viewsFor(ids, s);
+    if (!views) return host.notify('Nothing to draw of what was dropped', true);
+    const mid = [0, 1].map((k) => views.reduce((n, v) => n + v.at[k], 0) / views.length);
+    const placed = views.map((v) => ({ ...v, at: [+(v.at[0] + p[0] - mid[0]).toFixed(2), +(v.at[1] + p[1] - mid[1]).toFixed(2)] as P2 }));
+    chosen = placed.map((v) => v.id);
+    change((x) => ({ ...x, views: [...x.views, ...placed] }));
   }
 
   /** A new sheet of the selection, opened. */
@@ -400,6 +503,8 @@ export function drawingsUI(host: DrawingsHost) {
     bar.remove();
     host.viewer.el.removeEventListener('pointerdown', press, { capture: true });
     host.viewer.el.removeEventListener('dblclick', twice, { capture: true });
+    host.viewer.el.removeEventListener('dragover', over);
+    host.viewer.el.removeEventListener('drop', drop);
     removeEventListener('keydown', keys, { capture: true });
     host.viewer.setPaper(null, null);
     host.leave();
