@@ -303,7 +303,7 @@ async function handle(data: Request) {
   if (data.kind === 'project') {
     for (const b of data.bodies) await loadImports(b.features);
     const shapes = placedShapes(data.bodies);
-    let drawing: ViewDrawing = { lines: [], hatch: [], holes: [] };
+    let drawing: ViewDrawing = { lines: [], hatch: [], holes: [], corners: [] };
     if (shapes.length) {
       // as one: each hides what lies behind it of the others
       const all = drawingShape(shapes);

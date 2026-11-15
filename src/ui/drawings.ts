@@ -21,6 +21,7 @@ import type { ViewDrawing } from '../kernel/drawing';
 import { pressed, role } from './keys';
 
 type P2 = [number, number];
+type V3 = [number, number, number];
 type Box = [number, number, number, number];
 
 /** What the Drawings workspace needs from the app. */
@@ -72,8 +73,11 @@ export type DimMode = (typeof DIM_MODES)[number];
 const DIM_NAMES: Record<DimMode, string> = { linear: 'Dimension: one at a time', chain: 'Dimension: chain (each from the last point, on one line)', cumulative: 'Dimension: cumulative (each from the first point, stacked)' };
 /** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc; `seen`: all round as seen lines. */
 type Round = { c: P2; r: number; full: boolean; seen: boolean };
-/** What a drawing offers dimensions (picture mm): the points to snap to, its circles and arcs; and its picture to paper. */
-type Geometry = { pts: P2[]; rounds: Round[]; map: (p: P2) => P2; scale: number };
+/**
+ * What a drawing offers dimensions (picture mm): the points to snap to, its circles and arcs, its model corners (their
+ * picture point, world point); its picture to paper; `straight`: measured in the picture (else between corners in 3D).
+ */
+type Geometry = { pts: P2[]; rounds: Round[]; corners: { p: P2; at: V3 }[]; map: (p: P2) => P2; scale: number; straight: boolean };
 /**
  * How far a dimension got in the Dimension tool: its first point, both (being placed), a circle (being placed), or a
  * series going on (the next point makes the next one, from `from`, its line at `level` across `dir`; cumulative: the
@@ -192,13 +196,16 @@ export function drawingsUI(host: DrawingsHost) {
   const changeDim = (id: string, fn: (d: Dimension) => Dimension, join = false) => change((s) => ({ ...s, dims: s.dims.map((d) => (d.id === id ? fn(d) : d)) }), join);
 
   /**
-   * Dimension `d` on paper, in drawing `g`: its value measured in the picture (model mm); a diameter or radius of
-   * the circle around its centre as drawn now (else as picked), a thread's size where one is seen end on there.
+   * Dimension `d` on paper, in drawing `g`: its value measured in the picture (model mm), or between its model corners
+   * (their true distance, at their picture points now); a diameter or radius of the circle around its centre as drawn
+   * now (else as picked), a thread's size where one is seen end on there.
    */
   const dimDrawn = (d: Dimension, g: Geometry, threads: () => { c: P2; r: number; size: string }[]): DimDrawn => {
     if (d.kind === 'linear') {
-      const value = dimText(linearSize(d, d.pts[0], d.pts[1]));
-      return linear(d.dir, g.map(d.pts[0]), g.map(d.pts[1]), d.offset, value, measureWidth(value, DIM_LOOK));
+      const pts3 = d.pts3;
+      const now = pts3 ? pts3.map((at, i) => g.corners.find((c) => Math.hypot(c.at[0] - at[0], c.at[1] - at[1], c.at[2] - at[2]) < 1e-4)?.p ?? d.pts[i]) : d.pts;
+      const value = dimText(pts3 ? Math.hypot(pts3[1][0] - pts3[0][0], pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]) : linearSize(d, d.pts[0], d.pts[1]));
+      return linear(d.dir, g.map(now[0]), g.map(now[1]), d.offset, value, measureWidth(value, DIM_LOOK));
     }
     const c = d.pts[0];
     const r = g.rounds.filter((o) => dist(o.c, c) < 0.01).reduce((best, o) => (Math.abs(o.r - d.r) < Math.abs(best - d.r) ? o.r : best), Infinity);
@@ -232,7 +239,7 @@ export function drawingsUI(host: DrawingsHost) {
   const linesOf = (v: SheetView): ViewDrawing | Promise<ViewDrawing> | null => {
     if (v.locked) return v.locked;
     const asked = host.project(live?.id === v.id ? { ...v, orbit: live.orbit } : v);
-    if (!asked) return { lines: [], hatch: [], holes: [] };
+    if (!asked) return { lines: [], hatch: [], holes: [], corners: [] };
     const got = lines.get(asked.key);
     if (got) return got;
     if (busy.has(v.id)) return null;
@@ -260,10 +267,13 @@ export function drawingsUI(host: DrawingsHost) {
       const { drawing: l, fresh } = viewLines(v);
       if (!fresh) waiting++;
       if (!l) return [];
-      if (straight(v) && l.lines.length) {
+      // a straight drawing's lines, circles and corners; a turned or angled one's corners (none in perspective)
+      if (!v.perspective && l.lines.length) {
         const mid = viewMiddle(l.lines);
-        if (!geometries.has(l)) geometries.set(l, geometryOf(l));
-        geo.set(v.id, { ...geometries.get(l)!, scale: v.scale, map: (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale] });
+        const flat = straight(v);
+        if (!geometries.has(l)) geometries.set(l, flat ? geometryOf(l) : { pts: [], rounds: [] });
+        const own = geometries.get(l)!;
+        geo.set(v.id, { pts: [...own.pts, ...l.corners.map((c) => c.p)], rounds: own.rounds, corners: l.corners, straight: flat, scale: v.scale, map: (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale] });
       }
       const placed = placedView(v, l);
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
@@ -278,7 +288,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (lines.length) out.set(t.id, linesBox(lines));
       return lines;
     });
-    // dimensions on straight drawings drawn now (on others they wait)
+    // dimensions on drawings drawn now (on others they wait)
     const dims = s.dims.flatMap((d) => {
       const g = geo.get(d.view);
       if (!g) return [];
@@ -446,8 +456,11 @@ export function drawingsUI(host: DrawingsHost) {
     }
     if (st.kind === 'ab') {
       const [a, b] = [g.map(st.a), g.map(st.b)];
-      const dir = flip ? 'aligned' : autoDir(a, b, p);
-      return { ...made, kind: 'linear', pts: [st.a, st.b], dir, offset: +dot2([p[0] - a[0], p[1] - a[1]], across(dir, a, b)).toFixed(2) };
+      // a turned or angled drawing: between model corners, along the line between them
+      const pts3 = g.straight ? null : [st.a, st.b].map((q) => g.corners.find((c) => dist(c.p, q) < 1e-6)?.at);
+      const dir = !g.straight || flip ? 'aligned' : autoDir(a, b, p);
+      const offset = +dot2([p[0] - a[0], p[1] - a[1]], across(dir, a, b)).toFixed(2);
+      return { ...made, kind: 'linear', pts: [st.a, st.b], ...(pts3?.every(Boolean) ? { pts3: pts3 as V3[] } : {}), dir, offset };
     }
     if (st.kind !== 'series') return null;
     const hit = pointAt(p, st.view);
@@ -493,7 +506,7 @@ export function drawingsUI(host: DrawingsHost) {
       const o = !hit && roundAt(p);
       if (hit) dimStep = { kind: 'a', view: hit.view, a: hit.pt };
       else if (o) dimStep = { kind: 'round', view: o.view, round: o.round };
-      else if (under(p)?.kind === 'view') host.notify('Dimensions go on straight drawings: not turned, not in perspective, not the angled one', true);
+      else if (under(p)?.kind === 'view') host.notify('Dimensions go on drawings not in perspective', true);
       return;
     }
     if (st.kind === 'a') {
@@ -1021,7 +1034,7 @@ export function drawingsUI(host: DrawingsHost) {
       const s = sheet();
       if (!s) return;
       const views = s.views.filter((v) => ids.includes(v.id));
-      const got = new Map(await Promise.all(views.map(async (v) => [v.id, on ? ((await linesOf(v)) ?? lastShown.get(v.id) ?? { lines: [], hatch: [], holes: [] }) : null] as const)));
+      const got = new Map(await Promise.all(views.map(async (v) => [v.id, on ? ((await linesOf(v)) ?? lastShown.get(v.id) ?? { lines: [], hatch: [], holes: [], corners: [] }) : null] as const)));
       changeSheet(s.id, (x) => ({ ...x, views: x.views.map((v) => (got.has(v.id) ? { ...v, locked: got.get(v.id)! } : v)) }));
     },
     removeViews,

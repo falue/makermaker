@@ -532,13 +532,15 @@ export interface Sheet {
  * model mm in its picture, snapped to its corners and centres again when it is drawn: the value follows the model),
  * along `dir` (horizontal, vertical, or along the two), its line `offset` paper mm off the first point; `diameter` /
  * `radius` of the circle or arc around `pts[0]` (`r`: its radius as picked, model mm), its leader out to `at` (paper
- * mm from the centre).
+ * mm from the centre). `pts3`: a linear one between two corners of the model (world mm): their true distance, along
+ * the line between them as drawn (a turned or angled drawing's too), following them as it turns.
  */
 export interface Dimension {
   id: string;
   view: string;
   kind: 'linear' | 'diameter' | 'radius';
   pts: [number, number][];
+  pts3?: [number, number, number][];
   dir: 'h' | 'v' | 'aligned';
   offset: number;
   r: number;

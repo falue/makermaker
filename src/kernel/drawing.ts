@@ -73,9 +73,10 @@ type Perspective = { at: V3; far: number };
 
 /**
  * A drawing view: its lines, its cut faces as triangles to hatch, per part (x0, y0, x1, y1, x2, y2 … in the picture
- * plane, model mm), and its holes seen end on (see `holesOf`; straight views only).
+ * plane, model mm), its holes seen end on (see `holesOf`) and its corners (each its picture point and where it lies in
+ * the model, world mm); not in perspective.
  */
-export type ViewDrawing = { lines: DrawLine[]; hatch: number[][]; holes: { c: P2; r: number }[] };
+export type ViewDrawing = { lines: DrawLine[]; hatch: number[][]; holes: { c: P2; r: number }[]; corners: { p: P2; at: V3 }[] };
 
 /**
  * A section of a drawing (mm): what is kept is the union of `boxes` (per axis [from, to], null open; in the axes of
@@ -230,7 +231,7 @@ function arcSpan(a: P2, mid: P2, b: P2) {
  */
 export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | null = null, right?: V3, perspective = false): ViewDrawing {
   const part = cut ? sectioned(shape, cut) : { shape, planes: [] };
-  if (!part) return { lines: [], hatch: [], holes: [] };
+  if (!part) return { lines: [], hatch: [], holes: [], corners: [] };
   // perspective: the eye twice the shape's size away from its middle
   const [lo, hi] = part.shape.boundingBox.bounds as [V3, V3];
   const persp = perspective ? { at: lo.map((c, i) => (c + hi[i]) / 2) as V3, far: 2 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1 } : undefined;
@@ -244,8 +245,24 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   const hatch = solids.map((s) => cutFaces(s, part.planes, eye, right, persp)).filter((t) => t.length);
   solids.forEach((s) => s.delete());
   const holes = perspective ? [] : holesOf(part.shape, eye, right);
+  const corners = perspective ? [] : cornersOf(part.shape, eye, right);
   if (part.shape !== shape) part.shape.delete();
-  return { lines: hidden ? withoutDoubled(lines) : lines, hatch, holes };
+  return { lines: hidden ? withoutDoubled(lines) : lines, hatch, holes, corners };
+}
+
+/** The corners of `shape` (its edges' ends, each once): where they lie in the picture seen from `eye` (see `pictureAxes`) and in the model. */
+export function cornersOf(shape: Shape3D, eye: V3, right?: V3): { p: P2; at: V3 }[] {
+  const { x, y } = pictureAxes(eye, right);
+  const seen = new Map<string, V3>();
+  for (const edge of shape.edges) {
+    for (const v of [edge.startPoint, edge.endPoint]) {
+      const at = v.toTuple() as V3;
+      v.delete();
+      seen.set(at.map((c) => c.toFixed(5)).join(), at);
+    }
+    edge.delete();
+  }
+  return [...seen.values()].map((at) => ({ p: [at[0] * x[0] + at[1] * x[1] + at[2] * x[2], at[0] * y[0] + at[1] * y[1] + at[2] * y[2]], at }));
 }
 
 /**

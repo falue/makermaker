@@ -16,6 +16,7 @@ const page: Page = {
       ],
       hatch: [],
       holes: [],
+      corners: [],
     }),
     { cut: { hole: false, pts: [[0, 0], [10, 0], [10, 10]], curves: [null, { mid: [10 - Math.SQRT1_2 * 10 + 10 - 10, 10 - Math.SQRT1_2 * 10 + 0] }, null] }, pen: 'drawn' },
   ],

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
 import { makeBox, makeCompound, makeCylinder, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { drawingShape, pictureAxes, project, withoutDoubled, type DrawLine } from './drawing';
+import { cornersOf, drawingShape, pictureAxes, project, withoutDoubled, type DrawLine } from './drawing';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 beforeAll(async () => setOC(await init({ wasmBinary: wasm })), 60_000);
@@ -72,6 +72,16 @@ describe('drawing views', () => {
     // apart: left as they are
     const apart = () => [makeBox([0, 0, 0], [5, 5, 5]), makeBox([10, 0, 0], [15, 5, 5])];
     expect(seen(drawingShape(apart()))).toBe(seen(makeCompound(apart()) as Shape3D));
+  });
+  it('gives the corners: each once, its picture point as the lines have it', () => {
+    const box = makeBox([0, 0, 0], [10, 20, 30]);
+    const eye: [number, number, number] = [1, -1, 1];
+    const corners = cornersOf(box, eye);
+    expect(corners).toHaveLength(8);
+    const ends = project(box, eye).lines.flatMap((l) => l.pts.map((p) => p.map((v) => +v.toFixed(6) + 0).join()));
+    const top = corners.find((c) => c.at.join() === '10,0,30')!;
+    expect(ends).toContain(top.p.map((v) => +v.toFixed(6) + 0).join());
+    box.delete();
   });
   it('finds holes seen end on, not bosses or holes seen from the side', () => {
     // a plate with a Ø10 hole and a Ø20 boss on it with a Ø8 bore
