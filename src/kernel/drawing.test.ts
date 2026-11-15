@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
 import { makeBox, makeCompound, makeCylinder, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { pictureAxes, project, withoutDoubled, type DrawLine } from './drawing';
+import { drawingShape, pictureAxes, project, withoutDoubled, type DrawLine } from './drawing';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 beforeAll(async () => setOC(await init({ wasmBinary: wasm })), 60_000);
@@ -57,6 +57,21 @@ describe('drawing views', () => {
     const left = withoutDoubled([arc([5, 0], [5 * Math.SQRT1_2, 5 * Math.SQRT1_2], [0, 5]), circle(true)]).filter((l) => l.hidden);
     expect(left.map(r2)).toEqual([[[0, 5], [5, 0]]]);
     expect(left[0].curves[0] && 'mid' in left[0].curves[0] && left[0].curves[0].mid.map((v) => +v.toFixed(6) + 0)).toEqual([-3.535534, -3.535534]);
+  });
+  it('draws where one body runs into another: the line round it on the face it goes through (bug report 2026-11-15)', () => {
+    // a bar through a block's side: seen from the corner, the square where it comes out of the block's face
+    const two = () => [makeBox([0, 0, 0], [20, 20, 20]), makeBox([10, 5, 5], [30, 15, 15])];
+    const eye: [number, number, number] = [1, -0.6, 0.8];
+    const seen = (s: Shape3D) => {
+      const n = project(s, eye).lines.filter((l) => !l.hidden).length;
+      s.delete();
+      return n;
+    };
+    // the square's two sides the bar does not hide: two lines more
+    expect(seen(drawingShape(two())) - seen(makeCompound(two()) as Shape3D)).toBe(2);
+    // apart: left as they are
+    const apart = () => [makeBox([0, 0, 0], [5, 5, 5]), makeBox([10, 0, 0], [15, 5, 5])];
+    expect(seen(drawingShape(apart()))).toBe(seen(makeCompound(apart()) as Shape3D));
   });
   it('finds holes seen end on, not bosses or holes seen from the side', () => {
     // a plate with a Ø10 hole and a Ø20 boss on it with a Ø8 bore

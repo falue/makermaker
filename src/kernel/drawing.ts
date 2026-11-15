@@ -1,4 +1,4 @@
-import { cast, getOC, makeBox, ProjectionCamera, type Edge, type Shape3D } from 'replicad';
+import { cast, getOC, makeBox, makeCompound, ProjectionCamera, type Edge, type Shape3D } from 'replicad';
 import { arcOf, biarcs } from '../doc/profiles';
 import type { Cut } from '../io/cutfile';
 import { placed as inWorld, unplaced, type Place } from '../doc/frames';
@@ -246,6 +246,28 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   const holes = perspective ? [] : holesOf(part.shape, eye, right);
   if (part.shape !== shape) part.shape.delete();
   return { lines: hidden ? withoutDoubled(lines) : lines, hatch, holes };
+}
+
+/**
+ * `shapes` as one to draw: where they overlap or touch, their faces split along each other (OpenCascade's general
+ * fuse; each stays a solid of its own, the overlap one more), so where one runs into another is an edge drawn too;
+ * none meeting (by their boxes), a plain compound.
+ */
+export function drawingShape(shapes: Shape3D[]): Shape3D {
+  const boxes = shapes.map((s) => s.boundingBox.bounds as [V3, V3]);
+  const meet = boxes.some(([lo, hi], i) => boxes.slice(i + 1).some(([lo2, hi2]) => [0, 1, 2].every((k) => lo[k] <= hi2[k] + 1e-6 && lo2[k] <= hi[k] + 1e-6)));
+  if (!meet) return makeCompound(shapes) as Shape3D;
+  const oc = getOC();
+  const list = new oc.NCollection_List_TopoDS_Shape();
+  for (const s of shapes) list.Append(s.wrapped);
+  const fuse = new oc.BRepAlgoAPI_BuilderAlgo();
+  fuse.SetArguments(list);
+  fuse.SetNonDestructive(true);
+  fuse.Build();
+  const out = fuse.HasErrors() ? (makeCompound(shapes) as Shape3D) : (cast(fuse.Shape()) as Shape3D);
+  fuse.delete();
+  list.delete();
+  return out;
 }
 
 /**

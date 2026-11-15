@@ -1,13 +1,13 @@
 import { zipSync, strToU8 } from 'fflate';
 import init from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
-import { exportSTEP, getOC, makeCompound, setOC, type Shape3D } from 'replicad';
+import { exportSTEP, getOC, setOC, type Shape3D } from 'replicad';
 import type { Resolved } from '../doc/resolve';
 import type { Profile } from '../doc/types';
 import { placed, type Place } from '../doc/frames';
 import { cutFiles, type Cut, type Label } from '../io/cutfile';
 import { legend, type Anchor } from './legend';
-import { project, type DrawCut, type ViewDrawing } from './drawing';
+import { drawingShape, project, type DrawCut, type ViewDrawing } from './drawing';
 import { faceOutline, laserPart, withKerf } from './laser';
 import { unwrap, type Side, type UnwrapPiece } from './unwrap';
 import { answer, Solid, type MeasureAnswer, type MeasureAsk } from './measure';
@@ -306,7 +306,7 @@ async function handle(data: Request) {
     let drawing: ViewDrawing = { lines: [], hatch: [], holes: [] };
     if (shapes.length) {
       // as one: each hides what lies behind it of the others
-      const all = makeCompound(shapes) as Shape3D;
+      const all = drawingShape(shapes);
       try {
         drawing = project(all, data.eye, data.hidden, data.cut, data.right, data.perspective);
       } catch {
