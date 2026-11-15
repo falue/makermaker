@@ -36,6 +36,8 @@ import type { CoatFeature, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
 import { drawingsUI } from './ui/drawings';
 import { titleBlockEditor } from './ui/titleBlocks';
+import { pickFont, useFonts } from './ui/fonts';
+import { fontSource } from './ui/textStyle';
 import { EYES, NO_CUT, shownBodies } from './doc/sheets';
 import { stepsKey } from './kernel/key';
 import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
@@ -569,6 +571,16 @@ function drawCut(doc: Doc, cut: ViewCut): DrawCut | null {
   return { boxes: spans('x').flatMap((x) => spans('y').flatMap((y) => spans('z').map((z) => [x, y, z]))), planes };
 }
 
+// texts' fonts: the design's, and adding one (kept in the design)
+fontSource.list = () => (history.current.fonts ?? []).map(({ id, name }) => ({ id, name }));
+fontSource.add = async () => {
+  const font = await pickFont();
+  if (!font) return null;
+  const id = newId();
+  commit({ ...history.current, fonts: [...(history.current.fonts ?? []), { id, ...font }] });
+  return id;
+};
+
 /** The camera before a sheet was opened, back when the model is. */
 let modelCamera: CameraState | null = null;
 /** The Drawings workspace (src/ui/drawings.ts): a sheet shown instead of the model while one is open. */
@@ -684,6 +696,8 @@ let wallCheck: (() => void) | null = null;
 /** Resolves expressions, moves bodies, and rebuilds bodies whose features changed and resolved cleanly. */
 function update() {
   const doc = history.current;
+  // the design's fonts: texts drawn again once one has come in
+  useFonts(doc.fonts ?? [], () => drawings.changed());
   showBackdrop();
   viewer.imperial = doc.units === 'in' || doc.units === 'ft'; // steps and grid in inches
   const lookup = paramLookup(doc.params);

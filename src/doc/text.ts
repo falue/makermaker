@@ -4,15 +4,20 @@ import type { Unit } from './types';
 type P2 = [number, number];
 
 /**
- * Fonts a text can have: PDF's own (Helvetica, Times, Courier: nothing to embed; by regular, bold, italic, both), and
- * their look-alikes on screen (same letter widths).
+ * The fonts every text can have: PDF's own (Helvetica, Times, Courier: nothing to embed; by regular, bold, italic, both),
+ * and their look-alikes on screen (same letter widths). Fonts added to a design (`Doc.fonts`) go by their id.
  */
 export const FONTS = {
   sans: { name: 'Sans', css: 'Helvetica, Arial, sans-serif', pdf: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'] },
   serif: { name: 'Serif', css: '"Times New Roman", Times, serif', pdf: ['Times-Roman', 'Times-Bold', 'Times-Italic', 'Times-BoldItalic'] },
   mono: { name: 'Mono', css: '"Courier New", Courier, monospace', pdf: ['Courier', 'Courier-Bold', 'Courier-Oblique', 'Courier-BoldOblique'] },
 } as const;
-export type Font = keyof typeof FONTS;
+/** A built-in font (see `FONTS`) or the id of one added to the design. */
+export type Font = string;
+/** Whether `font` is built in (else added to the design). */
+export const builtIn = (font: Font): font is keyof typeof FONTS => font in FONTS;
+/** A font's CSS family: a built-in one's look-alikes, an added one's own (`FontFace` named after its id), Helvetica while it loads. */
+export const cssFamily = (font: Font) => (builtIn(font) ? FONTS[font].css : `"mm-${font}", Helvetica, Arial, sans-serif`);
 
 /**
  * How a text looks (pages and title blocks now, sketches later): its font, size (mm, the font's size), colour, bold,
@@ -39,7 +44,7 @@ export type Measure = (text: string, look: Letters) => number;
 export const roughWidth: Measure = (text, look) => text.length * look.size * (look.font === 'mono' ? 0.6 : 0.52);
 
 /** A look's CSS font at `px` pixels a size. */
-export const cssFont = (look: Letters, px: number) => `${look.italic ? 'italic ' : ''}${look.bold ? 'bold ' : ''}${px}px ${FONTS[look.font].css}`;
+export const cssFont = (look: Letters, px: number) => `${look.italic ? 'italic ' : ''}${look.bold ? 'bold ' : ''}${px}px ${cssFamily(look.font)}`;
 
 /** One line of a text as laid out: its letters, its baseline's left end (mm, y up), its width, its look. */
 export type TextLine = Letters & { text: string; at: P2; width: number; color: string };
@@ -48,17 +53,18 @@ export type TextLine = Letters & { text: string; at: P2; width: number; color: s
 const LEADING = 1.25;
 
 /**
- * `text` laid out from `at` (its first line's baseline; the others below it): its words wrapped at `style.wrap` (a word
- * longer than that alone on its line), each line aligned to `at` (wrapped: within the wrap width from it).
+ * `text` laid out from `at` (its first line's baseline; the others below it): a line per line typed, its words wrapped
+ * at `style.wrap` (a word longer than that alone on its line), each line aligned to `at` (wrapped: within the wrap
+ * width from it).
  */
 export function layout(text: string, at: P2, style: TextStyle, measure: Measure): TextLine[] {
-  const rows = !style.wrap
-    ? [text]
-    : text.split(/\s+/).filter(Boolean).reduce<string[]>((rows, word) => {
-        const last = rows.at(-1);
-        const joined = last ? `${last} ${word}` : word;
-        return last && measure(joined, style) > style.wrap! ? [...rows, word] : [...rows.slice(0, -1), joined];
-      }, []);
+  const wrapped = (typed: string) =>
+    typed.split(/\s+/).filter(Boolean).reduce<string[]>((rows, word) => {
+      const last = rows.at(-1);
+      const joined = last ? `${last} ${word}` : word;
+      return last && measure(joined, style) > style.wrap! ? [...rows, word] : [...rows.slice(0, -1), joined];
+    }, []);
+  const rows = text.split('\n').flatMap((typed) => (style.wrap ? wrapped(typed) : [typed]).concat(style.wrap && !typed.trim() ? [''] : []));
   const room = style.wrap ?? 0;
   return rows.map((row, k) => {
     const width = measure(row, style);

@@ -1,8 +1,8 @@
 import { newId } from '../doc/sample';
-import { PRESETS, titleBlockOf } from '../doc/sheets';
+import { merged, PRESETS, titleBlockOf } from '../doc/sheets';
 import type { Doc, PageImage, SheetText, TitleBlock } from '../doc/types';
 import { pictureSize } from '../io/raster';
-import { FONTS, layout, linesBox, PLAIN_TEXT } from '../doc/text';
+import { cssFamily, layout, linesBox, PLAIN_TEXT } from '../doc/text';
 import { editInPlace, measureWidth, textStyleBar } from './textStyle';
 import { closeButton, deleteButton } from './icons';
 import { pressed } from './keys';
@@ -54,10 +54,12 @@ const linesOf = (t: SheetText) => layout(t.text || ' ', t.at, t, measureWidth);
  * its name, width and height, the selected text's size or picture's width; a preset edited can go back to how it was. Each change is kept at once (undo takes it back); Esc or × closes it.
  */
 export function titleBlockEditor(host: TitleBlockHost, id: string) {
-  let mode: 'line' | 'text' = 'line';
+  let mode: 'line' | 'rect' | 'text' = 'line';
   let picked: { kind: 'line'; i: number } | { kind: 'text' | 'image'; id: string } | null = null;
-  /** A line being drawn: from, to (mm). */
+  /** A line or rectangle being drawn: from, to (mm). */
   let drawing: [P2, P2] | null = null;
+  /** The four sides of a rectangle from corner `a` to `b`. */
+  const sides = ([a, b]: [P2, P2]): [P2, P2][] => [[[a[0], a[1]], [b[0], a[1]]], [[b[0], a[1]], [b[0], b[1]]], [[a[0], b[1]], [b[0], b[1]]], [[a[0], a[1]], [a[0], b[1]]]];
   let editing = false;
   const block = () => titleBlockOf(host.doc(), id);
   const save = (b: TitleBlock, join = false) => {
@@ -78,6 +80,9 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
   // the selected text's look (see `textStyleBar`), made anew when another is selected or its look changed
   const styleRow = html('div', { className: 'style-row' });
   let styleFor = '';
+  // where the selected line, text or picture lies, typed exactly (mm from the block's bottom left)
+  const placeRow = html('div', { className: 'row place-row' });
+  let placeFor = '';
   const imageWidth = html('input', { title: "The selected picture's width (mm); it keeps its shape" });
   const imageLabel = html('label', { className: 'field' }, html('span', {}, 'Picture W'), imageWidth);
   imageWidth.onchange = () => {
@@ -94,7 +99,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     picked = null;
     draw();
   } });
-  const hint = html('p', { className: 'hint', textContent: "Line: drag to draw, click a line to select it · Text: click to place one · drag a text or picture to move it, double-click a text to edit it, a selected text's font, size, colour, bold, italic, alignment and wrapping above · drop SVG, PNG or JPG files to add pictures · Del removes · in a text {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves; any other {variable} becomes a value in the page settings; $parameters fill in ($ply, {$ply * 2})." });
+  const hint = html('p', { className: 'hint', textContent: "Line: drag to draw, click a line to select it · Rect: drag a rectangle · Text: click to place one · a selected one's place typed above (mm) · drag a text or picture to move it, double-click a text to edit it, a selected text's font, size, colour, bold, italic, alignment and wrapping above · drop SVG, PNG or JPG files to add pictures · Del removes · in a text {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves; any other {variable} becomes a value in the page settings; $parameters fill in ($ply, {$ply * 2})." });
   const close = () => {
     dialog.remove();
     removeEventListener('keydown', keys, { capture: true });
@@ -103,7 +108,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     'div',
     // files dropped beside the drawing: not opened by the app either
     { className: 'settings title-block', ondrop: (e: DragEvent) => (e.preventDefault(), e.stopPropagation()) },
-    html('div', { className: 'box' }, html('div', { className: 'head' }, html('h2', {}, 'Title block'), name, closeButton('Close (Esc)', close)), html('div', { className: 'row tools' }, modes, addPicture, wLabel, hLabel, imageLabel, remove, reset), styleRow, svg, hint),
+    html('div', { className: 'box' }, html('div', { className: 'head' }, html('h2', {}, 'Title block'), name, closeButton('Close (Esc)', close)), html('div', { className: 'row tools' }, modes, addPicture, wLabel, hLabel, imageLabel, remove, reset), placeRow, styleRow, svg, hint),
   );
 
   /** Pointer (client px) to block mm, y up; and px per mm. */
@@ -151,7 +156,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     for (const t of b.texts) {
       const on = picked?.kind === 'text' && picked.id === t.id;
       for (const l of linesOf(t)) {
-        const el = svgEl('text', { x: l.at[0], y: Y(l.at[1]), 'font-size': l.size, 'font-family': FONTS[l.font].css, 'font-weight': l.bold ? 'bold' : 'normal', 'font-style': l.italic ? 'italic' : 'normal', fill: on ? '#ff8c1a' : l.color });
+        const el = svgEl('text', { x: l.at[0], y: Y(l.at[1]), 'font-size': l.size, 'font-family': cssFamily(l.font), 'font-weight': l.bold ? 'bold' : 'normal', 'font-style': l.italic ? 'italic' : 'normal', fill: on ? '#ff8c1a' : l.color });
         el.textContent = l.text;
         parts.push(el);
       }
@@ -161,11 +166,34 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
         parts.push(svgEl('rect', { x: t.at[0], y: Y(y1), width: t.wrap, height: y1 - y0, class: 'wrap' }));
       }
     }
-    if (drawing) parts.push(svgEl('line', { x1: drawing[0][0], y1: Y(drawing[0][1]), x2: drawing[1][0], y2: Y(drawing[1][1]), class: 'on' }));
+    if (drawing) for (const [a, c] of mode === 'rect' ? sides(drawing) : [drawing]) parts.push(svgEl('line', { x1: a[0], y1: Y(a[1]), x2: c[0], y2: Y(c[1]), class: 'on' }));
     svg.replaceChildren(...parts);
     // the fields: what it is now (not the one typed in)
     for (const [el, v] of [[name, b.name], [wField, String(b.size[0])], [hField, String(b.size[1])]] as const) if (document.activeElement !== el) el.value = v;
     const text = picked?.kind === 'text' ? b.texts.find((t) => t.id === (picked as { id: string }).id) : undefined;
+    // the selected one's place as fields: a line's ends, a text's or picture's corner
+    const item = picked?.kind === 'line' ? b.lines[picked.i] : picked?.kind === 'text' ? text : picked?.kind === 'image' ? b.images.find((im) => im.id === (picked as { id: string }).id) : undefined;
+    const placeKey = item ? JSON.stringify([picked, item]) : '';
+    if (placeKey !== placeFor && !placeRow.contains(document.activeElement)) {
+      placeFor = placeKey;
+      const field = (label: string, v: number, set: (v: number) => void) => {
+        const el = html('input', { value: String(+v.toFixed(2)), title: `${label} (mm from the block's bottom left)`, onchange: () => (Number.isFinite(+el.value) && el.value.trim() ? set(+el.value) : (el.value = String(v))) });
+        return html('label', { className: 'field' }, html('span', {}, label), el);
+      };
+      const at = (k: 0 | 1, p: P2, v: number): P2 => (k ? [p[0], v] : [v, p[1]]);
+      const sel = picked;
+      placeRow.replaceChildren(
+        ...(sel?.kind === 'line'
+          ? ([0, 1] as const).flatMap((end) => ([0, 1] as const).map((k) => field(`${'XY'[k]}${end + 1}`, b.lines[sel.i][end][k], (v) => save({ ...block(), lines: block().lines.map((l, i) => (i === sel.i ? (end ? [l[0], at(k, l[1], v)] : [at(k, l[0], v), l[1]]) : l)) }))))
+          : sel
+            ? ([0, 1] as const).map((k) => {
+                const key = sel.kind === 'text' ? 'texts' : 'images';
+                const now = (block()[key] as { id: string; at: P2 }[]).find((x) => x.id === sel.id)!.at;
+                return field('XY'[k], now[k], (v) => save({ ...block(), [key]: (block()[key] as { id: string; at: P2 }[]).map((x) => (x.id === sel.id ? { ...x, at: at(k, x.at, v) } : x)) }));
+              })
+            : []),
+      );
+    }
     const key = text ? JSON.stringify(text) : '';
     if (key !== styleFor) {
       styleFor = key;
@@ -176,7 +204,8 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     if (image && document.activeElement !== imageWidth) imageWidth.value = String(+image.size[0].toFixed(2));
     remove.disabled = !picked;
     reset.style.display = id in PRESETS && host.doc().titleBlocks?.some((x) => x.id === id) ? '' : 'none';
-    modes.replaceChildren(...(['line', 'text'] as const).map((k) => html('button', { textContent: k === 'line' ? 'Line' : 'Text', className: mode === k ? 'on' : '', title: k === 'line' ? 'Line: drag to draw one' : 'Text: click to place one', onclick: () => ((mode = k), draw()) })));
+    const tips = { line: 'Line: drag to draw one', rect: 'Rect: drag a rectangle (its sides as lines)', text: 'Text: click to place one' };
+    modes.replaceChildren(...(['line', 'rect', 'text'] as const).map((k) => html('button', { textContent: { line: 'Line', rect: 'Rect', text: 'Text' }[k], className: mode === k ? 'on' : '', title: tips[k], onclick: () => ((mode = k), draw()) })));
   }
 
   function removePicked() {
@@ -274,8 +303,14 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
         drawing = null;
         // a click without a drag: the line under it selected (or none)
         if (Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]) < LOOK.step) return (picked = hit), draw();
-        save({ ...block(), lines: [...block().lines, line] });
-        picked = { kind: 'line', i: block().lines.length - 1 };
+        if (mode === 'rect') {
+          // its sides joined with the lines on them
+          save({ ...block(), lines: merged([...block().lines, ...sides(line)]) });
+          picked = null;
+        } else {
+          save({ ...block(), lines: [...block().lines, line] });
+          picked = { kind: 'line', i: block().lines.length - 1 };
+        }
         draw();
       },
     );

@@ -1,6 +1,6 @@
 import { parentOf } from './groups';
 import { newId } from './sample';
-import { PLAIN_TEXT } from './text';
+import { PLAIN_TEXT, type TextStyle } from './text';
 import type { Doc, PageImage, Paper, Sheet, SheetText, SheetView, TitleBlock, ViewCut, ViewDir } from './types';
 
 type V3 = [number, number, number];
@@ -40,41 +40,91 @@ export const EYES: Record<ViewDir, V3> = { front: [0, -1, 0], back: [0, 1, 0], t
 /** The sheet's border (ISO 5457: 20 mm on the left for filing, 10 on the others); `gap` around and between auto views. */
 export const FRAME = { left: 20, margin: 10, gap: 15 };
 
-type Cell = { key: string; label: string; box: [number, number, number, number] };
-/** A preset title block from its cells ([x, y, w, h], a label small at the top left, its variable's value below). */
-function preset(id: string, name: string, size: P2, cells: Cell[], values: Record<string, string> = {}): TitleBlock {
-  const seen = new Set<string>();
-  const lines: TitleBlock['lines'] = [];
-  for (const { box: [x, y, w, h] } of cells)
-    for (const side of [[[x, y], [x + w, y]], [[x + w, y], [x + w, y + h]], [[x, y + h], [x + w, y + h]], [[x, y], [x, y + h]]] as [P2, P2][]) {
-      const key = JSON.stringify(side);
-      if (!seen.has(key)) seen.add(key), lines.push(side);
+/**
+ * A preset's cell: its box ([x, y, w, h] mm from the block's bottom left), its label small at the top left (none: no
+ * label), its variable's value (`value`: its text, else `{key}`) below it, or `at` (from the cell's bottom left) in `look`.
+ */
+type Cell = { box: [number, number, number, number]; key?: string; label?: string; value?: string; at?: P2; look?: Partial<TextStyle> };
+
+/** Segments of `lines` on one line merged where they touch or overlap (level and upright ones; slanted ones as they are). */
+export function merged(lines: [P2, P2][]): [P2, P2][] {
+  const runs = new Map<string, [number, number][]>();
+  const slanted = lines.filter(([a, b]) => a[0] !== b[0] && a[1] !== b[1]);
+  for (const [a, b] of lines) {
+    if (a[0] !== b[0] && a[1] !== b[1]) continue;
+    const level = a[1] === b[1];
+    const key = level ? `y${a[1]}` : `x${a[0]}`;
+    const [s, e] = level ? [a[0], b[0]] : [a[1], b[1]];
+    runs.set(key, [...(runs.get(key) ?? []), [Math.min(s, e), Math.max(s, e)]]);
+  }
+  return [...runs].flatMap(([key, list]) => {
+    const at = +key.slice(1);
+    const out: [P2, P2][] = [];
+    for (const [s, e] of list.sort((p, q) => p[0] - q[0])) {
+      const last = out.at(-1);
+      const end = last && (key[0] === 'y' ? last[1][0] : last[1][1]);
+      if (last && end! >= s - 1e-9) {
+        if (e > end!) key[0] === 'y' ? (last[1] = [e, at]) : (last[1] = [at, e]);
+      } else out.push(key[0] === 'y' ? [[s, at], [e, at]] : [[at, s], [at, e]]);
     }
-  const texts = cells.flatMap(({ key, label, box: [x, y, , h] }) => [
-    { ...PLAIN_TEXT, id: `${key} label`, at: [x + 1.5, y + h - 3] as P2, text: label, size: 2 },
-    { ...PLAIN_TEXT, id: key, at: [x + 1.5, y + 2] as P2, text: values[key] ?? `{${key}}` },
+    return out;
+  }).concat(slanted);
+}
+
+/** A preset title block from its cells (their lines merged), its texts in the look of ISO 7200: labels 1.8 mm, values 3.5 mm. */
+function preset(id: string, name: string, size: P2, cells: Cell[]): TitleBlock {
+  const lines = merged(cells.flatMap(({ box: [x, y, w, h] }) => [[[x, y], [x + w, y]], [[x + w, y], [x + w, y + h]], [[x, y + h], [x + w, y + h]], [[x, y], [x, y + h]]] as [P2, P2][]));
+  const texts = cells.flatMap(({ key, label, value, at, look, box: [x, y, , h] }): SheetText[] => [
+    ...(label ? [{ ...PLAIN_TEXT, id: `${key ?? label} label`, at: [x + 1.2, y + h - 2.4] as P2, text: label, size: 1.8 }] : []),
+    ...(key ? [{ ...PLAIN_TEXT, ...look, id: key, at: [x + (at?.[0] ?? 1.2), y + (at?.[1] ?? 1.8)] as P2, text: value ?? `{${key}}` }] : []),
   ]);
   return { id, name, size, lines, texts, images: [] };
 }
 
-/** The built-in title blocks: ISO (180 × 30), small (one row), border only. */
+/** ISO 7200's lower part from `x` on (its title, identification number, revision, date of issue, language, sheet): 106 wide, 18 high. */
+const isoLower = (x: number): Cell[] => [
+  { box: [x, 0, 55, 18], key: 'title', label: 'Title', at: [1.2, 11.5], look: { wrap: 52 } },
+  { box: [x + 55, 9, 51, 9], key: 'identification number', at: [2, 2.6], look: { size: 4.5 } },
+  { box: [x + 55, 0, 9, 9], key: 'rev', label: 'Rev' },
+  { box: [x + 64, 0, 24, 9], key: 'date', label: 'Date of issue', value: '{date}' },
+  { box: [x + 88, 0, 9, 9], key: 'lang', label: 'Lang' },
+  { box: [x + 97, 0, 9, 9], key: 'sheet', label: 'Sheet', value: '{sheet}/{sheets}' },
+];
+/** Legal owner and logo, its value in the middle of box `box`. */
+const owner = (box: Cell['box']): Cell => ({ box, key: 'legal owner', at: [box[2] / 2, box[3] / 2 + 1.2], look: { align: 'center' } });
+
+/**
+ * The built-in title blocks: ISO 7200 compact (180 × 27, the default) and with the names on a line of their own
+ * (180 × 36, room for the legal owner, a free cell top right), a small one-row block, the border only.
+ */
 export const PRESETS: Record<string, TitleBlock> = {
-  iso: preset('iso', 'ISO title block', [180, 30], [
-    { key: 'title', label: 'Title', box: [0, 20, 120, 10] },
-    { key: 'scale', label: 'Scale', box: [120, 20, 60, 10] },
-    { key: 'part no', label: 'Part no.', box: [0, 10, 60, 10] },
-    { key: 'material', label: 'Material', box: [60, 10, 60, 10] },
-    { key: 'sheet', label: 'Sheet', box: [120, 10, 60, 10] },
-    { key: 'drawn by', label: 'Drawn by', box: [0, 0, 60, 10] },
-    { key: 'date', label: 'Date', box: [60, 0, 60, 10] },
-    { key: 'projection', label: 'Projection', box: [120, 0, 60, 10] },
-  ], { sheet: '{sheet} / {sheets}' }),
-  small: preset('small', 'Small title block', [130, 10], [
-    { key: 'title', label: 'Title', box: [0, 0, 60, 10] },
-    { key: 'scale', label: 'Scale', box: [60, 0, 25, 10] },
-    { key: 'sheet', label: 'Sheet', box: [85, 0, 20, 10] },
-    { key: 'date', label: 'Date', box: [105, 0, 25, 10] },
-  ], { sheet: '{sheet} / {sheets}' }),
+  iso: preset('iso', 'ISO 7200 (180 × 27)', [180, 27], [
+    { box: [0, 18, 32, 9], key: 'responsible dept', label: 'Responsible dept.' },
+    { box: [32, 18, 42, 9], key: 'technical reference', label: 'Technical reference' },
+    { box: [74, 18, 61, 9], key: 'document type', label: 'Document type' },
+    { box: [135, 18, 45, 9], key: 'document status', label: 'Document status' },
+    owner([0, 0, 32, 18]),
+    { box: [32, 9, 42, 9], key: 'created by', label: 'Created by' },
+    { box: [32, 0, 42, 9], key: 'approved by', label: 'Approved by' },
+    ...isoLower(74),
+  ]),
+  iso36: preset('iso36', 'ISO 7200 with names (180 × 36)', [180, 36], [
+    { box: [0, 27, 32, 9], key: 'responsible dept', label: 'Responsible dept.' },
+    { box: [32, 27, 42, 9], key: 'technical reference', label: 'Technical reference' },
+    { box: [74, 27, 42, 9], key: 'created by', label: 'Created by' },
+    { box: [116, 27, 42, 9], key: 'approved by', label: 'Approved by' },
+    { box: [158, 27, 22, 9] },
+    owner([0, 0, 74, 27]),
+    { box: [74, 18, 55, 9], key: 'document type', label: 'Document type' },
+    { box: [129, 18, 51, 9], key: 'document status', label: 'Document status' },
+    ...isoLower(74),
+  ]),
+  small: preset('small', 'Small title block (130 × 10)', [130, 10], [
+    { box: [0, 0, 60, 10], key: 'title', label: 'Title' },
+    { box: [60, 0, 25, 10], key: 'scale', label: 'Scale', value: '{scale}' },
+    { box: [85, 0, 20, 10], key: 'sheet', label: 'Sheet', value: '{sheet}/{sheets}' },
+    { box: [105, 0, 25, 10], key: 'date', label: 'Date', value: '{date}' },
+  ]),
   none: preset('none', 'Border only', [0, 0], []),
 };
 
@@ -88,7 +138,7 @@ export const titleBlockOf = (doc: Doc, id: string): TitleBlock => doc.titleBlock
 export const AUTO = ['scale', 'sheet', 'sheets', 'date', 'name'];
 
 /** A variable's value when a page types none. */
-export const FIELDS: Record<string, string> = { projection: 'First angle' };
+export const FIELDS: Record<string, string> = {};
 
 /** The {variables} in `texts`, each once, in order (`AUTO` ones left out: they fill in by themselves; `{$…}` is a parameter's value). */
 export const variables = (texts: { text: string }[]) => [...new Set(texts.flatMap((t) => [...t.text.matchAll(/\{([^{}$]+)\}/g)].map((m) => m[1].trim())))].filter((k) => !AUTO.includes(k));

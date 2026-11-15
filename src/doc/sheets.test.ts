@@ -38,12 +38,13 @@ describe('sheets', () => {
     const doc = emptyDoc();
     // the ISO block's value texts (each label's text is followed by its value's)
     const values = (s: typeof sheet) => frame(s, titleBlockOf(doc, s.titleBlock)).texts.filter((t) => !t.id.endsWith(' label')).map((t) => filled(t.text, s, [other, s], undefined, new Date('2026-11-14T12:00:00Z')));
-    expect(values(sheet)).toEqual(['Bracket', '1:2', '', '', '1 / 1', '', '2026-11-14', 'First angle']);
-    expect(variables(PRESETS.iso.texts)).toEqual(['title', 'part no', 'material', 'drawn by', 'projection']);
-    const typed = withValue(withValue(sheet, 'material', 'Birch ply'), 'projection', '');
-    expect(values(typed)).toContain('Birch ply');
-    expect(values(typed).at(-1)).toBe('');
-    expect(withValue(typed, 'material', '').fields).toEqual({ projection: '' }); // back to its default
+    // ISO 7200: the variables in reading order, the date and sheet filled in
+    expect(values(sheet)).toEqual(['', '', '', '', '', '', '', 'Bracket', '', '', '2026-11-14', '', '1/1']);
+    expect(variables(PRESETS.iso.texts)).toEqual(['responsible dept', 'technical reference', 'document type', 'document status', 'legal owner', 'created by', 'approved by', 'title', 'identification number', 'rev', 'lang']);
+    const typed = withValue(withValue(sheet, 'document status', 'Released'), 'lang', 'en');
+    expect(values(typed)).toContain('Released');
+    expect(values(typed).at(-2)).toBe('en');
+    expect(withValue(typed, 'lang', '').fields).toEqual({ 'document status': 'Released' }); // empty: its default
     // the title is the sheet's name, never empty
     expect(withValue(sheet, 'title', 'Bracket v2').name).toBe('Bracket v2');
     expect(withValue(sheet, 'title', ' ').name).toBe('Bracket');
@@ -53,11 +54,26 @@ describe('sheets', () => {
     expect(Math.max(...small.lines.slice(1).flat().map((p) => p[0]))).toBe(410);
     expect(frame({ ...sheet, titleBlock: 'none' }, PRESETS.none).lines).toHaveLength(1);
   });
+  it('draws ISO 7200 exactly: 180 × 27, its columns 32, 42, 55, 9, 24, 9, 9 and rows of 9, lines merged', () => {
+    const { size, lines } = PRESETS.iso;
+    expect(size).toEqual([180, 27]);
+    const upright = (x: number) => lines.filter(([a, b]) => a[0] === x && b[0] === x).map(([a, b]) => [a[1], b[1]]);
+    expect(upright(32)).toEqual([[0, 27]]);
+    expect(upright(74)).toEqual([[0, 27]]);
+    expect(upright(129)).toEqual([[0, 18]]);
+    expect(upright(135)).toEqual([[18, 27]]);
+    expect([138, 162, 171].map((x) => upright(x))).toEqual([[[0, 9]], [[0, 9]], [[0, 9]]]);
+    const level = (y: number) => lines.filter(([a, b]) => a[1] === y && b[1] === y).map(([a, b]) => [a[0], b[0]]);
+    expect(level(18)).toEqual([[0, 180]]);
+    expect(level(9)).toEqual([[32, 74], [129, 180]]);
+    expect(PRESETS.iso36.size).toEqual([180, 36]);
+    expect(PRESETS.iso36.lines.filter(([a, b]) => a[0] === 158 && b[0] === 158)).toEqual([[[158, 27], [158, 36]]]);
+  });
   it('takes a title block of the design: edited presets and its own, a new {variable} a value', () => {
     const own = { ...PRESETS.small, id: 'mine', name: 'Mine', texts: [...PRESETS.small.texts, { ...PLAIN_TEXT, id: 'x', at: [0, 0] as [number, number], text: 'Rev {new var} of {sheets} · {$ply}', size: 3 }] };
     const edited = { ...PRESETS.iso, name: 'ISO, ours' };
     const doc: Doc = { ...emptyDoc(), titleBlocks: [edited, own] };
-    expect(titleBlocks(doc).map((b) => b.name)).toEqual(['ISO, ours', 'Small title block', 'Border only', 'Mine']);
+    expect(titleBlocks(doc).map((b) => b.name)).toEqual(['ISO, ours', 'ISO 7200 with names (180 × 36)', 'Small title block (130 × 10)', 'Border only', 'Mine']);
     expect(variables(own.texts)).toEqual(['title', 'new var']); // {$ply}: a parameter, no value of its own
     const sheet = withValue({ ...newSheet('P'), titleBlock: 'mine' }, 'new var', 'B');
     expect(filled('Rev {new var} of {sheets}', sheet, [sheet])).toBe('Rev B of 1');

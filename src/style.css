@@ -524,6 +524,14 @@ select:not([multiple]) {
 .axis-move .cell > span:not([class*='axis-']) {
   color: var(--muted);
 }
+.field > textarea {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  resize: none;
+}
 .field > input:not([type]),
 .axis-move .cell > input {
   border: none;
@@ -3815,11 +3823,19 @@ body.nav-held.nav-orbit canvas {
   z-index: 30;
   min-width: 6em;
   padding: 0 2px;
-  font-family: Helvetica, Arial, sans-serif;
   color: #000;
   background: #fff;
   border: 1px solid #ff8c1a;
   outline: none;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content; /* as wide and high as what is typed */
+}
+/* a text's words in the right column: lines as typed */
+textarea.words {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
 }
 /* on a drawing sheet the view only pans and zooms */
 .on-paper .viewcube,
@@ -3846,8 +3862,14 @@ body.nav-held.nav-orbit canvas {
 .title-block .tools > * {
   flex: none;
 }
-.title-block .tools .field input {
+.title-block :is(.tools, .place-row) .field input {
   width: 4em;
+}
+.title-block .place-row {
+  justify-content: start;
+}
+.title-block .place-row > * {
+  flex: none;
 }
 .title-block-canvas {
   display: block;
@@ -3922,3 +3944,20 @@ body.nav-held.nav-orbit canvas {
   outline: 2px dashed var(--accent);
 }
 
+
+/* adding a font: the fonts in their own look, a filter over them */
+.add-font .font-list {
+  max-height: 50vh;
+  overflow: auto;
+  display: grid;
+  margin: 8px 0;
+}
+.add-font .font-row {
+  text-align: left;
+  font-size: 16px;
+  border: none;
+  background: none;
+}
+.add-font .font-row:hover {
+  background: var(--selected);
+}

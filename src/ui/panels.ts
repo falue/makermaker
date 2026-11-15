@@ -16,7 +16,7 @@ import { closeButton, deleteButton, icon, tool, type IconName } from './icons';
 import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
 import type { Command } from './commandBox';
 import { rocket } from './rocket';
-import { textStyleBar } from './textStyle';
+import { textStyleBar, wordsField } from './textStyle';
 
 /** On error notes (a click copies them: see main). */
 export const COPY_TIP = 'Copy warning';
@@ -1507,14 +1507,19 @@ function drawingsPanel(ctx: UIContext): Node[] {
 /** Texts selected on a page: what the first says, their look (each change for all), delete. */
 function textPanel(ctx: UIContext, s: Sheet, i: number, texts: SheetText[]): Node[] {
   const ids = texts.map((t) => t.id);
-  const setTexts = (fn: (t: SheetText) => SheetText) => ctx.commit(setIn(ctx.doc, ['sheets', String(i), 'texts'], s.texts.map((t) => (ids.includes(t.id) ? fn(t) : t))));
-  const words = input(`sheets.${i}.text`, texts[0].text, (text) => setTexts((t) => ({ ...t, text })));
-  words.dataset.complete = ''; // $parameters complete
+  // on the design as it is then: adding a font (awaited) changes it in between
+  const setTexts = (fn: (t: SheetText) => SheetText) => {
+    const doc = latest!.doc;
+    const k = doc.sheets!.findIndex((x) => x.id === s.id);
+    ctx.commit(setIn(doc, ['sheets', String(k), 'texts'], doc.sheets![k].texts.map((t) => (ids.includes(t.id) ? fn(t) : t))));
+  };
+  const words = wordsField(texts[0].text, (text) => setTexts((t) => ({ ...t, text })), 'words');
+  words.dataset.path = `sheets.${i}.text`; // the focus stays across a rebuild
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, texts.length === 1 ? 'Text' : `${texts.length} texts`), deleteButton(`Delete ${texts.length === 1 ? 'this text' : 'these texts'} (undo brings ${texts.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     ...(texts.length === 1 ? [h('div', { className: 'row' }, words)] : []),
     textStyleBar(texts[0], (patch) => setTexts((t) => ({ ...t, ...patch }))),
-    h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}). Double-click it on the page to type there."),
+    h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}). Double-click it on the page to type there; Shift + Enter breaks the line."),
   ];
 }
 
@@ -1549,8 +1554,10 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
   const keys = [...new Set(list.flatMap((s) => variables(titleBlockOf(doc, s.titleBlock).texts)))].filter((k) => one || k !== 'title');
   const fields = keys.map((key) => {
     const now = same((s) => fieldOf(s, key));
-    const el = input(`pages.fields.${key}`, now ?? '', (text) => setAll((s) => withValue(s, key, text)), undefined, key !== 'title');
-    el.dataset.complete = ''; // $parameters complete (they fill in on the page)
+    // the title is the page's name: one line; the others as typed, Shift + Enter breaks a line ($parameters complete)
+    const apply = (text: string) => setAll((s) => withValue(s, key, text));
+    const el = key === 'title' ? input(`pages.fields.${key}`, now ?? '', apply) : wordsField(now ?? '', apply);
+    el.dataset.complete = '';
     el.placeholder = now === undefined ? 'mixed' : (FIELDS[key] ?? '');
     return h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, key), el));
   });

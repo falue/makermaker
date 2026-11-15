@@ -8,7 +8,8 @@ import { boxOf, sketchCuts } from '../io/cutfile';
 import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, type Page } from '../io/drawings';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
-import { layout, linesBox, PLAIN_TEXT, withParams } from '../doc/text';
+import { cssFont, layout, linesBox, PLAIN_TEXT, withParams } from '../doc/text';
+import { fromBase64 } from './fonts';
 import { editInPlace, measureWidth } from './textStyle';
 import type { ViewDrawing } from '../kernel/drawing';
 import { closeButton } from './icons';
@@ -64,6 +65,8 @@ export function drawingsUI(host: DrawingsHost) {
   let chosen: string[] = [];
   /** The sheets selected in the Drawings tab (the open one among them; several: their settings set together). */
   let pages: string[] = [];
+  /** The bar's Text pressed: the next click on the paper places a text. */
+  let placing = false;
   /** Views by what they depend on (see `project`), asked once. */
   const lines = new Map<string, ViewDrawing | Promise<ViewDrawing>>();
   /** Where each view and text lies on the open sheet (paper mm), as last drawn. */
@@ -175,6 +178,12 @@ export function drawingsUI(host: DrawingsHost) {
     if (!open || e.button !== 0 || host.viewer.activeTool || !(e.target instanceof HTMLCanvasElement)) return;
     const p = paperAt(e);
     if (!p) return;
+    if (placing) {
+      e.stopPropagation();
+      e.preventDefault(); // its focus would take the field's away
+      placing = false;
+      return void requestAnimationFrame(() => newText(p));
+    }
     const resizing = cornerAt(p);
     const hit = resizing ? { kind: 'view' as const, id: chosen[0] } : under(p);
     if (!hit) return chosen.length && ((chosen = []), picked());
@@ -230,6 +239,11 @@ export function drawingsUI(host: DrawingsHost) {
     e.stopPropagation();
     if (hit?.kind === 'field') return editField(hit.id);
     if (hit) return editText(hit.id);
+    newText(p);
+  }
+
+  /** A new text at paper point `p`, typed in place (left empty it goes). */
+  function newText(p: P2) {
     const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: '' };
     change((s) => ({ ...s, texts: [...s.texts, t] }));
     editText(t.id);
@@ -264,6 +278,7 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */
   function keys(e: KeyboardEvent) {
+    if (placing && pressed(e, 'cancel')) return e.stopPropagation(), (placing = false), show();
     if (!open || !chosen.length || (e.target as HTMLElement).closest('input, textarea, select')) return;
     if (pressed(e, 'deselect')) return e.stopPropagation(), (chosen = []), picked();
     if (!pressed(e, 'delete')) return;
@@ -281,7 +296,8 @@ export function drawingsUI(host: DrawingsHost) {
   /** The bar: the open sheet's name and close (export, sheets and their settings are in the Drawings tab and the right column). */
   function drawBar(s: Sheet) {
     const name = Object.assign(document.createElement('span'), { className: 'title', textContent: s.name });
-    bar.replaceChildren(name, closeButton('Close: back to the model', close));
+    const text = Object.assign(document.createElement('button'), { textContent: 'Text', className: placing ? 'on' : '', title: placing ? 'Click the page where the text goes (Esc: not)' : 'Click: Then click the page where a new text goes (a double click on empty paper does it too)', onclick: () => ((placing = !placing), drawBar(s)) });
+    bar.replaceChildren(name, text, closeButton('Close: back to the model', close));
     host.place(bar);
   }
 
@@ -295,14 +311,26 @@ export function drawingsUI(host: DrawingsHost) {
       const pages = laid.map((l) => l.page);
       if (laid.every((l) => !l.waiting)) {
         const count = `${of.length} page${of.length === 1 ? '' : 's'}`;
+        // the design's fonts the texts use
+        const used = (host.doc().fonts ?? []).filter((font) => pages.some((p) => p.texts.some((t) => t.font === font.id)));
         if (format === 'pdf') {
-          // the pictures' pixels, each once
+          // the pictures' pixels, each once; the fonts' files and letter widths
           const srcs = [...new Set(pages.flatMap((p) => p.images.map((im) => im.src)))];
           const pixels = new Map(await Promise.all(srcs.map(async (src) => [src, await pixelsOf(src)] as const)));
-          host.download(new Blob([pagesPdf(pages, pixels)], { type: 'application/pdf' }), `${host.name()}.pdf`);
+          const fonts = new Map(
+            await Promise.all(
+              used.map(async (font) => {
+                await document.fonts.load(cssFont({ ...PLAIN_TEXT, font: font.id }, 10));
+                const widths = Array.from({ length: 224 }, (_, k) => measureWidth(String.fromCharCode(32 + k), { ...PLAIN_TEXT, font: font.id, size: 1000 }));
+                return [font.id, { name: font.name, data: fromBase64(font.data), format: font.format, widths }] as const;
+              }),
+            ),
+          );
+          host.download(new Blob([pagesPdf(pages, pixels, fonts)], { type: 'application/pdf' }), `${host.name()}.pdf`);
           return host.notify(`Exported ${count} as one PDF`);
         }
-        const files = pages.map((p, k) => ({ name: `${host.name()} ${of[k].name}.${format}`, text: format === 'svg' ? pageSvg(p) : pageDxf(p) }));
+        const faces = new Map(used.map((font) => [font.id, font]));
+        const files = pages.map((p, k) => ({ name: `${host.name()} ${of[k].name}.${format}`, text: format === 'svg' ? pageSvg(p, faces) : pageDxf(p) }));
         if (files.length === 1) host.download(new Blob([files[0].text], { type: format === 'svg' ? 'image/svg+xml' : 'application/dxf' }), files[0].name);
         else host.download(new Blob([zipSync(Object.fromEntries(files.map((f) => [f.name, strToU8(f.text)])))], { type: 'application/zip' }), `${host.name()}_${format}.zip`);
         return host.notify(`Exported ${count} as ${files.length === 1 ? `one ${format.toUpperCase()}` : `${format.toUpperCase()} files in a ZIP`}`);

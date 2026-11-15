@@ -52,12 +52,12 @@ export const caretHtml = (text: string) =>
  * what was typed. ( [ { add their closing bracket after the caret (a selection: around it), a closing one typed before
  * the same steps over it, Backspace between an empty pair takes both.
  */
-export function installCompletion(names: () => string[], preview: (text: string, field: HTMLInputElement) => string | null) {
+export function installCompletion(names: () => string[], preview: (text: string, field: HTMLInputElement | HTMLTextAreaElement) => string | null) {
   paramNames = names;
   const ghost = Object.assign(document.createElement('div'), { className: 'completion', hidden: true });
   document.body.append(ghost);
   const measure = document.createElement('canvas').getContext('2d')!;
-  let field: HTMLInputElement | null = null;
+  let field: HTMLInputElement | HTMLTextAreaElement | null = null;
   let rest = '';
 
   const hide = () => {
@@ -66,7 +66,7 @@ export function installCompletion(names: () => string[], preview: (text: string,
   };
   const update = (el: EventTarget | null) => {
     hide();
-    if (!(el instanceof HTMLInputElement) || el.dataset.complete === undefined) return;
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.dataset.complete === undefined) return;
     field = el;
     const end = el.value.length;
     const atEnd = el.selectionStart === end && el.selectionEnd === end;
@@ -76,7 +76,10 @@ export function installCompletion(names: () => string[], preview: (text: string,
     // right after the typed text, in the field's font
     const css = getComputedStyle(el);
     measure.font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
-    const typed = measure.measureText(el.value).width;
+    // a field of several lines: after its last line
+    const lines = el.value.split('\n');
+    const typed = measure.measureText(lines.at(-1)!).width;
+    const down = (lines.length - 1) * (parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.25);
     const tail = () => measure.measureText(`${rest}${result ? `  = ${result}` : ''}`).width;
     const pad = parseFloat(css.borderLeftWidth) + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight) + parseFloat(css.borderRightWidth);
     // a field marked `data-grow` widens to show it all; elsewhere a result that does not fit is left out (cut off it would mislead)
@@ -88,7 +91,7 @@ export function installCompletion(names: () => string[], preview: (text: string,
     if ((!rest && !result) || tail() > room) return;
     ghost.replaceChildren(rest, ...(result ? [Object.assign(document.createElement('span'), { className: 'result', textContent: `  = ${result}` })] : []));
     ghost.hidden = false;
-    Object.assign(ghost.style, { left: `${left}px`, top: `${r.top}px`, height: `${r.height}px`, font: measure.font });
+    Object.assign(ghost.style, { left: `${left}px`, top: `${r.top + down}px`, height: `${lines.length > 1 ? r.height / lines.length : r.height}px`, font: measure.font });
   };
 
   document.addEventListener('input', (e) => update(e.target));
@@ -96,7 +99,7 @@ export function installCompletion(names: () => string[], preview: (text: string,
   document.addEventListener('keyup', (e) => e.key.startsWith('Arrow') && update(e.target));
   document.addEventListener('focusout', hide);
   addEventListener('scroll', hide, true);
-  const write = (el: HTMLInputElement, text: string, from: number, to: number, caret: [number, number]) => {
+  const write = (el: HTMLInputElement | HTMLTextAreaElement, text: string, from: number, to: number, caret: [number, number]) => {
     el.setRangeText(text, from, to);
     el.setSelectionRange(...caret);
     el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
@@ -105,7 +108,7 @@ export function installCompletion(names: () => string[], preview: (text: string,
     'keydown',
     (e) => {
       const el = e.target;
-      if (!(el instanceof HTMLInputElement) || el.dataset.complete === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.dataset.complete === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
       const [a, b] = [el.selectionStart ?? 0, el.selectionEnd ?? 0];
       const close = PAIRS[e.key];
       const next = el.value[a];

@@ -489,6 +489,14 @@ export interface TitleBlock {
   images: PageImage[];
 }
 
+/** A font added to a design: its name in the lists, its file (TrueType or OpenType) in base64. */
+export interface FontFile {
+  id: string;
+  name: string;
+  data: string;
+  format: 'truetype' | 'opentype';
+}
+
 /** A picture on a page (a title block's: from its bottom left): its bottom left corner and size (mm), the picture as a data URL (SVG, PNG or JPG). */
 export interface PageImage {
   id: string;
@@ -612,6 +620,8 @@ export interface Doc {
   sheets?: Sheet[];
   /** Title blocks made or edited (the presets as built in otherwise). */
   titleBlocks?: TitleBlock[];
+  /** Fonts added for texts (from the system or a file), kept in the design so its pages look the same anywhere. */
+  fonts?: FontFile[];
 }
 
 /** The main camera, the extra views beside it (each: from where, its visual style, its camera, its own section: null ends open, its explode) and where their borders lie. */

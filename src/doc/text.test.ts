@@ -19,6 +19,11 @@ describe('texts', () => {
     expect(layout('ab cd', [0, 0], { ...style, wrap: 3, align: 'right' }, width).map((l) => l.at[0])).toEqual([1, 1]);
     expect(linesBox(lines)).toEqual([0, 4.5, 15, 11.6]);
   });
+  it('breaks lines where typed, then wraps each', () => {
+    const lines = layout('ab\ncd ef gh\n\nij', [0, 0], { ...style, wrap: 5 }, width);
+    expect(lines.map((l) => l.text)).toEqual(['ab', 'cd ef', 'gh', '', 'ij']);
+    expect(layout('ab\ncd', [0, 0], style, width).map((l) => l.at[1])).toEqual([0, -2.5]);
+  });
   it('keeps its look on each line; a rough width without a browser', () => {
     const [line] = layout('x', [0, 0], { ...style, font: 'mono', bold: true, color: '#ff0000' }, roughWidth);
     expect(line).toMatchObject({ font: 'mono', bold: true, color: '#ff0000', width: 1.2 });

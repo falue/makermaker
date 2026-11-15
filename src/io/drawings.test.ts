@@ -60,6 +60,16 @@ describe('drawing files', () => {
     expect(text).toMatch(/1 0 0 rg BT \/F\d+ 3.5 Tf/);
     expect(pageSvg(styled)).toContain('font-weight="bold" font-style="italic" fill="#ff0000"');
   });
+  it('embeds a font of the design once, its widths; bold drawn by stroking, italic slanted', () => {
+    const din = { ...page.texts[0], font: 'din1', bold: true, italic: true };
+    const font = { name: 'DIN Regular', data: new Uint8Array([0, 1, 0, 0]), format: 'truetype' as const, widths: Array(224).fill(500) };
+    const text = String.fromCharCode(...pagesPdf([{ ...page, texts: [din, { ...din, bold: false }] }], new Map(), new Map([['din1', font]])));
+    expect(text.match(/\/FontFile2/g)).toHaveLength(1);
+    expect(text).toContain('/BaseFont /DINRegular');
+    expect(text).toMatch(/\/Widths \[500 500/);
+    expect(text).toMatch(/2 Tr [\d.]+ w BT/);
+    expect(text).toContain('1 0 0.21 1 300 20 Tm');
+  });
   it('puts pictures into the PDF once each, see-through ones with a soft mask, and into the SVG', () => {
     const logo = 'data:image/png;base64,AAAA';
     const withLogo: Page = { ...page, images: [{ at: [10, 10], size: [20, 10], src: logo }, { at: [50, 10], size: [20, 10], src: logo }] };

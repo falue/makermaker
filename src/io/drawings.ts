@@ -1,7 +1,7 @@
 import { zlibSync } from 'fflate';
 import { arcOf } from '../doc/profiles';
 import type { SheetView } from '../doc/types';
-import { FONTS, type TextLine } from '../doc/text';
+import { builtIn, cssFamily, FONTS, type TextLine } from '../doc/text';
 import type { DrawLine, ViewDrawing } from '../kernel/drawing';
 import { boxOf, dxfOf, svgShape, xml, type Cut } from './cutfile';
 import type { Pixels } from './raster';
@@ -75,8 +75,8 @@ export function hatchLines(tris: number[], gap: number): P2[][] {
 
 const f = (x: number) => +x.toFixed(4);
 
-/** The page as an SVG at true size (mm). */
-export function pageSvg(page: Page): string {
+/** The page as an SVG at true size (mm); the design's fonts its texts use (by id: file in base64, kind) embedded. */
+export function pageSvg(page: Page, fonts = new Map<string, { data: string; format: 'truetype' | 'opentype' }>()): string {
   const [w, h] = page.size;
   const down = ([x, y]: P2): P2 => [x, h - y];
   const groups = (Object.keys(PENS) as Pen[]).map((pen) => {
@@ -85,10 +85,12 @@ export function pageSvg(page: Page): string {
     const dash = 'dash' in p ? ` stroke-dasharray="${p.dash.join(' ')}"` : '';
     return of.length ? `\n  <g fill="none" stroke="#000000" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${dash}>\n    ${of.map((l) => svgShape(mapCut(l.cut, down))).join('\n    ')}\n  </g>` : '';
   });
-  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(FONTS[t.font].css)}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}">${xml(t.text)}</text>`);
+  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(cssFamily(t.font))}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}">${xml(t.text)}</text>`);
   const images = page.images.map((im) => `\n  <image x="${f(im.at[0])}" y="${f(h - im.at[1] - im.size[1])}" width="${f(im.size[0])}" height="${f(im.size[1])}" preserveAspectRatio="none" href="${xml(im.src)}"/>`);
+  const used = [...new Set(page.texts.map((t) => t.font))].filter((id) => fonts.has(id));
+  const faces = used.length ? `\n  <style>${used.map((id) => `@font-face { font-family: "mm-${id}"; src: url(data:font/${fonts.get(id)!.format === 'truetype' ? 'ttf' : 'otf'};base64,${fonts.get(id)!.data}); }`).join(' ')}</style>` : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">
+<svg xmlns="http://www.w3.org/2000/svg" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">${faces}
   <rect width="${f(w)}" height="${f(h)}" fill="#ffffff"/>${images.join('')}${groups.join('')}${texts.join('')}
 </svg>
 `;
@@ -127,30 +129,52 @@ function pdfPath(c: Cut): string {
 /** A text as PDF's built-in fonts take it (WinAnsi): letters it lacks become ?, ( ) \ escaped. */
 const pdfText = (t: string) => [...t].map((ch) => (ch.charCodeAt(0) < 256 ? ch : '?')).join('').replace(/[\\()]/g, '\\$&');
 
+/** A font of the design as the PDF embeds it: its name, file and kind, its letters' widths (per 1000 of its size) from code 32 to 255. */
+export type PdfFont = { name: string; data: Uint8Array; format: 'truetype' | 'opentype'; widths: number[] };
+
 /** Bytes as a string of one character each (PDF streams in a Latin-1 file). */
 const bytes = (b: Uint8Array) => Array.from({ length: Math.ceil(b.length / 8192) }, (_, k) => String.fromCharCode(...b.subarray(k * 8192, (k + 1) * 8192))).join('');
 
 /** Pages as one PDF, each at true size when printed at 100 % (mm; PDF's built-in fonts, none embedded); their pictures from `pixels` (by data URL; one missing: left out). */
-export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>()): Uint8Array<ArrayBuffer> {
+export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), added = new Map<string, PdfFont>()): Uint8Array<ArrayBuffer> {
   const objects: string[] = [];
   const add = (body: string) => objects.push(body);
   add('<< /Type /Catalog /Pages 2 0 R >>');
   add(''); // the page tree, once the pages are known
-  // each font face the texts use, once
-  const fonts = new Map<string, number>();
-  for (const t of pages.flatMap((p) => p.texts)) {
-    const name = FONTS[t.font].pdf[face(t)];
-    if (!fonts.has(name)) add(`<< /Type /Font /Subtype /Type1 /BaseFont /${name} /Encoding /WinAnsiEncoding >>`), fonts.set(name, objects.length);
-  }
-  const fontDict = [...fonts.values()].map((n) => `/F${n} ${n} 0 R`).join(' ');
-  const rgb = (hex: string) => [1, 3, 5].map((k) => f(parseInt(hex.slice(k, k + 2), 16) / 255)).join(' ');
-  const kids: number[] = [];
-  const pt = 72 / 25.4;
-  // each picture once, its alpha as a soft mask
   const stream = (dict: string, data: Uint8Array) => {
     const packed = zlibSync(data);
     return `<< ${dict} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n${bytes(packed)}\nendstream`;
   };
+  // each font the texts use, once: a built-in face by its name, a font of the design embedded (its faces drawn: see `textOps`)
+  const fontKey = (t: TextLine) => (builtIn(t.font) ? FONTS[t.font].pdf[face(t)] : added.has(t.font) ? t.font : FONTS.sans.pdf[face(t)]);
+  const fonts = new Map<string, number>();
+  for (const t of pages.flatMap((p) => p.texts)) {
+    const key = fontKey(t);
+    if (fonts.has(key)) continue;
+    const font = added.get(key);
+    if (!font) add(`<< /Type /Font /Subtype /Type1 /BaseFont /${key} /Encoding /WinAnsiEncoding >>`);
+    else {
+      const name = font.name.replace(/[^A-Za-z0-9-]/g, '') || 'Font';
+      const tt = font.format === 'truetype';
+      add(stream(tt ? `/Length1 ${font.data.length}` : '/Subtype /OpenType', font.data));
+      add(`<< /Type /FontDescriptor /FontName /${name} /Flags 32 /FontBBox [-500 -300 1500 1000] /ItalicAngle 0 /Ascent 900 /Descent -250 /CapHeight 700 /StemV 80 /${tt ? 'FontFile2' : 'FontFile3'} ${objects.length} 0 R >>`);
+      add(`<< /Type /Font /Subtype /${tt ? 'TrueType' : 'Type1'} /BaseFont /${name} /FirstChar 32 /LastChar 255 /Widths [${font.widths.map((w) => Math.round(w)).join(' ')}] /Encoding /WinAnsiEncoding /FontDescriptor ${objects.length} 0 R >>`);
+    }
+    fonts.set(key, objects.length);
+  }
+  const fontDict = [...fonts.values()].map((n) => `/F${n} ${n} 0 R`).join(' ');
+  const rgb = (hex: string) => [1, 3, 5].map((k) => f(parseInt(hex.slice(k, k + 2), 16) / 255)).join(' ');
+  /** A text line as PDF operators: in a font of the design, bold by stroking its letters too, italic by slanting them. */
+  const textOps = (t: TextLine) => {
+    const key = fontKey(t);
+    const own = added.has(key);
+    const bold = own && t.bold ? `${rgb(t.color)} RG 2 Tr ${f(t.size * 0.03)} w ` : '';
+    const at = own && t.italic ? `1 0 0.21 1 ${f(t.at[0])} ${f(t.at[1])} Tm` : `${f(t.at[0])} ${f(t.at[1])} Td`;
+    return `q ${rgb(t.color)} rg ${bold}BT /F${fonts.get(key)} ${f(t.size)} Tf ${at} (${pdfText(t.text)}) Tj ET Q`;
+  };
+  const kids: number[] = [];
+  const pt = 72 / 25.4;
+  // each picture once, its alpha as a soft mask
   const pictures = new Map<string, number>();
   for (const src of new Set(pages.flatMap((p) => p.images.map((im) => im.src)))) {
     const px = pixels.get(src);
@@ -170,7 +194,7 @@ export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>()): Uin
       const p = PENS[pen];
       ops.push(`${p.width} w`, 'dash' in p ? `[${p.dash.join(' ')}] 0 d` : '[] 0 d', ...of.map((l) => pdfPath(l.cut)).filter(Boolean));
     }
-    for (const t of page.texts) if (t.text) ops.push(`${rgb(t.color)} rg BT /F${fonts.get(FONTS[t.font].pdf[face(t)])} ${f(t.size)} Tf ${f(t.at[0])} ${f(t.at[1])} Td (${pdfText(t.text)}) Tj ET`);
+    for (const t of page.texts) if (t.text) ops.push(textOps(t));
     const stream = ops.join('\n');
     add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
     const xobjects = shown.length ? ` /XObject << ${[...new Set(shown.map((im) => pictures.get(im.src)!))].map((n) => `/Im${n} ${n} 0 R`).join(' ')} >>` : '';
