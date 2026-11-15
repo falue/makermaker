@@ -1217,8 +1217,10 @@ function left(ctx: UIContext): Node[] {
   Object.assign(addParam.dataset, { complete: '', noMeasure: '' }); // a name is typed here: D is a letter
 
   // Drawings: each page a chapter (it folds, leaves the PDF, goes), its drawings under it; a click opens the page
-  const pageOnly = (id: string) => () => ctx.drawings.open === id && ctx.drawings.pages.length === 1 && !ctx.drawings.chosen.length;
-  const pageOn = (id: string) => ctx.drawings.pages.includes(id) && !ctx.drawings.chosen.length;
+  // a page row lit while its settings show: no drawing selected on it
+  const pageOn = (s: Sheet) => ctx.drawings.pages.includes(s.id) && !s.views.some((v) => ctx.drawings.chosen.includes(v.id));
+  // a click on its name renames it while it alone shows
+  const pageOnly = (s: Sheet) => () => ctx.drawings.open === s.id && ctx.drawings.pages.length === 1 && pageOn(s);
   /** A row drawings can be dragged onto: they move to page `to`. */
   const takesDrawings = (el: HTMLElement, to: string) => {
     const ours = (e: DragEvent) => e.dataTransfer!.types.includes('application/x-drawings');
@@ -1231,7 +1233,7 @@ function left(ctx: UIContext): Node[] {
     if (!views.length && !matches(s.name)) return [];
     const unfolded = !ctx.folded.has(`sheet:${s.id}`) || !!filter;
     const chevron = h('span', { className: `fold${unfolded ? ' open' : ''}`, innerHTML: icon('chevron'), title: unfolded ? 'Fold' : 'Unfold', onclick: (e) => (e.stopPropagation(), ctx.toggleFold(`sheet:${s.id}`)) });
-    const head = listItem(s.id, `item group${pageOn(s.id) ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, null, how), chevron, nameOf(s.id, s.name, ['sheets', String(i), 'name'], pageOnly(s.id)));
+    const head = listItem(s.id, `item group${pageOn(s) ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, null, how), chevron, nameOf(s.id, s.name, ['sheets', String(i), 'name'], pageOnly(s)));
     head.title = 'Click: Open this page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more: set them together)';
     const look = h('button', { className: 'icon', innerHTML: icon(s.hidden ? 'eyeOff' : 'eye'), title: s.hidden ? 'Click: Put it back into the PDF and the page count' : 'Click: Leave it out of the PDF and the page count', onclick: () => ctx.commit(setIn(doc, ['sheets', String(i), 'hidden'], !s.hidden)) });
     const add = button('+', () => ctx.drawings.addView(s.id), 'Click: Add a drawing to this page: from the front, the objects and scale of its first drawing (change them on the right)');
@@ -1487,14 +1489,14 @@ function inheritedLabel(ctx: UIContext, body: Body) {
   return m ? `From its group${m.name ? `: ${m.name}` : ''}` : 'Material: Colour only';
 }
 
-/** The Drawings workspace's right column: the selected drawings' settings (several: all at once) and their page's, else the selected pages'. */
+/** The Drawings workspace's right column: the selected drawings' settings (several: all at once), else the selected pages' (also with the title block or a text selected on the paper). */
 function drawingsPanel(ctx: UIContext): Node[] {
   const sheets = ctx.doc.sheets ?? [];
   const i = sheets.findIndex((s) => s.id === ctx.drawings.open);
   const s = sheets[i];
   if (!s) return [];
   const views = s.views.filter((v) => ctx.drawings.chosen.includes(v.id));
-  if (views.length) return [...viewPanel(ctx, s, i, views), h('h3', {}, 'Page'), ...pagePanel(ctx, [s])];
+  if (views.length) return viewPanel(ctx, s, i, views);
   const pages = sheets.filter((x) => ctx.drawings.pages.includes(x.id));
   return pagePanel(ctx, pages.length ? pages : [s]);
 }
@@ -1516,18 +1518,18 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
   const mixed = <T extends string>(now: T | undefined, options: Record<T, string>, set: (v: T) => void) => select<T | ''>(now ?? '', { ...(now === undefined ? { '': 'mixed' } : {}), ...options } as Record<T | '', string>, (v) => v && set(v));
   const papers = Object.fromEntries(Object.keys(PAPERS).map((k) => [k, k])) as Record<Paper, string>;
   const blocks = titleBlocks(doc);
-  const header = same((s) => s.header);
-  const choose = mixed(header, { ...Object.fromEntries(blocks.map((b) => [b.id, b.name])), '+': 'New title block…' }, (v) => {
-    if (v !== '+') return setAll((s) => ({ ...s, header: v }));
+  const block = same((s) => s.titleBlock);
+  const choose = mixed(block, { ...Object.fromEntries(blocks.map((b) => [b.id, b.name])), '+': 'New title block…' }, (v) => {
+    if (v !== '+') return setAll((s) => ({ ...s, titleBlock: v }));
     // a copy of the one they have (else ISO), theirs at once, opened to edit
-    const from = titleBlockOf(doc, header ?? 'iso');
+    const from = titleBlockOf(doc, block ?? 'iso');
     const made = { ...from, id: newId(), name: `Title block ${blocks.length + 1}` };
-    ctx.commit({ ...doc, titleBlocks: [...(doc.titleBlocks ?? []), made], sheets: (doc.sheets ?? []).map((s) => (ids.includes(s.id) ? { ...s, header: made.id } : s)) });
+    ctx.commit({ ...doc, titleBlocks: [...(doc.titleBlocks ?? []), made], sheets: (doc.sheets ?? []).map((s) => (ids.includes(s.id) ? { ...s, titleBlock: made.id } : s)) });
     ctx.drawings.editBlock(made.id);
   });
-  const edit = Object.assign(button('✎', () => header && ctx.drawings.editBlock(header), header ? 'Click: Edit this title block, as in a sketch: its lines and texts (a new {variable} in a text becomes a value here)' : 'The pages have different title blocks'), { disabled: !header });
+  const edit = Object.assign(button('✎', () => block && ctx.drawings.editBlock(block), block ? 'Click: Edit this title block, as in a sketch: its lines and texts (a new {variable} in a text becomes a value here)' : 'The pages have different title blocks'), { disabled: !block });
   // their title blocks' values; the title (the page's name) only for one page
-  const keys = [...new Set(list.flatMap((s) => variables(titleBlockOf(doc, s.header).texts)))].filter((k) => one || k !== 'title');
+  const keys = [...new Set(list.flatMap((s) => variables(titleBlockOf(doc, s.titleBlock).texts)))].filter((k) => one || k !== 'title');
   const fields = keys.map((key) => {
     const now = same((s) => fieldOf(s, key));
     const el = input(`pages.fields.${key}`, now ?? '', (text) => setAll((s) => withValue(s, key, text)), undefined, key !== 'title');

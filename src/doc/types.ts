@@ -497,7 +497,7 @@ export interface Sheet {
   paper: Paper;
   landscape: boolean;
   /** Its title block's id (see `TitleBlock`). */
-  header: string;
+  titleBlock: string;
   /** Its title block's values, by variable (left out: the variable's default, see `FIELDS` in src/doc/sheets.ts). */
   fields: Record<string, string>;
   /** Left out of the PDF and the page count. */
@@ -569,7 +569,7 @@ export interface Joint {
 export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
 
 export interface Doc {
-  schema: 33;
+  schema: 34;
   units: Unit;
   params: Record<string, Expr>;
   bodies: Body[];

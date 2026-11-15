@@ -119,15 +119,15 @@ export function frame(s: Sheet, block: TitleBlock): { lines: P2[][]; texts: Shee
 /**
  * Views placed automatically in first-angle projection (ISO): front top left, the top view below it, the view from the
  * left to its right, the angled one in the corner left; `sizes`: each view's width and height at 1:1. The largest
- * standard scale at which all fit in the sheet's frame above its title block (`header` high), the grid in its middle, `gap` between
+ * standard scale at which all fit in the sheet's frame above its title block (`block` mm high), the grid in its middle, `gap` between
  * views; `at`: each view's middle. Null when nothing fits even at the smallest scale.
  */
-export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2, header = PRESETS.iso.size[1]): { scale: number; at: Partial<Record<ViewDir, P2>> } | null {
+export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2, block = PRESETS.iso.size[1]): { scale: number; at: Partial<Record<ViewDir, P2>> } | null {
   const size = (d: ViewDir): P2 => sizes[d] ?? [0, 0];
   const cols = [Math.max(size('front')[0], size('top')[0]), Math.max(size('left')[0], size('iso')[0])];
   const rows = [Math.max(size('front')[1], size('left')[1]), Math.max(size('top')[1], size('iso')[1])];
   const [x0, x1] = [FRAME.left + FRAME.gap, paper[0] - FRAME.margin - FRAME.gap];
-  const [y0, y1] = [FRAME.margin + header + FRAME.gap, paper[1] - FRAME.margin - FRAME.gap];
+  const [y0, y1] = [FRAME.margin + block + FRAME.gap, paper[1] - FRAME.margin - FRAME.gap];
   const gaps = [cols[1] ? FRAME.gap : 0, rows[1] ? FRAME.gap : 0];
   const scale = SCALES.find((s) => (cols[0] + cols[1]) * s + gaps[0] <= x1 - x0 && (rows[0] + rows[1]) * s + gaps[1] <= y1 - y0);
   if (!scale) return null;
@@ -154,9 +154,9 @@ export function filled(text: string, sheet: Sheet, sheets: Sheet[], date = new D
 }
 
 /** A page's paper and title block, and their values. */
-export type PageLook = Pick<Sheet, 'paper' | 'landscape' | 'header' | 'fields'>;
+export type PageLook = Pick<Sheet, 'paper' | 'landscape' | 'titleBlock' | 'fields'>;
 /** What a first page looks like. */
-export const FIRST_PAGE: PageLook = { paper: 'A3', landscape: true, header: 'iso', fields: {} };
+export const FIRST_PAGE: PageLook = { paper: 'A3', landscape: true, titleBlock: 'iso', fields: {} };
 
 /** A new sheet named `name` (also its title) looking like `look`. */
 export const newSheet = (name: string, look: PageLook = FIRST_PAGE, views: SheetView[] = []): Sheet => ({ id: newId(), name, ...look, hidden: false, views, texts: [] });
@@ -181,10 +181,10 @@ export type Shown = Pick<SheetView, 'show' | 'hide' | 'fresh'>;
 
 /**
  * A new sheet named `name` looking like `look` with front, top, side and angled views of `objects` (their world box
- * `lo`–`hi`), placed by `autoLayout` above its title block (`header` mm high).
+ * `lo`–`hi`), placed by `autoLayout` above its title block (`block` mm high).
  */
-export function autoSheet(name: string, objects: Shown, lo: V3, hi: V3, look: PageLook = FIRST_PAGE, header = PRESETS.iso.size[1]) {
-  const layout = autoLayout(boxSizes(lo, hi), paperSize(look), header);
+export function autoSheet(name: string, objects: Shown, lo: V3, hi: V3, look: PageLook = FIRST_PAGE, block = PRESETS.iso.size[1]) {
+  const layout = autoLayout(boxSizes(lo, hi), paperSize(look), block);
   const views: SheetView[] = AUTO_VIEWS.map((dir) => ({ id: newId(), ...objects, dir, scale: layout?.scale ?? SCALES.at(-1)!, at: layout?.at[dir] ?? [0, 0], hiddenLines: false, locked: null, cut: NO_CUT, joints: {} }));
   return newSheet(name, look, views);
 }

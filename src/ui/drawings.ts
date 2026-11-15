@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { fieldOf, filled, frame, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, withValue } from '../doc/sheets';
+import { fieldOf, filled, frame, FRAME, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, withValue } from '../doc/sheets';
 import { newId } from '../doc/sample';
 import type { Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
 import { boxOf, sketchCuts } from '../io/cutfile';
@@ -48,8 +48,10 @@ export interface DrawingsHost {
 /** The look of selection on the paper: its handles' reach (px). */
 const PICK = { px: 8 };
 
-/** What lies on the paper: a view, a text, or a title block text holding a value (`hdr:` and its id). */
-type Hit = { kind: 'view' | 'text' | 'field'; id: string };
+/** What lies on the paper: a view, a text, a title block text holding a value (`hdr:` and its id), or the rest of the title block (`BLOCK`). */
+type Hit = { kind: 'view' | 'text' | 'field' | 'block'; id: string };
+/** The title block's id among what is selected on the paper. */
+const BLOCK = 'title-block';
 
 /** The Drawings workspace (see STATUS "Drawings plan"): the open sheet on the paper in the view, a bar over it. */
 export function drawingsUI(host: DrawingsHost) {
@@ -66,7 +68,7 @@ export function drawingsUI(host: DrawingsHost) {
 
   const sheets = () => host.doc().sheets ?? [];
   /** A sheet's border and title block (see `frame`). */
-  const borderOf = (s: Sheet) => frame(s, titleBlockOf(host.doc(), s.header));
+  const borderOf = (s: Sheet) => frame(s, titleBlockOf(host.doc(), s.titleBlock));
   const sheet = () => sheets().find((s) => s.id === open);
   const changeSheet = (id: string, fn: (s: Sheet) => Sheet, join = false) => {
     const doc = host.doc();
@@ -108,6 +110,9 @@ export function drawingsUI(host: DrawingsHost) {
     });
     const texts = [...border.texts, ...s.texts].map((t) => ({ ...t, text: filled(t.text, s, all) }));
     for (const t of texts) if (t.text) out.set(t.id, [t.at[0], t.at[1] - t.size * 0.25, t.at[0] + t.text.length * t.size * 0.6, t.at[1] + t.size]);
+    const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
+    const right = paperSize(s)[0] - FRAME.margin;
+    if (bw && bh) out.set(BLOCK, [right - bw, FRAME.margin, right, FRAME.margin + bh]);
     return { page: { size: paperSize(s), lines: [...drawn, ...views], texts }, boxes: out, waiting };
   };
 
@@ -117,7 +122,7 @@ export function drawingsUI(host: DrawingsHost) {
     if (!s) return;
     const { page, boxes: b } = pageOf(s, sheets());
     boxes = b;
-    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id));
+    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || (id === BLOCK && b.has(BLOCK)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
     host.viewer.setPaper(s.id, page, chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), one);
     drawBar(s);
@@ -130,17 +135,18 @@ export function drawingsUI(host: DrawingsHost) {
     return p && [p.x, p.y];
   };
   const pxPerMm = () => host.viewer.pixelsPerMm(new Vector3());
-  /** What lies under paper point `p`: texts first (they are small), then views. */
+  /** What lies under paper point `p`: texts first (they are small), then views, then the title block (its values first). */
   const under = (p: P2): Hit | null => {
     const s = sheet()!;
     const reach = PICK.px / pxPerMm();
     const inBox = (b: Box | undefined) => b && p[0] >= b[0] - reach && p[0] <= b[2] + reach && p[1] >= b[1] - reach && p[1] <= b[3] + reach;
     const text = s.texts.find((t) => inBox(boxes.get(t.id)));
     if (text) return { kind: 'text', id: text.id };
+    const view = [...s.views].reverse().find((v) => inBox(boxes.get(v.id)));
+    if (view) return { kind: 'view', id: view.id };
     const field = borderOf(s).texts.find((t) => variables([t]).length && inBox(boxes.get(t.id)));
     if (field) return { kind: 'field', id: field.id };
-    const view = [...s.views].reverse().find((v) => inBox(boxes.get(v.id)));
-    return view ? { kind: 'view', id: view.id } : null;
+    return inBox(boxes.get(BLOCK)) ? { kind: 'block', id: BLOCK } : null;
   };
   /** The only selected view's corner under `p`, if any. */
   const cornerAt = (p: P2) => {
@@ -161,10 +167,11 @@ export function drawingsUI(host: DrawingsHost) {
     if (!p) return;
     const resizing = cornerAt(p);
     const hit = resizing ? { kind: 'view' as const, id: chosen[0] } : under(p);
-    if (hit?.kind === 'field') return; // edited by a double click
     if (!hit) return chosen.length && ((chosen = []), picked());
     e.stopPropagation();
     e.preventDefault();
+    // the title block: selected (the page's settings show), its values edited by a double click
+    if (hit.kind === 'field' || hit.kind === 'block') return (chosen = [BLOCK]), picked();
     if (role(e, 'add') || role(e, 'addOne')) return (chosen = chosen.includes(hit.id) ? chosen.filter((id) => id !== hit.id) : [...chosen, hit.id]), picked();
     const many = chosen.includes(hit.id) && chosen.length > 1; // a click without a drag selects it alone
     if (!many) (chosen = [hit.id]), picked();
@@ -209,7 +216,7 @@ export function drawingsUI(host: DrawingsHost) {
     const p = paperAt(e);
     if (!p) return;
     const hit = under(p);
-    if (hit?.kind === 'view') return;
+    if (hit?.kind === 'view' || hit?.kind === 'block') return;
     e.stopPropagation();
     if (hit?.kind === 'field') return editField(hit.id);
     if (hit) return editText(hit.id);

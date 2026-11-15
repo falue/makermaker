@@ -211,8 +211,8 @@ export const COMMANDS: Record<string, Command> = {
       const name = typeof a.name === 'string' ? a.name : `Page ${n}`;
       // looking like the last page: paper, title block and its values
       const last = doc.sheets?.at(-1) ?? FIRST_PAGE;
-      const look = { paper: (a.paper as Paper | undefined) ?? last.paper, landscape: typeof a.landscape === 'boolean' ? a.landscape : last.landscape, header: last.header, fields: last.fields };
-      const sheet = autoSheet(name, { show: a.of as string[], hide: (a.hide as string[] | undefined) ?? [], fresh: a.fresh === true }, lo, hi, look, titleBlockOf(doc, look.header).size[1]);
+      const look = { paper: (a.paper as Paper | undefined) ?? last.paper, landscape: typeof a.landscape === 'boolean' ? a.landscape : last.landscape, titleBlock: last.titleBlock, fields: last.fields };
+      const sheet = autoSheet(name, { show: a.of as string[], hide: (a.hide as string[] | undefined) ?? [], fresh: a.fresh === true }, lo, hi, look, titleBlockOf(doc, look.titleBlock).size[1]);
       return { doc: { ...doc, sheets: [...(doc.sheets ?? []), sheet] }, result: sheet.id };
     },
   },
