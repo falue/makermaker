@@ -67,6 +67,16 @@ export function drawingsUI(host: DrawingsHost) {
   let pages: string[] = [];
   /** The bar's Text pressed: the next click on the paper places a text. */
   let placing = false;
+  /** Drawing mode: a page open, or none yet (`empty` shows instead). */
+  let active = false;
+  /** The page open last: the switch opens it again (kept in the design when saved, `Doc.openSheet`). */
+  let last: string | null = null;
+  /** What drawing mode shows while the design has no pages. */
+  const empty = Object.assign(document.createElement('div'), { className: 'drawings-empty' });
+  empty.append(
+    Object.assign(document.createElement('p'), { textContent: 'No pages yet' }),
+    Object.assign(document.createElement('button'), { className: 'primary', textContent: 'New page', title: 'Click: A page of the selected objects (else all shown), its drawings placed by themselves', onclick: () => add() }),
+  );
   /** Views by what they depend on (see `project`), asked once. */
   const lines = new Map<string, ViewDrawing | Promise<ViewDrawing>>();
   /** Where each view and text lies on the open sheet (paper mm), as last drawn. */
@@ -344,10 +354,12 @@ export function drawingsUI(host: DrawingsHost) {
   function go(id: string) {
     const s = sheets().find((x) => x.id === id);
     if (!s) return;
-    const first = !open;
-    open = id;
+    const first = !open; // from the model or from no pages: the camera onto the paper
+    active = true;
+    open = last = id;
     chosen = [];
     pages = [id];
+    empty.remove();
     if (!bar.isConnected) {
       document.body.append(bar);
       host.viewer.el.addEventListener('pointerdown', press, { capture: true });
@@ -364,10 +376,27 @@ export function drawingsUI(host: DrawingsHost) {
     if (id) go(id), host.refresh();
   }
 
+  /** Drawing mode without pages: the model hidden, `empty` over the view, the bar to leave. */
+  function noPages() {
+    active = true;
+    open = null;
+    [chosen, pages] = [[], []];
+    host.enter([420, 297]);
+    host.viewer.setPaper(null, null);
+    host.viewer.el.append(empty);
+    const name = Object.assign(document.createElement('span'), { className: 'title', textContent: 'Drawings' });
+    bar.replaceChildren(name, closeButton('Close: back to the model', close));
+    if (!bar.isConnected) document.body.append(bar);
+    host.place(bar);
+    host.refresh();
+  }
+
   function close() {
-    if (!open) return;
+    if (!active) return;
+    active = false;
     open = null;
     chosen = [];
+    empty.remove();
     bar.remove();
     host.viewer.el.removeEventListener('pointerdown', press, { capture: true });
     host.viewer.el.removeEventListener('dblclick', twice, { capture: true });
@@ -392,12 +421,20 @@ export function drawingsUI(host: DrawingsHost) {
       return pages;
     },
     /** The toolbar button: the selection's sheet (made if there is none), else the last one; again: back to the model. */
+    /** Drawing mode, from the model or back to it (the toolbar button): the page open last, else the first, else none yet; it never makes one. */
     toggle() {
-      if (open) return close();
-      const of = host.selection();
-      const mine = of.length ? sheets().find((s) => s.views.some((v) => !v.fresh && v.show.length === of.length && v.show.every((id) => of.includes(id)))) : sheets().at(-1);
-      if (mine) go(mine.id);
-      else add();
+      if (active) return close();
+      const s = sheets().find((x) => x.id === (last ?? host.doc().openSheet)) ?? sheets()[0];
+      if (s) go(s.id);
+      else noPages();
+    },
+    /** Whether drawing mode is on (a page open or none yet). */
+    get active() {
+      return active;
+    },
+    /** The page open last (see `last`). */
+    get last() {
+      return last;
     },
     add,
     close,
@@ -488,10 +525,17 @@ export function drawingsUI(host: DrawingsHost) {
       const there = new Set([...doc.bodies, ...doc.groups].map((o) => o.id));
       const gone = (v: SheetView) => !v.fresh && !v.locked && !v.show.some((id) => there.has(id));
       if ((doc.sheets ?? []).some((s) => s.views.some(gone))) return host.commit({ ...doc, sheets: doc.sheets!.map((s) => ({ ...s, views: s.views.filter((v) => !gone(v)) })) }, true);
-      if (!open) return;
-      if (!sheet()) return close();
+      if (!active) return;
+      // the open page gone: the last one opened (else the first), else none left
+      const now = sheet();
+      if (!now) {
+        const next = sheets().find((s) => s.id === last) ?? sheets()[0];
+        if (next) return go(next.id);
+        if (open) noPages();
+        return;
+      }
       pages = pages.filter((id) => doc.sheets?.some((s) => s.id === id));
-      if (!pages.length) pages = [open];
+      if (!pages.length) pages = [now.id];
       if (lines.size > 200) lines.clear(); // old versions' views
       show();
     },

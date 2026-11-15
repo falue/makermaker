@@ -621,7 +621,7 @@ const drawings = drawingsUI({
     if (sketching) exitSketch();
     stopTool();
     [selected, shapeSel] = [[], []];
-    modelCamera = viewer.cameraState();
+    modelCamera ??= viewer.cameraState(); // from no pages to the first: the model's stays
     showTab('drawings');
     viewer.setOrthographic(true);
     update();
@@ -779,7 +779,7 @@ function update() {
       return [w.id, frame] as const;
     }),
   );
-  viewer.setWorkPlanes(doc.planes.filter((w) => w.visible && !drawings.open).map((w) => ({ id: w.id, name: w.name, frame: workFrames.get(w.id)!, rect: workRects.get(w.id)! })));
+  viewer.setWorkPlanes(doc.planes.filter((w) => w.visible && !drawings.active).map((w) => ({ id: w.id, name: w.name, frame: workFrames.get(w.id)!, rect: workRects.get(w.id)! })));
   showImages();
   /** A placement's frame in the world; undefined while its body is not built (or its face is gone). */
   const worldFrame = (p: Resolved<SketchPlacement>): Frame | undefined => {
@@ -909,7 +909,7 @@ function update() {
     const p = r?.plane;
     if (!r || !p) return [];
     // a sheet's sketches only while it is open, the model's only while none is
-    const onPaper = p.kind === 'sheet' ? p.sheet === drawings.open : !drawings.open;
+    const onPaper = p.kind === 'sheet' ? p.sheet === drawings.open : !drawings.active;
     const visible = onPaper && s.visible && !(hideAll.sketches && s.id !== sketching) && shownIn(s.group);
     // a sketch moves with the body that extrudes it (its extrusion lies in that body's coordinates), else a base-plane one with its group
     const carrier = carrierOf(doc, s.id);
@@ -934,7 +934,7 @@ function update() {
   // sphere centres snap like corners; their outlines give guides
   viewer.setSpheres(
     doc.bodies.flatMap((b) =>
-      b.visible && !hideAll.objects && shownIn(b.group) && !drawings.open ? (resolvedOf.get(b.id) ?? []).flatMap((f) => (f.type === 'sphere' ? [{ center: new Vector3(...inWorld(bodyPlace(b.id), [f.x, f.y, f.z])), r: f.d / 2, body: b.id }] : [])) : [],
+      b.visible && !hideAll.objects && shownIn(b.group) && !drawings.active ? (resolvedOf.get(b.id) ?? []).flatMap((f) => (f.type === 'sphere' ? [{ center: new Vector3(...inWorld(bodyPlace(b.id), [f.x, f.y, f.z])), r: f.d / 2, body: b.id }] : [])) : [],
     ),
   );
   viewer.setPhotos([...BUILT_IN_PHOTOS, ...allPhotos()]);
@@ -945,7 +945,7 @@ function update() {
     const [p, c] = [contents(doc, [j.parent]), contents(doc, j.children)];
     for (const [from, to] of j.kind === 'attach' ? [[[...p, ...c], [...p, ...c]]] : [[p, c]]) for (const id of from) viewer.carried.set(id, [...(viewer.carried.get(id) ?? []), ...to.filter((x) => x !== id)]);
   }
-  viewer.setLooks(doc.bodies.map((b) => ({ ...b, look: lookOf(doc, b), visible: b.visible && !hideAll.objects && shownIn(b.group) && !drawings.open, owner: owner.get(b.id), cutter: owner.has(b.id), outlined: !b.folded && b.visible && !hideAll.objects && shownIn(b.group) && doc.bodies.some((o) => o.features.some((f) => f.type === 'boolean' && f.body === b.id && f.free)) })));
+  viewer.setLooks(doc.bodies.map((b) => ({ ...b, look: lookOf(doc, b), visible: b.visible && !hideAll.objects && shownIn(b.group) && !drawings.active, owner: owner.get(b.id), cutter: owner.has(b.id), outlined: !b.folded && b.visible && !hideAll.objects && shownIn(b.group) && doc.bodies.some((o) => o.features.some((f) => f.type === 'boolean' && f.body === b.id && f.free)) })));
   selectInView(doc);
   viewer.setSketches(shown, activeSketch(), shapeSel);
   const drawn = shown.find((s) => s.id === sketching);
@@ -1379,7 +1379,7 @@ function isolate(id: string) {
   });
 }
 
-const showImages = () => viewer.setImages(history.current.images.filter((im) => im.visible && !drawings.open).map((im) => ({ ...im, selected: selected.includes(im.id) })));
+const showImages = () => viewer.setImages(history.current.images.filter((im) => im.visible && !drawings.active).map((im) => ({ ...im, selected: selected.includes(im.id) })));
 
 function showSelection() {
   clashAgain?.();
@@ -6531,10 +6531,14 @@ function foldAll(owner: string) {
 
 /**
  * The right-click menu of body `id` (in the list or the view): Fold for a tool body, Unfold and Fold all for its body,
- * Break links; `usual` (the list's): Duplicate, Show alone, Hide and Delete too. False: nothing to offer.
+ * Break links, a new drawing page of it; `usual` (the list's): Duplicate, Show alone, Hide and Delete too. A group's:
+ * the drawing page only.
  */
 function bodyMenu(id: string, x: number, y: number, usual = false): boolean {
   const doc = history.current;
+  // a drawing page of it (a group's: of all in it)
+  const page: MenuItem = { label: 'New drawing page of it', title: 'A page with its front, top, side and angled drawings; drawing mode opens on it', run: () => ((selected = [id]), showSelection(), drawings.add(), render()) };
+  if (doc.groups.some((g) => g.id === id)) return contextMenu(x, y, [page]), true;
   const owners = ownersOf(doc);
   const owner = owners.get(id);
   const tools = [...owners].flatMap(([t, o]) => (o === id ? [doc.bodies.find((b) => b.id === t)!] : []));
@@ -6549,6 +6553,7 @@ function bodyMenu(id: string, x: number, y: number, usual = false): boolean {
     if (!selected.includes(id)) (selected = [id]), showSelection();
     act();
   };
+  items.push(page);
   if (usual) items.push(
     { label: 'Duplicate', title: 'Copy it in place: the move fields open to type where the copy goes', run: on(duplicate) },
     { label: isolated?.body === id ? 'Show all again' : 'Show alone', title: isolated?.body === id ? 'Show what was shown before' : 'Hide all else', run: () => isolate(id) },
@@ -8232,7 +8237,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, editBlock: (id) => titleBlockEditor({ doc: () => history.current, commit, notify }, id) },
+    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, editBlock: (id) => titleBlockEditor({ doc: () => history.current, commit, notify }, id) },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;
@@ -9475,7 +9480,7 @@ function undo(redo = false) {
 }
 
 /** The document as its file keeps it: with how it is looked at now (no undo step: looking around changes nothing). */
-const withViews = (doc: Doc): Doc => ({ ...doc, views: viewer.viewsState() });
+const withViews = (doc: Doc): Doc => ({ ...doc, views: viewer.viewsState(), openSheet: drawings.last ?? doc.openSheet });
 
 /** `as`: into a new file, picked. */
 async function save(as = false) {

@@ -4024,3 +4024,20 @@ textarea.words {
 .add-font .font-row:hover {
   background: var(--selected);
 }
+
+/* drawing mode with no pages: over the view, its one line and button in the middle */
+.drawings-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 16px;
+}
+.drawings-empty p {
+  margin: 0;
+}

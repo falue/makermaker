@@ -235,6 +235,8 @@ export interface UIContext {
    */
   drawings: {
     open: string | null;
+    /** Drawing mode on (a page open, or none yet). */
+    active: boolean;
     chosen: string[];
     toggle(): void;
     add(): void;
@@ -440,7 +442,7 @@ export function renderUI(ctx: UIContext) {
   if (holding) return void (waiting = ctx);
   waiting = null;
   latest = ctx;
-  menuOf = (id, x, y) => (ctx.doc.sketches.some((s) => s.id === id) ? (ctx.sketchMenu(id, x, y), true) : ctx.doc.bodies.some((b) => b.id === id) && ctx.bodyMenu(id, x, y));
+  menuOf = (id, x, y) => (ctx.doc.sketches.some((s) => s.id === id) ? (ctx.sketchMenu(id, x, y), true) : [...ctx.doc.bodies, ...ctx.doc.groups].some((o) => o.id === id) && ctx.bodyMenu(id, x, y));
   revealOf = ctx.revealInList;
   const active = document.activeElement as HTMLInputElement | null;
   const path = active?.dataset?.path ?? (renaming ? `list.${renaming}` : undefined); // a name just clicked gets the focus
@@ -703,7 +705,7 @@ function topbar(ctx: UIContext): Node[] {
     tool('print', TIPS.print, ctx.exportPrint),
     tool('laser', TIPS.laser, ctx.exportLaser),
     tool('unwrap', TIPS.unwrap, ctx.exportUnwrap),
-    tool('drawing', ctx.drawings.open ? 'Click: Back to the model' : 'Drawing: pages with drawings of the selected objects (else all shown), placed by themselves, a title block; PDF and SVG', ctx.drawings.toggle, !!ctx.drawings.open),
+    tool('drawing', ctx.drawings.active ? 'Drawings: back to the 3D model' : 'Drawings: show the pages (again: back to the 3D model); new pages by + in the Drawings tab', ctx.drawings.toggle, ctx.drawings.active),
     tool('snapshot', 'Snapshot: the bodies as a PNG with a transparent background, twice the screen resolution (no grid, sketches or selection); it also lands in the renders, ready to be rendered nicely', ctx.renderImage),
     tool('renderNice', 'Render nice: the renders panel (path traced pictures of saved views)', ctx.renders.toggle, ctx.renders.open),
     tool('material', 'Materials: pick, change and save looks; import and export', () => ctx.openMaterials()),
@@ -837,6 +839,8 @@ export function commands(): Command[] {
   for (const select of document.querySelectorAll<HTMLSelectElement>('select[data-command]'))
     for (const o of select.options)
       if (!o.selected) out.set(`choice ${select.dataset.command} ${o.value}`, { name: o.text, hint: `${select.dataset.command} · ${o.title}`, run: () => ((select.value = o.value), select.dispatchEvent(new Event('change'))) });
+  // a drawing page (otherwise only + in the Drawings tab and an object's right-click)
+  out.set('new page', { name: 'New drawing page', hint: 'A page of the selected objects (else all shown), its drawings placed by themselves; drawing mode opens on it', run: latest.drawings.add });
   return [...out.values()];
 }
 
@@ -1329,7 +1333,7 @@ function right(ctx: UIContext): Node[] {
   const aboutIcon = ctx.info?.rows.some((r) => r[1].startsWith('~')) ? [h('span', { className: 'info-about', title: aboutTip, innerHTML: icon('info') })] : [];
   const note = ctx.info?.note ? [h('p', { className: 'hint' }, ctx.info.note)] : [];
   const info = ctx.info ? [h('section', { className: 'info' }, h('h3', {}, `Info · ${ctx.info.title}`, ...aboutIcon), h('dl', {}, ...ctx.info.rows.flatMap(infoRow)), ...note)] : [];
-  return [...status, ...(ctx.drawings.open ? drawingsPanel(ctx) : selectionPanel(ctx)), ...info];
+  return [...status, ...(ctx.drawings.active ? drawingsPanel(ctx) : selectionPanel(ctx)), ...info];
 }
 
 /**
@@ -1495,7 +1499,7 @@ function drawingsPanel(ctx: UIContext): Node[] {
   const sheets = ctx.doc.sheets ?? [];
   const i = sheets.findIndex((s) => s.id === ctx.drawings.open);
   const s = sheets[i];
-  if (!s) return [];
+  if (!s) return [h('p', { className: 'hint' }, 'No pages yet: New page (or + in the Drawings tab) makes one of the selected objects, else of all shown ones.')];
   const views = s.views.filter((v) => ctx.drawings.chosen.includes(v.id));
   if (views.length) return viewPanel(ctx, s, i, views);
   const texts = s.texts.filter((t) => ctx.drawings.chosen.includes(t.id));

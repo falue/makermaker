@@ -620,6 +620,8 @@ export interface Doc {
   sheets?: Sheet[];
   /** Title blocks made or edited (the presets as built in otherwise). */
   titleBlocks?: TitleBlock[];
+  /** The drawing page open last (the Drawings switch opens it again). */
+  openSheet?: string;
   /** Fonts added for texts (from the system or a file), kept in the design so its pages look the same anywhere. */
   fonts?: FontFile[];
 }
