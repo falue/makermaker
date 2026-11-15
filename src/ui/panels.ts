@@ -3,7 +3,7 @@ import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { newFinish, newId } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, scaledViews, scaleText, showsIn, titleBlockOf, titleBlocks, variables, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
+import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaledViews, scaleText, showsIn, titleBlockOf, titleBlocks, variables, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
@@ -1635,12 +1635,15 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
   const dir = select<ViewDir | ''>(dirNow ?? '', { ...(dirNow ? {} : { '': 'Seen from: mixed' }), ...VIEW_NAMES } as Record<ViewDir | '', string>, (d) => d && setViews((v) => ({ ...v, dir: d })));
   dir.disabled = locked;
   const scaleNow = same((v) => v.scale);
+  const setScale = (k: number) => commit(ids.reduce((vs, id) => scaledViews(vs, id, k), s.views));
   const scale = input(`sheets.${i}.scale`, scaleNow ? scaleText(scaleNow) : '', (text) => {
     const k = parseScale(text);
-    if (k) commit(ids.reduce((vs, id) => scaledViews(vs, id, k), s.views));
+    if (k) setScale(k);
     else ctx.notify('Scale: type 1:2, 2:1 or 0.5');
   });
-  Object.assign(scale, { placeholder: 'mixed', title: 'Scale (1:2, 2:1 …), Enter keeps it; dragging a corner of a drawing on the page changes it too (Alt: any scale). Projected drawings of the same objects take it along.' });
+  Object.assign(scale, { placeholder: 'mixed', title: 'Scale: type any (1:2, 2:1, 1:3 …), Enter keeps it, or pick one with the arrow; dragging a corner of a drawing on the page changes it too (Alt: any scale). Projected drawings of the same objects take it along.' });
+  // the standard scales (ISO 5455) behind its arrow; a pick sets it at once
+  const scales = h('select', { className: 'scale-pick', title: 'Click: Pick a standard scale', onchange: () => setScale(SCALES[+scales.value]) }, h('option', { value: '', hidden: true, selected: true }), ...SCALES.map((k, n) => h('option', { value: String(n) }, scaleText(k))));
   // the objects, as the Objects tab lists them (no tool bodies): the eye shows or hides each in these drawings
   const tools = ownersOf(doc);
   const names = new Map([...doc.bodies, ...doc.groups].map((o) => [o.id, o.name]));
@@ -1653,7 +1656,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
   });
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${VIEW_NAMES[views[0].dir]} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
-    h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale)),
+    h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale, scales)),
     toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
     toggleRow('Perspective', 'On: seen in perspective (the eye twice its size away); off: straight on (orthographic), as drawings usually are', same((v) => v.perspective), (on) => setViews((v) => ({ ...v, perspective: on })), locked),
     // turned by its blue point on the page: how far, and back

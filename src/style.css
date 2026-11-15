@@ -551,6 +551,20 @@ select:not([multiple]) {
   border-color: var(--error);
   background: var(--field-invalid);
 }
+/* a field's own dropdown (a drawing's standard scales): only its arrow, at the field's end */
+.field > select.scale-pick {
+  flex: none;
+  width: 24px;
+  padding: 0;
+  border: none;
+  background-color: transparent;
+  background-position: center;
+  color: transparent;
+  cursor: pointer;
+}
+.field > select.scale-pick option {
+  color: var(--text);
+}
 /* on its own (the move fields': for the field typed in last): square, as tall as the fields */
 .axis-move > .to-object {
   align-self: stretch;
