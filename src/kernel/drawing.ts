@@ -149,6 +149,73 @@ function cutFaces(shape: Shape3D, planes: { point: V3; normal: V3 }[], eye: V3, 
   return out;
 }
 
+/**
+ * In perspective (see `hiddenLines`): a picture edge drawn again exactly from the curved model edge of `shape` it lies
+ * on (its ends and middle on that edge's picture, within 1 % of the shape's size), fitted by arcs; null: none found.
+ */
+function perspectiveCurves(shape: Shape3D, eye: V3, right: V3 | undefined, persp: Perspective) {
+  const { eye: e, x, y } = pictureAxes(eye, right);
+  const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const picture = (p: V3): P2 => {
+    const q: V3 = [p[0] - persp.at[0], p[1] - persp.at[1], p[2] - persp.at[2]];
+    const k = persp.far / (persp.far - dot(q, e));
+    return [dot(q, x) * k, dot(q, y) * k];
+  };
+  const [lo, hi] = shape.boundingBox.bounds as [V3, V3];
+  const tol = 0.01 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+  // each curved edge: where it runs in the picture, sampled
+  const N = 256;
+  const sources = shape.edges.flatMap((edge) => {
+    if (edge.geomType === 'LINE') return edge.delete(), [];
+    const at = (t: number) => {
+      const v = edge.pointAt(t);
+      const p = picture([v.x, v.y, v.z]);
+      v.delete();
+      return p;
+    };
+    const pts = Array.from({ length: N + 1 }, (_, i) => at(i / N));
+    const closed = Math.hypot(pts[0][0] - pts[N][0], pts[0][1] - pts[N][1]) < 1e-6;
+    return [{ edge, at, pts, closed }];
+  });
+  const near = (pts: P2[], [u, v]: P2) => pts.reduce((best, p, i) => (Math.hypot(p[0] - u, p[1] - v) < best.d ? { i, d: Math.hypot(p[0] - u, p[1] - v) } : best), { i: 0, d: Infinity });
+  // the parameter of `at` nearest picture point q, from sample i on (a ternary search between its neighbours)
+  const exactly = (at: (t: number) => P2, i: number, [u, v]: P2) => {
+    let [l, r] = [Math.max(0, i - 1) / N, Math.min(N, i + 1) / N];
+    const d = (t: number) => Math.hypot(at(t)[0] - u, at(t)[1] - v);
+    for (let k = 0; k < 30; k++) {
+      const [p, q] = [l + (r - l) / 3, r - (r - l) / 3];
+      if (d(p) < d(q)) r = q;
+      else l = p;
+    }
+    return (l + r) / 2;
+  };
+  const line = (edge: Edge): Cut | null => {
+    const end = (t: number): P2 => {
+      const v = edge.pointAt(t);
+      return [v.x, v.y];
+    };
+    const [a, m, b] = [end(0), end(0.5), end(1)];
+    for (const s of sources) {
+      const [ia, ib, im] = [near(s.pts, a), near(s.pts, b), near(s.pts, m)];
+      if (ia.d > tol || ib.d > tol || im.d > tol) continue;
+      // the parameters along it; a closed edge whole, or the way round through the middle's
+      let [t0, t1] = [exactly(s.at, ia.i, a), exactly(s.at, ib.i, b)];
+      const whole = s.closed && Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+      if (whole) [t0, t1] = [0, 1];
+      else if (s.closed && !(im.i > Math.min(ia.i, ib.i) && im.i < Math.max(ia.i, ib.i))) t1 += t1 > t0 ? -1 : 1;
+      const wrap = (t: number) => ((t % 1) + 1) % 1;
+      const along = (u: number) => s.at(wrap(t0 + (t1 - t0) * u));
+      const fit = biarcs(along, (u) => {
+        const [p, q] = [along(Math.max(0, u - 1e-4)), along(Math.min(1, u + 1e-4))];
+        return [q[0] - p[0], q[1] - p[1]];
+      });
+      return { hole: false, pts: fit.pts, curves: fit.curves, open: true };
+    }
+    return null;
+  };
+  return { line, done: () => sources.forEach((s) => s.edge.delete()) };
+}
+
 /** An edge in the picture plane as a path: straight, an arc (or a whole circle) exact, any other curve as arcs within 1 µm. */
 function lineOf(edge: Edge): Cut {
   const at = (t: number): P2 => {
@@ -236,10 +303,13 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   const [lo, hi] = part.shape.boundingBox.bounds as [V3, V3];
   const persp = perspective ? { at: lo.map((c, i) => (c + hi[i]) / 2) as V3, far: 2 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1 } : undefined;
   const lines: DrawLine[] = [];
+  // in perspective OpenCascade gives curves as coarse polygons: each drawn again from the model edge it lies on
+  const exact = persp ? perspectiveCurves(part.shape, eye, right, persp) : null;
   hiddenLines(part.shape, eye, ['sharp', 'smooth', 'outline'], hidden, (edge, seen) => {
-    const line = lineOf(edge);
+    const line = (edge.geomType !== 'LINE' && exact?.line(edge)) || lineOf(edge);
     lines.push(seen ? line : { ...line, hidden: true });
   }, right, persp);
+  exact?.done();
   // per solid: touching parts are hatched differently
   const solids = part.planes.length ? part.shape.solids : [];
   const hatch = solids.map((s) => cutFaces(s, part.planes, eye, right, persp)).filter((t) => t.length);
