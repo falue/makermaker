@@ -362,10 +362,12 @@ export function drawingsUI(host: DrawingsHost) {
   };
 
   /** A sheet as it goes on paper, where its views and texts lie, and how many views are still being worked out (left out). */
-  const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, P2> } => {
+  const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, P2>; tips: Map<string, P2> } => {
     const out = new Map<string, Box>();
     const dimLines = new Map<string, P2[][]>();
     const dimValues = new Map<string, P2>();
+    /** Each label's arrow tip on the paper. */
+    const tips = new Map<string, P2>();
     const geo = new Map<string, Geometry>();
     /** Each drawn view's picture (model mm) to the paper. */
     const toPaper = new Map<string, (p: P2) => P2>();
@@ -415,7 +417,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (lines.length) out.set(t.id, linesBox(lines));
       // a title block value left empty: where it would be, to find and double-click
       else if (variables([t]).length) out.set(t.id, linesBox(layout(t.text, t.at, t, measureWidth)));
-      if (t.leader && lines.length) leaders.push({ id: t.id, tip: t.leader, box: linesBox(lines) });
+      if (t.leader && lines.length) leaders.push({ id: t.id, tip: (t.on && toPaper.get(t.on)?.(t.leader)) || t.leader, box: linesBox(lines) });
       return lines;
     });
     // dimensions on drawings drawn now (on others they wait)
@@ -433,6 +435,7 @@ export function drawingsUI(host: DrawingsHost) {
     if (bw && bh && !s.block) out.set(BLOCK, [right - bw, FRAME.margin, right, FRAME.margin + bh]);
     // a label: the line it stands on, the leader from its nearer end to the tip (round past what lies between; not the
     // drawing it points at), an arrow there along it
+    for (const { id, tip } of leaders) tips.set(id, tip);
     const labels = leaders.flatMap(({ id, tip, box: [x0, y0, x1] }) => {
       const end: P2 = [tip[0] < (x0 + x1) / 2 ? x0 : x1, y0];
       const avoid = [...out].filter(([k, b]) => k !== id && !(tip[0] >= b[0] && tip[0] <= b[2] && tip[1] >= b[1] && tip[1] <= b[3])).map(([, b]) => b);
@@ -458,15 +461,15 @@ export function drawingsUI(host: DrawingsHost) {
     // its own pictures, for picking too
     const images = s.images ?? [];
     for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues, tips };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
   function show() {
     const s = sheet();
     if (!s) return;
-    const { page, boxes: b, geo, dimLines, dimValues } = pageOf(s, sheets());
-    values = dimValues;
+    const { page, boxes: b, geo, dimLines, dimValues, tips } = pageOf(s, sheets());
+    [values, labelTips] = [dimValues, tips];
     // what drawing tools snap to besides drawings: the border and title block, dimensions' lines, texts' outlines
     const around = ([x0, y0, x1, y1]: Box): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
     // drawings' seen straight edges too: guides from a drawing's corners across to the next
@@ -479,7 +482,7 @@ export function drawingsUI(host: DrawingsHost) {
     const box = one ? b.get(chosen[0]) : undefined;
     dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
     // selected dimensions: their own lines orange, the rest an orange box
-    host.viewer.setPaper(s.id, page, { marks: [...chosen, ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings, snaps });
+    host.viewer.setPaper(s.id, page, { marks: [...chosen, ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : []))], snaps });
     autoDim(s);
   }
 
@@ -990,6 +993,21 @@ export function drawingsUI(host: DrawingsHost) {
       host.refresh(); // its hint
       return track(e);
     }
+    // a selected label's tip: dragged anywhere (onto the drawing under it)
+    const tipOf = chosen.find((id) => labelTips.has(id) && dist(labelTips.get(id)!, p) < PICK.px / pxPerMm());
+    if (tipOf) {
+      e.stopPropagation();
+      e.preventDefault();
+      let first = true;
+      const move = (m: PointerEvent) => {
+        const q = paperAt(m);
+        if (q) changeText(tipOf, (t) => ({ ...t, ...tipAt(q) }), !first), (first = false);
+      };
+      const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+      addEventListener('pointermove', move, { capture: true });
+      addEventListener('pointerup', up, { capture: true });
+      return;
+    }
     // the selected drawing's blue point: turning it
     const turning = dot && Math.hypot(p[0] - dot[0], p[1] - dot[1]) < DOT_PX / pxPerMm() && sheet()!.views.find((v) => v.id === chosen[0]);
     if (turning) {
@@ -1088,7 +1106,7 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** A new text at paper point `p`, typed in place (left empty it goes). */
   function newText(p: P2, tip?: P2) {
-    const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: '', ...(tip ? { leader: [+tip[0].toFixed(2), +tip[1].toFixed(2)] as P2 } : {}) };
+    const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: '', ...(tip ? tipAt(tip) : {}) };
     change((s) => ({ ...s, texts: [...s.texts, t] }));
     editText(t.id);
   }
@@ -1102,8 +1120,20 @@ export function drawingsUI(host: DrawingsHost) {
     editInPlace(r.left + sx, r.top + sy - px * 1.15, px, t, value, (text) => (done(text), show()));
   }
 
-  /** Where each dimension's value starts on the open page (its first line's baseline), as last drawn. */
+  /** Where each dimension's value starts on the open page (its first line's baseline), and each label's arrow tip, as last drawn. */
   let values = new Map<string, P2>();
+  let labelTips = new Map<string, P2>();
+  /** A label's tip at paper point `p`: on the drawing under it (picture mm, it moves with it), else on the paper. */
+  const tipAt = (p: P2): Pick<SheetText, 'leader' | 'on'> => {
+    const s = sheet();
+    const v = s && [...s.views].reverse().find((x) => {
+      const b = boxes.get(x.id);
+      return b && lastShown.has(x.id) && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
+    });
+    if (!v) return { leader: [+p[0].toFixed(2), +p[1].toFixed(2)], on: undefined };
+    const mid = v.detail?.c ?? viewMiddle(lastShown.get(v.id)!.lines);
+    return { leader: [+(mid[0] + (p[0] - v.at[0]) / v.scale).toFixed(3), +(mid[1] + (p[1] - v.at[1]) / v.scale).toFixed(3)], on: v.id };
+  };
   /**
    * Dimension `id`'s text edited on the paper: {value} is the measurement (see `dimLabel`); left empty, or typed as it
    * was made, it goes back to the plain measurement.

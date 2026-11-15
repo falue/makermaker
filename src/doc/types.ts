@@ -617,8 +617,9 @@ export interface SheetText extends TextStyle {
   id: string;
   at: [number, number];
   text: string;
-  /** A label's arrow tip (paper mm): a leader from it to the text, which stands on a line. */
+  /** A label's arrow tip: a leader from it to the text, which stands on a line; paper mm, or picture mm of drawing `on` (it moves with it). */
   leader?: [number, number];
+  on?: string;
 }
 
 /**

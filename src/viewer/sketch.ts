@@ -455,8 +455,9 @@ export class SketchTool implements Tool {
    * (G): those stay until G again or sketch mode ends (`dropGuides`).
    */
   private static guides: { at: THREE.Vector3; dir: THREE.Vector3; fixed: boolean }[] = [];
-  /** The Text tool's label: its arrow's tip, clicked first (world). */
+  /** The Text tool's label: its arrow's tip, clicked first (world), and where its text would go now. */
   private labelTip: V3 | null = null;
+  private labelAt: THREE.Vector3 | null = null;
   /** Hover time (ms) on a line before it gets a guide (Settings → General). */
   static guideMs = 333;
   /** The straight line or edge the pointer is on (world), for a guide. */
@@ -695,7 +696,9 @@ export class SketchTool implements Tool {
       // over nothing (no face, work plane, picture or sketch's shape): the hint the tool started with
       const empty = !this.view.hit(e) && !plane && !(this.mode?.kind === 'plane' && this.sketchUnder(e));
       this.host.hint(!target ? 'Only top faces of extrusions take sketches · [Esc] stops' : this.hoverHint(empty ? undefined : target));
-      if (target && !this.spaceAt(e, target)) this.point(e, target); // shows a snap dot
+      const uv = target && !this.spaceAt(e, target) ? this.point(e, target) : null; // shows a snap dot
+      // a label's tip clicked: its leader follows the pointer
+      this.labelAt = this.labelTip && target && uv ? v3(toWorld(target.frame, ...uv)) : null;
       return this.update();
     }
     if (ph.kind === 'shape' && this.reaching) return this.aim(this.view.aimAt(e)); // aiming: the shape stays as it is
@@ -2212,6 +2215,11 @@ export class SketchTool implements Tool {
         label('Ø', ph.typed[0], profile.d, v3(toWorld(f, profile.x + profile.d / 2, profile.y)), ph.axis === 0);
         labels.push([`Sides ${ph.typed[1] === undefined ? profile.sides : caret(ph.typed[1]!, ph.axis === 1)}`, v3(toWorld(f, profile.x, profile.y - profile.d / 2)), ph.axis === 1]);
       }
+    }
+    if (this.labelTip && this.labelAt && ph.kind === 'hover') {
+      const lead = new LineMaterial({ color: 0xff8c1a, linewidth: 1.5, depthTest: false });
+      lead.resolution.set(this.view.el.clientWidth, this.view.el.clientHeight);
+      this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions([...this.labelTip, ...this.labelAt.toArray()]), lead), marks([v3(this.labelTip)], 0xff8c1a, 10));
     }
     if (this.snapped && ph.kind !== 'pull') {
       if (this.snapLine) {
