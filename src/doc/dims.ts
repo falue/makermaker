@@ -4,10 +4,10 @@ type P2 = [number, number];
 
 /**
  * ISO 129 dimensions on paper (mm): thin lines, oblique ticks 3 mm long ending linear dimension lines, extension
- * lines 2 mm off the feature and 2 mm past the dimension line, values 3.5 mm high above it (aligned: a vertical
+ * lines 4 mm off the feature and 2 mm past the dimension line, values 3.5 mm high above it (aligned: a vertical
  * line's left of it, reading upwards), arrows 3 mm on diameter and radius leaders with a 5 mm shoulder; parallel (cumulative) lines 7 mm apart.
  */
-export const DIM = { tick: 3, gap: 1, off: 2, over: 2, text: 3.5, lift: 1, arrow: 3, shoulder: 5, step: 7 };
+export const DIM = { tick: 3, gap: 1, off: 4, over: 2, text: 3.5, lift: 1, arrow: 3, shoulder: 5, step: 7 };
 
 /** A dimension as it goes on paper: its lines (paper mm) and its value's text (its anchor, how it aligns there). */
 export type DimDrawn = { lines: P2[][]; text: { at: P2; text: string; align: 'left' | 'center' | 'right'; turn?: number } };
