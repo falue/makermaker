@@ -252,6 +252,9 @@ export interface UIContext {
     setCut(fn: (c: ViewCut) => ViewCut): void;
     /** The pages selected in the Drawings tab; the title block editor opened on title block `id`. */
     pages: string[];
+    /** The Text tool: on (the next click on the paper places a text), and switching it. */
+    placing: boolean;
+    placeText(): void;
     editBlock(id: string): void;
   };
   /** Snapshot: downloads the view as a PNG (and keeps it in the renders). */
@@ -728,15 +731,19 @@ const MODE_TIP = ' · this button again (or Alt): its next drawing mode';
 
 function toolbar(ctx: UIContext): Node[] {
   const on = (name: string) => ctx.active === name;
+  // on a page: Text under the line tool (a click on the paper places one there)
+  const text = ctx.drawings.open ? [tool('text', 'Text: click the page where a new text goes, then type (a double click on empty paper does it too; Esc: not)', ctx.drawings.placeText, ctx.drawings.placing)] : [];
   if (ctx.sketching)
     return [
       tool('select', 'Select (Esc stops sketching): pick and edit shapes', ctx.stopTool, !ctx.active),
       ...SHAPES.map(([kind, title]) => tool(kind, `${title}: draw into the sketch${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind))),
+      ...text,
       rocket(ctx.cheer),
     ];
   return [
     tool('sketch', 'New sketch (S): click a face or empty space, or a face first, then this; then draw shapes on it', ctx.newSketch, on('sketch')),
     ...SHAPES.map(([kind, title]) => tool(kind, `${title}: draw one and pull it up (a click or Esc keeps it flat and starts sketching)${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind))),
+    ...text,
     tool('sphere', 'Sphere (O): drag from its centre on a face or the ground · this button again or Alt: two points across, three or four points, touching three planes', () => ctx.startTool('sphere'), on('sphere')),
     tool('plane', "Work plane: a green plane on a face clicked next (or the base plane facing you), moved by an offset (T: a point's distance, e.g. /2 for halfway); drawing tools draw on it", ctx.planeTool),
     h('hr'), // making above, organizing below

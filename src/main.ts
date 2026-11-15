@@ -665,7 +665,6 @@ const drawings = drawingsUI({
     modelCamera = null;
     render();
   },
-  place: (box) => atTop(box),
   download: (blob, name) => download(blob, name),
   name: () => project(),
   notify: (text, bad) => notify(text, bad),
@@ -8269,7 +8268,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, editBlock: (id) => titleBlockEditor({ doc: () => history.current, commit, notify }, id) },
+    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, placing: drawings.placing, placeText: drawings.placeText, editBlock: (id) => titleBlockEditor({ doc: () => history.current, commit, notify }, id) },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;
@@ -9361,8 +9360,10 @@ function showNote() {
   const tab = keysOf('cycle')[0];
   const behind = toolHint && tab && viewer.picksFace ? `[${comboText(tab)}] Face behind` : null;
   // on a drawing sheet with no tool running: what can be done there
-  const paper = drawings.open && !viewer.activeTool ? drawings.hint : null;
-  showHint([toolHint ?? paper, behind, pointerNote].filter(Boolean).join(' · '));
+  // on a page with no tool running its hint stays in the footer (no floating box over the paper)
+  const paper = drawings.open && !viewer.activeTool && !toolHint && !behind && !pointerNote;
+  showHint(paper ? '' : [toolHint, behind, pointerNote].filter(Boolean).join(' · '));
+  if (paper) document.getElementById('hint-text')!.innerHTML = noteHtml(drawings.hint);
   const [text, kind] = statusError && status ? [status, 'error'] : statusGood && status ? [status, 'note'] : [status, ''];
   const [head, ...rest] = kind === 'note' ? text.split(' · ') : [text];
   const action = !kind && statusAction;

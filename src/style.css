@@ -3780,19 +3780,11 @@ body.nav-held.nav-orbit canvas {
   vector-effect: non-scaling-stroke;
 }
 
-/* Drawings workspace: the bar over the view (the page's name), a drawing's head in the right column, a text edited in place on the paper */
-/* wide enough for the paper's hint row under its name */
-.drawing-bar {
-  min-width: 26em;
-}
-.drawing-bar .title,
-.head .title {
-  font-weight: 600;
-  align-self: center;
-}
-.drawing-bar .title,
+/* Drawings: a drawing's or page's head in the right column (its name, then delete) */
 .head .title {
   flex: 1;
+  font-weight: 600;
+  align-self: center;
 }
 /* a drawing's objects: the name fills the row (a group's bold), the eye at its end */
 .listed > .name {

@@ -14,7 +14,6 @@ import { cssFont, layout, linesBox, PLAIN_TEXT, withParams } from '../doc/text';
 import { fromBase64 } from './fonts';
 import { editInPlace, measureWidth } from './textStyle';
 import type { ViewDrawing } from '../kernel/drawing';
-import { closeButton } from './icons';
 import { pressed, role } from './keys';
 
 type P2 = [number, number];
@@ -47,8 +46,6 @@ export interface DrawingsHost {
   /** Opening and closing the workspace: the camera onto the paper, or back (and the model shown again). */
   enter(size: P2): void;
   leave(): void;
-  /** Places the bar at the top of the view. */
-  place(box: HTMLElement): void;
   download(blob: Blob, name: string): void;
   name(): string;
   notify(text: string, bad?: boolean): void;
@@ -62,15 +59,17 @@ type Hit = { kind: 'view' | 'text' | 'field' | 'block'; id: string };
 /** The title block's id among what is selected on the paper. */
 const BLOCK = 'title-block';
 
-/** The Drawings workspace (see STATUS "Drawings plan"): the open sheet on the paper in the view, a bar over it. */
+/** The Drawings workspace (see STATUS "Drawings plan"): the open sheet on the paper in the view. */
 export function drawingsUI(host: DrawingsHost) {
   let open: string | null = null;
   /** The views and texts selected on the open sheet (none: the sheet itself). */
   let chosen: string[] = [];
   /** The sheets selected in the Drawings tab (the open one among them; several: their settings set together). */
   let pages: string[] = [];
-  /** The bar's Text pressed: the next click on the paper places a text. */
+  /** The Text tool on: the next click on the paper places a text. */
   let placing = false;
+  /** The paper's own pointer, key and drop handlers are on. */
+  let listening = false;
   /** Drawing mode: a page open, or none yet (`empty` shows instead). */
   let active = false;
   /** The page open last: the switch opens it again (kept in the design when saved, `Doc.openSheet`). */
@@ -85,7 +84,6 @@ export function drawingsUI(host: DrawingsHost) {
   const lines = new Map<string, ViewDrawing | Promise<ViewDrawing>>();
   /** Where each view and text lies on the open sheet (paper mm), as last drawn. */
   let boxes = new Map<string, Box>();
-  const bar = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel drawing-bar', onmousedown: (e: MouseEvent) => e.stopPropagation() });
 
   const sheets = () => host.doc().sheets ?? [];
   /** A sheet's border and title block (see `frame`). */
@@ -143,7 +141,7 @@ export function drawingsUI(host: DrawingsHost) {
     return { page: { size: paperSize(s), lines: [...drawn, ...views], texts, images: border.images }, boxes: out, waiting };
   };
 
-  /** The open sheet drawn on the paper, the selected views and texts marked; the bar redrawn. */
+  /** The open sheet drawn on the paper, the selected views and texts marked. */
   function show() {
     const s = sheet();
     if (!s) return;
@@ -155,7 +153,6 @@ export function drawingsUI(host: DrawingsHost) {
     const box = one ? b.get(chosen[0]) : undefined;
     dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
     host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides });
-    drawBar(s);
   }
   /** The selected drawing's turning point (paper mm), as last drawn; the lines a dragged view snapped to. */
   let dot: P2 | null = null;
@@ -249,6 +246,7 @@ export function drawingsUI(host: DrawingsHost) {
       e.stopPropagation();
       e.preventDefault(); // its focus would take the field's away
       placing = false;
+      host.refresh();
       return void requestAnimationFrame(() => newText(p));
     }
     // the selected drawing's blue point: turning it
@@ -354,7 +352,7 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */
   function keys(e: KeyboardEvent) {
-    if (placing && pressed(e, 'cancel')) return e.stopPropagation(), (placing = false), show();
+    if (placing && pressed(e, 'cancel')) return e.stopPropagation(), (placing = false), picked();
     if (!open || !chosen.length || (e.target as HTMLElement).closest('input, textarea, select')) return;
     if (pressed(e, 'deselect')) return e.stopPropagation(), (chosen = []), picked();
     if (!pressed(e, 'delete')) return;
@@ -367,14 +365,6 @@ export function drawingsUI(host: DrawingsHost) {
   function removeViews(ids: string[]) {
     chosen = chosen.filter((id) => !ids.includes(id));
     change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), texts: s.texts.filter((t) => !ids.includes(t.id)) }));
-  }
-
-  /** The bar: the open sheet's name and close (export, sheets and their settings are in the Drawings tab and the right column). */
-  function drawBar(s: Sheet) {
-    const name = Object.assign(document.createElement('span'), { className: 'title', textContent: s.name });
-    const text = Object.assign(document.createElement('button'), { textContent: 'Text', className: placing ? 'on' : '', title: placing ? 'Click the page where the text goes (Esc: not)' : 'Click: Then click the page where a new text goes (a double click on empty paper does it too)', onclick: () => ((placing = !placing), drawBar(s)) });
-    bar.replaceChildren(name, text, closeButton('Close: back to the model', close));
-    host.place(bar);
   }
 
   /** Every shown sheet, once all their views are worked out: one PDF, or an SVG or DXF each (several in a ZIP). */
@@ -426,8 +416,8 @@ export function drawingsUI(host: DrawingsHost) {
     chosen = [];
     pages = [id];
     empty.remove();
-    if (!bar.isConnected) {
-      document.body.append(bar);
+    if (!listening) {
+      listening = true;
       host.viewer.el.addEventListener('pointerdown', press, { capture: true });
       host.viewer.el.addEventListener('dblclick', twice, { capture: true });
       host.viewer.el.addEventListener('dragover', over);
@@ -479,7 +469,7 @@ export function drawingsUI(host: DrawingsHost) {
     if (id) go(id), host.refresh();
   }
 
-  /** Drawing mode without pages: the model hidden, `empty` over the view, the bar to leave. */
+  /** Drawing mode without pages: the model hidden, `empty` over the view. */
   function noPages() {
     active = true;
     open = null;
@@ -487,10 +477,6 @@ export function drawingsUI(host: DrawingsHost) {
     host.enter([420, 297]);
     host.viewer.setPaper(null, null);
     host.viewer.el.append(empty);
-    const name = Object.assign(document.createElement('span'), { className: 'title', textContent: 'Drawings' });
-    bar.replaceChildren(name, closeButton('Close: back to the model', close));
-    if (!bar.isConnected) document.body.append(bar);
-    host.place(bar);
     host.refresh();
   }
 
@@ -500,7 +486,8 @@ export function drawingsUI(host: DrawingsHost) {
     open = null;
     chosen = [];
     empty.remove();
-    bar.remove();
+    placing = false;
+    listening = false;
     host.viewer.el.removeEventListener('pointerdown', press, { capture: true });
     host.viewer.el.removeEventListener('dblclick', twice, { capture: true });
     host.viewer.el.removeEventListener('dragover', over);
@@ -535,6 +522,14 @@ export function drawingsUI(host: DrawingsHost) {
     },
     /** The open page's paper (mm, as it lies), for Fit; null: none open. */
     paper: (): P2 | null => (sheet() ? paperSize(sheet()!) : null),
+    /** The Text tool on (see `placing`), and switching it (the toolbar's Text). */
+    get placing() {
+      return placing;
+    },
+    placeText() {
+      placing = !placing;
+      host.refresh();
+    },
     /** Whether drawing mode is on (a page open or none yet). */
     get active() {
       return active;
