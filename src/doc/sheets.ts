@@ -257,10 +257,6 @@ export function autoSheet(name: string, objects: Shown, lo: V3, hi: V3, look: Pa
   return newSheet(name, look, views);
 }
 
-/** Whether two views show the same objects (as set, not as the model is now). */
-const sameObjects = (a: Shown, b: Shown) => a.fresh === b.fresh && sameList(a.show, b.show) && sameList(a.hide, b.hide);
-const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((o) => b.includes(o));
-
 /** Body or group `id`'s group, null at the top. */
 const upOf = (doc: Doc, id: string) => parentOf(doc, doc.bodies.find((b) => b.id === id)?.group ?? doc.groups.find((g) => g.id === id)?.parent ?? null);
 
@@ -286,18 +282,6 @@ export function withShown<T extends Shown>(doc: Doc, v: T, id: string, on: boole
   return on ? { ...v, show: [...show, id], hide } : { ...v, show, hide: [...hide, id] };
 }
 
-/**
- * The views projected with `v`: the first front view of the same objects and those of them seen from above, below or a
- * side; `v` alone if it is angled, another front view, or has no front view.
- */
-function projected(views: SheetView[], v: SheetView): SheetView[] {
-  // a view turned or in perspective is no projection of the front
-  const straight = (x: SheetView) => !x.orbit[0] && !x.orbit[1] && !x.perspective;
-  const front = views.find((x) => x.dir === 'front' && straight(x) && sameObjects(x, v));
-  if (!front || !straight(v) || v.dir === 'iso' || (v.dir === 'front' && v !== front)) return [v];
-  return views.filter((x) => x === front || (x.dir !== 'iso' && x.dir !== 'front' && straight(x) && sameObjects(x, front)));
-}
-
 /** Where view `v` looks from and its right, in the axes it is seen along (its `dir` turned by its `orbit`). */
 export function viewAxes(v: Pick<SheetView, 'dir' | 'orbit'>): { eye: V3; right: V3 } {
   const [yaw, pitch] = v.orbit;
@@ -305,28 +289,6 @@ export function viewAxes(v: Pick<SheetView, 'dir' | 'orbit'>): { eye: V3; right:
   const n = Math.hypot(...e0);
   const [eye, right] = [turned(e0.map((c) => c / n) as V3, [0, 0, 1], yaw), turned(VIEW_X[v.dir], [0, 0, 1], yaw)];
   return { eye: turned(eye, right, -pitch), right };
-}
-
-/**
- * The sheet's views with view `id` moved to `at`, projected views kept in line (see `projected`): the front takes them
- * along; a view from above or below only moves up and down, one from a side only sideways.
- */
-export function movedViews(views: SheetView[], id: string, at: P2): SheetView[] {
-  const v = views.find((x) => x.id === id)!;
-  const group = projected(views, v);
-  if (group.length === 1) return views.map((x) => (x === v ? { ...x, at } : x));
-  if (v.dir === 'front') {
-    const [dx, dy] = [at[0] - v.at[0], at[1] - v.at[1]];
-    return views.map((x) => (group.includes(x) ? { ...x, at: [x.at[0] + dx, x.at[1] + dy] } : x));
-  }
-  const upDown = v.dir === 'top' || v.dir === 'bottom';
-  return views.map((x) => (x === v ? { ...x, at: upDown ? [v.at[0], at[1]] : [at[0], v.at[1]] } : x));
-}
-
-/** The sheet's views with view `id` at `scale`, its projected views too (see `projected`). */
-export function scaledViews(views: SheetView[], id: string, scale: number): SheetView[] {
-  const group = projected(views, views.find((x) => x.id === id)!);
-  return views.map((x) => (group.includes(x) ? { ...x, scale } : x));
 }
 
 /** A drawing for sheet `s`: from the front, the objects, section, joints and scale of its first drawing (none: all at 1:1), in the middle of its paper. */

@@ -3,7 +3,7 @@ import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { newFinish, newId } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaledViews, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
+import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
@@ -1744,13 +1744,13 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
   const dir = select<ViewDir | ''>(dirNow ?? '', { ...(dirNow ? {} : { '': 'Seen from: mixed' }), ...VIEW_NAMES } as Record<ViewDir | '', string>, (d) => d && setViews((v) => ({ ...v, dir: d })));
   dir.disabled = locked;
   const scaleNow = same((v) => v.scale);
-  const setScale = (k: number) => commit(ids.reduce((vs, id) => scaledViews(vs, id, k), s.views));
+  const setScale = (k: number) => setViews((v) => ({ ...v, scale: k }));
   const scale = input(`sheets.${i}.scale`, scaleNow ? scaleText(scaleNow) : '', (text) => {
     const k = parseScale(text);
     if (k) setScale(k);
     else ctx.notify('Scale: type 1:2, 2:1 or 0.5');
   });
-  Object.assign(scale, { placeholder: 'mixed', title: 'Scale: type any (1:2, 2:1, 1:3 …), Enter keeps it, or pick one with the arrow; dragging a corner of a drawing on the page changes it too (Alt: any scale). Projected drawings of the same objects take it along.' });
+  Object.assign(scale, { placeholder: 'mixed', title: 'Scale: type any (1:2, 2:1, 1:3 …), Enter keeps it, or pick one with the arrow; dragging a corner of a drawing on the page changes it too (Shift: the standard ones). Each drawing has its own.' });
   // the standard scales (ISO 5455) behind its arrow; a pick sets it at once
   const scales = h('select', { className: 'scale-pick', title: 'Click: Pick a standard scale', onchange: () => setScale(SCALES[+scales.value]) }, h('option', { value: '', hidden: true, selected: true }), ...SCALES.map((k, n) => h('option', { value: String(n) }, scaleText(k))));
   // the objects, as the Objects tab lists them (no tool bodies): the eye shows or hides each in these drawings

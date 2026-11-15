@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { EYES, fieldOf, filled, frame, FRAME, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValue } from '../doc/sheets';
+import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, scaleText, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValue } from '../doc/sheets';
 import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
 import type { Curve, Dimension, Doc, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
@@ -134,7 +134,7 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
   return { pts, rounds };
 }
 /** What can be done on the paper with no tool on, for the hint bar. */
-const DRAG_HINT = "Drag a view, text or dimension to move it (projected views stay in line with the front) · [Shift] or [⌘] click: add one · drag a selected view's corner: its scale ([Alt] any) · double-click a text or title block value: edit it, empty paper: a new text · [Del] removes · drawing tools draw on the paper · right-drag pans, wheel zooms";
+const DRAG_HINT = "Drag a view, text or dimension to move it (a view snaps in line with the others, guides show where) · [Shift] or [⌘] click: add one · drag a selected view's corner: its scale ([Shift] the standard ones) · double-click a text or title block value: edit it, empty paper: a new text · [Del] removes · drawing tools draw on the paper · right-drag pans, wheel zooms";
 /** The title block's id among what is selected on the paper. */
 const BLOCK = 'title-block';
 
@@ -388,7 +388,7 @@ export function drawingsUI(host: DrawingsHost) {
     const bands: Box[] = [];
     for (const v of vs) {
       const [g, box] = [geometry.get(v.id), boxes.get(v.id)];
-      if (!g || !box) continue;
+      if (!g || !box || !straight(v)) continue;
       const others = [...[...boxes].filter(([id]) => id !== v.id).map(([, b]) => b), ...bands];
       // a box inside the border, clear of the rest
       const clear = (b: Box) => b[0] >= FRAME.left && b[1] >= FRAME.margin && b[2] <= w - FRAME.margin && b[3] <= h - FRAME.margin && others.every((o) => o[0] > b[2] || o[2] < b[0] || o[1] > b[3] || o[3] < b[1]);
@@ -672,6 +672,12 @@ export function drawingsUI(host: DrawingsHost) {
     addEventListener('pointermove', move, { capture: true });
     addEventListener('pointerup', up, { capture: true });
   }
+  /** A drawing's scale while its corner is dragged, beside the pointer (the Dimension tool's value label, free then). */
+  const showScale = (m: PointerEvent, scale: number) => {
+    valueLabel.textContent = scaleText(scale);
+    Object.assign(valueLabel.style, { left: `${m.clientX + 14}px`, top: `${m.clientY + 14}px` });
+    document.body.append(valueLabel);
+  };
   /** The selection on the paper changed: drawn again, the panels too. */
   const picked = () => (show(), host.refresh());
 
@@ -757,12 +763,14 @@ export function drawingsUI(host: DrawingsHost) {
       first = false;
       if (resizing && v) {
         const k = (v.scale * Math.hypot(q[0] - from[0], q[1] - from[1])) / reach;
-        const scale = m.altKey ? +k.toPrecision(3) : nearestScale(k);
-        if (scale !== sheet()!.views.find((x) => x.id === v.id)!.scale) change((s) => ({ ...s, views: scaledViews(s.views, v.id, scale) }), join);
+        // almost any scale; Shift: the standard ones
+        const scale = m.shiftKey ? nearestScale(k) : +k.toPrecision(3);
+        showScale(m, scale);
+        if (scale !== sheet()!.views.find((x) => x.id === v.id)!.scale) change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, scale } : x)) }), join);
         return;
       }
       const at: P2 = [+(from[0] + q[0] - p[0]).toFixed(2), +(from[1] + q[1] - p[1]).toFixed(2)];
-      if (v) change((s) => ({ ...s, views: movedViews(s.views, v.id, snapped(v.id, start, from, at)) }), join);
+      if (v) change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, at: snapped(v.id, start, from, at) } : x)) }), join);
       else if (t) changeText(t.id, (x) => ({ ...x, at }), join);
       else if (im) change((x) => ({ ...x, images: (x.images ?? []).map((y) => (y.id === im.id ? { ...y, at } : y)) }), join);
       else if (d) {
@@ -785,6 +793,7 @@ export function drawingsUI(host: DrawingsHost) {
       removeEventListener('pointermove', move, { capture: true });
       removeEventListener('pointerup', up, { capture: true });
       setTimeout(() => ['pointerup', 'click'].forEach((k) => host.viewer.el.removeEventListener(k, swallow, { capture: true })));
+      valueLabel.remove();
       guides = [];
       if (many && first) chosen = [hit.id];
       picked();

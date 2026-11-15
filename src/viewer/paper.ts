@@ -150,13 +150,12 @@ export function paperGroup(page: Page, w: number, h: number, redraw = () => {}):
 export function overlayGroup({ marks = [], corners = false, dot = null, guides = [], orange = [], rings = [] }: PaperOverlay, w: number, h: number, mmPerPx: number, redraw = () => {}): THREE.Group {
   const group = new THREE.Group();
   for (const mark of marks) {
-    const m = 3 * mmPerPx;
-    const [x0, y0, x1, y1] = [mark[0] - m, mark[1] - m, mark[2] + m, mark[3] + m];
+    const [x0, y0, x1, y1] = mark;
     const material = new LineMaterial({ color: 0xff8c1a, linewidth: 1.5 });
     material.resolution.set(w, h);
     group.add(new LineSegments2(new LineSegmentsGeometry().setPositions([x0, y0, 0.03, x1, y0, 0.03, x1, y0, 0.03, x1, y1, 0.03, x1, y1, 0.03, x0, y1, 0.03, x0, y1, 0.03, x0, y0, 0.03]), material));
-    // its grips as every handle: green squircles
-    if (corners) group.add(squircles([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => new THREE.Vector3(x, y, 0.03)), 0x2fae5a, LOOK.grip));
+    // its grips as a sketch shape's resize handles: orange squircles
+    if (corners) group.add(squircles([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => new THREE.Vector3(x, y, 0.03)), 0xff8c1a, LOOK.grip));
   }
   if (guides.length) {
     const material = new LineMaterial({ color: 0xff8c1a, linewidth: 1, dashed: true, dashSize: 6 * mmPerPx, gapSize: 4 * mmPerPx });
