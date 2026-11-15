@@ -14,7 +14,7 @@ import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { modeNote } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
-import { layout, linesBox, PLAIN_TEXT, restyled, withParams } from '../doc/text';
+import { dimLabel, layout, linesBox, PLAIN_TEXT, restyled, withParams } from '../doc/text';
 import { fallbackFont, fromBase64 } from './fonts';
 import { editInPlace, measureWidth } from './textStyle';
 import type { ViewDrawing } from '../kernel/drawing';
@@ -152,7 +152,7 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
   return { pts, rounds };
 }
 /** What can be done on the paper with no tool on, for the hint bar. */
-const DRAG_HINT = "Drag a view, text or dimension to move it (a view snaps in line with the others, guides show where) · [Shift] or [⌘] click: add one · drag a selected view's corner: its scale ([Shift] the standard ones) · double-click a text or title block value: edit it, empty paper: a new text · [Del] removes · drawing tools draw on the paper · right-drag pans, wheel zooms";
+const DRAG_HINT = "Drag a view, text or dimension to move it (a view snaps in line with the others, guides show where) · [Shift] or [⌘] click: add one · drag a selected view's corner: its scale ([Shift] the standard ones) · double-click a text, title block value or dimension: edit it ({value}: the measurement), empty paper: a new text · [Del] removes · drawing tools draw on the paper · right-drag pans, wheel zooms";
 /** The title block's id among what is selected on the paper. */
 const BLOCK = 'title-block';
 
@@ -224,14 +224,15 @@ export function drawingsUI(host: DrawingsHost) {
     if (d.kind === 'linear') {
       const pts3 = d.pts3;
       const now = pts3 ? pts3.map((at, i) => g.corners.find((c) => Math.hypot(c.at[0] - at[0], c.at[1] - at[1], c.at[2] - at[2]) < 1e-4)?.p ?? d.pts[i]) : d.pts;
-      const value = dimText(pts3 ? Math.hypot(pts3[1][0] - pts3[0][0], pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]) : linearSize(d, d.pts[0], d.pts[1]), places);
+      const size = pts3 ? Math.hypot(pts3[1][0] - pts3[0][0], pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]) : linearSize(d, d.pts[0], d.pts[1]);
+      const value = d.text ? dimLabel(d.text, size, places, paramLookup(host.doc().params)) : dimText(size, places);
       return linear(d.dir, g.map(now[0]), g.map(now[1]), d.offset, value, measureWidth(value, DIM_LOOK));
     }
     const c = d.pts[0];
     const r = g.rounds.filter((o) => dist(o.c, c) < 0.01).reduce((best, o) => (Math.abs(o.r - d.r) < Math.abs(best - d.r) ? o.r : best), Infinity);
     const now = Number.isFinite(r) ? r : d.r;
     const thread = d.kind === 'diameter' && threads().find((t) => dist(t.c, c) < 0.05 && Math.abs(t.r - now) < t.r * 0.3);
-    const value = thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now, places)}` : `R${dimText(now, places)}`;
+    const value = d.text ? dimLabel(d.text, d.kind === 'diameter' ? 2 * now : now, places, paramLookup(host.doc().params)) : thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now, places)}` : `R${dimText(now, places)}`;
     return round(g.map(c), now * g.scale, d.at, value, measureWidth(value, DIM_LOOK), d.kind === 'diameter');
   };
   /** The decimal places dimension `d` on sheet `s` shows: its own, else its drawing's, its page's, the document's, else 2. */
@@ -294,9 +295,10 @@ export function drawingsUI(host: DrawingsHost) {
   };
 
   /** A sheet as it goes on paper, where its views and texts lie, and how many views are still being worked out (left out). */
-  const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]> } => {
+  const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, P2> } => {
     const out = new Map<string, Box>();
     const dimLines = new Map<string, P2[][]>();
+    const dimValues = new Map<string, P2>();
     const geo = new Map<string, Geometry>();
     let waiting = 0;
     const border = borderOf(s);
@@ -340,6 +342,7 @@ export function drawingsUI(host: DrawingsHost) {
       const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!), placesOf(s, d)));
       out.set(d.id, placed.box);
       dimLines.set(d.id, placed.lines.map((l) => l.cut.pts));
+      if (placed.texts[0]) dimValues.set(d.id, placed.texts[0].at);
       return [placed];
     });
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
@@ -348,14 +351,15 @@ export function drawingsUI(host: DrawingsHost) {
     // its own pictures, for picking too
     const images = s.images ?? [];
     for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
   function show() {
     const s = sheet();
     if (!s) return;
-    const { page, boxes: b, geo, dimLines } = pageOf(s, sheets());
+    const { page, boxes: b, geo, dimLines, dimValues } = pageOf(s, sheets());
+    values = dimValues;
     // what drawing tools snap to besides drawings: the border and title block, dimensions' lines, texts' outlines
     const around = ([x0, y0, x1, y1]: Box): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
     // drawings' seen straight edges too: guides from a drawing's corners across to the next
@@ -852,8 +856,9 @@ export function drawingsUI(host: DrawingsHost) {
     const p = paperAt(e);
     if (!p) return;
     const hit = under(p);
-    if (dimMode || hit?.kind === 'view' || hit?.kind === 'block' || hit?.kind === 'dim') return;
+    if (dimMode || hit?.kind === 'view' || hit?.kind === 'block') return;
     e.stopPropagation();
+    if (hit?.kind === 'dim') return editDim(hit.id);
     if (hit?.kind === 'field') return editField(hit.id);
     if (hit) return editText(hit.id);
     newText(p);
@@ -873,6 +878,23 @@ export function drawingsUI(host: DrawingsHost) {
     const [sx, sy] = host.viewer.toScreen(new Vector3(first[0], first[1], 0));
     const px = t.size * pxPerMm();
     editInPlace(r.left + sx, r.top + sy - px * 1.15, px, t, value, (text) => (done(text), show()));
+  }
+
+  /** Where each dimension's value starts on the open page (its first line's baseline), as last drawn. */
+  let values = new Map<string, P2>();
+  /**
+   * Dimension `id`'s text edited on the paper: {value} is the measurement (see `dimLabel`); left empty, or typed as it
+   * was made, it goes back to the plain measurement.
+   */
+  function editDim(id: string) {
+    const d = sheet()?.dims.find((x) => x.id === id);
+    const at = values.get(id);
+    if (!d || !at) return;
+    const plain = d.kind === 'linear' ? '{value}' : d.kind === 'diameter' ? 'Ø{value}' : 'R{value}';
+    editOnPaper({ ...DIM_LOOK, id: '', at, text: '' }, d.text ?? plain, (text) => {
+      const own = text.trim() && text !== plain ? text : undefined;
+      if (own !== d.text) change((s) => ({ ...s, dims: s.dims.map((x) => (x.id === id ? { ...x, text: own } : x)) }));
+    });
   }
 
   /** Text `id` edited on the paper; left empty it goes. */
@@ -1156,7 +1178,9 @@ export function drawingsUI(host: DrawingsHost) {
     /** The Text tool's point (paper mm): a new text there, typed in place (after the click, so its focus stays). */
     textAt(p: P2) {
       dimReset(true);
-      requestAnimationFrame(() => newText([p[0], p[1]]));
+      // on a dimension: its text edited instead
+      const hit = under([p[0], p[1]]);
+      requestAnimationFrame(() => (hit?.kind === 'dim' ? editDim(hit.id) : newText([p[0], p[1]])));
     },
     /** The Dimension tool off (the Text tool or a drawing tool starts). */
     dimOff() {

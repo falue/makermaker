@@ -564,6 +564,8 @@ export interface Dimension {
   decimals?: number;
   /** The chain or cumulative series it was made in: they are selected and moved together. */
   chain?: string;
+  /** Its own text, {value} the measurement (see `dimLabel`; left out: the measurement as it is, "Ø{value}", "R{value}", a thread's size). */
+  text?: string;
 }
 
 /**

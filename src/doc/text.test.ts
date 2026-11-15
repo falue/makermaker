@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { paramLookup } from './resolve';
-import { layout, linesBox, PLAIN_TEXT, restyled, roughWidth, withParams } from './text';
+import { dimLabel, layout, linesBox, PLAIN_TEXT, restyled, roughWidth, withParams } from './text';
 
 // a letter 1 mm wide at size 2: easy widths
 const width = (text: string) => text.length;
 const style = { ...PLAIN_TEXT, size: 2 };
 
 describe('texts', () => {
+  it('writes a dimension\'s own text: {value} the measurement, sums with it and parameters worked out', () => {
+    const lookup = paramLookup({ $ply: { e: '18mm', u: 'mm' } });
+    expect(dimLabel('{value}', 12.345, 2, lookup)).toBe('12.35');
+    expect(dimLabel('about ~{value} (thereabouts)', 30, 2, lookup)).toBe('about ~30 (thereabouts)');
+    expect(dimLabel('maybe {value * 1.1 + $ply}', 10, 2, lookup)).toBe('maybe 29');
+    expect(dimLabel('{value +}', 10, 2, lookup)).toBe('{value +}');
+  });
   it('keeps the top left of a restyled text: bigger, it grows right and down (centred too)', () => {
     const corner = (t: Parameters<typeof restyled>[0]) => {
       const b = linesBox(layout(t.text, t.at, t, roughWidth));

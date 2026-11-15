@@ -94,6 +94,22 @@ export function restyled<T extends TextStyle & { at: P2; text: string }>(t: T, p
 }
 
 /**
+ * A dimension's own text `template` with its measurement `v` (mm) in: each {…} holding `value` evaluated with it put in
+ * (`places` decimals at most: "{value}", "~{value}", "{value * 1.1 + $ply}"), then parameters as in `withParams`;
+ * a wrong one stays as typed.
+ */
+export function dimLabel(template: string, v: number, places: number, lookup: Lookup): string {
+  const filled = template.replace(/\{([^{}]*\bvalue\b[^{}]*)\}/g, (all, e: string) => {
+    try {
+      return String(+evalQuantity({ e: e.replace(/\bvalue\b/g, `(${v}mm)`), u: 'mm' }, lookup).v.toFixed(places));
+    } catch {
+      return all;
+    }
+  });
+  return withParams(filled, lookup, 'mm');
+}
+
+/**
  * `text` with parameters filled in: `{…}` holding a $name evaluated as an expression (`{$ply * 2}`), a bare $name its
  * value; in `units`, no unit written. Unknown or wrong ones stay as typed.
  */
