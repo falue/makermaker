@@ -1,7 +1,7 @@
 import { arcOf } from '../doc/profiles';
 import type { SheetView } from '../doc/types';
 import type { DrawLine } from '../kernel/drawing';
-import { boxOf, svgShape, xml, type Cut } from './cutfile';
+import { boxOf, dxfOf, svgShape, xml, type Cut } from './cutfile';
 
 type P2 = [number, number];
 
@@ -122,4 +122,11 @@ export function pagesPdf(pages: Page[]): Uint8Array<ArrayBuffer> {
   out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
   out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Uint8Array.from(out, (ch) => ch.charCodeAt(0));
+}
+
+/** The page as a DXF (mm, y up): each pen a layer (SEEN, HIDDEN, DRAWN; all black), its texts on layer LABEL. */
+export function pageDxf(page: Page): string {
+  const down = ([x, y]: P2): P2 => [x, -y]; // the writer takes y down
+  const pens = new Map(page.lines.map(({ cut, pen }) => [mapCut(cut, down), pen] as const));
+  return dxfOf([...pens.keys()], page.texts.filter((t) => t.text).map((t) => ({ ...t, at: down(t.at) })), (c) => [pens.get(c)!.toUpperCase(), 7]);
 }

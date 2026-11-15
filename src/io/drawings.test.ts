@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pagesPdf, pageSvg, placedLines, type Page } from './drawings';
+import { pageDxf, pagesPdf, pageSvg, placedLines, type Page } from './drawings';
 
 const page: Page = {
   size: [420, 297],
@@ -28,6 +28,15 @@ describe('drawing files', () => {
     expect(svg).toContain('<circle cx="100" cy="97" r="5"/>');
     expect(svg).toContain('stroke-dasharray="3 1.5"');
     expect(svg).toContain('Größe (1:2)');
+  });
+  it('writes a DXF y up, each pen a layer, the texts as text', () => {
+    const dxf = pageDxf(page).split('\n');
+    const layers = dxf.flatMap((l, k) => (l === '8' ? [dxf[k + 1]] : []));
+    expect(new Set(layers)).toEqual(new Set(['HIDDEN', 'SEEN', 'DRAWN', 'LABEL']));
+    // the circle at (100, 200), y as on the page
+    const c = dxf.indexOf('CIRCLE');
+    expect(dxf.slice(c, c + 14)).toEqual(expect.arrayContaining(['10', '100', '20', '200', '40', '5']));
+    expect(dxf).toContain('Größe (1:2)');
   });
   it('writes a PDF whose cross reference points at its objects', () => {
     const bytes = pagesPdf([page, page]);

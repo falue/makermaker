@@ -192,26 +192,41 @@ export function withShown<T extends Shown>(doc: Doc, v: T, id: string, on: boole
 }
 
 /**
- * The sheet's views with view `id` moved to `at`, projected views kept in line with the front view of the same objects:
- * the front takes them along; a view from above or below only moves up and down, one from a side only sideways.
+ * The views projected with `v`: the first front view of the same objects and those of them seen from above, below or a
+ * side; `v` alone if it is angled, another front view, or has no front view.
+ */
+function projected(views: SheetView[], v: SheetView): SheetView[] {
+  const front = views.find((x) => x.dir === 'front' && sameObjects(x, v));
+  if (!front || v.dir === 'iso' || (v.dir === 'front' && v !== front)) return [v];
+  return views.filter((x) => x === front || (x.dir !== 'iso' && x.dir !== 'front' && sameObjects(x, front)));
+}
+
+/**
+ * The sheet's views with view `id` moved to `at`, projected views kept in line (see `projected`): the front takes them
+ * along; a view from above or below only moves up and down, one from a side only sideways.
  */
 export function movedViews(views: SheetView[], id: string, at: P2): SheetView[] {
   const v = views.find((x) => x.id === id)!;
-  const same = (x: SheetView) => sameObjects(x, v);
-  const front = views.find((x) => x.dir === 'front' && same(x));
-  if (!front || v.dir === 'iso') return views.map((x) => (x === v ? { ...x, at } : x));
-  if (v === front) {
+  const group = projected(views, v);
+  if (group.length === 1) return views.map((x) => (x === v ? { ...x, at } : x));
+  if (v.dir === 'front') {
     const [dx, dy] = [at[0] - v.at[0], at[1] - v.at[1]];
-    return views.map((x) => (x === v ? { ...x, at } : same(x) && x.dir !== 'iso' ? { ...x, at: [x.at[0] + dx, x.at[1] + dy] } : x));
+    return views.map((x) => (group.includes(x) ? { ...x, at: [x.at[0] + dx, x.at[1] + dy] } : x));
   }
   const upDown = v.dir === 'top' || v.dir === 'bottom';
   return views.map((x) => (x === v ? { ...x, at: upDown ? [v.at[0], at[1]] : [at[0], v.at[1]] } : x));
 }
 
-/** The sheet's views with view `id` at `scale`; projected views of the same objects as a front view all take it together. */
+/** The sheet's views with view `id` at `scale`, its projected views too (see `projected`). */
 export function scaledViews(views: SheetView[], id: string, scale: number): SheetView[] {
-  const v = views.find((x) => x.id === id)!;
-  const same = (x: SheetView) => sameObjects(x, v);
-  const linked = v.dir !== 'iso' && views.some((x) => x.dir === 'front' && same(x));
-  return views.map((x) => (x === v || (linked && same(x) && x.dir !== 'iso') ? { ...x, scale } : x));
+  const group = projected(views, views.find((x) => x.id === id)!);
+  return views.map((x) => (group.includes(x) ? { ...x, scale } : x));
+}
+
+/** A drawing for sheet `s`: from the front, the objects and scale of its first drawing (none: all at 1:1), in the middle of its paper. */
+export function newView(s: Sheet): SheetView {
+  const [w, h] = paperSize(s);
+  const first = s.views[0];
+  const objects: Shown = first ? { show: first.show, hide: first.hide, fresh: first.fresh } : { show: [], hide: [], fresh: true };
+  return { id: newId(), ...objects, dir: 'front', scale: first?.scale ?? 1, at: [(FRAME.left + w - FRAME.margin) / 2, h / 2], hiddenLines: false, locked: null };
 }

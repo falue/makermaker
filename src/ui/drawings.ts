@@ -1,10 +1,10 @@
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { filled, frame, movedViews, scaledViews, nearestScale, paperSize, shownBodies, withField } from '../doc/sheets';
+import { filled, frame, movedViews, newView, scaledViews, nearestScale, paperSize, shownBodies, withField } from '../doc/sheets';
 import { newId } from '../doc/sample';
 import type { Doc, Sheet, SheetText, SheetView, ViewDir } from '../doc/types';
 import { boxOf, sketchCuts } from '../io/cutfile';
-import { mapCut, pagesPdf, pageSvg, placedLines, type Page } from '../io/drawings';
+import { mapCut, pageDxf, pagesPdf, pageSvg, placedLines, type Page } from '../io/drawings';
 import type { DrawLine } from '../kernel/drawing';
 import { closeButton } from './icons';
 import { pressed, role } from './keys';
@@ -270,27 +270,25 @@ export function drawingsUI(host: DrawingsHost) {
     change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), texts: s.texts.filter((t) => !ids.includes(t.id)) }));
   }
 
-  const button = (text: string, title: string, onclick: () => void) => Object.assign(document.createElement('button'), { textContent: text, title, onclick });
-
-  /** The bar: the open sheet's name, export, close (sheets and their settings are in the Drawings tab and the right column). */
+  /** The bar: the open sheet's name and close (export, sheets and their settings are in the Drawings tab and the right column). */
   function drawBar(s: Sheet) {
     const name = Object.assign(document.createElement('span'), { className: 'title', textContent: s.name });
-    bar.replaceChildren(name, button('PDF', 'Click: Export all pages as one PDF, hidden ones left out (true size when printed at 100 %)', () => void exportAs('pdf')), button('SVG', 'Click: Export this page as SVG (true size, mm)', () => void exportAs('svg')), closeButton('Close: back to the model', close));
+    bar.replaceChildren(name, closeButton('Close: back to the model', close));
     host.place(bar);
   }
 
-  /** Every shown sheet (`svg`: the open one) as a file, once all its views are worked out. */
-  async function exportAs(format: 'pdf' | 'svg') {
+  /** Every shown sheet as one PDF, or the open one as SVG or DXF, once all its views are worked out. */
+  async function exportAs(format: 'pdf' | 'svg' | 'dxf') {
     const all = sheets();
-    const of = format === 'svg' ? [sheet()!] : all.filter((s) => !s.hidden);
+    const of = format === 'pdf' ? all.filter((s) => !s.hidden) : [sheet()!];
     if (!of.length) return host.notify('Export: all pages are hidden', true);
     for (let tries = 0; tries < 600; tries++) {
       const pages = of.map((s) => pageOf(s, all));
       if (pages.every((p) => !p.waiting)) {
-        const name = format === 'svg' ? `${host.name()} ${of[0].name}` : host.name();
-        if (format === 'svg') host.download(new Blob([pageSvg(pages[0].page)], { type: 'image/svg+xml' }), `${name}.svg`);
-        else host.download(new Blob([pagesPdf(pages.map((p) => p.page))], { type: 'application/pdf' }), `${name}.pdf`);
-        return host.notify(`Exported ${format === 'pdf' ? `${of.length} page${of.length === 1 ? '' : 's'} as one PDF` : `${of[0].name} as SVG`}`);
+        const name = format === 'pdf' ? host.name() : `${host.name()} ${of[0].name}`;
+        const [data, type] = format === 'pdf' ? [pagesPdf(pages.map((p) => p.page)), 'application/pdf'] : format === 'svg' ? [pageSvg(pages[0].page), 'image/svg+xml'] : [pageDxf(pages[0].page), 'application/dxf'];
+        host.download(new Blob([data], { type }), `${name}.${format}`);
+        return host.notify(`Exported ${format === 'pdf' ? `${of.length} page${of.length === 1 ? '' : 's'} as one PDF` : `${of[0].name} as ${format.toUpperCase()}`}`);
       }
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -378,6 +376,27 @@ export function drawingsUI(host: DrawingsHost) {
       changeSheet(s.id, (x) => ({ ...x, views: x.views.map((v) => (got.has(v.id) ? { ...v, locked: got.get(v.id)! } : v)) }));
     },
     removeViews,
+    exportAs,
+    /** A drawing added to sheet `id` (see `newView`), opened and selected. */
+    addView(id: string) {
+      const s = sheets().find((x) => x.id === id);
+      if (!s) return;
+      const v = newView(s);
+      changeSheet(id, (x) => ({ ...x, views: [...x.views, v] }));
+      go(id);
+      chosen = [v.id];
+      picked();
+    },
+    /** Drawings `ids` (from any sheets) moved onto sheet `to`, where they lie on the paper; it opens with them selected. */
+    moveViews(ids: string[], to: string) {
+      const doc = host.doc();
+      const moving = (doc.sheets ?? []).flatMap((s) => (s.id === to ? [] : s.views.filter((v) => ids.includes(v.id))));
+      if (!moving.length) return;
+      host.commit({ ...doc, sheets: doc.sheets!.map((s) => (s.id === to ? { ...s, views: [...s.views, ...moving] } : { ...s, views: s.views.filter((v) => !ids.includes(v.id)) })) });
+      go(to);
+      chosen = moving.map((v) => v.id);
+      picked();
+    },
     /** Deletes sheet `id` and its sketches; deleting the open one opens another, else the model shows again. */
     remove(id: string) {
       const doc = host.doc();

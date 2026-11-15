@@ -241,6 +241,9 @@ export interface UIContext {
     lock(ids: string[], on: boolean): void;
     removeViews(ids: string[]): void;
     remove(sheet: string): void;
+    exportAs(format: 'pdf' | 'svg' | 'dxf'): void;
+    addView(sheet: string): void;
+    moveViews(ids: string[], to: string): void;
   };
   /** Snapshot: downloads the view as a PNG (and keeps it in the renders). */
   renderImage(): void;
@@ -1204,6 +1207,13 @@ function left(ctx: UIContext): Node[] {
 
   // Drawings: each page a chapter (it folds, leaves the PDF, goes), its drawings under it; a click opens the page
   const pageOnly = (id: string) => () => ctx.drawings.open === id && !ctx.drawings.chosen.length;
+  /** A row drawings can be dragged onto: they move to page `to`. */
+  const takesDrawings = (el: HTMLElement, to: string) => {
+    const ours = (e: DragEvent) => e.dataTransfer!.types.includes('application/x-drawings');
+    el.ondragover = (e) => ours(e) && (e.preventDefault(), el.classList.add('drop'));
+    el.ondragleave = () => el.classList.remove('drop');
+    el.ondrop = (e) => ours(e) && (e.preventDefault(), el.classList.remove('drop'), ctx.drawings.moveViews(JSON.parse(e.dataTransfer!.getData('application/x-drawings')), to));
+  };
   const drawingRows = (doc.sheets ?? []).flatMap((s, i) => {
     const views = s.views.filter((v) => matches(VIEW_NAMES[v.dir]) || matches(s.name));
     if (!views.length && !matches(s.name)) return [];
@@ -1212,14 +1222,18 @@ function left(ctx: UIContext): Node[] {
     const head = listItem(s.id, `item group${pageOnly(s.id)() ? ' selected' : ''}`, () => ctx.drawings.pick(s.id, null), chevron, nameOf(s.id, s.name, ['sheets', String(i), 'name'], pageOnly(s.id)));
     head.title = 'Click: Open this page, its settings on the right';
     const look = h('button', { className: 'icon', innerHTML: icon(s.hidden ? 'eyeOff' : 'eye'), title: s.hidden ? 'Click: Put it back into the PDF and the page count' : 'Click: Leave it out of the PDF and the page count', onclick: () => ctx.commit(setIn(doc, ['sheets', String(i), 'hidden'], !s.hidden)) });
-    const page = h('div', { className: `listed${s.hidden ? ' dimmed' : ''}` }, head, look, deleteButton(`Click: Delete the page ${s.name} (undo brings it back)`, () => ctx.drawings.remove(s.id)));
+    const add = button('+', () => ctx.drawings.addView(s.id), 'Click: Add a drawing to this page: from the front, the objects and scale of its first drawing (change them on the right)');
+    const page = h('div', { className: `listed${s.hidden ? ' dimmed' : ''}` }, head, add, look, deleteButton(`Click: Delete the page ${s.name} (undo brings it back)`, () => ctx.drawings.remove(s.id)));
+    takesDrawings(page, s.id);
     const drawn = (v: SheetView) => {
       const on = ctx.drawings.open === s.id && ctx.drawings.chosen.includes(v.id);
       const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), h('span', { className: 'name', textContent: VIEW_NAMES[v.dir] }));
-      item.title = 'Click: Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more)';
+      item.title = 'Click: Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more) · drag onto another page: it moves there (the selected ones with it)';
       const lock = v.locked ? [h('span', { className: 'lock-mark', innerHTML: icon('lock'), title: 'Locked: as it was when locked, the model\'s changes not taken' })] : [];
-      const el = h('div', { className: 'listed' }, item, marked([h('small', { textContent: scaleText(v.scale) }), ...lock]));
+      const el = h('div', { className: 'listed', draggable: true }, item, marked([h('small', { textContent: scaleText(v.scale) }), ...lock]));
       el.style.paddingLeft = '16px';
+      el.ondragstart = (e) => e.dataTransfer!.setData('application/x-drawings', JSON.stringify(on ? ctx.drawings.chosen : [v.id]));
+      takesDrawings(el, s.id);
       return el;
     };
     return [page, ...(unfolded ? views.map(drawn) : [])];
@@ -1272,7 +1286,13 @@ function left(ctx: UIContext): Node[] {
   }
   const body = h('div', { className: 'list-body' }, ...contents[leftTab]);
   body.dataset.list = leftTab;
-  return [tabs, h('div', { className: 'list-section' }, head, body)];
+  // Drawings: export on top (SVG and DXF: the open page)
+  const closed = !ctx.drawings.open;
+  const exportButton = (format: 'pdf' | 'svg' | 'dxf', title: string) => Object.assign(button(format.toUpperCase(), () => ctx.drawings.exportAs(format), title), { disabled: format !== 'pdf' && closed });
+  const exports = leftTab === 'drawings' && doc.sheets?.length
+    ? [h('div', { className: 'row' }, exportButton('pdf', 'Click: Export all pages as one PDF, hidden ones left out (true size when printed at 100 %)'), exportButton('svg', closed ? 'Open a page first' : 'Click: Export the open page as SVG (true size, mm)'), exportButton('dxf', closed ? 'Open a page first' : 'Click: Export the open page as DXF (mm; layers SEEN, HIDDEN, DRAWN, LABEL)'))]
+    : [];
+  return [tabs, h('div', { className: 'list-section' }, ...exports, head, body)];
 }
 
 function right(ctx: UIContext): Node[] {
@@ -1460,7 +1480,8 @@ function drawingsPanel(ctx: UIContext): Node[] {
   const s = ctx.doc.sheets?.[i];
   if (!s) return [];
   const views = s.views.filter((v) => ctx.drawings.chosen.includes(v.id));
-  return views.length ? viewPanel(ctx, s, i, views) : pagePanel(ctx, s, i);
+  // drawings selected: their settings, the page's below
+  return [...(views.length ? [...viewPanel(ctx, s, i, views), h('h3', {}, 'Page')] : []), ...pagePanel(ctx, s, i)];
 }
 
 /** A switch row: its label, and a checkbox; `on` undefined: some of what it sets are on, some off. */
@@ -1523,6 +1544,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
     toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
     toggleRow('Locked', 'On: it stays as it is now, the model\'s changes not taken (its view and objects then cannot change). Off: it follows the model.', same((v) => !!v.locked), (on) => ctx.drawings.lock(ids, on)),
     toggleRow('New objects show', 'Objects made later (and those not set below) show in it', same((v) => v.fresh), (on) => setViews((v) => ({ ...v, fresh: on })), locked),
+    ...((doc.sheets ?? []).length > 1 ? [h('div', { className: 'row' }, h('span', {}, 'On page'), select(s.id, Object.fromEntries(doc.sheets!.map((x) => [x.id, x.name])), (to) => ctx.drawings.moveViews(ids, to)))] : []),
     h('h3', {}, 'Objects'),
     ...objects,
     h('p', { className: 'hint' }, `${views.length > 1 ? 'Each change goes to all selected drawings. ' : ''}The eye shows or hides an object in ${views.length > 1 ? 'them' : 'it'} (a group: all inside it). Shift or ⌘ / Ctrl click in the Drawings tab or on the page selects more.`),

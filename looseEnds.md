@@ -43,7 +43,6 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 
 ## Drawings
 - Not tried by hand yet (2026-11-14; headless: auto views of Cut block and Plate, moving with alignment, corner scale, typed scale, hidden lines, a text, a line drawn on the paper, PDF opened by Ghostscript at A3. 2026-11-15, the Drawings tab: selecting two drawings, an object hidden in them, locking, a new body showing only in the unlocked ones, the small title block).
-- A drawing cannot be added to a page by itself: a page comes with its four auto drawings; one deleted comes back only by undo.
 - Views are built anew from the bodies' steps in the worker for every change of them (as the key drawing is): slow for big STEP designs; imported meshes are left out of views.
 - Border and title block are drawn from the page's settings, not a sketch: drawing tools do not snap to their lines. A page sketch's lines show twice on screen: black on the paper, its sketch colour over them.
 - A hidden edge lying right behind a seen one is drawn too (dashed under the solid line: printed it looks solid).

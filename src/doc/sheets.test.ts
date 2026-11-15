@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDoc } from './sample';
-import { autoLayout, autoSheet, boxSizes, filled, frame, movedViews, scaledViews, FRAME, nearestScale, newSheet, paperSize, parseScale, scaleText, showsIn, withField, withShown, type Shown } from './sheets';
+import { autoLayout, autoSheet, boxSizes, filled, frame, movedViews, scaledViews, FRAME, nearestScale, newSheet, newView, paperSize, parseScale, scaleText, showsIn, withField, withShown, type Shown } from './sheets';
 import type { Doc } from './types';
 
 describe('sheets', () => {
@@ -81,5 +81,15 @@ describe('sheets', () => {
     const sheet = autoSheet('Box', { show: ['b'], hide: [], fresh: false }, [0, 0, 0], [100, 60, 40]);
     expect(scaledViews(sheet.views, sheet.views[1].id, 0.5).map((v) => v.scale)).toEqual([0.5, 0.5, 0.5, 1]);
     expect(scaledViews(sheet.views, sheet.views[3].id, 2).map((v) => v.scale)).toEqual([1, 1, 1, 2]);
+  });
+  it('adds a drawing as the first one shows; a second front view moves and scales alone', () => {
+    const sheet = autoSheet('Box', { show: ['b'], hide: [], fresh: false }, [0, 0, 0], [100, 60, 40]);
+    const v = newView(sheet);
+    expect(v).toMatchObject({ dir: 'front', show: ['b'], fresh: false, scale: 1, at: [215, 148.5] });
+    const views = [...sheet.views, v];
+    expect(movedViews(views, v.id, [1, 2]).map((x) => x.at)).toEqual([...sheet.views.map((x) => x.at), [1, 2]]);
+    expect(scaledViews(views, v.id, 2).map((x) => x.scale)).toEqual([1, 1, 1, 1, 2]);
+    // the first front still takes its projected views along, not the second
+    expect(movedViews(views, sheet.views[0].id, [0, 0]).at(-1)!.at).toEqual(v.at);
   });
 });

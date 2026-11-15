@@ -133,13 +133,13 @@ export function sheetSvg(pieces: Placed[], margin = 2, stroke = 25.4 / 72): stri
 /**
  * A DXF (R12, mm) of the cuts on layer CUT in red: closed (or open) polylines (arcs as bulges, beziers as arcs within
  * 1 µm) and circles, y up as DXF has it; marks on layer MARK in green, key lines on layer KEY in black (its folds green); the labels as
- * text on layer LABEL in black (colour 7: black on white).
+ * text on layer LABEL in black (colour 7: black on white); `layerOf`: a cut's layer and colour instead.
  */
-export function dxfOf(cuts: Cut[], labels: Label[] = []): string {
+export function dxfOf(cuts: Cut[], labels: Label[] = [], layerOf?: (c: Cut) => [string, number]): string {
   const out: (string | number)[] = [0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES'];
   for (const c of cuts) {
     // a key's fold: green, on the key's layer
-    const [layer, colour] = c.key ? ['KEY', c.mark ? 3 : 7] : c.mark ? ['MARK', 3] : ['CUT', 1];
+    const [layer, colour] = layerOf?.(c) ?? (c.key ? ['KEY', c.mark ? 3 : 7] : c.mark ? ['MARK', 3] : ['CUT', 1]);
     if (c.circle) {
       out.push(0, 'CIRCLE', 8, layer, 62, colour, 10, f(c.circle.c[0]), 20, f(-c.circle.c[1]), 30, 0, 40, f(c.circle.r));
       continue;
