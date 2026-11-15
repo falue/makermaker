@@ -14,6 +14,14 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-15
 
+- [ ] Title blocks edited on a page of their own with every page tool (drawing tools, Text tool, pictures); pictures on any page; the old editor dialog gone (2c0e2e1)
+- [ ] Page lines: width, colour, dashed or dotted, arrowheads (Line panel); on screen, PDF and SVG (1f27f1b)
+- [ ] Paper: grips, snap points and the turning point as squircles, as everywhere (8bd376f)
+- [ ] Dimensions: values turned along slanted lines; chain and cumulative: points first, then the line placed (click or drag), slanted with Tab; a series moves as one (Alt picks one) (9ee9a78)
+- [ ] Dimensions: decimal places per document (Settings), page, drawing and dimension (af389cf)
+- [ ] Drawings: the Text tool snaps and shows guides as the drawing tools (it is one now); dimensions' lines and texts' outlines are snap lines for drawing tools (d2d04a7)
+- [ ] Drawings: automatic dimensions on every new drawing (each its own); the button re-adds them: Automatic dimensions (fda9376)
+- [ ] Dimensions: a vertical one's ticks from top left to bottom right (fd9a238)
 - [ ] Dimension tool: snaps to the model's 3D corners; on turned and angled drawings it measures their true distance (32f3fc9)
 - [ ] Drawings: ticks half as long and twice as thick, dimension lines past the extension lines; grips keep their size at any zoom; long texts never cut off; Main sizes for selected drawings (e5916ae)
 - [ ] Drawings: where bodies overlap or touch, the line where one runs into another is drawn (general fuse before hidden line removal) (33faad4)
