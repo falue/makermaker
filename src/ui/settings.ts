@@ -55,7 +55,7 @@ export const saveSettings = (s: Settings) => localStorage.setItem(KEY, JSON.stri
  * The settings dialog: changes apply and are saved at once; × or Esc closes it. `doc`: the open document's own
  * settings (its units, shown under General; its render light, under Light) and its photo spheres.
  */
-export function openSettings(settings: Settings, changed: (next: Settings) => void, doc: { units(): Unit; setUnits(units: Unit): void; renderLight(): RenderLight; setRenderLight(light: RenderLight): void; photos(): PhotoSphere[]; addPhoto(file: File): Promise<string>; removePhoto(id: string): void; }, start?: 'light-render') {
+export function openSettings(settings: Settings, changed: (next: Settings) => void, doc: { units(): Unit; setUnits(units: Unit): void; decimals(): number; setDecimals(n: number): void; renderLight(): RenderLight; setRenderLight(light: RenderLight): void; photos(): PhotoSphere[]; addPhoto(file: File): Promise<string>; removePhoto(id: string): void; }, start?: 'light-render') {
   const make = (tag: string, props: object = {}, ...children: (Node | string)[]) => {
     const el = Object.assign(document.createElement(tag), props);
     el.append(...children);
@@ -183,6 +183,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
         const units = make('select', { onchange: () => (doc.setUnits(units.value as Unit), draw()) }, ...Object.keys(UNITS).map((u) => make('option', { value: u, selected: u === doc.units(), textContent: u }))) as HTMLSelectElement;
         return [
           pair('Units', "Of this document (saved in its file): how lengths show, and what plain numbers you type mean. Values keep the unit they were typed in.", units),
+          pair('Dimension decimals', "Of this document (saved in its file): the decimal places dimensions on its pages show; a page, drawing or dimension may have its own.", Object.assign(input({ type: 'number', min: '0', max: '6', step: '1', value: String(doc.decimals()), className: 'number' }), { onchange(this: HTMLInputElement) { const n = +this.value; if (Number.isInteger(n) && n >= 0 && n <= 6) doc.setDecimals(n); } })),
           number('minStep', 'Minimum step', 'The smallest step a drag moves in while Ctrl is held (precise), in mm. Without Ctrl the step follows the zoom.'),
           number('minAngle', 'Minimum angle', 'The smallest step a drawn line turns in while Ctrl is held, in degrees. Without a key it turns in 1° steps.'),
           number('guideMs', 'Guide delay', 'How long the pointer rests on a line or a point while drawing before guide lines show, in milliseconds.'),

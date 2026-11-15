@@ -1533,13 +1533,28 @@ function drawingsPanel(ctx: UIContext): Node[] {
   const texts = s.texts.filter((t) => ctx.drawings.chosen.includes(t.id));
   if (texts.length) return textPanel(ctx, s, i, texts);
   const dims = s.dims.filter((d) => ctx.drawings.chosen.includes(d.id));
-  if (dims.length) return dimPanel(ctx, dims);
+  if (dims.length) return dimPanel(ctx, s, dims);
   const pages = sheets.filter((x) => ctx.drawings.pages.includes(x.id));
   return pagePanel(ctx, pages.length ? pages : [s]);
 }
 
-/** Dimensions selected on a page: what the round ones show (Ø or R), how the linear ones measure, delete. */
-function dimPanel(ctx: UIContext, dims: Dimension[]): Node[] {
+/**
+ * A field for the decimal places dimensions show: empty takes the one above (`inherited`, shown greyed; undefined:
+ * they differ), else 0 to 6.
+ */
+function decimalsField(ctx: UIContext, path: string, now: number | undefined | null, inherited: number, set: (n: number | undefined) => void, title: string) {
+  const el = input(path, now === undefined || now === null ? '' : String(now), (text) => {
+    const n = Number(text);
+    if (!text) set(undefined);
+    else if (Number.isInteger(n) && n >= 0 && n <= 6) set(n);
+    else ctx.notify('Decimals: a whole number from 0 to 6, or empty');
+  }, undefined, true);
+  Object.assign(el, { placeholder: now === null ? 'mixed' : String(inherited), title });
+  return h('label', { className: 'field' }, h('span', {}, 'Decimals'), el);
+}
+
+/** Dimensions selected on a page: what the round ones show (Ø or R), how the linear ones measure, their decimals, delete. */
+function dimPanel(ctx: UIContext, s: Sheet, dims: Dimension[]): Node[] {
   const switches = <K extends string>(label: string, of: Dimension[], key: 'kind' | 'dir', options: [K, string, string][]) =>
     of.length ? [h('div', { className: 'row' }, h('span', {}, label), h('span', { className: 'segmented' }, ...options.map(([k, text, title]) => h('button', { className: of.every((d) => d[key] === k) ? 'on' : '', title: `Click: ${title}`, onclick: () => ctx.drawings.setDims(of.map((d) => d.id), (d) => ({ ...d, [key]: k })) }, text))))] : [];
   const one = dims.length === 1;
@@ -1547,6 +1562,7 @@ function dimPanel(ctx: UIContext, dims: Dimension[]): Node[] {
     h('div', { className: 'head' }, h('span', { className: 'title' }, one ? 'Dimension' : `${dims.length} dimensions`), deleteButton(`Delete ${one ? 'this dimension' : 'these dimensions'} (undo brings ${one ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(dims.map((d) => d.id)))),
     ...switches('Shows', dims.filter((d) => d.kind !== 'linear'), 'kind', [['diameter', 'Ø', 'Its diameter (a thread: its size)'], ['radius', 'R', 'Its radius']]),
     ...switches('Measures', dims.filter((d) => d.kind === 'linear'), 'dir', [['h', 'Across', 'The horizontal distance'], ['v', 'Up', 'The vertical distance'], ['aligned', 'Along', 'The distance along the points']]),
+    h('div', { className: 'row' }, decimalsField(ctx, `dims.${dims[0].id}.decimals`, dims.every((d) => d.decimals === dims[0].decimals) ? dims[0].decimals : null, s.views.find((v) => v.id === dims[0].view)?.decimals ?? s.decimals ?? ctx.doc.decimals ?? 2, (decimals) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, decimals })), 'Decimal places its value shows (empty: as its drawing)')),
     h('p', { className: 'hint' }, 'Drag it on the page: a line further off or nearer, a value elsewhere · [Del] removes it · ISO 129: thin lines, oblique ticks, values above the line'),
   ];
 }
@@ -1620,6 +1636,7 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
       : h('div', { className: 'head' }, h('span', { className: 'title' }, `${list.length} pages`)),
     h('div', { className: 'row' }, mixed(same((s) => s.paper), papers, (v) => setAll((s) => ({ ...s, paper: v }))), mixed(same((s) => (s.landscape ? 'landscape' : 'portrait')), { portrait: 'Portrait', landscape: 'Landscape' }, (v) => setAll((s) => ({ ...s, landscape: v === 'landscape' })))),
     h('div', { className: 'row' }, choose, edit, ...(own ? [own] : [])),
+    h('div', { className: 'row' }, decimalsField(ctx, 'pages.decimals', list.every((s) => s.decimals === list[0].decimals) ? list[0].decimals : null, doc.decimals ?? 2, (decimals) => setAll((s) => ({ ...s, decimals })), "Decimal places its dimensions show (empty: the document's, set in Settings)")),
     ...(fields.length ? [h('h3', {}, 'Title block'), ...fields] : []),
     h('p', { className: 'hint' }, `${one ? '' : 'Each change goes to all selected pages. '}A value per {variable} in the title block's texts; {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves. A new page takes the last page's values. A double-click on a value on the paper edits it there too; Shift or ⌘ / Ctrl click in the Drawings tab selects more pages.`),
   ];
@@ -1660,6 +1677,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${VIEW_NAMES[views[0].dir]} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale, scales)),
+    h('div', { className: 'row' }, decimalsField(ctx, `sheets.${i}.decimals`, views.every((v) => v.decimals === views[0].decimals) ? views[0].decimals : null, s.decimals ?? doc.decimals ?? 2, (decimals) => setViews((v) => ({ ...v, decimals })), "Decimal places its dimensions show (empty: its page's)")),
     h('div', { className: 'row' }, button('Automatic dimensions', () => ctx.drawings.autoDimensions(ids), `Click: Add ${views.length === 1 ? 'its' : 'each one\'s'} automatic dimensions again: width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`)),
     toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
     toggleRow('Perspective', 'On: seen in perspective (the eye twice its size away); off: straight on (orthographic), as drawings usually are', same((v) => v.perspective), (on) => setViews((v) => ({ ...v, perspective: on })), locked),

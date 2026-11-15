@@ -525,6 +525,8 @@ export interface Sheet {
   views: SheetView[];
   texts: SheetText[];
   dims: Dimension[];
+  /** Decimal places its dimensions show (left out: the document's). */
+  decimals?: number;
 }
 
 /**
@@ -545,6 +547,8 @@ export interface Dimension {
   offset: number;
   r: number;
   at: [number, number];
+  /** Decimal places its value shows (left out: its drawing's). */
+  decimals?: number;
 }
 
 /**
@@ -571,6 +575,8 @@ export interface SheetView {
   group: string | null;
   orbit: [number, number];
   perspective: boolean;
+  /** Decimal places its dimensions show (left out: its page's). */
+  decimals?: number;
 }
 
 /** A drawing's section, as the Section view drawer sets it: per axis the range kept (world mm, null: open), inverted (what lies outside kept), and the custom sections switched on (`Doc.sections` ids). */
@@ -619,6 +625,8 @@ export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top:
 export interface Doc {
   schema: 39;
   units: Unit;
+  /** Decimal places dimensions on its pages show (left out: 2); a page, drawing or dimension may have its own. */
+  decimals?: number;
   params: Record<string, Expr>;
   bodies: Body[];
   sketches: Sketch[];

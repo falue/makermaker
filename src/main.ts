@@ -7707,6 +7707,8 @@ function settingsDialog(start?: 'light-render') {
     {
       units: () => history.current.units,
       setUnits: (units) => commit({ ...history.current, units }),
+      decimals: () => history.current.decimals ?? 2,
+      setDecimals: (decimals) => commit({ ...history.current, decimals }),
       renderLight: docRenderLight,
       setRenderLight(light) {
         // one undo step while the dialog keeps changing it

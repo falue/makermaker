@@ -22,8 +22,8 @@ const unit = (v: P2): P2 => {
   return [v[0] / l, v[1] / l];
 };
 
-/** A value as written: mm to two places at most, no trailing zeros. */
-export const dimText = (v: number) => String(+v.toFixed(2));
+/** A value as written: mm to `places` decimals at most, no trailing zeros. */
+export const dimText = (v: number, places = 2) => String(+v.toFixed(places));
 
 /** A linear dimension's measured size (model mm, in its drawing's picture) between `a` and `b`. */
 export const linearSize = (d: Pick<Dimension, 'dir'>, a: P2, b: P2) => (d.dir === 'h' ? Math.abs(b[0] - a[0]) : d.dir === 'v' ? Math.abs(b[1] - a[1]) : len(sub(b, a)));

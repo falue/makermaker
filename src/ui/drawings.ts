@@ -194,19 +194,21 @@ export function drawingsUI(host: DrawingsHost) {
    * (their true distance, at their picture points now); a diameter or radius of the circle around its centre as drawn
    * now (else as picked), a thread's size where one is seen end on there.
    */
-  const dimDrawn = (d: Dimension, g: Geometry, threads: () => { c: P2; r: number; size: string }[]): DimDrawn => {
+  const dimDrawn = (d: Dimension, g: Geometry, threads: () => { c: P2; r: number; size: string }[], places = 2): DimDrawn => {
     if (d.kind === 'linear') {
       const pts3 = d.pts3;
       const now = pts3 ? pts3.map((at, i) => g.corners.find((c) => Math.hypot(c.at[0] - at[0], c.at[1] - at[1], c.at[2] - at[2]) < 1e-4)?.p ?? d.pts[i]) : d.pts;
-      const value = dimText(pts3 ? Math.hypot(pts3[1][0] - pts3[0][0], pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]) : linearSize(d, d.pts[0], d.pts[1]));
+      const value = dimText(pts3 ? Math.hypot(pts3[1][0] - pts3[0][0], pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]) : linearSize(d, d.pts[0], d.pts[1]), places);
       return linear(d.dir, g.map(now[0]), g.map(now[1]), d.offset, value, measureWidth(value, DIM_LOOK));
     }
     const c = d.pts[0];
     const r = g.rounds.filter((o) => dist(o.c, c) < 0.01).reduce((best, o) => (Math.abs(o.r - d.r) < Math.abs(best - d.r) ? o.r : best), Infinity);
     const now = Number.isFinite(r) ? r : d.r;
     const thread = d.kind === 'diameter' && threads().find((t) => dist(t.c, c) < 0.05 && Math.abs(t.r - now) < t.r * 0.3);
-    return round(g.map(c), now * g.scale, d.at, thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now)}` : `R${dimText(now)}`);
+    return round(g.map(c), now * g.scale, d.at, thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now, places)}` : `R${dimText(now, places)}`);
   };
+  /** The decimal places dimension `d` on sheet `s` shows: its own, else its drawing's, its page's, the document's, else 2. */
+  const placesOf = (s: Sheet, d: Dimension) => d.decimals ?? s.views.find((v) => v.id === d.view)?.decimals ?? s.decimals ?? host.doc().decimals ?? 2;
   /** A drawn dimension's lines and value as they go on a page, and where it lies for picking (its dimension line or leader and value). */
   const dimOnPage = (drawn: DimDrawn) => {
     const texts = layout(drawn.text.text, drawn.text.at, { ...DIM_LOOK, align: drawn.text.align }, measureWidth).map((l) => (drawn.text.turn ? { ...l, turn: drawn.text.turn } : l));
@@ -286,7 +288,7 @@ export function drawingsUI(host: DrawingsHost) {
     const dims = s.dims.flatMap((d) => {
       const g = geo.get(d.view);
       if (!g) return [];
-      const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!)));
+      const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!), placesOf(s, d)));
       out.set(d.id, placed.box);
       return [placed];
     });
@@ -485,7 +487,7 @@ export function drawingsUI(host: DrawingsHost) {
     }
     if (st?.kind === 'a' && g) preview = [[g.map(st.a), next ? geometry.get(next.view)!.map(next.pt) : p]];
     const d = wouldMake(p);
-    const drawn = d && g && dimDrawn(d, g, () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!));
+    const drawn = d && g && dimDrawn(d, g, () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!), placesOf(sheet()!, d));
     if (drawn) preview = [...drawn.lines, ...drawn.ticks];
     valueLabel.textContent = drawn ? drawn.text.text : '';
     if (drawn) Object.assign(valueLabel.style, { left: `${e.clientX + 14}px`, top: `${e.clientY + 14}px` }), document.body.append(valueLabel);
