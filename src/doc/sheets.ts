@@ -1,6 +1,6 @@
 import { parentOf } from './groups';
 import { newId } from './sample';
-import type { Doc, Header, Paper, Sheet, SheetText, SheetView, ViewCut, ViewDir } from './types';
+import type { Doc, Paper, Sheet, SheetText, SheetView, TitleBlock, ViewCut, ViewDir } from './types';
 
 type V3 = [number, number, number];
 type P2 = [number, number];
@@ -40,65 +40,80 @@ export const EYES: Record<ViewDir, V3> = { front: [0, -1, 0], back: [0, 1, 0], t
 export const FRAME = { left: 20, margin: 10, gap: 15 };
 
 type Cell = { key: string; label: string; box: [number, number, number, number] };
-/** Title blocks at the border's bottom right: their size (mm) and cells ([x, y, w, h] from the block's bottom left, its field). */
-export const HEADERS: Record<Header, { name: string; size: P2; cells: Cell[] }> = {
-  iso: {
-    name: 'ISO title block',
-    size: [180, 30],
-    cells: [
-      { key: 'title', label: 'Title', box: [0, 20, 120, 10] },
-      { key: 'scale', label: 'Scale', box: [120, 20, 60, 10] },
-      { key: 'part', label: 'Part no.', box: [0, 10, 60, 10] },
-      { key: 'material', label: 'Material', box: [60, 10, 60, 10] },
-      { key: 'sheet', label: 'Sheet', box: [120, 10, 60, 10] },
-      { key: 'drawn', label: 'Drawn by', box: [0, 0, 60, 10] },
-      { key: 'date', label: 'Date', box: [60, 0, 60, 10] },
-      { key: 'projection', label: 'Projection', box: [120, 0, 60, 10] },
-    ],
-  },
-  small: {
-    name: 'Small title block',
-    size: [130, 10],
-    cells: [
-      { key: 'title', label: 'Title', box: [0, 0, 60, 10] },
-      { key: 'scale', label: 'Scale', box: [60, 0, 25, 10] },
-      { key: 'sheet', label: 'Sheet', box: [85, 0, 20, 10] },
-      { key: 'date', label: 'Date', box: [105, 0, 25, 10] },
-    ],
-  },
-  none: { name: 'Border only', size: [0, 0], cells: [] },
+/** A preset title block from its cells ([x, y, w, h], a label small at the top left, its variable's value below). */
+function preset(id: string, name: string, size: P2, cells: Cell[], values: Record<string, string> = {}): TitleBlock {
+  const seen = new Set<string>();
+  const lines: TitleBlock['lines'] = [];
+  for (const { box: [x, y, w, h] } of cells)
+    for (const side of [[[x, y], [x + w, y]], [[x + w, y], [x + w, y + h]], [[x, y + h], [x + w, y + h]], [[x, y], [x, y + h]]] as [P2, P2][]) {
+      const key = JSON.stringify(side);
+      if (!seen.has(key)) seen.add(key), lines.push(side);
+    }
+  const texts = cells.flatMap(({ key, label, box: [x, y, , h] }) => [
+    { id: `${key} label`, at: [x + 1.5, y + h - 3] as P2, text: label, size: 2 },
+    { id: key, at: [x + 1.5, y + 2] as P2, text: values[key] ?? `{${key}}`, size: 3.5 },
+  ]);
+  return { id, name, size, lines, texts };
+}
+
+/** The built-in title blocks: ISO (180 × 30), small (one row), border only. */
+export const PRESETS: Record<string, TitleBlock> = {
+  iso: preset('iso', 'ISO title block', [180, 30], [
+    { key: 'title', label: 'Title', box: [0, 20, 120, 10] },
+    { key: 'scale', label: 'Scale', box: [120, 20, 60, 10] },
+    { key: 'part no', label: 'Part no.', box: [0, 10, 60, 10] },
+    { key: 'material', label: 'Material', box: [60, 10, 60, 10] },
+    { key: 'sheet', label: 'Sheet', box: [120, 10, 60, 10] },
+    { key: 'drawn by', label: 'Drawn by', box: [0, 0, 60, 10] },
+    { key: 'date', label: 'Date', box: [60, 0, 60, 10] },
+    { key: 'projection', label: 'Projection', box: [120, 0, 60, 10] },
+  ], { sheet: '{sheet} / {sheets}' }),
+  small: preset('small', 'Small title block', [130, 10], [
+    { key: 'title', label: 'Title', box: [0, 0, 60, 10] },
+    { key: 'scale', label: 'Scale', box: [60, 0, 25, 10] },
+    { key: 'sheet', label: 'Sheet', box: [85, 0, 20, 10] },
+    { key: 'date', label: 'Date', box: [105, 0, 25, 10] },
+  ], { sheet: '{sheet} / {sheets}' }),
+  none: preset('none', 'Border only', [0, 0], []),
 };
 
-/** Title block fields' values when none is typed (the title is the sheet's name). */
-export const FIELDS: Record<string, string> = { scale: '{scale}', sheet: '{sheet} / {sheets}', date: '{date}', projection: 'First angle' };
+/** The title blocks to choose from: the presets (as edited in `doc`), then those made in it. */
+export const titleBlocks = (doc: Doc): TitleBlock[] => [...Object.values(PRESETS).map((p) => doc.titleBlocks?.find((b) => b.id === p.id) ?? p), ...(doc.titleBlocks ?? []).filter((b) => !(b.id in PRESETS))];
 
-/** Sheet `s` with title block field `key` set to `text`: the title renames it (not to nothing), a default value is left out. */
+/** Title block `id` of `doc` (gone: the ISO one). */
+export const titleBlockOf = (doc: Doc, id: string): TitleBlock => doc.titleBlocks?.find((b) => b.id === id) ?? PRESETS[id] ?? PRESETS.iso;
+
+/** Variables filled in by themselves (the title is the page's name, typed as a value). */
+export const AUTO = ['scale', 'sheet', 'sheets', 'date', 'name'];
+
+/** A variable's value when a page types none. */
+export const FIELDS: Record<string, string> = { projection: 'First angle' };
+
+/** The {variables} in `texts`, each once, in order (`AUTO` ones left out: they fill in by themselves). */
+export const variables = (texts: { text: string }[]) => [...new Set(texts.flatMap((t) => [...t.text.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1].trim())))].filter((k) => !AUTO.includes(k));
+
+/** Sheet `s` with variable `key` set to `text`: the title renames it (not to nothing), a default value is left out. */
 export function withValue(s: Sheet, key: string, text: string): Sheet {
   if (key === 'title') return text.trim() ? { ...s, name: text } : s;
   const { [key]: _, ...rest } = s.fields;
   return { ...s, fields: text === (FIELDS[key] ?? '') ? rest : { ...rest, [key]: text } };
 }
 
-/** A field's value on sheet `s`: the title its name, else typed or its default (placeholders not filled in). */
+/** Variable `key`'s value on sheet `s`: the title its name, else typed or its default. */
 export const fieldOf = (s: Sheet, key: string) => (key === 'title' ? s.name : (s.fields[key] ?? FIELDS[key] ?? ''));
 
 /**
- * A sheet's border and title block: their lines (paper mm) and the cells' texts, a label small at each cell's top left
- * (id `label:` and its field) and the field's value below it (id `field:` and its field), placeholders not filled in.
+ * A sheet's border and title block `block`: their lines (paper mm) and the block's texts (ids `hdr:` and the text's),
+ * variables not filled in.
  */
-export function frame(s: Sheet): { lines: P2[][]; texts: SheetText[] } {
+export function frame(s: Sheet, block: TitleBlock): { lines: P2[][]; texts: SheetText[] } {
   const [w, h] = paperSize(s);
   const [x0, y0, x1, y1] = [FRAME.left, FRAME.margin, w - FRAME.margin, h - FRAME.margin];
-  const { size, cells } = HEADERS[s.header];
-  const tx = x1 - size[0];
-  const lines: P2[][] = [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]];
-  const texts: SheetText[] = [];
-  for (const { key, label, box: [x, y, cw, ch] } of cells) {
-    const [l, b] = [tx + x, y0 + y];
-    lines.push([[l, b], [l + cw, b], [l + cw, b + ch], [l, b + ch], [l, b]]);
-    texts.push({ id: `label:${key}`, at: [l + 1.5, b + ch - 3], text: label, size: 2 }, { id: `field:${key}`, at: [l + 1.5, b + 2], text: fieldOf(s, key), size: 3.5 });
-  }
-  return { lines, texts };
+  const at = ([x, y]: P2): P2 => [x1 - block.size[0] + x, y0 + y];
+  return {
+    lines: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], ...block.lines.map(([a, b]) => [at(a), at(b)])],
+    texts: block.texts.map((t) => ({ ...t, id: `hdr:${t.id}`, at: at(t.at) })),
+  };
 }
 
 /**
@@ -107,7 +122,7 @@ export function frame(s: Sheet): { lines: P2[][]; texts: SheetText[] } {
  * standard scale at which all fit in the sheet's frame above its title block (`header` high), the grid in its middle, `gap` between
  * views; `at`: each view's middle. Null when nothing fits even at the smallest scale.
  */
-export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2, header = HEADERS.iso.size[1]): { scale: number; at: Partial<Record<ViewDir, P2>> } | null {
+export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2, header = PRESETS.iso.size[1]): { scale: number; at: Partial<Record<ViewDir, P2>> } | null {
   const size = (d: ViewDir): P2 => sizes[d] ?? [0, 0];
   const cols = [Math.max(size('front')[0], size('top')[0]), Math.max(size('left')[0], size('iso')[0])];
   const rows = [Math.max(size('front')[1], size('left')[1]), Math.max(size('top')[1], size('iso')[1])];
@@ -130,16 +145,21 @@ export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2, heade
 /** The views auto placement makes, in first-angle order. */
 export const AUTO_VIEWS: ViewDir[] = ['front', 'top', 'left', 'iso'];
 
-/** `text` on sheet `sheet` with {scale}, {sheet}, {sheets}, {date} and {name} filled in; hidden sheets are not counted. */
+/** `text` on sheet `sheet` with its variables filled in: {scale}, {sheet}, {sheets} (hidden sheets not counted), {date}, {name} and {title}, the others its values. */
 export function filled(text: string, sheet: Sheet, sheets: Sheet[], date = new Date()): string {
   const main = sheet.views[0]?.scale;
   const shown = sheets.filter((s) => !s.hidden);
   const values: Record<string, string> = { scale: main ? scaleText(main) : '', sheet: String(shown.indexOf(sheet) + 1 || '–'), sheets: String(shown.length), date: date.toISOString().slice(0, 10), name: sheet.name };
-  return text.replace(/\{(\w+)\}/g, (all, k: string) => values[k] ?? all);
+  return text.replace(/\{([^{}]+)\}/g, (_, k: string) => values[k.trim()] ?? fieldOf(sheet, k.trim()));
 }
 
-/** A new sheet named `name` (also its title), the ISO title block. */
-export const newSheet = (name: string, paper: Paper = 'A3', landscape = true, views: SheetView[] = []): Sheet => ({ id: newId(), name, paper, landscape, header: 'iso', fields: {}, hidden: false, views, texts: [] });
+/** A page's paper and title block, and their values. */
+export type PageLook = Pick<Sheet, 'paper' | 'landscape' | 'header' | 'fields'>;
+/** What a first page looks like. */
+export const FIRST_PAGE: PageLook = { paper: 'A3', landscape: true, header: 'iso', fields: {} };
+
+/** A new sheet named `name` (also its title) looking like `look`. */
+export const newSheet = (name: string, look: PageLook = FIRST_PAGE, views: SheetView[] = []): Sheet => ({ id: newId(), name, ...look, hidden: false, views, texts: [] });
 
 /** Each auto view's width and height at 1:1 for a world box (`lo`, `hi`): the box seen from there (the angled one: its corners). */
 export function boxSizes(lo: V3, hi: V3): Record<'front' | 'top' | 'left' | 'iso', P2> {
@@ -159,11 +179,14 @@ export const NO_CUT: ViewCut = { sections: { x: [null, null], y: [null, null], z
 /** Which objects a view shows (see `SheetView`). */
 export type Shown = Pick<SheetView, 'show' | 'hide' | 'fresh'>;
 
-/** A new sheet named `name` with front, top, side and angled views of `objects` (their world box `lo`–`hi`), placed by `autoLayout`. */
-export function autoSheet(name: string, objects: Shown, lo: V3, hi: V3, paper: Paper = 'A3', landscape = true) {
-  const layout = autoLayout(boxSizes(lo, hi), paperSize({ paper, landscape }));
+/**
+ * A new sheet named `name` looking like `look` with front, top, side and angled views of `objects` (their world box
+ * `lo`–`hi`), placed by `autoLayout` above its title block (`header` mm high).
+ */
+export function autoSheet(name: string, objects: Shown, lo: V3, hi: V3, look: PageLook = FIRST_PAGE, header = PRESETS.iso.size[1]) {
+  const layout = autoLayout(boxSizes(lo, hi), paperSize(look), header);
   const views: SheetView[] = AUTO_VIEWS.map((dir) => ({ id: newId(), ...objects, dir, scale: layout?.scale ?? SCALES.at(-1)!, at: layout?.at[dir] ?? [0, 0], hiddenLines: false, locked: null, cut: NO_CUT, joints: {} }));
-  return newSheet(name, paper, landscape, views);
+  return newSheet(name, look, views);
 }
 
 /** Whether two views show the same objects (as set, not as the model is now). */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDoc } from './sample';
-import { autoLayout, autoSheet, boxSizes, filled, frame, movedViews, scaledViews, FRAME, nearestScale, newSheet, newView, NO_CUT, paperSize, parseScale, scaleText, showsIn, withShown, withValue, type Shown } from './sheets';
+import { autoLayout, autoSheet, boxSizes, filled, frame, movedViews, scaledViews, FRAME, nearestScale, newSheet, newView, NO_CUT, paperSize, PRESETS, titleBlockOf, titleBlocks, variables, parseScale, scaleText, showsIn, withShown, withValue, type Shown } from './sheets';
 import type { Doc } from './types';
 
 describe('sheets', () => {
@@ -34,8 +34,11 @@ describe('sheets', () => {
     const sheet = newSheet('Bracket');
     const other = { ...newSheet('Cover'), hidden: true };
     sheet.views.push({ id: 'v', dir: 'front', scale: 0.5, at: [0, 0], hiddenLines: false, show: [], hide: [], fresh: true, locked: null, cut: NO_CUT, joints: {} });
-    const values = (s: typeof sheet) => frame(s).texts.filter((t) => t.id.startsWith('field:')).map((t) => filled(t.text, s, [other, s], new Date('2026-11-14T12:00:00Z')));
+    const doc = emptyDoc();
+    // the ISO block's value texts (each label's text is followed by its value's)
+    const values = (s: typeof sheet) => frame(s, titleBlockOf(doc, s.header)).texts.filter((t) => !t.id.endsWith(' label')).map((t) => filled(t.text, s, [other, s], new Date('2026-11-14T12:00:00Z')));
     expect(values(sheet)).toEqual(['Bracket', '1:2', '', '', '1 / 1', '', '2026-11-14', 'First angle']);
+    expect(variables(PRESETS.iso.texts)).toEqual(['title', 'part no', 'material', 'drawn by', 'projection']);
     const typed = withValue(withValue(sheet, 'material', 'Birch ply'), 'projection', '');
     expect(values(typed)).toContain('Birch ply');
     expect(values(typed).at(-1)).toBe('');
@@ -43,10 +46,21 @@ describe('sheets', () => {
     // the title is the sheet's name, never empty
     expect(withValue(sheet, 'title', 'Bracket v2').name).toBe('Bracket v2');
     expect(withValue(sheet, 'title', ' ').name).toBe('Bracket');
-    // the border and a line around each cell; the small block has 4 cells, none only the border
-    expect(frame(sheet).lines).toHaveLength(9);
-    expect(frame({ ...sheet, header: 'small' }).lines).toHaveLength(5);
-    expect(frame({ ...sheet, header: 'none' }).lines).toHaveLength(1);
+    // the border, then the block's lines at the border's bottom right (A3 lying: 420 wide, 10 mm in)
+    const small = frame({ ...sheet, header: 'small' }, PRESETS.small);
+    expect(small.lines[0]).toHaveLength(5);
+    expect(Math.max(...small.lines.slice(1).flat().map((p) => p[0]))).toBe(410);
+    expect(frame({ ...sheet, header: 'none' }, PRESETS.none).lines).toHaveLength(1);
+  });
+  it('takes a title block of the design: edited presets and its own, a new {variable} a value', () => {
+    const own = { ...PRESETS.small, id: 'mine', name: 'Mine', texts: [...PRESETS.small.texts, { id: 'x', at: [0, 0] as [number, number], text: 'Rev {new var} of {sheets}', size: 3 }] };
+    const edited = { ...PRESETS.iso, name: 'ISO, ours' };
+    const doc: Doc = { ...emptyDoc(), titleBlocks: [edited, own] };
+    expect(titleBlocks(doc).map((b) => b.name)).toEqual(['ISO, ours', 'Small title block', 'Border only', 'Mine']);
+    expect(variables(own.texts)).toEqual(['title', 'new var']);
+    const sheet = withValue({ ...newSheet('P'), header: 'mine' }, 'new var', 'B');
+    expect(filled('Rev {new var} of {sheets}', sheet, [sheet])).toBe('Rev B of 1');
+    expect(titleBlockOf(doc, 'gone').id).toBe('iso');
   });
   it('shows objects as listed, the nearest of a body and its groups deciding, new ones by `fresh`', () => {
     const doc: Doc = { ...emptyDoc(), groups: [{ id: 'g', name: 'G', parent: null, visible: true } as Doc['groups'][number]], bodies: (['a', 'b', 'c'] as const).map((id) => ({ id, name: id, group: id === 'c' ? null : 'g' }) as Doc['bodies'][number]) };

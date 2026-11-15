@@ -35,6 +35,7 @@ import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
 import { drawingsUI } from './ui/drawings';
+import { titleBlockEditor } from './ui/titleBlocks';
 import { EYES, NO_CUT, shownBodies } from './doc/sheets';
 import { stepsKey } from './kernel/key';
 import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
@@ -8217,7 +8218,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn) },
+    drawings: { open: drawings.open, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, editBlock: (id) => titleBlockEditor({ doc: () => history.current, commit }, id) },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;

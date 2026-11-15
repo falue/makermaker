@@ -9,7 +9,7 @@ import { ex, newId, unturned } from '../doc/sample';
 import { UNITS } from '../doc/expr';
 import { paramLookup } from '../doc/resolve';
 import { patterned, patternMoves } from '../doc/sketchPattern';
-import { autoSheet, PAPERS } from '../doc/sheets';
+import { autoSheet, FIRST_PAGE, PAPERS, titleBlockOf } from '../doc/sheets';
 import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Paper, Profile, Sketch, SketchPattern, SketchPlacement, Unit } from '../doc/types';
 
 /**
@@ -199,8 +199,8 @@ export const COMMANDS: Record<string, Command> = {
       { name: 'fresh', type: 'boolean', doc: 'objects not listed in `of` or `hide` (new ones too) shown (false if left out)', optional: true },
       { name: 'hide', type: 'ids', doc: 'bodies and groups hidden (with `fresh`)', optional: true },
       { name: 'box', type: 'points3', doc: 'their world box: [lowest corner, highest corner] mm' },
-      { name: 'paper', type: 'enum', values: Object.keys(PAPERS), doc: 'paper size (A3 if left out)', optional: true },
-      { name: 'landscape', type: 'boolean', doc: 'lying (true if left out)', optional: true },
+      { name: 'paper', type: 'enum', values: Object.keys(PAPERS), doc: 'paper size (the last page\'s if left out, else A3)', optional: true },
+      { name: 'landscape', type: 'boolean', doc: 'lying (the last page\'s if left out, else true)', optional: true },
       named,
     ],
     run: (doc, a) => {
@@ -209,7 +209,10 @@ export const COMMANDS: Record<string, Command> = {
       let n = 1;
       while (taken.has(`Page ${n}`)) n++;
       const name = typeof a.name === 'string' ? a.name : `Page ${n}`;
-      const sheet = autoSheet(name, { show: a.of as string[], hide: (a.hide as string[] | undefined) ?? [], fresh: a.fresh === true }, lo, hi, (a.paper as Paper | undefined) ?? 'A3', a.landscape !== false);
+      // looking like the last page: paper, title block and its values
+      const last = doc.sheets?.at(-1) ?? FIRST_PAGE;
+      const look = { paper: (a.paper as Paper | undefined) ?? last.paper, landscape: typeof a.landscape === 'boolean' ? a.landscape : last.landscape, header: last.header, fields: last.fields };
+      const sheet = autoSheet(name, { show: a.of as string[], hide: (a.hide as string[] | undefined) ?? [], fresh: a.fresh === true }, lo, hi, look, titleBlockOf(doc, look.header).size[1]);
       return { doc: { ...doc, sheets: [...(doc.sheets ?? []), sheet] }, result: sheet.id };
     },
   },

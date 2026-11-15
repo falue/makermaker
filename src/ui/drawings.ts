@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { filled, frame, movedViews, newView, scaledViews, nearestScale, paperSize, withValue } from '../doc/sheets';
+import { fieldOf, filled, frame, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, withValue } from '../doc/sheets';
 import { newId } from '../doc/sample';
 import type { Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
 import { boxOf, sketchCuts } from '../io/cutfile';
@@ -48,7 +48,7 @@ export interface DrawingsHost {
 /** The look of selection on the paper: its handles' reach (px). */
 const PICK = { px: 8 };
 
-/** What lies on the paper: a view, a text, or a title block value (`field:` and its field). */
+/** What lies on the paper: a view, a text, or a title block text holding a value (`hdr:` and its id). */
 type Hit = { kind: 'view' | 'text' | 'field'; id: string };
 
 /** The Drawings workspace (see STATUS "Drawings plan"): the open sheet on the paper in the view, a bar over it. */
@@ -56,6 +56,8 @@ export function drawingsUI(host: DrawingsHost) {
   let open: string | null = null;
   /** The views and texts selected on the open sheet (none: the sheet itself). */
   let chosen: string[] = [];
+  /** The sheets selected in the Drawings tab (the open one among them; several: their settings set together). */
+  let pages: string[] = [];
   /** Views by what they depend on (see `project`), asked once. */
   const lines = new Map<string, ViewDrawing | Promise<ViewDrawing>>();
   /** Where each view and text lies on the open sheet (paper mm), as last drawn. */
@@ -63,6 +65,8 @@ export function drawingsUI(host: DrawingsHost) {
   const bar = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel drawing-bar', onmousedown: (e: MouseEvent) => e.stopPropagation() });
 
   const sheets = () => host.doc().sheets ?? [];
+  /** A sheet's border and title block (see `frame`). */
+  const borderOf = (s: Sheet) => frame(s, titleBlockOf(host.doc(), s.header));
   const sheet = () => sheets().find((s) => s.id === open);
   const changeSheet = (id: string, fn: (s: Sheet) => Sheet, join = false) => {
     const doc = host.doc();
@@ -93,7 +97,7 @@ export function drawingsUI(host: DrawingsHost) {
   const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number } => {
     const out = new Map<string, Box>();
     let waiting = 0;
-    const border = frame(s);
+    const border = borderOf(s);
     const drawn = [...border.lines.map((pts) => ({ hole: false, pts, curves: pts.slice(1).map(() => null), open: true })), ...sketchCuts(host.sheetShapes(s.id)).map((c) => mapCut(c, ([x, y]) => [x, -y]))].map((cut) => ({ cut, pen: 'drawn' as const }));
     const views = s.views.flatMap((v) => {
       const l = viewLines(v);
@@ -103,7 +107,7 @@ export function drawingsUI(host: DrawingsHost) {
       return placed;
     });
     const texts = [...border.texts, ...s.texts].map((t) => ({ ...t, text: filled(t.text, s, all) }));
-    for (const t of texts) if (t.text && !t.id.startsWith('label:')) out.set(t.id, [t.at[0], t.at[1] - t.size * 0.25, t.at[0] + t.text.length * t.size * 0.6, t.at[1] + t.size]);
+    for (const t of texts) if (t.text) out.set(t.id, [t.at[0], t.at[1] - t.size * 0.25, t.at[0] + t.text.length * t.size * 0.6, t.at[1] + t.size]);
     return { page: { size: paperSize(s), lines: [...drawn, ...views], texts }, boxes: out, waiting };
   };
 
@@ -133,8 +137,8 @@ export function drawingsUI(host: DrawingsHost) {
     const inBox = (b: Box | undefined) => b && p[0] >= b[0] - reach && p[0] <= b[2] + reach && p[1] >= b[1] - reach && p[1] <= b[3] + reach;
     const text = s.texts.find((t) => inBox(boxes.get(t.id)));
     if (text) return { kind: 'text', id: text.id };
-    const field = [...boxes.keys()].find((id) => id.startsWith('field:') && inBox(boxes.get(id)));
-    if (field) return { kind: 'field', id: field };
+    const field = borderOf(s).texts.find((t) => variables([t]).length && inBox(boxes.get(t.id)));
+    if (field) return { kind: 'field', id: field.id };
     const view = [...s.views].reverse().find((v) => inBox(boxes.get(v.id)));
     return view ? { kind: 'view', id: view.id } : null;
   };
@@ -207,7 +211,7 @@ export function drawingsUI(host: DrawingsHost) {
     const hit = under(p);
     if (hit?.kind === 'view') return;
     e.stopPropagation();
-    if (hit?.kind === 'field') return editField(hit.id.slice('field:'.length));
+    if (hit?.kind === 'field') return editField(hit.id);
     if (hit) return editText(hit.id);
     const t: SheetText = { id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: '', size: 3.5 };
     change((s) => ({ ...s, texts: [...s.texts, t] }));
@@ -250,10 +254,12 @@ export function drawingsUI(host: DrawingsHost) {
     });
   }
 
-  /** Title block field `key` edited on the paper (placeholders as typed). */
-  function editField(key: string) {
-    const t = frame(sheet()!).texts.find((x) => x.id === `field:${key}`)!;
-    editOnPaper(t, (text) => text !== t.text && change((s) => withValue(s, key, text)));
+  /** The value of title block text `id`'s (first) variable edited on the paper. */
+  function editField(id: string) {
+    const s = sheet()!;
+    const t = borderOf(s).texts.find((x) => x.id === id)!;
+    const key = variables([t])[0];
+    editOnPaper({ ...t, text: fieldOf(s, key) }, (text) => text !== fieldOf(s, key) && change((x) => withValue(x, key, text)));
   }
 
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */
@@ -310,6 +316,7 @@ export function drawingsUI(host: DrawingsHost) {
     const first = !open;
     open = id;
     chosen = [];
+    pages = [id];
     if (!bar.isConnected) {
       document.body.append(bar);
       host.viewer.el.addEventListener('pointerdown', press, { capture: true });
@@ -349,6 +356,10 @@ export function drawingsUI(host: DrawingsHost) {
     get chosen() {
       return chosen;
     },
+    /** The sheets selected in the Drawings tab. */
+    get pages() {
+      return pages;
+    },
     /** The toolbar button: the selection's sheet (made if there is none), else the last one; again: back to the model. */
     toggle() {
       if (open) return close();
@@ -364,7 +375,18 @@ export function drawingsUI(host: DrawingsHost) {
      * more or less), null: the sheet itself.
      */
     pick(id: string, view: string | null, how: boolean | 'range' = false) {
+      // pages: Shift a range, ⌘ / Ctrl one more or less; the open one stays open
+      if (!view && how && open) {
+        const order = sheets().map((s) => s.id);
+        const last = pages.at(-1) ?? open;
+        const [a, b] = [order.indexOf(last), order.indexOf(id)].sort((x, y) => x - y);
+        pages = how === 'range' ? [...new Set([...pages, ...order.slice(a, b + 1)])] : pages.includes(id) ? pages.filter((x) => x !== id) : [...pages, id];
+        if (!pages.length) pages = [open];
+        chosen = [];
+        return picked();
+      }
       if (id !== open) go(id);
+      pages = [id];
       const order = sheet()?.views.map((v) => v.id) ?? [];
       const last = chosen.at(-1);
       if (!view) chosen = [];
@@ -437,6 +459,8 @@ export function drawingsUI(host: DrawingsHost) {
       if ((doc.sheets ?? []).some((s) => s.views.some(gone))) return host.commit({ ...doc, sheets: doc.sheets!.map((s) => ({ ...s, views: s.views.filter((v) => !gone(v)) })) }, true);
       if (!open) return;
       if (!sheet()) return close();
+      pages = pages.filter((id) => doc.sheets?.some((s) => s.id === id));
+      if (!pages.length) pages = [open];
       if (lines.size > 200) lines.clear(); // old versions' views
       show();
     },

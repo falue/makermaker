@@ -473,8 +473,19 @@ export type Paper = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'Tabloid';
 /** Where a drawing view looks from (world front: looking along +y, z up); `iso`: from the front right above. */
 export type ViewDir = 'front' | 'back' | 'top' | 'bottom' | 'left' | 'right' | 'iso';
 
-/** Title blocks of drawing sheets (see `HEADERS` in src/doc/sheets.ts); `none`: the border only. */
-export type Header = 'iso' | 'small' | 'none';
+/**
+ * A title block of drawing pages, at the border's bottom right: its size, lines and texts (mm from its bottom left). In
+ * its texts {title} is the page's name, {scale}, {sheet}, {sheets} and {date} are filled in; any other {variable} is a
+ * value each page types (`Sheet.fields`). The presets are built in (`PRESETS` in src/doc/sheets.ts); one edited is kept
+ * in the design under its id.
+ */
+export interface TitleBlock {
+  id: string;
+  name: string;
+  size: [number, number];
+  lines: [[number, number], [number, number]][];
+  texts: SheetText[];
+}
 
 /**
  * A drawing sheet (a page of the Drawings tab): paper, title block, views of bodies, texts. Lines drawn on it are
@@ -485,8 +496,9 @@ export interface Sheet {
   name: string;
   paper: Paper;
   landscape: boolean;
-  header: Header;
-  /** Title block values typed in, by field (left out: the field's default, see `FIELDS` in src/doc/sheets.ts). */
+  /** Its title block's id (see `TitleBlock`). */
+  header: string;
+  /** Its title block's values, by variable (left out: the variable's default, see `FIELDS` in src/doc/sheets.ts). */
   fields: Record<string, string>;
   /** Left out of the PDF and the page count. */
   hidden: boolean;
@@ -586,6 +598,8 @@ export interface Doc {
   background?: ViewBackground;
   /** Drawing sheets (none: no drawings yet). */
   sheets?: Sheet[];
+  /** Title blocks made or edited (the presets as built in otherwise). */
+  titleBlocks?: TitleBlock[];
 }
 
 /** The main camera, the extra views beside it (each: from where, its visual style, its camera, its own section: null ends open, its explode) and where their borders lie. */

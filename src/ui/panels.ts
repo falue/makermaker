@@ -1,13 +1,13 @@
 import { displayText, fmt, inName, isPlain, negated, UNITS } from '../doc/expr';
 import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
-import { newFinish } from '../doc/sample';
+import { newFinish, newId } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, HEADERS, NO_CUT, PAPERS, parseScale, scaledViews, scaleText, showsIn, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
+import { FIELDS, fieldOf, NO_CUT, PAPERS, parseScale, scaledViews, scaleText, showsIn, titleBlockOf, titleBlocks, variables, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
-import type { Body, BooleanOp, Doc, Expr, Feature, Group, Header, Joint, Material, Paper, Profile, RenderTo, Sheet, SheetView, Unit, ViewCut, ViewDir } from '../doc/types';
+import type { Body, BooleanOp, Doc, Expr, Feature, Group, Joint, Material, Paper, Profile, RenderTo, Sheet, SheetView, Unit, ViewCut, ViewDir } from '../doc/types';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
 import type { ToolKind } from '../viewer/sketch';
 import type { CappedEdge } from '../kernel/build';
@@ -247,6 +247,9 @@ export interface UIContext {
     /** The drawings the section and joint drawers set (the selected ones, else all on the page), and setting their section. */
     targets(): SheetView[];
     setCut(fn: (c: ViewCut) => ViewCut): void;
+    /** The pages selected in the Drawings tab; the title block editor opened on title block `id`. */
+    pages: string[];
+    editBlock(id: string): void;
   };
   /** Snapshot: downloads the view as a PNG (and keeps it in the renders). */
   renderImage(): void;
@@ -1214,7 +1217,8 @@ function left(ctx: UIContext): Node[] {
   Object.assign(addParam.dataset, { complete: '', noMeasure: '' }); // a name is typed here: D is a letter
 
   // Drawings: each page a chapter (it folds, leaves the PDF, goes), its drawings under it; a click opens the page
-  const pageOnly = (id: string) => () => ctx.drawings.open === id && !ctx.drawings.chosen.length;
+  const pageOnly = (id: string) => () => ctx.drawings.open === id && ctx.drawings.pages.length === 1 && !ctx.drawings.chosen.length;
+  const pageOn = (id: string) => ctx.drawings.pages.includes(id) && !ctx.drawings.chosen.length;
   /** A row drawings can be dragged onto: they move to page `to`. */
   const takesDrawings = (el: HTMLElement, to: string) => {
     const ours = (e: DragEvent) => e.dataTransfer!.types.includes('application/x-drawings');
@@ -1227,8 +1231,8 @@ function left(ctx: UIContext): Node[] {
     if (!views.length && !matches(s.name)) return [];
     const unfolded = !ctx.folded.has(`sheet:${s.id}`) || !!filter;
     const chevron = h('span', { className: `fold${unfolded ? ' open' : ''}`, innerHTML: icon('chevron'), title: unfolded ? 'Fold' : 'Unfold', onclick: (e) => (e.stopPropagation(), ctx.toggleFold(`sheet:${s.id}`)) });
-    const head = listItem(s.id, `item group${pageOnly(s.id)() ? ' selected' : ''}`, () => ctx.drawings.pick(s.id, null), chevron, nameOf(s.id, s.name, ['sheets', String(i), 'name'], pageOnly(s.id)));
-    head.title = 'Click: Open this page, its settings on the right';
+    const head = listItem(s.id, `item group${pageOn(s.id) ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, null, how), chevron, nameOf(s.id, s.name, ['sheets', String(i), 'name'], pageOnly(s.id)));
+    head.title = 'Click: Open this page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more: set them together)';
     const look = h('button', { className: 'icon', innerHTML: icon(s.hidden ? 'eyeOff' : 'eye'), title: s.hidden ? 'Click: Put it back into the PDF and the page count' : 'Click: Leave it out of the PDF and the page count', onclick: () => ctx.commit(setIn(doc, ['sheets', String(i), 'hidden'], !s.hidden)) });
     const add = button('+', () => ctx.drawings.addView(s.id), 'Click: Add a drawing to this page: from the front, the objects and scale of its first drawing (change them on the right)');
     const page = h('div', { className: `listed${s.hidden ? ' dimmed' : ''}` }, head, add, look, deleteButton(`Click: Delete the page ${s.name} (undo brings it back)`, () => ctx.drawings.remove(s.id)));
@@ -1483,14 +1487,16 @@ function inheritedLabel(ctx: UIContext, body: Body) {
   return m ? `From its group${m.name ? `: ${m.name}` : ''}` : 'Material: Colour only';
 }
 
-/** The Drawings workspace's right column: the selected drawings' settings (several: all at once), else the open page's. */
+/** The Drawings workspace's right column: the selected drawings' settings (several: all at once) and their page's, else the selected pages'. */
 function drawingsPanel(ctx: UIContext): Node[] {
-  const i = (ctx.doc.sheets ?? []).findIndex((s) => s.id === ctx.drawings.open);
-  const s = ctx.doc.sheets?.[i];
+  const sheets = ctx.doc.sheets ?? [];
+  const i = sheets.findIndex((s) => s.id === ctx.drawings.open);
+  const s = sheets[i];
   if (!s) return [];
   const views = s.views.filter((v) => ctx.drawings.chosen.includes(v.id));
-  // drawings selected: their settings, the page's below
-  return [...(views.length ? [...viewPanel(ctx, s, i, views), h('h3', {}, 'Page')] : []), ...pagePanel(ctx, s, i)];
+  if (views.length) return [...viewPanel(ctx, s, i, views), h('h3', {}, 'Page'), ...pagePanel(ctx, [s])];
+  const pages = sheets.filter((x) => ctx.drawings.pages.includes(x.id));
+  return pagePanel(ctx, pages.length ? pages : [s]);
 }
 
 /** A switch row: its label, and a checkbox; `on` undefined: some of what it sets are on, some off. */
@@ -1499,22 +1505,43 @@ function toggleRow(label: string, title: string, on: boolean | undefined, set: (
   return h('label', { className: 'row toggle', title }, h('span', {}, label), box);
 }
 
-/** A page's settings: name, paper, title block and its values. */
-function pagePanel(ctx: UIContext, s: Sheet, i: number): Node[] {
-  const set = (key: keyof Sheet, value: unknown) => ctx.commit(setIn(ctx.doc, ['sheets', String(i), key], value));
-  const fields = HEADERS[s.header].cells.map(({ key, label }) => {
-    const el = input(`sheets.${i}.fields.${key}`, fieldOf(s, key), (text) => ctx.commit(setIn(ctx.doc, ['sheets', String(i)], withValue(s, key, text))), undefined, key !== 'title');
-    el.placeholder = FIELDS[key] ?? '';
-    return h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, label), el));
-  });
+/** Pages' settings, each set for all of them: name (one page), paper, title block and its values (mixed ones empty). */
+function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
+  const { doc } = ctx;
+  const ids = list.map((s) => s.id);
+  const one = list.length === 1 ? list[0] : null;
+  const setAll = (fn: (s: Sheet) => Sheet) => ctx.commit({ ...doc, sheets: (doc.sheets ?? []).map((s) => (ids.includes(s.id) ? fn(s) : s)) });
+  /** What all of them have; undefined: they differ. */
+  const same = <T,>(get: (s: Sheet) => T) => (list.every((s) => get(s) === get(list[0])) ? get(list[0]) : undefined);
+  const mixed = <T extends string>(now: T | undefined, options: Record<T, string>, set: (v: T) => void) => select<T | ''>(now ?? '', { ...(now === undefined ? { '': 'mixed' } : {}), ...options } as Record<T | '', string>, (v) => v && set(v));
   const papers = Object.fromEntries(Object.keys(PAPERS).map((k) => [k, k])) as Record<Paper, string>;
-  const headers = Object.fromEntries(Object.entries(HEADERS).map(([k, v]) => [k, v.name])) as Record<Header, string>;
+  const blocks = titleBlocks(doc);
+  const header = same((s) => s.header);
+  const choose = mixed(header, { ...Object.fromEntries(blocks.map((b) => [b.id, b.name])), '+': 'New title block…' }, (v) => {
+    if (v !== '+') return setAll((s) => ({ ...s, header: v }));
+    // a copy of the one they have (else ISO), theirs at once, opened to edit
+    const from = titleBlockOf(doc, header ?? 'iso');
+    const made = { ...from, id: newId(), name: `Title block ${blocks.length + 1}` };
+    ctx.commit({ ...doc, titleBlocks: [...(doc.titleBlocks ?? []), made], sheets: (doc.sheets ?? []).map((s) => (ids.includes(s.id) ? { ...s, header: made.id } : s)) });
+    ctx.drawings.editBlock(made.id);
+  });
+  const edit = Object.assign(button('✎', () => header && ctx.drawings.editBlock(header), header ? 'Click: Edit this title block, as in a sketch: its lines and texts (a new {variable} in a text becomes a value here)' : 'The pages have different title blocks'), { disabled: !header });
+  // their title blocks' values; the title (the page's name) only for one page
+  const keys = [...new Set(list.flatMap((s) => variables(titleBlockOf(doc, s.header).texts)))].filter((k) => one || k !== 'title');
+  const fields = keys.map((key) => {
+    const now = same((s) => fieldOf(s, key));
+    const el = input(`pages.fields.${key}`, now ?? '', (text) => setAll((s) => withValue(s, key, text)), undefined, key !== 'title');
+    el.placeholder = now === undefined ? 'mixed' : (FIELDS[key] ?? '');
+    return h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, key), el));
+  });
   return [
-    h('div', { className: 'head' }, input(`sheets.${i}.name`, s.name, (name) => set('name', name)), deleteButton(`Delete the page ${s.name} (undo brings it back)`, () => ctx.drawings.remove(s.id))),
-    h('div', { className: 'row' }, select(s.paper, papers, (v) => set('paper', v)), select(s.landscape ? 'landscape' : 'portrait', { portrait: 'Portrait', landscape: 'Landscape' }, (v) => set('landscape', v === 'landscape'))),
-    h('div', { className: 'row' }, select(s.header, headers, (v) => set('header', v))),
+    one
+      ? h('div', { className: 'head' }, input(`sheets.${ids[0]}.name`, one.name, (name) => setAll((s) => ({ ...s, name }))), deleteButton(`Delete the page ${one.name} (undo brings it back)`, () => ctx.drawings.remove(one.id)))
+      : h('div', { className: 'head' }, h('span', { className: 'title' }, `${list.length} pages`)),
+    h('div', { className: 'row' }, mixed(same((s) => s.paper), papers, (v) => setAll((s) => ({ ...s, paper: v }))), mixed(same((s) => (s.landscape ? 'landscape' : 'portrait')), { portrait: 'Portrait', landscape: 'Landscape' }, (v) => setAll((s) => ({ ...s, landscape: v === 'landscape' })))),
+    h('div', { className: 'row' }, choose, edit),
     ...(fields.length ? [h('h3', {}, 'Title block'), ...fields] : []),
-    h('p', { className: 'hint' }, "The title is the page's name (also in the Drawings tab). In a value {name}, {scale}, {sheet}, {sheets} and {date} are filled in; a double-click on a value on the paper edits it there too. The eye in the Drawings tab leaves a page out of the PDF and the page count."),
+    h('p', { className: 'hint' }, `${one ? '' : 'Each change goes to all selected pages. '}A value per {variable} in the title block's texts; {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves. A new page takes the last page's values. A double-click on a value on the paper edits it there too; Shift or ⌘ / Ctrl click in the Drawings tab selects more pages.`),
   ];
 }
 
