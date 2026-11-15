@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
 import { makeBox, makeCompound, makeCylinder, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { pictureAxes, project } from './drawing';
+import { pictureAxes, project, withoutDoubled, type DrawLine } from './drawing';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 beforeAll(async () => setOC(await init({ wasmBinary: wasm })), 60_000);
@@ -26,8 +26,8 @@ describe('drawing views', () => {
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map((v) => +v.toFixed(6))).toEqual([10, 50, 0, 20]);
     expect(seen.some((l) => l.hidden)).toBe(false);
     const hidden = all.filter((l) => l.hidden);
-    // the hole's two sides, upright at x 25 and 35 (and the back's sides, behind the front's)
-    expect(hidden.map((l) => l.pts.map((p) => +p[0].toFixed(6))).filter(([a, b]) => a === b).map(([a]) => a).sort((a, b) => a - b)).toEqual([10, 25, 35, 50]);
+    // the hole's two sides, upright at x 25 and 35 (the back's sides lie behind the front's: left out)
+    expect(hidden.map((l) => l.pts.map((p) => +p[0].toFixed(6))).filter(([a, b]) => a === b).map(([a]) => a).sort((a, b) => a - b)).toEqual([25, 35]);
   });
   it('in perspective far from the origin: the same picture as near it, both outlines of a cylinder seen (bug report 2026-11-15)', () => {
     const parts = (at: [number, number, number]) => makeCompound([makeBox([-20, -15, 0], [20, 15, 20]).translate(at), makeCylinder(5, 25, [12, 0, 20]).translate(at)]) as Shape3D;
@@ -43,6 +43,20 @@ describe('drawing views', () => {
     // the pin's outlines: upright, above the box (picture y past its top), both seen
     const outlines = near.filter(([, , y0, , y1]) => Math.abs((y1 as number) - (y0 as number)) > 15 && Math.max(y0 as number, y1 as number) > 20);
     expect(outlines.map(([hidden]) => hidden)).toEqual([false, false]);
+  });
+  it('leaves out of hidden lines what seen lines lie on', () => {
+    const line = (a: [number, number], b: [number, number], hidden = false): DrawLine => ({ hole: false, pts: [a, b], curves: [null], open: true, ...(hidden ? { hidden } : {}) });
+    const arc = (a: [number, number], mid: [number, number], b: [number, number], hidden = false): DrawLine => ({ hole: false, pts: [a, b], curves: [{ mid }], open: true, ...(hidden ? { hidden } : {}) });
+    const r2 = (l: DrawLine) => l.pts.map((p) => p.map((v) => +v.toFixed(6) + 0));
+    // a hidden line half under a seen one: its other half stays; one wholly under: gone; one beside: kept
+    const out = withoutDoubled([line([0, 0], [10, 0]), line([-5, 0], [5, 0], true), line([2, 0], [8, 0], true), line([0, 1], [10, 1], true)]);
+    expect(out.filter((l) => l.hidden).map(r2)).toEqual([[[-5, 0], [0, 0]], [[0, 1], [10, 1]]]);
+    // a hidden half circle under a seen circle: gone; a hidden circle with a seen quarter on it: three quarters left
+    const circle = (hidden = false): DrawLine => ({ hole: false, pts: [], curves: [], circle: { c: [0, 0], r: 5 }, ...(hidden ? { hidden } : {}) });
+    expect(withoutDoubled([circle(), arc([5, 0], [0, 5], [-5, 0], true)]).filter((l) => l.hidden)).toEqual([]);
+    const left = withoutDoubled([arc([5, 0], [5 * Math.SQRT1_2, 5 * Math.SQRT1_2], [0, 5]), circle(true)]).filter((l) => l.hidden);
+    expect(left.map(r2)).toEqual([[[0, 5], [5, 0]]]);
+    expect(left[0].curves[0] && 'mid' in left[0].curves[0] && left[0].curves[0].mid.map((v) => +v.toFixed(6) + 0)).toEqual([-3.535534, -3.535534]);
   });
   it('keeps circles and arcs exact', () => {
     const can = makeCylinder(10, 30, [5, 5, 0]);

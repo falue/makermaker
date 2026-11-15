@@ -167,6 +167,59 @@ function lineOf(edge: Edge): Cut {
   return { hole: false, pts: fit.pts, curves: fit.curves, open: true };
 }
 
+/** `span` less the parts `covers` cover (1D, from-to pairs), pieces shorter than `tol` left out. */
+function spansLeft(span: [number, number], covers: [number, number][], tol: number): [number, number][] {
+  let left = [span];
+  for (const [c0, c1] of covers) left = left.flatMap(([a, b]): [number, number][] => (c1 <= a || c0 >= b ? [[a, b]] : [...(c0 > a ? [[a, c0] as [number, number]] : []), ...(c1 < b ? [[c1, b] as [number, number]] : [])]));
+  return left.filter(([a, b]) => b - a > tol);
+}
+
+/**
+ * Hidden lines less where seen lines lie on them (printed, a dashed line under a solid one looks solid): straight ones
+ * trimmed by seen straight ones along the same line, arcs and circles by seen ones on the same circle (within `tol` mm).
+ */
+export function withoutDoubled(lines: DrawLine[], tol = 1e-4): DrawLine[] {
+  const seen = lines.filter((l) => !l.hidden);
+  const straight = (l: DrawLine) => !l.circle && l.pts.length === 2 && !l.curves[0];
+  const round = (l: DrawLine) => (l.circle ? { c: l.circle.c, r: l.circle.r, from: 0, turn: 2 * Math.PI } : l.pts.length === 2 && l.curves[0] && 'mid' in l.curves[0] ? arcSpan(l.pts[0], l.curves[0].mid, l.pts[1]) : null);
+  const seenStraight = seen.filter(straight);
+  const seenRound = seen.flatMap((l) => round(l) ?? []);
+  return lines.flatMap((l): DrawLine[] => {
+    if (!l.hidden) return [l];
+    if (straight(l)) {
+      const [a, b] = l.pts;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < tol) return [l];
+      const u: P2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+      const along = (p: P2) => (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1];
+      const off = (p: P2) => Math.abs((p[0] - a[0]) * u[1] - (p[1] - a[1]) * u[0]);
+      const covers = seenStraight.filter((o) => o.pts.every((p) => off(p) < tol)).map((o) => [along(o.pts[0]), along(o.pts[1])].sort((x, y) => x - y) as [number, number]);
+      const at = (t: number): P2 => [a[0] + u[0] * t, a[1] + u[1] * t];
+      return spansLeft([0, len], covers, tol).map(([t0, t1]) => ({ ...l, pts: [at(t0), at(t1)], curves: [null] }));
+    }
+    const arc = round(l);
+    if (!arc) return [l];
+    const covers = seenRound
+      .filter((o) => Math.hypot(o.c[0] - arc.c[0], o.c[1] - arc.c[1]) < tol && Math.abs(o.r - arc.r) < tol)
+      .flatMap((o): [number, number][] => {
+        const rel = (((o.from - arc.from) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        return [[rel, rel + o.turn], [rel - 2 * Math.PI, rel - 2 * Math.PI + o.turn]];
+      });
+    const left = spansLeft([0, arc.turn], covers, tol / arc.r);
+    if (left.length === 1 && left[0][1] - left[0][0] >= arc.turn - tol / arc.r) return [l];
+    const at = (t: number): P2 => [arc.c[0] + arc.r * Math.cos(arc.from + t), arc.c[1] + arc.r * Math.sin(arc.from + t)];
+    return left.map(([t0, t1]) => ({ hidden: true, hole: false, pts: [at(t0), at(t1)], curves: [{ mid: at((t0 + t1) / 2) }], open: true }));
+  });
+}
+
+/** An arc through `a`, `mid`, `b` as its circle and the angles it covers counter-clockwise (from, turn). */
+function arcSpan(a: P2, mid: P2, b: P2) {
+  const arc = arcOf(a, mid, b);
+  if (!arc) return null;
+  const [from, to] = arc.a1 >= arc.a0 ? [arc.a0, arc.a1] : [arc.a1, arc.a0];
+  return { c: arc.c as P2, r: arc.r, from, turn: to - from };
+}
+
 /**
  * A drawing view of `shape` seen from `eye` (toward the viewer): its sharp and smooth edges and outlines where they show,
  * and (`hidden`) where they are hidden behind it, in the picture plane (mm; x right, y up, see `pictureAxes`; `right`: its x); with `cut`
@@ -185,5 +238,5 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   }, right, persp);
   const hatch = part.planes.length ? cutFaces(part.shape, part.planes, eye, right, persp) : [];
   if (part.shape !== shape) part.shape.delete();
-  return { lines, hatch };
+  return { lines: hidden ? withoutDoubled(lines) : lines, hatch };
 }
