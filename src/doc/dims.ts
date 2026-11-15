@@ -45,8 +45,8 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
     const s = Math.sign(level - (p[0] * n[0] + p[1] * n[1])) || 1;
     return [add(p, n, s * DIM.off), add(q, n, s * DIM.over)];
   };
-  // ticks: 45° to the line, through where the extension lines meet it
-  const t = unit(add(u, n));
+  // ticks: the line turned 45° counter-clockwise (a vertical one's from top left to bottom right), through where the extension lines meet it
+  const t = unit(add(u, [-u[1], u[0]]));
   const tick = (p: P2) => [add(p, t, -DIM.tick / 2), add(p, t, DIM.tick / 2)];
   const ticks = [tick(p1), tick(p2)];
   // the line on past both extension lines, as far as a tick reaches along it

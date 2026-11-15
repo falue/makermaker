@@ -27,6 +27,9 @@ describe('dimensions (ISO 129)', () => {
     const v = linear('v', [0, 0], [0, 20], -8, '20', 4);
     close(v.lines[2].flat(), [-8, -(DIM.tick / 2) * Math.SQRT1_2, -8, 20 + (DIM.tick / 2) * Math.SQRT1_2]);
     expect(v.text).toEqual({ at: [-8 - DIM.lift, 8], text: '20', align: 'left', turn: 90 });
+    // its ticks from top left to bottom right
+    const [t0, t1] = v.ticks[0];
+    expect(Math.sign(t1[0] - t0[0])).toBe(-Math.sign(t1[1] - t0[1]));
     const below = linear('h', [0, 0], [10, 0], -6, '10');
     close(below.lines[0].flat(), [0, -DIM.off, 0, -6 - DIM.over]);
   });
