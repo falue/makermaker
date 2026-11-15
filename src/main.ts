@@ -522,6 +522,7 @@ let modelCamera: CameraState | null = null;
 const drawings = drawingsUI({
   doc: () => history.current,
   commit,
+  refresh: () => renderSoon(),
   project(of, dir, hidden) {
     const doc = history.current;
     const tools = new Set(ownersOf(doc).keys());
@@ -534,12 +535,15 @@ const drawings = drawingsUI({
   selection: () => selected.filter((id) => history.current.bodies.some((b) => b.id === id) || history.current.groups.some((g) => g.id === id)),
   newSheet() {
     const doc = history.current;
-    const of = exportable().map((b) => b.id);
-    const chosen = contents(doc, selected).some((id) => of.includes(id)) ? selected.filter((id) => contents(doc, [id]).some((b) => of.includes(b))) : of;
-    const boxes = of.map((id) => worldBox(doc, id)).filter((b) => !!b);
+    const shown = exportable().map((b) => b.id);
+    // the selected objects; none: all, new ones too, those hidden now hidden in it
+    const chosen = selected.filter((id) => contents(doc, [id]).some((b) => shown.includes(b)));
+    const inside = chosen.length ? contents(doc, chosen).filter((id) => shown.includes(id)) : shown;
+    const boxes = inside.map((id) => worldBox(doc, id)).filter((b) => !!b);
     if (!boxes.length) return fail(nothingToExport()), null;
     const box = boxes.reduce((a, b) => a.union(b), new Box3());
-    const made = runCommand(doc, 'drawing', { of: chosen, box: [box.min.toArray(), box.max.toArray()], name: chosen.length === 1 ? [...doc.bodies, ...doc.groups].find((o) => o.id === chosen[0])!.name : project() });
+    const objects = chosen.length ? { of: chosen } : { of: [], fresh: true, hide: [...doc.bodies, ...doc.groups].filter((o) => !o.visible).map((o) => o.id) };
+    const made = runCommand(doc, 'drawing', { ...objects, box: [box.min.toArray(), box.max.toArray()], name: chosen.length === 1 ? [...doc.bodies, ...doc.groups].find((o) => o.id === chosen[0])!.name : project() });
     commit(made.doc);
     return made.result as string;
   },
@@ -549,6 +553,7 @@ const drawings = drawingsUI({
     stopTool();
     [selected, shapeSel] = [[], []];
     modelCamera = viewer.cameraState();
+    showTab('drawings');
     viewer.setOrthographic(true);
     update();
     viewer.lookAlong(new Vector3(0, 0, 1), new Vector3(w / 2, h / 2, 0), new Box3(new Vector3(0, 0, 0), new Vector3(w, h, 0)));
@@ -8157,7 +8162,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: !!drawings.open, toggle: () => (drawings.toggle(), render()) },
+    drawings: { open: drawings.open, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;

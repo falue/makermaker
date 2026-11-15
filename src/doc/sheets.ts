@@ -1,5 +1,6 @@
+import { parentOf } from './groups';
 import { newId } from './sample';
-import type { Paper, Profile, Sheet, SheetText, SheetView, Sketch, ViewDir } from './types';
+import type { Doc, Header, Paper, Sheet, SheetText, SheetView, ViewDir } from './types';
 
 type V3 = [number, number, number];
 type P2 = [number, number];
@@ -29,24 +30,88 @@ export function parseScale(t: string): number | null {
 /** The standard scale nearest to `s` (by ratio). */
 export const nearestScale = (s: number) => SCALES.reduce((a, b) => (Math.abs(Math.log(b / s)) < Math.abs(Math.log(a / s)) ? b : a));
 
+/** Each view's name in the lists. */
+export const VIEW_NAMES: Record<ViewDir, string> = { front: 'Front', back: 'Back', top: 'Top', bottom: 'Bottom', left: 'From the left', right: 'From the right', iso: 'Angled' };
+
 /** Where each view looks from: toward the viewer. */
 export const EYES: Record<ViewDir, V3> = { front: [0, -1, 0], back: [0, 1, 0], top: [0, 0, 1], bottom: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0], iso: [1, -1, 1] };
 
-/** The sheet's border (ISO 5457: 20 mm on the left for filing, 10 on the others) and title block (at its bottom right). */
-export const FRAME = { left: 20, margin: 10, title: [180, 30] as P2, gap: 15 };
+/** The sheet's border (ISO 5457: 20 mm on the left for filing, 10 on the others); `gap` around and between auto views. */
+export const FRAME = { left: 20, margin: 10, gap: 15 };
+
+type Cell = { key: string; label: string; box: [number, number, number, number] };
+/** Title blocks at the border's bottom right: their size (mm) and cells ([x, y, w, h] from the block's bottom left, its field). */
+export const HEADERS: Record<Header, { name: string; size: P2; cells: Cell[] }> = {
+  iso: {
+    name: 'ISO title block',
+    size: [180, 30],
+    cells: [
+      { key: 'title', label: 'Title', box: [0, 20, 120, 10] },
+      { key: 'scale', label: 'Scale', box: [120, 20, 60, 10] },
+      { key: 'part', label: 'Part no.', box: [0, 10, 60, 10] },
+      { key: 'material', label: 'Material', box: [60, 10, 60, 10] },
+      { key: 'sheet', label: 'Sheet', box: [120, 10, 60, 10] },
+      { key: 'drawn', label: 'Drawn by', box: [0, 0, 60, 10] },
+      { key: 'date', label: 'Date', box: [60, 0, 60, 10] },
+      { key: 'projection', label: 'Projection', box: [120, 0, 60, 10] },
+    ],
+  },
+  small: {
+    name: 'Small title block',
+    size: [130, 10],
+    cells: [
+      { key: 'title', label: 'Title', box: [0, 0, 60, 10] },
+      { key: 'scale', label: 'Scale', box: [60, 0, 25, 10] },
+      { key: 'sheet', label: 'Sheet', box: [85, 0, 20, 10] },
+      { key: 'date', label: 'Date', box: [105, 0, 25, 10] },
+    ],
+  },
+  none: { name: 'Border only', size: [0, 0], cells: [] },
+};
+
+/** Title block fields' values when none is typed. */
+export const FIELDS: Record<string, string> = { title: '{name}', scale: '{scale}', sheet: '{sheet} / {sheets}', date: '{date}', projection: 'First angle' };
+
+/** Title block values with field `key` set to `text` (its default: left out). */
+export const withField = (fields: Record<string, string>, key: string, text: string) => {
+  const { [key]: _, ...rest } = fields;
+  return text === (FIELDS[key] ?? '') ? rest : { ...rest, [key]: text };
+};
+
+/** A field's value on sheet `s`: typed, else its default (placeholders not filled in). */
+export const fieldOf = (s: Sheet, key: string) => s.fields[key] ?? FIELDS[key] ?? '';
+
+/**
+ * A sheet's border and title block: their lines (paper mm) and the cells' texts, a label small at each cell's top left
+ * (id `label:` and its field) and the field's value below it (id `field:` and its field), placeholders not filled in.
+ */
+export function frame(s: Sheet): { lines: P2[][]; texts: SheetText[] } {
+  const [w, h] = paperSize(s);
+  const [x0, y0, x1, y1] = [FRAME.left, FRAME.margin, w - FRAME.margin, h - FRAME.margin];
+  const { size, cells } = HEADERS[s.header];
+  const tx = x1 - size[0];
+  const lines: P2[][] = [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]];
+  const texts: SheetText[] = [];
+  for (const { key, label, box: [x, y, cw, ch] } of cells) {
+    const [l, b] = [tx + x, y0 + y];
+    lines.push([[l, b], [l + cw, b], [l + cw, b + ch], [l, b + ch], [l, b]]);
+    texts.push({ id: `label:${key}`, at: [l + 1.5, b + ch - 3], text: label, size: 2 }, { id: `field:${key}`, at: [l + 1.5, b + 2], text: fieldOf(s, key), size: 3.5 });
+  }
+  return { lines, texts };
+}
 
 /**
  * Views placed automatically in first-angle projection (ISO): front top left, the top view below it, the view from the
  * left to its right, the angled one in the corner left; `sizes`: each view's width and height at 1:1. The largest
- * standard scale at which all fit in the sheet's frame above its title block, the grid in its middle, `gap` between
+ * standard scale at which all fit in the sheet's frame above its title block (`header` high), the grid in its middle, `gap` between
  * views; `at`: each view's middle. Null when nothing fits even at the smallest scale.
  */
-export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2): { scale: number; at: Partial<Record<ViewDir, P2>> } | null {
+export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2, header = HEADERS.iso.size[1]): { scale: number; at: Partial<Record<ViewDir, P2>> } | null {
   const size = (d: ViewDir): P2 => sizes[d] ?? [0, 0];
   const cols = [Math.max(size('front')[0], size('top')[0]), Math.max(size('left')[0], size('iso')[0])];
   const rows = [Math.max(size('front')[1], size('left')[1]), Math.max(size('top')[1], size('iso')[1])];
   const [x0, x1] = [FRAME.left + FRAME.gap, paper[0] - FRAME.margin - FRAME.gap];
-  const [y0, y1] = [FRAME.margin + FRAME.title[1] + FRAME.gap, paper[1] - FRAME.margin - FRAME.gap];
+  const [y0, y1] = [FRAME.margin + header + FRAME.gap, paper[1] - FRAME.margin - FRAME.gap];
   const gaps = [cols[1] ? FRAME.gap : 0, rows[1] ? FRAME.gap : 0];
   const scale = SCALES.find((s) => (cols[0] + cols[1]) * s + gaps[0] <= x1 - x0 && (rows[0] + rows[1]) * s + gaps[1] <= y1 - y0);
   if (!scale) return null;
@@ -64,47 +129,16 @@ export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2): { sc
 /** The views auto placement makes, in first-angle order. */
 export const AUTO_VIEWS: ViewDir[] = ['front', 'top', 'left', 'iso'];
 
-/** A sheet's texts with {scale}, {sheet}, {sheets}, {date} and {name} filled in. */
-export function filled(t: SheetText, sheet: Sheet, sheets: Sheet[], date = new Date()): string {
+/** `text` on sheet `sheet` with {scale}, {sheet}, {sheets}, {date} and {name} filled in; hidden sheets are not counted. */
+export function filled(text: string, sheet: Sheet, sheets: Sheet[], date = new Date()): string {
   const main = sheet.views[0]?.scale;
-  const values: Record<string, string> = { scale: main ? scaleText(main) : '', sheet: String(sheets.indexOf(sheet) + 1), sheets: String(sheets.length), date: date.toISOString().slice(0, 10), name: sheet.name };
-  return t.text.replace(/\{(\w+)\}/g, (all, k: string) => values[k] ?? all);
+  const shown = sheets.filter((s) => !s.hidden);
+  const values: Record<string, string> = { scale: main ? scaleText(main) : '', sheet: String(shown.indexOf(sheet) + 1 || '–'), sheets: String(shown.length), date: date.toISOString().slice(0, 10), name: sheet.name };
+  return text.replace(/\{(\w+)\}/g, (all, k: string) => values[k] ?? all);
 }
 
-const line = (pts: P2[]): Profile => ({ id: newId(), kind: 'line', pts });
-
-/**
- * A new sheet: its paper, the default title block's texts, and its lines as a sketch on it (border and title block),
- * `name` the sheet's and the title's.
- */
-export function newSheet(name: string, paper: Paper = 'A3', landscape = true, views: SheetView[] = []): { sheet: Sheet; sketch: Sketch } {
-  const id = newId();
-  const [w, h] = paperSize({ paper, landscape });
-  const [x0, y0, x1, y1] = [FRAME.left, FRAME.margin, w - FRAME.margin, h - FRAME.margin];
-  const [tw, th] = FRAME.title;
-  const tx = x1 - tw;
-  const row = th / 3;
-  const cols = [tx, tx + 60, tx + 120, x1];
-  const shapes: Profile[] = [
-    // the border as a line: no area inside it to pick by a click on the paper
-    line([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]),
-    line([[tx, y0], [tx, y0 + th], [x1, y0 + th]]),
-    line([[tx, y0 + row], [x1, y0 + row]]),
-    line([[tx, y0 + 2 * row], [x1, y0 + 2 * row]]),
-    line([[cols[1], y0], [cols[1], y0 + 2 * row]]),
-    line([[cols[2], y0], [cols[2], y0 + th]]),
-  ];
-  // a label small at each cell's top left, its value below it
-  const cell = (c: number, r: number, label: string, text: string): SheetText[] => [
-    { id: newId(), at: [cols[c] + 1.5, y0 + (r + 1) * row - 3], text: label, size: 2 },
-    { id: newId(), at: [cols[c] + 1.5, y0 + r * row + 2], text, size: 3.5 },
-  ];
-  const texts = [...cell(0, 2, 'Title', '{name}'), ...cell(2, 2, 'Scale', '{scale}'), ...cell(0, 1, 'Part no.', ''), ...cell(1, 1, 'Material', ''), ...cell(2, 1, 'Sheet', '{sheet} / {sheets}'), ...cell(0, 0, 'Drawn by', ''), ...cell(1, 0, 'Date', '{date}'), ...cell(2, 0, 'Projection', 'First angle')];
-  return {
-    sheet: { id, name, paper, landscape, views, texts },
-    sketch: { id: newId(), name: `${name} title block`, group: null, plane: { kind: 'sheet', sheet: id }, shapes, groups: [], visible: true },
-  };
-}
+/** A new sheet named `name` (also its title), the ISO title block. */
+export const newSheet = (name: string, paper: Paper = 'A3', landscape = true, views: SheetView[] = []): Sheet => ({ id: newId(), name, paper, landscape, header: 'iso', fields: {}, hidden: false, views, texts: [] });
 
 /** Each auto view's width and height at 1:1 for a world box (`lo`, `hi`): the box seen from there (the angled one: its corners). */
 export function boxSizes(lo: V3, hi: V3): Record<'front' | 'top' | 'left' | 'iso', P2> {
@@ -118,12 +152,43 @@ export function boxSizes(lo: V3, hi: V3): Record<'front' | 'top' | 'left' | 'iso
   return { front: [d[0], d[2]], top: [d[0], d[1]], left: [d[1], d[2]], iso: [span(x), span(y)] };
 }
 
-/** A new sheet named `name` with front, top, side and angled views of `of` (their world box `lo`–`hi`), placed by `autoLayout`. */
-export function autoSheet(name: string, of: string[], lo: V3, hi: V3, paper: Paper = 'A3', landscape = true) {
-  const sizes = boxSizes(lo, hi);
-  const layout = autoLayout(sizes, paperSize({ paper, landscape }));
-  const views: SheetView[] = AUTO_VIEWS.map((dir) => ({ id: newId(), of, dir, scale: layout?.scale ?? SCALES.at(-1)!, at: layout?.at[dir] ?? [0, 0], hidden: false }));
+/** Which objects a view shows (see `SheetView`). */
+export type Shown = Pick<SheetView, 'show' | 'hide' | 'fresh'>;
+
+/** A new sheet named `name` with front, top, side and angled views of `objects` (their world box `lo`–`hi`), placed by `autoLayout`. */
+export function autoSheet(name: string, objects: Shown, lo: V3, hi: V3, paper: Paper = 'A3', landscape = true) {
+  const layout = autoLayout(boxSizes(lo, hi), paperSize({ paper, landscape }));
+  const views: SheetView[] = AUTO_VIEWS.map((dir) => ({ id: newId(), ...objects, dir, scale: layout?.scale ?? SCALES.at(-1)!, at: layout?.at[dir] ?? [0, 0], hiddenLines: false, locked: null }));
   return newSheet(name, paper, landscape, views);
+}
+
+/** Whether two views show the same objects (as set, not as the model is now). */
+const sameObjects = (a: Shown, b: Shown) => a.fresh === b.fresh && sameList(a.show, b.show) && sameList(a.hide, b.hide);
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((o) => b.includes(o));
+
+/** Body or group `id`'s group, null at the top. */
+const upOf = (doc: Doc, id: string) => parentOf(doc, doc.bodies.find((b) => b.id === id)?.group ?? doc.groups.find((g) => g.id === id)?.parent ?? null);
+
+/** Whether view `v` shows body or group `id`: the nearest of it and its groups listed decides, none: `fresh`. */
+export function showsIn(doc: Doc, v: Shown, id: string): boolean {
+  for (let at: string | null = id; at; at = upOf(doc, at)) {
+    if (v.hide.includes(at)) return false;
+    if (v.show.includes(at)) return true;
+  }
+  return v.fresh;
+}
+
+/** The bodies view `v` shows. */
+export const shownBodies = (doc: Doc, v: Shown) => doc.bodies.filter((b) => showsIn(doc, v, b.id)).map((b) => b.id);
+
+/** View `v` with body or group `id` shown (`on`) or hidden, all inside it too (their own entries go); kept when `fresh` changes. */
+export function withShown<T extends Shown>(doc: Doc, v: T, id: string, on: boolean): T {
+  const inside = (o: string) => {
+    for (let at: string | null = o; at; at = upOf(doc, at)) if (at === id) return true;
+    return false;
+  };
+  const [show, hide] = [v.show.filter((o) => !inside(o)), v.hide.filter((o) => !inside(o))];
+  return on ? { ...v, show: [...show, id], hide } : { ...v, show, hide: [...hide, id] };
 }
 
 /**
@@ -132,7 +197,7 @@ export function autoSheet(name: string, of: string[], lo: V3, hi: V3, paper: Pap
  */
 export function movedViews(views: SheetView[], id: string, at: P2): SheetView[] {
   const v = views.find((x) => x.id === id)!;
-  const same = (x: SheetView) => x.of.length === v.of.length && x.of.every((o) => v.of.includes(o));
+  const same = (x: SheetView) => sameObjects(x, v);
   const front = views.find((x) => x.dir === 'front' && same(x));
   if (!front || v.dir === 'iso') return views.map((x) => (x === v ? { ...x, at } : x));
   if (v === front) {
@@ -146,7 +211,7 @@ export function movedViews(views: SheetView[], id: string, at: P2): SheetView[] 
 /** The sheet's views with view `id` at `scale`; projected views of the same objects as a front view all take it together. */
 export function scaledViews(views: SheetView[], id: string, scale: number): SheetView[] {
   const v = views.find((x) => x.id === id)!;
-  const same = (x: SheetView) => x.of.length === v.of.length && x.of.every((o) => v.of.includes(o));
+  const same = (x: SheetView) => sameObjects(x, v);
   const linked = v.dir !== 'iso' && views.some((x) => x.dir === 'front' && same(x));
   return views.map((x) => (x === v || (linked && same(x) && x.dir !== 'iso') ? { ...x, scale } : x));
 }

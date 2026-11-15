@@ -193,9 +193,11 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   drawing: {
-    doc: 'A new drawing sheet (Drawings workspace) with front, top, side (from the left) and angled views of objects in first-angle projection, at the largest standard scale that fits the paper, and a title block; `box`: their box in the world, [[x, y, z] lowest, [x, y, z] highest] mm, which the views are laid out by.',
+    doc: 'A new drawing page (Drawings tab) with front, top, side (from the left) and angled views of objects in first-angle projection, at the largest standard scale that fits the paper, and a title block; `box`: their box in the world, [[x, y, z] lowest, [x, y, z] highest] mm, which the views are laid out by.',
     params: [
       { name: 'of', type: 'ids', doc: 'the bodies and groups shown' },
+      { name: 'fresh', type: 'boolean', doc: 'objects not listed in `of` or `hide` (new ones too) shown (false if left out)', optional: true },
+      { name: 'hide', type: 'ids', doc: 'bodies and groups hidden (with `fresh`)', optional: true },
       { name: 'box', type: 'points3', doc: 'their world box: [lowest corner, highest corner] mm' },
       { name: 'paper', type: 'enum', values: Object.keys(PAPERS), doc: 'paper size (A3 if left out)', optional: true },
       { name: 'landscape', type: 'boolean', doc: 'lying (true if left out)', optional: true },
@@ -204,8 +206,8 @@ export const COMMANDS: Record<string, Command> = {
     run: (doc, a) => {
       const [lo, hi] = a.box as [number, number, number][];
       const name = typeof a.name === 'string' ? a.name : `Drawing ${(doc.sheets?.length ?? 0) + 1}`;
-      const { sheet, sketch } = autoSheet(name, a.of as string[], lo, hi, (a.paper as Paper | undefined) ?? 'A3', a.landscape !== false);
-      return { doc: { ...doc, sheets: [...(doc.sheets ?? []), sheet], sketches: [...doc.sketches, sketch] }, result: sheet.id };
+      const sheet = autoSheet(name, { show: a.of as string[], hide: (a.hide as string[] | undefined) ?? [], fresh: a.fresh === true }, lo, hi, (a.paper as Paper | undefined) ?? 'A3', a.landscape !== false);
+      return { doc: { ...doc, sheets: [...(doc.sheets ?? []), sheet] }, result: sheet.id };
     },
   },
   rectangle: {

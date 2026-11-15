@@ -58,9 +58,9 @@ function textPlane(t: Page['texts'][number]) {
 
 /**
  * A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its lines, its texts;
- * `mark` (x0, y0, x1, y1) outlined orange a little outside, with grips at its `corners` (`mmPerPx`: their size).
+ * each of `marks` (x0, y0, x1, y1) outlined orange a little outside, with grips at its `corners` (`mmPerPx`: their size).
  */
-export function paperGroup(page: Page, w: number, h: number, mark: [number, number, number, number] | null = null, corners = false, mmPerPx = 0.2): THREE.Group {
+export function paperGroup(page: Page, w: number, h: number, marks: [number, number, number, number][] = [], corners = false, mmPerPx = 0.2): THREE.Group {
   const group = new THREE.Group();
   const [pw, ph] = page.size;
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -83,7 +83,7 @@ export function paperGroup(page: Page, w: number, h: number, mark: [number, numb
     group.add(lines);
   }
   for (const t of page.texts) if (t.text) group.add(textPlane(t));
-  if (mark) {
+  for (const mark of marks) {
     const m = 3 * mmPerPx;
     const [x0, y0, x1, y1] = [mark[0] - m, mark[1] - m, mark[2] + m, mark[3] + m];
     const g = LOOK.grip * mmPerPx;

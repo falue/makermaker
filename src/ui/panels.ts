@@ -3,10 +3,11 @@ import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { newFinish } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
+import { FIELDS, fieldOf, HEADERS, PAPERS, parseScale, scaledViews, scaleText, showsIn, VIEW_NAMES, withField, withShown } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
-import type { Body, BooleanOp, Doc, Expr, Feature, Group, Joint, Material, Profile, RenderTo, Unit } from '../doc/types';
+import type { Body, BooleanOp, Doc, Expr, Feature, Group, Header, Joint, Material, Paper, Profile, RenderTo, Sheet, SheetView, Unit, ViewDir } from '../doc/types';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
 import type { ToolKind } from '../viewer/sketch';
 import type { CappedEdge } from '../kernel/build';
@@ -227,8 +228,20 @@ export interface UIContext {
   exportLaser(): void;
   exportUnwrap(): void;
   exportStep(): void;
-  /** The Drawings workspace: open (a sheet shown instead of the model), and its button. */
-  drawings: { open: boolean; toggle(): void };
+  /**
+   * The Drawings workspace (src/ui/drawings.ts): the open page (null: the model shown), the drawings and texts selected
+   * on it, its button, and what the Drawings tab and its panels do.
+   */
+  drawings: {
+    open: string | null;
+    chosen: string[];
+    toggle(): void;
+    add(): void;
+    pick(sheet: string, view: string | null, how?: Pick): void;
+    lock(ids: string[], on: boolean): void;
+    removeViews(ids: string[]): void;
+    remove(sheet: string): void;
+  };
   /** Snapshot: downloads the view as a PNG (and keeps it in the renders). */
   renderImage(): void;
   openSettings(): void;
@@ -307,16 +320,20 @@ let lastEye: { list: 'objects' | 'sketches' | 'solid'; id: string; on: boolean }
 /** The list row whose name is edited in place (its id). */
 let renaming: string | null = null;
 
-/** The left column's tabs: Objects (bodies, groups, a body's own sketches under it), Aids (every sketch, work planes, images), Parameters. */
-export type LeftTab = 'objects' | 'aids' | 'params';
+/**
+ * The left column's tabs: Objects (bodies, groups, a body's own sketches under it), Aids (every sketch, work planes,
+ * images), Parameters, Drawings (pages, their drawings under them).
+ */
+export type LeftTab = 'objects' | 'aids' | 'params' | 'drawings';
 const LEFT_TABS: [LeftTab, string, IconName][] = [
   ['objects', 'Objects', 'body'],
   ['aids', 'Aids', 'sketch'],
   ['params', 'Parameters', 'param'],
+  ['drawings', 'Drawings', 'drawing'],
 ];
 /** The open one (remembered in this browser) and each one's filter text. */
 let leftTab: LeftTab = LEFT_TABS.find(([t]) => t === localStorage.getItem('makermaker.leftTab'))?.[0] ?? 'objects';
-const filters: Record<LeftTab, string> = { objects: '', aids: '', params: '' };
+const filters: Record<LeftTab, string> = { objects: '', aids: '', params: '', drawings: '' };
 
 /** Opens tab `tab` of the left column (shown at the next render). */
 export function showTab(tab: LeftTab) {
@@ -421,8 +438,8 @@ export function renderUI(ctx: UIContext) {
   $('editbar').replaceChildren(...editbar(ctx));
   $('custom-sections').replaceChildren(...customSections(ctx));
   // the left list is rebuilt only when what it shows changed (a big assembly lists hundreds of rows): a new selection
-  // alone is marked on its rows; Parameters and a name being edited always rebuild
-  const key = leftTab === 'params' || renaming ? null : JSON.stringify([leftTab, filters[leftTab], [...ctx.folded], ctx.hideAll, ctx.isolated, ctx.sketching, ctx.grouped && [...ctx.grouped], [...ctx.solid]]);
+  // alone is marked on its rows; Parameters, Drawings and a name being edited always rebuild
+  const key = leftTab === 'params' || leftTab === 'drawings' || renaming ? null : JSON.stringify([leftTab, filters[leftTab], [...ctx.folded], ctx.hideAll, ctx.isolated, ctx.sketching, ctx.grouped && [...ctx.grouped], [...ctx.solid]]);
   if (key === null || ctx.doc !== leftBuilt?.doc || key !== leftBuilt.key) {
     // each list scrolls on its own: where it was stays across the rebuild
     const scrolled = new Map([...$('left').querySelectorAll<HTMLElement>('.list-body')].map((b) => [b.dataset.list, b.scrollTop]));
@@ -451,7 +468,7 @@ export function renderUI(ctx: UIContext) {
 }
 
 /** Text input that commits on Enter or blur and reverts on Escape. */
-function input(path: string, shown: string, apply: (text: string) => void, error?: string) {
+function input(path: string, shown: string, apply: (text: string) => void, error?: string, empty = false) {
   const el = h('input', { value: shown, spellcheck: false });
   el.dataset.path = path;
   if (error) {
@@ -462,7 +479,7 @@ function input(path: string, shown: string, apply: (text: string) => void, error
     if (rendering) return;
     delete el.dataset.dirty;
     const text = el.value.trim();
-    if (text && text !== shown) apply(text);
+    if ((text || empty) && text !== shown) apply(text);
     else el.value = shown;
   };
   el.oninput = () => (el.dataset.dirty = '1');
@@ -673,7 +690,7 @@ function topbar(ctx: UIContext): Node[] {
     tool('print', TIPS.print, ctx.exportPrint),
     tool('laser', TIPS.laser, ctx.exportLaser),
     tool('unwrap', TIPS.unwrap, ctx.exportUnwrap),
-    tool('drawing', ctx.drawings.open ? 'Click: Back to the model' : 'Drawing: sheets with views of the selected objects (else all shown), placed by themselves, a title block; PDF and SVG', ctx.drawings.toggle, ctx.drawings.open),
+    tool('drawing', ctx.drawings.open ? 'Click: Back to the model' : 'Drawing: pages with drawings of the selected objects (else all shown), placed by themselves, a title block; PDF and SVG', ctx.drawings.toggle, !!ctx.drawings.open),
     tool('snapshot', 'Snapshot: the bodies as a PNG with a transparent background, twice the screen resolution (no grid, sketches or selection); it also lands in the renders, ready to be rendered nicely', ctx.renderImage),
     tool('renderNice', 'Render nice: the renders panel (path traced pictures of saved views)', ctx.renders.toggle, ctx.renders.open),
     tool('material', 'Materials: pick, change and save looks; import and export', () => ctx.openMaterials()),
@@ -1017,11 +1034,10 @@ function left(ctx: UIContext): Node[] {
     return [h('button', { className: `icon fold bool${open ? ' open' : ''}`, innerHTML: icon('boolean'), title, onclick: () => ctx.toggleFold(id) })];
   };
   /**
-   * A row's name: a plain click on the name of the only selected row edits it in place (Enter or leaving the field
-   * saves it, Esc keeps it); `at`: where the name is stored.
+   * A row's name: a plain click on the name of the only selected row (`only`) edits it in place (Enter or leaving the
+   * field saves it, Esc keeps it); `at`: where the name is stored.
    */
-  const nameOf = (id: string, name: string, at: string[]) => {
-    const only = () => latest!.selected.length === 1 && latest!.selected[0] === id;
+  const nameOf = (id: string, name: string, at: string[], only = () => latest!.selected.length === 1 && latest!.selected[0] === id) => {
     if (renaming !== id)
       return h('span', { className: 'name', textContent: name, onclick: (e) => only() && !toggles(e) && (renaming = id) });
     const el = input(`list.${id}`, name, (text) => ((renaming = null), ctx.commit(setIn(doc, at, text))));
@@ -1186,18 +1202,44 @@ function left(ctx: UIContext): Node[] {
   addParam.placeholder = '$name = expression';
   Object.assign(addParam.dataset, { complete: '', noMeasure: '' }); // a name is typed here: D is a letter
 
+  // Drawings: each page a chapter (it folds, leaves the PDF, goes), its drawings under it; a click opens the page
+  const pageOnly = (id: string) => () => ctx.drawings.open === id && !ctx.drawings.chosen.length;
+  const drawingRows = (doc.sheets ?? []).flatMap((s, i) => {
+    const views = s.views.filter((v) => matches(VIEW_NAMES[v.dir]) || matches(s.name));
+    if (!views.length && !matches(s.name)) return [];
+    const unfolded = !ctx.folded.has(`sheet:${s.id}`) || !!filter;
+    const chevron = h('span', { className: `fold${unfolded ? ' open' : ''}`, innerHTML: icon('chevron'), title: unfolded ? 'Fold' : 'Unfold', onclick: (e) => (e.stopPropagation(), ctx.toggleFold(`sheet:${s.id}`)) });
+    const head = listItem(s.id, `item group${pageOnly(s.id)() ? ' selected' : ''}`, () => ctx.drawings.pick(s.id, null), chevron, nameOf(s.id, s.name, ['sheets', String(i), 'name'], pageOnly(s.id)));
+    head.title = 'Click: Open this page, its settings on the right';
+    const look = h('button', { className: 'icon', innerHTML: icon(s.hidden ? 'eyeOff' : 'eye'), title: s.hidden ? 'Click: Put it back into the PDF and the page count' : 'Click: Leave it out of the PDF and the page count', onclick: () => ctx.commit(setIn(doc, ['sheets', String(i), 'hidden'], !s.hidden)) });
+    const page = h('div', { className: `listed${s.hidden ? ' dimmed' : ''}` }, head, look, deleteButton(`Click: Delete the page ${s.name} (undo brings it back)`, () => ctx.drawings.remove(s.id)));
+    const drawn = (v: SheetView) => {
+      const on = ctx.drawings.open === s.id && ctx.drawings.chosen.includes(v.id);
+      const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), h('span', { className: 'name', textContent: VIEW_NAMES[v.dir] }));
+      item.title = 'Click: Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more)';
+      const lock = v.locked ? [h('span', { className: 'lock-mark', innerHTML: icon('lock'), title: 'Locked: as it was when locked, the model\'s changes not taken' })] : [];
+      const el = h('div', { className: 'listed' }, item, marked([h('small', { textContent: scaleText(v.scale) }), ...lock]));
+      el.style.paddingLeft = '16px';
+      return el;
+    };
+    return [page, ...(unfolded ? views.map(drawn) : [])];
+  });
+  const noPages = doc.sheets?.length ? [] : [h('p', { className: 'hint' }, 'No pages yet: + makes one of the selected objects (else all shown), its drawings placed by themselves.')];
+
   const none = doc.bodies.length ? [] : [h('p', { className: 'hint' }, 'Draw a shape (R, C, L) to start a body.')];
   const aidHead = (label: string, list: Node[]) => (list.length ? [h('h4', { className: 'aid-head' }, label), ...list] : []);
   const contents: Record<LeftTab, Node[]> = {
     objects: [...rows, ...none],
     aids: [...aidHead('Sketches', sketchRows), ...aidHead('Work planes', planeRows), ...aidHead('Images', imageRows)],
     params: [...params, addParam],
+    drawings: [...drawingRows, ...noPages],
   };
   const tools = ownersOf(doc);
   const counts: Record<LeftTab, number> = {
     objects: doc.bodies.filter((b) => !tools.has(b.id)).length + doc.groups.length,
     aids: doc.sketches.length + doc.planes.length + doc.images.length,
     params: Object.keys(doc.params).length,
+    drawings: doc.sheets?.length ?? 0,
   };
   // the tabs on top (the shared tab look): one list at a time, the whole height
   const tabs = h(
@@ -1220,7 +1262,8 @@ function left(ctx: UIContext): Node[] {
   };
   const hides = leftTab === 'objects' ? 'objects' : leftTab === 'aids' ? 'sketches' : null;
   const all = hides ? [h('button', { className: 'icon', innerHTML: icon(ctx.hideAll[hides] ? 'eyeOff' : 'eye'), title: ctx.hideAll[hides] ? 'Show them again as they were' : `Hide all ${hides} for now (each eye stays as it is)`, onclick: () => ctx.toggleHideAll(hides) })] : [];
-  const head = h('div', { className: 'tree-head' }, find, ...all);
+  const newPage = leftTab === 'drawings' ? [button('+', ctx.drawings.add, 'Click: New page of the selected objects (else all shown), its drawings placed by themselves')] : [];
+  const head = h('div', { className: 'tree-head' }, find, ...all, ...newPage);
   // dropped on the head: objects to the top level
   if (leftTab === 'objects') {
     head.ondragover = (e) => (e.preventDefault(), head.classList.add('drop'));
@@ -1250,7 +1293,7 @@ function right(ctx: UIContext): Node[] {
   const aboutIcon = ctx.info?.rows.some((r) => r[1].startsWith('~')) ? [h('span', { className: 'info-about', title: aboutTip, innerHTML: icon('info') })] : [];
   const note = ctx.info?.note ? [h('p', { className: 'hint' }, ctx.info.note)] : [];
   const info = ctx.info ? [h('section', { className: 'info' }, h('h3', {}, `Info · ${ctx.info.title}`, ...aboutIcon), h('dl', {}, ...ctx.info.rows.flatMap(infoRow)), ...note)] : [];
-  return [...status, ...selectionPanel(ctx), ...info];
+  return [...status, ...(ctx.drawings.open ? drawingsPanel(ctx) : selectionPanel(ctx)), ...info];
 }
 
 /**
@@ -1409,6 +1452,81 @@ function inheritedLabel(ctx: UIContext, body: Body) {
   const bare = { ...body, material: undefined };
   const m = setLook(ctx.doc, bare) as Material | undefined;
   return m ? `From its group${m.name ? `: ${m.name}` : ''}` : 'Material: Colour only';
+}
+
+/** The Drawings workspace's right column: the selected drawings' settings (several: all at once), else the open page's. */
+function drawingsPanel(ctx: UIContext): Node[] {
+  const i = (ctx.doc.sheets ?? []).findIndex((s) => s.id === ctx.drawings.open);
+  const s = ctx.doc.sheets?.[i];
+  if (!s) return [];
+  const views = s.views.filter((v) => ctx.drawings.chosen.includes(v.id));
+  return views.length ? viewPanel(ctx, s, i, views) : pagePanel(ctx, s, i);
+}
+
+/** A switch row: its label, and a checkbox; `on` undefined: some of what it sets are on, some off. */
+function toggleRow(label: string, title: string, on: boolean | undefined, set: (on: boolean) => void, disabled = false) {
+  const box = h('input', { type: 'checkbox', checked: !!on, indeterminate: on === undefined, disabled, onchange: () => set(box.checked) });
+  return h('label', { className: 'row toggle', title }, h('span', {}, label), box);
+}
+
+/** A page's settings: name, paper, title block and its values. */
+function pagePanel(ctx: UIContext, s: Sheet, i: number): Node[] {
+  const set = (key: keyof Sheet, value: unknown) => ctx.commit(setIn(ctx.doc, ['sheets', String(i), key], value));
+  const fields = HEADERS[s.header].cells.map(({ key, label }) => {
+    const el = input(`sheets.${i}.fields.${key}`, fieldOf(s, key), (text) => set('fields', withField(s.fields, key, text)), undefined, true);
+    el.placeholder = FIELDS[key] ?? '';
+    return h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, label), el));
+  });
+  const papers = Object.fromEntries(Object.keys(PAPERS).map((k) => [k, k])) as Record<Paper, string>;
+  const headers = Object.fromEntries(Object.entries(HEADERS).map(([k, v]) => [k, v.name])) as Record<Header, string>;
+  return [
+    h('div', { className: 'head' }, input(`sheets.${i}.name`, s.name, (name) => set('name', name)), deleteButton(`Delete the page ${s.name} (undo brings it back)`, () => ctx.drawings.remove(s.id))),
+    h('div', { className: 'row' }, select(s.paper, papers, (v) => set('paper', v)), select(s.landscape ? 'landscape' : 'portrait', { portrait: 'Portrait', landscape: 'Landscape' }, (v) => set('landscape', v === 'landscape'))),
+    h('div', { className: 'row' }, select(s.header, headers, (v) => set('header', v))),
+    ...(fields.length ? [h('h3', {}, 'Title block'), ...fields] : []),
+    h('p', { className: 'hint' }, 'In a value {name}, {scale}, {sheet}, {sheets} and {date} are filled in; a double-click on the paper edits it there too. The eye in the Drawings tab leaves a page out of the PDF and the page count.'),
+  ];
+}
+
+/** The selected drawings' settings, each set for all of them: seen from, scale, hidden lines, locked, the objects shown. */
+function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Node[] {
+  const { doc } = ctx;
+  const ids = views.map((v) => v.id);
+  const commit = (next: SheetView[]) => ctx.commit(setIn(doc, ['sheets', String(i), 'views'], next));
+  const setViews = (fn: (v: SheetView) => SheetView) => commit(s.views.map((v) => (ids.includes(v.id) ? fn(v) : v)));
+  /** What all of them have; undefined: they differ. */
+  const same = <T,>(get: (v: SheetView) => T) => (views.every((v) => get(v) === get(views[0])) ? get(views[0]) : undefined);
+  const locked = views.some((v) => v.locked);
+  const dirNow = same((v) => v.dir);
+  const dir = select<ViewDir | ''>(dirNow ?? '', { ...(dirNow ? {} : { '': 'Seen from: mixed' }), ...VIEW_NAMES } as Record<ViewDir | '', string>, (d) => d && setViews((v) => ({ ...v, dir: d })));
+  dir.disabled = locked;
+  const scaleNow = same((v) => v.scale);
+  const scale = input(`sheets.${i}.scale`, scaleNow ? scaleText(scaleNow) : '', (text) => {
+    const k = parseScale(text);
+    if (k) commit(ids.reduce((vs, id) => scaledViews(vs, id, k), s.views));
+    else ctx.notify('Scale: type 1:2, 2:1 or 0.5');
+  });
+  Object.assign(scale, { placeholder: 'mixed', title: 'Scale (1:2, 2:1 …), Enter keeps it; dragging a corner of a drawing on the page changes it too (Alt: any scale). Projected drawings of the same objects take it along.' });
+  // the objects, as the Objects tab lists them (no tool bodies): the eye shows or hides each in these drawings
+  const tools = ownersOf(doc);
+  const names = new Map([...doc.bodies, ...doc.groups].map((o) => [o.id, o.name]));
+  const objects = tree(doc, ctx.folded).filter((r) => !tools.has(r.id)).map((r) => {
+    const on = same((v) => showsIn(doc, v, r.id));
+    const eye = h('button', { className: 'icon', disabled: locked, innerHTML: icon(on === undefined ? 'eyeFaded' : on ? 'eye' : 'eyeOff'), title: on ? 'Click: Hide it in this drawing' : 'Click: Show it in this drawing', onclick: () => setViews((v) => withShown(doc, v, r.id, !on)) });
+    const el = h('div', { className: 'listed' }, h('span', { className: `name${r.kind === 'group' ? ' group' : ''}` }, names.get(r.id) ?? ''), eye);
+    el.style.paddingLeft = `${r.depth * 16}px`;
+    return el;
+  });
+  return [
+    h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${VIEW_NAMES[views[0].dir]} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
+    h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale)),
+    toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
+    toggleRow('Locked', 'On: it stays as it is now, the model\'s changes not taken (its view and objects then cannot change). Off: it follows the model.', same((v) => !!v.locked), (on) => ctx.drawings.lock(ids, on)),
+    toggleRow('New objects show', 'Objects made later (and those not set below) show in it', same((v) => v.fresh), (on) => setViews((v) => ({ ...v, fresh: on })), locked),
+    h('h3', {}, 'Objects'),
+    ...objects,
+    h('p', { className: 'hint' }, `${views.length > 1 ? 'Each change goes to all selected drawings. ' : ''}The eye shows or hides an object in ${views.length > 1 ? 'them' : 'it'} (a group: all inside it). Shift or ⌘ / Ctrl click in the Drawings tab or on the page selects more.`),
+  ];
 }
 
 function selectionPanel(ctx: UIContext): Node[] {
@@ -1712,7 +1830,7 @@ function sketchPanel(ctx: UIContext, k: number): Node[] {
   const where =
     p.kind === 'base'
       ? [select(p.axis, { xy: 'Ground (XY)', xz: 'Front (XZ)', yz: 'Right (YZ)' }, (axis) => set({ plane: { ...p, axis } })), exprField(ctx, `${at}.plane.offset`, 'Offset')]
-      : [h('span', { className: 'hint' }, p.kind === 'plane' ? 'On a fixed plane (where a face was)' : p.kind === 'work' ? `On the work plane ${doc.planes.find((w) => w.id === p.plane)?.name ?? '(deleted)'}` : p.kind === 'image' ? `On the picture ${doc.images.find((im) => im.id === p.image)?.name ?? '(deleted)'}` : p.kind === 'sheet' ? `On the sheet ${doc.sheets?.find((t) => t.id === p.sheet)?.name ?? '(deleted)'}` : `On a face of ${doc.bodies.find((q) => q.id === p.body)?.name ?? 'a deleted body'}`)];
+      : [h('span', { className: 'hint' }, p.kind === 'plane' ? 'On a fixed plane (where a face was)' : p.kind === 'work' ? `On the work plane ${doc.planes.find((w) => w.id === p.plane)?.name ?? '(deleted)'}` : p.kind === 'image' ? `On the picture ${doc.images.find((im) => im.id === p.image)?.name ?? '(deleted)'}` : p.kind === 'sheet' ? `On the page ${doc.sheets?.find((t) => t.id === p.sheet)?.name ?? '(deleted)'}` : `On a face of ${doc.bodies.find((q) => q.id === p.body)?.name ?? 'a deleted body'}`)];
   const kinds = { rect: 'Rectangle', circle: 'Circle', ngon: 'Regular polygon', polygon: 'Polygon', line: 'Line' };
   const shapeRow = (q: (typeof s.shapes)[number], depth: number) => {
     const name = listItem(q.id, `item${ctx.shapes.includes(q.id) ? ' selected' : ''}`, (how) => ctx.pickShape(s.id, q.id, how), kinds[q.kind]);

@@ -3763,19 +3763,38 @@ body.nav-held.nav-orbit canvas {
   vector-effect: non-scaling-stroke;
 }
 
-/* Drawings workspace: the bar over the view, a text edited in place on the paper, a sheet renamed in its tab */
-.drawing-bar .tabs {
-  border-bottom: none;
+/* Drawings workspace: the bar over the view (the page's name), a drawing's head in the right column, a text edited in place on the paper */
+.drawing-bar .title,
+.head .title {
+  font-weight: 600;
+  align-self: center;
 }
-.drawing-bar .tabs button {
-  flex: none;
-  white-space: nowrap;
+.head .title {
+  flex: 1;
 }
-.drawing-bar input.scale {
-  width: 5em;
+/* a drawing's objects: the name fills the row (a group's bold), the eye at its end */
+.listed > .name {
+  flex: 1;
+  min-width: 0;
+  padding-left: 6px;
 }
-.drawing-bar input.sheet-name {
-  width: 10em;
+.listed > .name.group {
+  font-weight: 600;
+}
+/* a drawing's row: its scale, and a lock while locked */
+.listed .marks small {
+  align-self: center;
+  color: var(--muted);
+}
+.listed .lock-mark {
+  display: inline-flex;
+  width: 18px;
+  justify-content: center;
+  color: var(--muted);
+}
+.listed .lock-mark svg {
+  width: 13px;
+  height: 13px;
 }
 .paper-text {
   position: fixed;

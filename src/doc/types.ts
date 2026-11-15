@@ -1,3 +1,5 @@
+import type { DrawLine } from '../kernel/drawing';
+
 export type Unit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
 
 /** What a side of a line or polygon was told, its points following when a parameter changes: length, angle in degrees from `base` (radians), an arc's diameter. */
@@ -471,30 +473,43 @@ export type Paper = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'Tabloid';
 /** Where a drawing view looks from (world front: looking along +y, z up); `iso`: from the front right above. */
 export type ViewDir = 'front' | 'back' | 'top' | 'bottom' | 'left' | 'right' | 'iso';
 
+/** Title blocks of drawing sheets (see `HEADERS` in src/doc/sheets.ts); `none`: the border only. */
+export type Header = 'iso' | 'small' | 'none';
+
 /**
- * A drawing sheet (the Drawings workspace): paper, views of bodies, texts. Its lines (border, title block, anything drawn)
- * are sketches placed on it. Paper mm, y up from its bottom left corner.
+ * A drawing sheet (a page of the Drawings tab): paper, title block, views of bodies, texts. Lines drawn on it are
+ * sketches placed on it. Paper mm, y up from its bottom left corner.
  */
 export interface Sheet {
   id: string;
   name: string;
   paper: Paper;
   landscape: boolean;
+  header: Header;
+  /** Title block values typed in, by field (left out: the field's default, see `FIELDS` in src/doc/sheets.ts). */
+  fields: Record<string, string>;
+  /** Left out of the PDF and the page count. */
+  hidden: boolean;
   views: SheetView[];
   texts: SheetText[];
 }
 
 /**
- * A view on a sheet: the bodies and groups `of` seen from `dir`, `scale` paper mm per model mm (0.5: 1:2), the middle of
- * what it shows at `at`; `hidden`: hidden edges drawn too, thin dashed.
+ * A view on a sheet (a drawing): bodies seen from `dir`, `scale` paper mm per model mm (0.5: 1:2), the middle of what it
+ * shows at `at`; `hiddenLines`: hidden edges drawn too, thin dashed. Which bodies: the nearest of a body and its groups
+ * listed in `show` or `hide` decides, none listed: `fresh` (new objects show). `locked`: its lines as they were when it
+ * was locked, the model's changes not taken; null: it follows the model.
  */
 export interface SheetView {
   id: string;
-  of: string[];
   dir: ViewDir;
   scale: number;
   at: [number, number];
-  hidden: boolean;
+  hiddenLines: boolean;
+  show: string[];
+  hide: string[];
+  fresh: boolean;
+  locked: DrawLine[] | null;
 }
 
 /** A text on a sheet: its baseline's left end, `size` mm high; {scale}, {sheet}, {sheets}, {date}, {name} are filled in. */
@@ -532,7 +547,7 @@ export interface Joint {
 export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
 
 export interface Doc {
-  schema: 32;
+  schema: 33;
   units: Unit;
   params: Record<string, Expr>;
   bodies: Body[];
