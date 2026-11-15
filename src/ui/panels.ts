@@ -3,7 +3,7 @@ import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { newFinish, newId } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, NO_CUT, PAPERS, parseScale, scaledViews, scaleText, showsIn, titleBlockOf, titleBlocks, variables, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
+import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, scaledViews, scaleText, showsIn, titleBlockOf, titleBlocks, variables, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
@@ -1597,6 +1597,9 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
     ctx.drawings.editBlock(made.id);
   });
   const edit = Object.assign(button('✎', () => block && ctx.drawings.editBlock(block), block ? 'Click: Edit this title block, as in a sketch: its lines and texts (a new {variable} in a text becomes a value here)' : 'The pages have different title blocks'), { disabled: !block });
+  // one made in the design (not a preset): deleted, its pages back on ISO 7200
+  const mine = block && !(block in PRESETS) ? titleBlockOf(doc, block) : null;
+  const own = mine && deleteButton(`Delete the title block ${mine.name}; pages with it get ISO 7200 (undo brings it back)`, () => ctx.commit({ ...doc, titleBlocks: (doc.titleBlocks ?? []).filter((b) => b.id !== mine.id), sheets: (doc.sheets ?? []).map((s) => (s.titleBlock === mine.id ? { ...s, titleBlock: 'iso' } : s)) }));
   // their title blocks' values; the title (the page's name) only for one page
   const keys = [...new Set(list.flatMap((s) => variables(titleBlockOf(doc, s.titleBlock).texts)))].filter((k) => one || k !== 'title');
   const fields = keys.map((key) => {
@@ -1613,7 +1616,7 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
       ? h('div', { className: 'head' }, input(`sheets.${ids[0]}.name`, one.name, (name) => setAll((s) => ({ ...s, name }))), deleteButton(`Delete the page ${one.name} (undo brings it back)`, () => ctx.drawings.remove(one.id)))
       : h('div', { className: 'head' }, h('span', { className: 'title' }, `${list.length} pages`)),
     h('div', { className: 'row' }, mixed(same((s) => s.paper), papers, (v) => setAll((s) => ({ ...s, paper: v }))), mixed(same((s) => (s.landscape ? 'landscape' : 'portrait')), { portrait: 'Portrait', landscape: 'Landscape' }, (v) => setAll((s) => ({ ...s, landscape: v === 'landscape' })))),
-    h('div', { className: 'row' }, choose, edit),
+    h('div', { className: 'row' }, choose, edit, ...(own ? [own] : [])),
     ...(fields.length ? [h('h3', {}, 'Title block'), ...fields] : []),
     h('p', { className: 'hint' }, `${one ? '' : 'Each change goes to all selected pages. '}A value per {variable} in the title block's texts; {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves. A new page takes the last page's values. A double-click on a value on the paper edits it there too; Shift or ⌘ / Ctrl click in the Drawings tab selects more pages.`),
   ];
