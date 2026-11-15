@@ -14,6 +14,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-15
 
+- [ ] Drawings: the turning point shows a view orbit icon of its own (not the rocket's) (c397537)
 - [ ] Text tool: a text cursor, stays on after a text is typed; a text's new size, font or face keeps its top left (d2d23d0)
 - [ ] Drawings: the turning point bigger, the orbit icon white in it (328db66)
 - [ ] Drawing scale: the standard scales behind an arrow in the field, any other still typed (de8ebda)
