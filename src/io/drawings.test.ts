@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hatchLines, hatchStyles, pageDxf, pagesPdf, pageSvg, placedView, winAnsi, type Page } from './drawings';
+import { hatchLines, hatchStyles, insideCircle, pageDxf, pagesPdf, pageSvg, placedView, winAnsi, type Page } from './drawings';
 import { readFileSync } from 'node:fs';
 
 /** A TrueType font that comes with the packages: Monaco's icons (letters in the private use area). */
@@ -92,6 +92,11 @@ describe('drawing files', () => {
     expect(text).toContain('/BaseFont /Times-BoldItalic');
     expect(text).toMatch(/1 0 0 rg BT \/F\d+ 3.5 Tf/);
     expect(pageSvg(styled)).toContain('font-weight="bold" font-style="italic" fill="#ff0000"');
+  });
+  it('keeps of lines what lies inside a detail view\'s circle', () => {
+    const line = (pts: [number, number][]) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen: 'seen' as const });
+    const kept = insideCircle([line([[-10, 0], [10, 0]]), line([[20, 20], [30, 30]])], [0, 0], 5);
+    expect(kept.map((k) => k.cut.pts.map((p) => p.map((v) => +v.toFixed(6) + 0)))).toEqual([[[-5, 0], [5, 0]]]);
   });
   it('draws a line in its own look: width, colour, dots', () => {
     const own: Page = { ...page, texts: [], lines: [{ cut: { hole: false, pts: [[0, 0], [10, 0]], curves: [null], open: true }, pen: 'drawn', look: { width: 1, color: '#d02020', dash: 'dotted' } }] };

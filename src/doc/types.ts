@@ -595,6 +595,11 @@ export interface SheetView {
   perspective: boolean;
   /** Decimal places its dimensions show (left out: its page's). */
   decimals?: number;
+  /**
+   * A detail view: the circle around picture point `c` (model mm), `r` model mm, of view `of` again, at its own scale,
+   * that point at `at`; `link`: a line from the circle on `of` to it.
+   */
+  detail?: { of: string; c: [number, number]; r: number; link: boolean };
 }
 
 /** A drawing's section, as the Section view drawer sets it: per axis the range kept (world mm, null: open), inverted (what lies outside kept), and the custom sections switched on (`Doc.sections` ids). */

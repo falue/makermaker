@@ -257,6 +257,9 @@ export interface UIContext {
     /** The Text tool: on (the next click on the paper places a text), and switching it. */
     placing: boolean;
     placeText(): void;
+    /** The Detail tool: on (the circle tool's circles make a detail view), and switching it on. */
+    detailing: boolean;
+    detailTool(): void;
     /** The Dimension tool's mode (null: off), switching it (on, then the next mode), and dimensions changed. */
     dimMode: 'linear' | 'chain' | 'cumulative' | 'angle' | null;
     dimTool(): void;
@@ -748,6 +751,7 @@ function toolbar(ctx: UIContext): Node[] {
   const text = ctx.drawings.open
     ? [
         tool('text', 'Text: click the page where a new text goes, type, Enter keeps it; the tool stays on for the next (Esc ends it; a double click on empty paper makes one too). Modes: Text, Label (an arrow, then its text) · this button again (or Alt): the next mode', ctx.drawings.placeText, ctx.drawings.placing),
+        tool('detail', 'Detail: draw a circle over a drawing (as the circle tool does, its modes too), then a second where it shows again, bigger; a line joins them', ctx.drawings.detailTool, ctx.drawings.detailing),
         tool('dimension-linear', `Dimension (ISO): two points, then where its line goes (a turned or angled drawing: two model corners, their true distance); a circle or arc: its Ø or R (a thread: its size). Modes: one at a time, chain (each from the last point), cumulative (each from the first)${MODE_TIP}`, ctx.drawings.dimTool, !!ctx.drawings.dimMode && !ctx.active),
       ]
     : [];
@@ -1528,6 +1532,7 @@ function inheritedLabel(ctx: UIContext, body: Body) {
 /** A drawing's name: the objects it was made of (their names, two at most), then where it looks from; of all shown objects: where it looks from. */
 function viewName(doc: Doc, v: SheetView) {
   const names = v.show.flatMap((id) => [...doc.bodies, ...doc.groups].find((o) => o.id === id)?.name ?? []);
+  if (v.detail) return `Detail${names.length ? ` of ${names.slice(0, 2).join(', ')}${names.length > 2 ? ' …' : ''}` : ''}`;
   if (!names.length) return VIEW_NAMES[v.dir];
   return `${names.slice(0, 2).join(', ')}${names.length > 2 ? ' …' : ''} ${VIEW_NAMES[v.dir].toLowerCase()}`;
 }
@@ -1775,6 +1780,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
     h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale, scales)),
     h('div', { className: 'row' }, decimalsField(ctx, `sheets.${i}.decimals`, views.every((v) => v.decimals === views[0].decimals) ? views[0].decimals : null, s.decimals ?? doc.decimals ?? 2, (decimals) => setViews((v) => ({ ...v, decimals })), "Decimal places its dimensions show (empty: its page's)")),
     h('div', { className: 'row' }, button('Automatic dimensions', () => ctx.drawings.autoDimensions(ids), `Click: Add ${views.length === 1 ? 'its' : 'each one\'s'} automatic dimensions again: width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`)),
+    ...(views.every((v) => v.detail) ? [toggleRow('Line to it', 'A line from its circle on the drawing it shows again to it', same((v) => v.detail!.link), (link) => setViews((v) => ({ ...v, detail: { ...v.detail!, link } })))] : []),
     toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
     toggleRow('Perspective', 'On: seen in perspective (the eye twice its size away); off: straight on (orthographic), as drawings usually are', same((v) => v.perspective), (on) => setViews((v) => ({ ...v, perspective: on })), locked),
     // turned by its blue point on the page: how far, and back

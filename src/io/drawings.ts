@@ -57,17 +57,64 @@ export function viewMiddle(lines: DrawLine[]): P2 {
 }
 
 /**
- * A view on the sheet: its lines scaled around their middle, which goes to its `at`; its parts' cut faces hatched
+ * A view on the sheet: its lines scaled around their middle (or `middle`, picture mm), which goes to its `at`; its parts' cut faces hatched
  * (`gap` paper mm apart), touching ones differently (see `hatchStyles`).
  */
-export function placedView(view: Pick<SheetView, 'at' | 'scale'>, { lines, hatch }: ViewDrawing, gap = 2): { cut: Cut; pen: Pen }[] {
-  const [mx, my] = viewMiddle(lines);
+export function placedView(view: Pick<SheetView, 'at' | 'scale'>, { lines, hatch }: ViewDrawing, gap = 2, middle = viewMiddle(lines)): { cut: Cut; pen: Pen }[] {
+  const [mx, my] = middle;
   const f = ([x, y]: P2): P2 => [view.at[0] + (x - mx) * view.scale, view.at[1] + (y - my) * view.scale];
   const parts = hatch.map((tris) => tris.map((v, i) => (i % 2 ? view.at[1] + (v - my) * view.scale : view.at[0] + (v - mx) * view.scale)));
   const styles = hatchStyles(parts);
   const hatched = parts.flatMap((tris, k) => hatchLines(tris, gap * styles[k].gap, styles[k].flip)).map((pts) => ({ cut: { hole: false, pts, curves: [null], open: true }, pen: 'hatch' as const }));
   // hidden first: seen ones drawn over them where they lie on each other
   return [...hatched, ...[...lines].sort((a, b) => +!a.hidden - +!b.hidden).map(({ hidden, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : ('seen' as const) }))];
+}
+
+/** A cut as points along it (arcs and curves in `steps` pieces, a circle in twice as many), for the screen and for clipping. */
+export function polylineOf(c: Cut, steps = 48): P2[] {
+  if (c.circle) {
+    const { c: m, r } = c.circle;
+    return Array.from({ length: steps + 1 }, (_, i) => [m[0] + r * Math.cos((i / steps) * 2 * Math.PI), m[1] + r * Math.sin((i / steps) * 2 * Math.PI)]);
+  }
+  const out: P2[] = c.pts.length ? [c.pts[0]] : [];
+  (c.open ? c.pts.slice(0, -1) : c.pts).forEach((a, i) => {
+    const [b, q] = [c.pts[(i + 1) % c.pts.length], c.curves[i]];
+    const arc = q && 'mid' in q ? arcOf(a, q.mid, b) : null;
+    const n = q ? steps / 2 : 1;
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      if (arc) out.push(k === n ? b : [arc.c[0] + arc.r * Math.cos(arc.a0 + (arc.a1 - arc.a0) * t), arc.c[1] + arc.r * Math.sin(arc.a0 + (arc.a1 - arc.a0) * t)]);
+      else if (q && 'c1' in q) out.push([0, 1].map((m) => (1 - t) ** 3 * a[m] + 3 * (1 - t) ** 2 * t * q.c1[m] + 3 * (1 - t) * t ** 2 * q.c2[m] + t ** 3 * b[m]) as P2);
+      else out.push(b);
+    }
+  });
+  return out;
+}
+
+/** Lines kept inside the circle around `c`, `r` (a detail view's): each as pieces of straight lines, its pen kept. */
+export function insideCircle(lines: { cut: Cut; pen: Pen }[], c: P2, r: number): { cut: Cut; pen: Pen }[] {
+  const out: { cut: Cut; pen: Pen }[] = [];
+  for (const { cut, pen } of lines) {
+    const pts = polylineOf(cut);
+    let run: P2[] = [];
+    const flush = () => (run.length > 1 && out.push({ cut: { hole: false, pts: run, curves: run.slice(1).map(() => null), open: true }, pen }), (run = []));
+    pts.slice(1).forEach((q, i) => {
+      // the part of p–q inside: where |p + t (q − p) − c| = r
+      const p = pts[i];
+      const [dx, dy, fx, fy] = [q[0] - p[0], q[1] - p[1], p[0] - c[0], p[1] - c[1]];
+      const [A, B, C] = [dx * dx + dy * dy, 2 * (fx * dx + fy * dy), fx * fx + fy * fy - r * r];
+      const disc = B * B - 4 * A * C;
+      if (A < 1e-18 || disc <= 0) return flush();
+      const [t0, t1] = [Math.max(0, (-B - Math.sqrt(disc)) / (2 * A)), Math.min(1, (-B + Math.sqrt(disc)) / (2 * A))];
+      if (t0 >= t1) return flush();
+      const [a, b]: P2[] = [[p[0] + t0 * dx, p[1] + t0 * dy], [p[0] + t1 * dx, p[1] + t1 * dy]];
+      if (!run.length || t0 > 0) flush(), run.push(a);
+      run.push(b);
+      if (t1 < 1) flush();
+    });
+    flush();
+  }
+  return out;
 }
 
 /**

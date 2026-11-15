@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, scaleText, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValue } from '../doc/sheets';
+import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValue } from '../doc/sheets';
 import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
 import type { Curve, Dimension, Doc, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
@@ -9,7 +9,7 @@ import { angular, arrowHead, DIM, dimText, linear, linearSize, round, type DimDr
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
-import { mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedView, viewMiddle, winAnsi, type Page } from '../io/drawings';
+import { insideCircle, mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedView, viewMiddle, winAnsi, type Page } from '../io/drawings';
 import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { modeNote } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
@@ -340,6 +340,8 @@ export function drawingsUI(host: DrawingsHost) {
     const dimLines = new Map<string, P2[][]>();
     const dimValues = new Map<string, P2>();
     const geo = new Map<string, Geometry>();
+    /** Each drawn view's picture (model mm) to the paper. */
+    const toPaper = new Map<string, (p: P2) => P2>();
     let waiting = 0;
     const border = borderOf(s);
     // the title block's own sketches at its place on the page (on its own page they are the page's)
@@ -351,19 +353,40 @@ export function drawingsUI(host: DrawingsHost) {
       if (!fresh) waiting++;
       if (!l) return [];
       // a straight drawing's lines, circles and corners; a turned or angled one's corners (none in perspective)
+      const mid = v.detail?.c ?? viewMiddle(l.lines);
+      toPaper.set(v.id, (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale]);
       if (!v.perspective && l.lines.length) {
-        const mid = viewMiddle(l.lines);
         const flat = straight(v);
         if (!geometries.has(l)) geometries.set(l, flat ? geometryOf(l) : { pts: [], rounds: [], segs: [] });
         const own = geometries.get(l)!;
         // corners only where the drawing has lines (a model edge it draws nothing of: none)
         const [x0, y0, x1, y1] = boxOf(l.lines) as Box;
         const corners = l.corners.filter(({ p: [x, y] }) => x >= x0 - 1e-3 && x <= x1 + 1e-3 && y >= y0 - 1e-3 && y <= y1 + 1e-3);
-        geo.set(v.id, { pts: [...own.pts, ...corners.map((c) => c.p)], rounds: own.rounds, segs: own.segs, corners, straight: flat, scale: v.scale, map: (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale] });
+        geo.set(v.id, { pts: [...own.pts, ...corners.map((c) => c.p)], rounds: own.rounds, segs: own.segs, corners, straight: flat, scale: v.scale, map: toPaper.get(v.id)! });
+      }
+      // a detail view: only what lies in its circle, the circle round it
+      if (v.detail) {
+        const R = v.detail.r * v.scale;
+        const ring = { cut: { hole: false, pts: [], curves: [], circle: { c: v.at, r: R } }, pen: 'dim' as const };
+        out.set(v.id, [v.at[0] - R, v.at[1] - R, v.at[0] + R, v.at[1] + R]);
+        return [...insideCircle(placedView(v, l, 2, mid), v.at, R), ring];
       }
       const placed = placedView(v, l);
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
       return placed;
+    });
+    // each detail's circle on the drawing it shows again, and the line between them
+    const marks = s.views.flatMap((v) => {
+      const from = v.detail && toPaper.get(v.detail.of);
+      if (!v.detail || !from) return [];
+      const of = s.views.find((x) => x.id === v.detail!.of)!;
+      const [c, r] = [from(v.detail.c), v.detail.r * of.scale];
+      const ring = { hole: false, pts: [], curves: [], circle: { c, r } };
+      const R = v.detail.r * v.scale;
+      const d = dist(c, v.at) || 1;
+      const u: P2 = [(v.at[0] - c[0]) / d, (v.at[1] - c[1]) / d];
+      const link = v.detail.link && d > r + R ? [{ hole: false, pts: [[c[0] + u[0] * r, c[1] + u[1] * r], [v.at[0] - u[0] * R, v.at[1] - u[1] * R]] as P2[], curves: [null], open: true }] : [];
+      return [ring, ...link].map((cut) => ({ cut, pen: 'dim' as const }));
     });
     // each text laid out with its variables and parameters filled in; where it lies, for picking
     const doc = host.doc();
@@ -400,7 +423,7 @@ export function drawingsUI(host: DrawingsHost) {
     // its own pictures, for picking too
     const images = s.images ?? [];
     for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...labels, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
@@ -413,7 +436,7 @@ export function drawingsUI(host: DrawingsHost) {
     const around = ([x0, y0, x1, y1]: Box): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
     // drawings' seen straight edges too: guides from a drawing's corners across to the next
     const edges = page.lines.filter((l) => l.pen === 'seen' && !l.cut.circle).flatMap(({ cut: c }) => c.curves.flatMap((q, i) => (q || (c.open && i === c.pts.length - 1) ? [] : [[c.pts[i], c.pts[(i + 1) % c.pts.length]]])));
-    const snaps = [...borderOf(s).lines, ...page.lines.filter((l) => l.pen === 'dim').map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : [])), ...edges];
+    const snaps = [...borderOf(s).lines, ...page.lines.filter((l) => l.pen === 'dim' && l.cut.pts.length > 1).map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : [])), ...edges];
     [boxes, geometry] = [b, geo];
     chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (s.images ?? []).some((im) => im.id === id) || (id === BLOCK && b.has(BLOCK)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
@@ -639,9 +662,17 @@ export function drawingsUI(host: DrawingsHost) {
   }
   /** The Dimension tool following the pointer: the snap point under it, the dimension a click would make (orange), its value beside it. */
   function track(e: PointerEvent) {
-    if (!open || host.viewer.activeTool) return;
+    if (!open) return;
     const p = paperAt(e);
     if (!p) return;
+    // the Detail tool's first circle drawn: it stays orange, a line from its middle to the pointer
+    if (detailFrom) {
+      const { at, R } = detailFrom;
+      preview = [Array.from({ length: 65 }, (_, k) => [at[0] + R * Math.cos((k * Math.PI) / 32), at[1] + R * Math.sin((k * Math.PI) / 32)] as P2), [at, p]];
+      trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show()));
+      return;
+    }
+    if (host.viewer.activeTool) return;
     // no tool: a title block value under the pointer lit (an empty one is found so)
     if (!dimMode) {
       const hit = under(p);
@@ -688,6 +719,8 @@ export function drawingsUI(host: DrawingsHost) {
     if (JSON.stringify([preview, rings]) !== before) trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show()));
   }
   let trackFrame = 0;
+  /** The Detail tool's first circle (paper `at`, `R` mm): what it shows of drawing `view` (picture `c`, `r` model mm). */
+  let detailFrom: { view: string; c: P2; r: number; at: P2; R: number } | null = null;
   /** The title block value under the pointer (no tool on), lit. */
   let hovered: string | null = null;
   /**
@@ -1226,6 +1259,42 @@ export function drawingsUI(host: DrawingsHost) {
       dimMode = dimKept;
       dimNote();
       picked();
+    },
+    /**
+     * The Detail tool's circle around paper point `p`, `r` mm: the first over a drawing marks what it shows again; the
+     * second places that, at the scale its size gives (at least the next standard one above the drawing's), selected.
+     * Whether the detail is made (the tool ends).
+     */
+    detailCircle(p: P2, r: number): boolean {
+      const s = sheet();
+      if (!s) return true;
+      if (!detailFrom) {
+        const inBox = (b: Box | undefined) => b && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
+        const v = [...s.views].reverse().find((x) => !x.detail && lastShown.has(x.id) && inBox(boxes.get(x.id)));
+        if (!v) return host.notify('Detail: draw the first circle over a drawing', true), false;
+        const mid = viewMiddle(lastShown.get(v.id)!.lines);
+        detailFrom = { view: v.id, c: [+(mid[0] + (p[0] - v.at[0]) / v.scale).toFixed(3), +(mid[1] + (p[1] - v.at[1]) / v.scale).toFixed(3)], r: +(r / v.scale).toFixed(3), at: p, R: r };
+        show();
+        return false;
+      }
+      const from = detailFrom;
+      detailFrom = null;
+      preview = [];
+      const src = s.views.find((x) => x.id === from.view);
+      if (!src) return true;
+      const next = SCALES.filter((k) => k > src.scale).at(-1) ?? src.scale * 2;
+      const scale = Math.max(nearestScale(r / from.r), next);
+      const v: SheetView = { ...src, id: newId(), at: [+p[0].toFixed(2), +p[1].toFixed(2)], scale, detail: { of: src.id, c: from.c, r: from.r, link: true } };
+      change((x) => ({ ...x, views: [...x.views, v] }));
+      chosen = [v.id];
+      picked();
+      return true;
+    },
+    /** The Detail tool's first circle dropped (the tool ended). */
+    detailOff() {
+      if (!detailFrom) return;
+      [detailFrom, preview] = [null, []];
+      show();
     },
     /** Drawings `ids` of the open page get again the automatic dimensions each lacks (see `mainDims`). */
     autoDimensions(ids: string[]) {

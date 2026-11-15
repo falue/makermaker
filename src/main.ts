@@ -7043,7 +7043,11 @@ function shapeOf({ profile: p, typed: t, sides }: Drawn): Profile {
   return p.kind === 'line' ? { id, kind: 'line', ...path, ...(lifted(p) ? { z: p.z!.map((z) => +z.toFixed(6)) } : {}) } : { id, kind: 'polygon', ...path, r: len(p.r), rot: ex(fmt(p.rot)) };
 }
 
+/** The Detail tool on a page: the circle tool's circles go to it (see `detailCircle`), not into a sketch. */
+let detailing = false;
+
 function stopTool() {
+  if (detailing) (detailing = false), drawings.detailOff();
   [sketchGroup, viewer.drawFrame] = [null, null]; // a new sketch's group, if it was not made
   viewer.stopTool();
   extruding = null;
@@ -7075,6 +7079,11 @@ const toolHost: ToolHost = {
       return;
     }
     if (result.point) return drawings.textAt([result.point[0], result.point[1]], result.tip && [result.tip[0], result.tip[1]]);
+    const q = result.drawn?.profile;
+    if (detailing && q?.kind === 'circle') {
+      if (drawings.detailCircle([q.x, q.y], q.d / 2)) stopTool();
+      return render();
+    }
     if (was === 'plane') {
       const group = sketchGroup; // stopping the tool forgets it
       stopTool();
@@ -8305,7 +8314,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; } },
+    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return detailing && viewer.activeTool === 'circle'; }, detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; } },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;

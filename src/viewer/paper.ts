@@ -2,9 +2,7 @@ import * as THREE from 'three';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
-import { arcOf } from '../doc/profiles';
-import type { Cut } from '../io/cutfile';
-import { strokes, type Page } from '../io/drawings';
+import { polylineOf, strokes, type Page } from '../io/drawings';
 import { rasterOf } from '../io/raster';
 import { cssFont } from '../doc/text';
 import { marks as squircles } from './marks';
@@ -16,27 +14,6 @@ type P2 = [number, number];
 const LOOK = { pxPerMm: 3.7, textPx: 24, grip: 11, snap: 12 };
 /** The radius (px) of the blue point a selected drawing turns by. */
 export const DOT_PX = 11;
-
-/** A cut's polyline (arcs and curves in short pieces), for the screen only. */
-function polyline(c: Cut, steps = 48): P2[] {
-  if (c.circle) {
-    const { c: m, r } = c.circle;
-    return Array.from({ length: steps + 1 }, (_, i) => [m[0] + r * Math.cos((i / steps) * 2 * Math.PI), m[1] + r * Math.sin((i / steps) * 2 * Math.PI)]);
-  }
-  const out: P2[] = c.pts.length ? [c.pts[0]] : [];
-  (c.open ? c.pts.slice(0, -1) : c.pts).forEach((a, i) => {
-    const [b, q] = [c.pts[(i + 1) % c.pts.length], c.curves[i]];
-    const arc = q && 'mid' in q ? arcOf(a, q.mid, b) : null;
-    const n = q ? steps / 2 : 1;
-    for (let k = 1; k <= n; k++) {
-      const t = k / n;
-      if (arc) out.push(k === n ? b : [arc.c[0] + arc.r * Math.cos(arc.a0 + (arc.a1 - arc.a0) * t), arc.c[1] + arc.r * Math.sin(arc.a0 + (arc.a1 - arc.a0) * t)]);
-      else if (q && 'c1' in q) out.push([0, 1].map((m) => (1 - t) ** 3 * a[m] + 3 * (1 - t) ** 2 * t * q.c1[m] + 3 * (1 - t) * t ** 2 * q.c2[m] + t ** 3 * b[m]) as P2);
-      else out.push(b);
-    }
-  });
-  return out;
-}
 
 /** A text as a flat picture on the paper, its baseline's left end at `at`. */
 function textPlane(t: Page['texts'][number]) {
@@ -132,7 +109,7 @@ export function paperGroup(page: Page, w: number, h: number, redraw = () => {}):
   group.add(shade, sheet, ...page.images.map((im) => imagePlane(im, redraw)));
   for (const { width, color, dash, cuts } of strokes(page)) {
     const segs = cuts.flatMap((c) => {
-      const pts = polyline(c);
+      const pts = polylineOf(c);
       return pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.01, b[0], b[1], 0.01]);
     });
     // dots on screen: short dashes (its lines have no round ends)

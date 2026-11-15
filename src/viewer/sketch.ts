@@ -1174,6 +1174,8 @@ export class SketchTool implements Tool {
       const existing = this.view.sketches.find((s) => JSON.stringify(s.placement) === JSON.stringify(placement));
       return existing ? this.sketchTarget(existing) : { sketch: null, placement, frame, body: null, name };
     }
+    // a page open: nothing to draw on beside it (no model behind the paper)
+    if (this.view.sheet) return null;
     if (hit) {
       // a back face seen through a section cut: the cut face in front of it takes the shapes
       const placed = hit.face!.normal.dot(ray.direction) > 0 ? this.view.cutPlane(e) : this.view.placeOn(hit);
