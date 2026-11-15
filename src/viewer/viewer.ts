@@ -909,8 +909,8 @@ export class Viewer implements ToolView {
         this.faceAim?.(hit && !s ? this.picked(hit) : null);
         return this.markFace(s ? undefined : hit);
       }
-      if (!this.tool && !this.drag && !e.buttons) {
-        // Ctrl previews (orange) the edge near the pointer, else the face it would pick; picked parts keep their own (blue) marks
+      if (!this.tool && !this.drag && !e.buttons && !this.sheet) {
+        // Ctrl previews (orange) the edge near the pointer, else the face it would pick; picked parts keep their own (blue) marks (not on paper)
         const edge = picksFace(e) ? this.edgeAt(e) : null;
         this.markEdge(edge?.segs);
         this.markFace(!edge && picksFace(e) ? this.frontHit(e) : undefined);
@@ -1216,6 +1216,11 @@ export class Viewer implements ToolView {
     this.sheet = id && page ? { id, w: page.size[0], h: page.size[1] } : null;
     if (id && page) this.paperView.add(paperGroup(page, this.el.clientWidth, this.el.clientHeight, overlay, 1 / this.pixelsPerMm(new THREE.Vector3()), () => this.render()));
     if (was !== !!this.sheet) {
+      // paper: nothing of the model's frame or marks there (the group frame back when leaving)
+      this.setFrame(this.wantedFrame);
+      this.markEdge();
+      this.markFace();
+      this.pointTo(null);
       // grid and origin as they were switched before; on paper the view only pans and zooms (no view cube, no perspective)
       if (this.sheet) this.modelHelpers = [this.grid.visible, this.axes.visible];
       [this.grid.visible, this.axes.visible] = this.sheet ? [false, false] : this.modelHelpers;
@@ -3691,7 +3696,7 @@ export class Viewer implements ToolView {
   private pointTo(at: THREE.Vector3 | null, margin = 24) {
     if (!this.offscreen.isConnected) this.el.append(this.offscreen);
     const r = this.el.getBoundingClientRect();
-    const p = at?.clone().project(this.camera);
+    const p = this.sheet ? undefined : at?.clone().project(this.camera); // on paper the model is not there to point to
     // behind the camera the projection mirrors: turned back round
     const [nx, ny] = p ? (p.z > 1 ? [-p.x, -p.y] : [p.x, p.y]) : [0, 0];
     const inside = !p || (p.z <= 1 && Math.abs(nx) <= 1 && Math.abs(ny) <= 1);
@@ -3936,9 +3941,13 @@ export class Viewer implements ToolView {
     this.render();
   };
 
-  /** Grid, origin axes and view cube follow `m` (a group's origin, world; null: the world's own). */
+  /** The group frame asked for (see `setFrame`): on paper the world's stands in, this comes back after. */
+  private wantedFrame: THREE.Matrix4 | null = null;
+
+  /** Grid, origin axes and view cube follow `m` (a group's origin, world; null: the world's own); on paper the world's (nothing turns there). */
   setFrame(m: THREE.Matrix4 | null) {
-    const f = m ?? new THREE.Matrix4();
+    this.wantedFrame = m;
+    const f = (!this.sheet && m) || new THREE.Matrix4();
     if (f.equals(this.groupFrame)) return;
     this.groupFrame.copy(f);
     f.decompose(new THREE.Vector3(), this.frameTurn, new THREE.Vector3());
@@ -3946,7 +3955,7 @@ export class Viewer implements ToolView {
     Object.assign(this.grid, { matrixAutoUpdate: false, matrixWorldNeedsUpdate: true }).matrix.copy(f); // the axes: `sizeAxes`
     this.gridLook.key = '';
     // the view stands upright to it (its Z up on screen), orbiting around its Z: turning there smoothly
-    this.tiltUp();
+    if (!this.sheet) this.tiltUp();
   }
 
   /** The ground grid's colours and opacities (the step's lines, every 5th, those through 0), and what it was drawn for (step and middle). */

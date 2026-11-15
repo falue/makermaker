@@ -1335,7 +1335,8 @@ function right(ctx: UIContext): Node[] {
   const aboutIcon = ctx.info?.rows.some((r) => r[1].startsWith('~')) ? [h('span', { className: 'info-about', title: aboutTip, innerHTML: icon('info') })] : [];
   const note = ctx.info?.note ? [h('p', { className: 'hint' }, ctx.info.note)] : [];
   const info = ctx.info ? [h('section', { className: 'info' }, h('h3', {}, `Info · ${ctx.info.title}`, ...aboutIcon), h('dl', {}, ...ctx.info.rows.flatMap(infoRow)), ...note)] : [];
-  return [...status, ...(ctx.drawings.active ? drawingsPanel(ctx) : selectionPanel(ctx)), ...info];
+  // on a page the model's selection and its info are not there
+  return [...status, ...(ctx.drawings.active ? drawingsPanel(ctx) : [...selectionPanel(ctx), ...info])];
 }
 
 /**

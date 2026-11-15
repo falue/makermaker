@@ -533,6 +533,8 @@ export function drawingsUI(host: DrawingsHost) {
       if (s) go(s.id);
       else noPages();
     },
+    /** The open page's paper (mm, as it lies), for Fit; null: none open. */
+    paper: (): P2 | null => (sheet() ? paperSize(sheet()!) : null),
     /** Whether drawing mode is on (a page open or none yet). */
     get active() {
       return active;

@@ -5694,6 +5694,9 @@ function worldBox(doc: Doc, id: string, shapes?: string[]) {
 
 /** Fit (F): onto the selection (selected sketch shapes, else the selected objects), else everything. */
 function fit() {
+  // on a page: the paper whole
+  const paper = drawings.paper();
+  if (paper) return viewer.lookAlong(new Vector3(0, 0, 1), new Vector3(paper[0] / 2, paper[1] / 2, 0), new Box3(new Vector3(0, 0, 0), new Vector3(paper[0], paper[1], 0)));
   const doc = history.current;
   const sketch = activeSketch();
   const boxes = shapeSel.length && sketch ? [worldBox(doc, sketch, shapeSel)] : selected.map((id) => worldBox(doc, id));
