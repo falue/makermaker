@@ -14,7 +14,7 @@ export interface Version {
 /** Only the current schema opens: the app is not released yet, so old files are not converted. */
 export function migrate(raw: unknown): Doc {
   const schema = (raw as { schema?: number })?.schema;
-  if (schema !== 37) throw new Error(`This file uses document schema ${schema}; this version only opens schema 37`);
+  if (schema !== 38) throw new Error(`This file uses document schema ${schema}; this version only opens schema 38`);
   return raw as Doc;
 }
 

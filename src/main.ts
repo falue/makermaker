@@ -40,7 +40,7 @@ import { pickFont, systemFont, useFonts } from './ui/fonts';
 import { fontSource } from './ui/textStyle';
 import { autoSheet, NO_CUT, shownBodies, titleBlockOf, viewAxes } from './doc/sheets';
 import { stepsKey } from './kernel/key';
-import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SplitFeature, ThreadFeature, Unit } from './doc/types';
+import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SheetView, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
 import { addVersion, EXTENSION, pack, unpack, versionDate, type Version } from './io/design';
 import { pairKey, type ClashAsk, type ClashHit, type ClashResult } from './kernel/clash';
@@ -569,6 +569,24 @@ function drawingOf(doc: Doc, ids: string[]) {
   return { objects, frame: frame && doc.groups.some((g) => g.id === frame) ? frame : null, box: boxes.reduce((a, b) => a.union(b), new Box3()) };
 }
 
+/**
+ * The bodies drawing `v` shows as the model is built now (tool and mesh-only bodies left out), placed with its own
+ * joint positions, and its eye and right as its group is turned now (else the world's); null: none built.
+ */
+function viewBodies(v: SheetView) {
+  const doc = history.current;
+  const tools = new Set(ownersOf(doc).keys());
+  const ids = shownBodies(doc, v).filter((id) => built.has(id) && !tools.has(id) && !meshOnly(id));
+  if (!ids.length) return null;
+  const lookup = paramLookup(doc.params);
+  const moved = Object.keys(v.joints).length ? jointed(doc, ownPlaces, (j) => v.joints[j.id] ?? jointValue(j, lookup)).placed : null;
+  const bodies = ids.map((id) => ({ features: built.get(id)!, place: moved?.has(id) ? toPlace(moved.get(id)!) : bodyPlace(id) }));
+  const turn = v.group ? new Quaternion().setFromRotationMatrix(groupPlace(v.group)) : null;
+  const axis = (d: V3): V3 => (turn ? (new Vector3(...d).applyQuaternion(turn).toArray() as V3) : d);
+  const local = viewAxes(v);
+  return { ids, bodies, eye: axis(local.eye), right: axis(local.right) };
+}
+
 /** Custom section `i` of `doc` as a plane (world; it keeps the side its normal points to); none while a value of it is wrong. */
 function sectionPlane(doc: Doc, i: number, errors = new Map<string, string>()): { point: V3; normal: V3 }[] {
   const c = doc.sections[i];
@@ -617,21 +635,26 @@ const drawings = drawingsUI({
   commit,
   refresh: () => renderSoon(),
   project(v) {
-    const doc = history.current;
-    const tools = new Set(ownersOf(doc).keys());
-    const ids = shownBodies(doc, v).filter((id) => built.has(id) && !tools.has(id) && !meshOnly(id));
-    if (!ids.length) return null;
-    // its own joint positions: everything placed anew with them
-    const lookup = paramLookup(doc.params);
-    const moved = Object.keys(v.joints).length ? jointed(doc, ownPlaces, (j) => v.joints[j.id] ?? jointValue(j, lookup)).placed : null;
-    const bodies = ids.map((id) => ({ features: built.get(id)!, place: moved?.has(id) ? toPlace(moved.get(id)!) : bodyPlace(id) }));
-    // seen and cut along its group's axes as turned now (else the world's)
-    const cut = drawCut(doc, v.cut, v.group ? toPlace(groupPlace(v.group)) : undefined);
-    const turn = v.group ? new Quaternion().setFromRotationMatrix(groupPlace(v.group)) : null;
-    const axis = (d: V3): V3 => (turn ? (new Vector3(...d).applyQuaternion(turn).toArray() as V3) : d);
-    const local = viewAxes(v);
-    const [eye, right] = [axis(local.eye), axis(local.right)];
+    const seen = viewBodies(v);
+    if (!seen) return null;
+    const { ids, bodies, eye, right } = seen;
+    // cut along its group's axes as turned now (else the world's)
+    const cut = drawCut(history.current, v.cut, v.group ? toPlace(groupPlace(v.group)) : undefined);
     return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place]), eye, right, v.hiddenLines, v.perspective, cut]), drawing: () => kernel.project(bodies, eye, right, v.hiddenLines, cut, v.perspective, ids) };
+  },
+  threadsOf(v) {
+    const seen = viewBodies(v);
+    if (!seen) return [];
+    // the picture's axes (as the drawing's): x right, y = eye × x
+    const [e, x] = [norm(seen.eye), norm(seen.right)];
+    const y = cross(e, x);
+    return seen.bodies.flatMap(({ features, place }) =>
+      features.flatMap((f) => {
+        if (f.type !== 'thread' || Math.abs(dot(norm(inWorld(place, f.dir, true)), e)) < 0.999) return [];
+        const at = inWorld(place, f.at);
+        return [{ c: [dot(at, x), dot(at, y)] as [number, number], r: f.d / 2, size: f.size }];
+      }),
+    );
   },
   sheetShapes: (id) => [...viewer.sketches, ...viewer.hiddenSketches].filter((s) => s.placement.kind === 'sheet' && s.placement.sheet === id).flatMap((s) => s.shapes),
   selection: () => selected.filter((id) => history.current.bodies.some((b) => b.id === id) || history.current.groups.some((g) => g.id === id)),
@@ -8280,7 +8303,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, placing: drawings.placing, placeText: drawings.placeText, previewTexts: drawings.previewTexts, editBlock: (id) => titleBlockEditor({ doc: () => history.current, commit, notify }, id) },
+    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, placing: drawings.placing, placeText: drawings.placeText, dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, previewTexts: drawings.previewTexts, editBlock: (id) => titleBlockEditor({ doc: () => history.current, commit, notify }, id) },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;

@@ -524,6 +524,25 @@ export interface Sheet {
   hidden: boolean;
   views: SheetView[];
   texts: SheetText[];
+  dims: Dimension[];
+}
+
+/**
+ * A dimension on a page (ISO 129, see src/doc/dims.ts), measuring drawing `view`: `linear` between `pts` (two points,
+ * model mm in its picture, snapped to its corners and centres again when it is drawn: the value follows the model),
+ * along `dir` (horizontal, vertical, or along the two), its line `offset` paper mm off the first point; `diameter` /
+ * `radius` of the circle or arc around `pts[0]` (`r`: its radius as picked, model mm), its leader out to `at` (paper
+ * mm from the centre).
+ */
+export interface Dimension {
+  id: string;
+  view: string;
+  kind: 'linear' | 'diameter' | 'radius';
+  pts: [number, number][];
+  dir: 'h' | 'v' | 'aligned';
+  offset: number;
+  r: number;
+  at: [number, number];
 }
 
 /**
@@ -596,7 +615,7 @@ export interface Joint {
 export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
 
 export interface Doc {
-  schema: 37;
+  schema: 38;
   units: Unit;
   params: Record<string, Expr>;
   bodies: Body[];

@@ -7,7 +7,7 @@ import { FIELDS, fieldOf, NO_CUT, PAPERS, parseScale, scaledViews, scaleText, sh
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
-import type { Body, BooleanOp, Doc, Expr, Feature, Group, Joint, Material, Paper, Profile, RenderTo, Sheet, SheetText, SheetView, Unit, ViewCut, ViewDir } from '../doc/types';
+import type { Body, BooleanOp, Dimension, Doc, Expr, Feature, Group, Joint, Material, Paper, Profile, RenderTo, Sheet, SheetText, SheetView, Unit, ViewCut, ViewDir } from '../doc/types';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
 import type { ToolKind } from '../viewer/sketch';
 import type { CappedEdge } from '../kernel/build';
@@ -256,6 +256,10 @@ export interface UIContext {
     /** The Text tool: on (the next click on the paper places a text), and switching it. */
     placing: boolean;
     placeText(): void;
+    /** The Dimension tool's mode (null: off), switching it (on, then the next mode), and dimensions changed. */
+    dimMode: 'linear' | 'chain' | 'cumulative' | null;
+    dimTool(): void;
+    setDims(ids: string[], fn: (d: Dimension) => Dimension): void;
     /** Texts `ids` shown in look `patch` at once (null: as they are), while it is being chosen. */
     previewTexts(ids: string[], patch: Partial<TextStyle> | null): void;
     editBlock(id: string): void;
@@ -736,7 +740,14 @@ const MODE_TIP = ' · this button again (or Alt): its next drawing mode';
 function toolbar(ctx: UIContext): Node[] {
   const on = (name: string) => ctx.active === name;
   // on a page: Text under the line tool (a click on the paper places one there)
-  const text = ctx.drawings.open ? [tool('text', 'Text: click the page where a new text goes, then type (a double click on empty paper does it too; Esc: not)', ctx.drawings.placeText, ctx.drawings.placing)] : [];
+  const mode = ctx.drawings.dimMode ?? 'linear';
+  const dimTip = { linear: 'Dimension: two points, then where its line goes; a circle or arc: its Ø or R (a thread: its size)', chain: 'Chain dimensions: each from the last point, on one line', cumulative: 'Cumulative dimensions: each from the first point, stacked' }[mode];
+  const text = ctx.drawings.open
+    ? [
+        tool('text', 'Text: click the page where a new text goes, then type (a double click on empty paper does it too; Esc: not)', ctx.drawings.placeText, ctx.drawings.placing),
+        tool(`dimension-${mode}`, `${dimTip} (ISO, on straight drawings)${MODE_TIP.replace(' (or Alt)', '')}`, ctx.drawings.dimTool, !!ctx.drawings.dimMode && !ctx.active),
+      ]
+    : [];
   if (ctx.sketching)
     return [
       tool('select', 'Select (Esc stops sketching): pick and edit shapes', ctx.stopTool, !ctx.active),
@@ -1518,8 +1529,23 @@ function drawingsPanel(ctx: UIContext): Node[] {
   if (views.length) return viewPanel(ctx, s, i, views);
   const texts = s.texts.filter((t) => ctx.drawings.chosen.includes(t.id));
   if (texts.length) return textPanel(ctx, s, i, texts);
+  const dims = s.dims.filter((d) => ctx.drawings.chosen.includes(d.id));
+  if (dims.length) return dimPanel(ctx, dims);
   const pages = sheets.filter((x) => ctx.drawings.pages.includes(x.id));
   return pagePanel(ctx, pages.length ? pages : [s]);
+}
+
+/** Dimensions selected on a page: what the round ones show (Ø or R), how the linear ones measure, delete. */
+function dimPanel(ctx: UIContext, dims: Dimension[]): Node[] {
+  const switches = <K extends string>(label: string, of: Dimension[], key: 'kind' | 'dir', options: [K, string, string][]) =>
+    of.length ? [h('div', { className: 'row' }, h('span', {}, label), h('span', { className: 'segmented' }, ...options.map(([k, text, title]) => h('button', { className: of.every((d) => d[key] === k) ? 'on' : '', title: `Click: ${title}`, onclick: () => ctx.drawings.setDims(of.map((d) => d.id), (d) => ({ ...d, [key]: k })) }, text))))] : [];
+  const one = dims.length === 1;
+  return [
+    h('div', { className: 'head' }, h('span', { className: 'title' }, one ? 'Dimension' : `${dims.length} dimensions`), deleteButton(`Delete ${one ? 'this dimension' : 'these dimensions'} (undo brings ${one ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(dims.map((d) => d.id)))),
+    ...switches('Shows', dims.filter((d) => d.kind !== 'linear'), 'kind', [['diameter', 'Ø', 'Its diameter (a thread: its size)'], ['radius', 'R', 'Its radius']]),
+    ...switches('Measures', dims.filter((d) => d.kind === 'linear'), 'dir', [['h', 'Across', 'The horizontal distance'], ['v', 'Up', 'The vertical distance'], ['aligned', 'Along', 'The distance along the points']]),
+    h('p', { className: 'hint' }, 'Drag it on the page: a line further off or nearer, a value elsewhere · [Del] removes it · ISO 129: thin lines, oblique ticks, values above the line'),
+  ];
 }
 
 /** Texts selected on a page: what the first says, their look (each change for all), delete. */

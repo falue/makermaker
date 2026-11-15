@@ -4,10 +4,12 @@ import type { DrawnProfile } from '../doc/profiles';
 import { fieldOf, filled, frame, FRAME, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, withBlock, withValue } from '../doc/sheets';
 import { picturesFrom } from './titleBlocks';
 import { newId } from '../doc/sample';
-import type { Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
+import type { Dimension, Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
+import { DIM, dimText, linear, linearSize, round, type DimDrawn } from '../doc/dims';
+import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
-import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, type Page } from '../io/drawings';
+import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, viewMiddle, type Page } from '../io/drawings';
 import type { PaperOverlay } from '../viewer/paper';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
@@ -28,6 +30,8 @@ export interface DrawingsHost {
   refresh(): void;
   /** A view as the model is built now (its bodies, section and joints) and what it depends on; null: nothing of it built. */
   project(v: SheetView): { key: string; drawing: () => Promise<ViewDrawing> } | null;
+  /** The threads seen end on in view `v`: their axis (picture mm), nominal radius and size ("M6"). */
+  threadsOf(v: SheetView): { c: P2; r: number; size: string }[];
   /** The shapes of the sketches on sheet `id` (resolved, plane mm). */
   sheetShapes(id: string): DrawnProfile[];
   /** The selected bodies and groups. */
@@ -55,8 +59,64 @@ export interface DrawingsHost {
 /** The look of selection on the paper: its handles' reach, how near a dragged view snaps (px); degrees a turning point's pixel turns, and its steps. */
 const PICK = { px: 8, snap: 6, orbit: 0.5, orbitStep: 5 };
 
-/** What lies on the paper: a view, a text, a title block text holding a value (`hdr:` and its id), or the rest of the title block (`BLOCK`). */
-type Hit = { kind: 'view' | 'text' | 'field' | 'block'; id: string };
+/** What lies on the paper: a view, a text, a dimension, a title block text holding a value (`hdr:` and its id), or the rest of the title block (`BLOCK`). */
+type Hit = { kind: 'view' | 'text' | 'dim' | 'field' | 'block'; id: string };
+
+/** The Dimension tool's modes: one at a time, a chain (each from the last point, on one line), cumulative (each from the first point, stacked). */
+export const DIM_MODES = ['linear', 'chain', 'cumulative'] as const;
+export type DimMode = (typeof DIM_MODES)[number];
+/** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc. */
+type Round = { c: P2; r: number; full: boolean };
+/** What a drawing offers dimensions (picture mm): the points to snap to, its circles and arcs; and its picture to paper. */
+type Geometry = { pts: P2[]; rounds: Round[]; map: (p: P2) => P2; scale: number };
+/**
+ * How far a dimension got in the Dimension tool: its first point, both (being placed), a circle (being placed), or a
+ * series going on (the next point makes the next one, from `from`, its line at `level` across `dir`; cumulative: the
+ * level steps out by `grow` each).
+ */
+type DimStep =
+  | { kind: 'a'; view: string; a: P2 }
+  | { kind: 'ab'; view: string; a: P2; b: P2 }
+  | { kind: 'round'; view: string; round: Round }
+  | { kind: 'series'; view: string; from: P2; dir: Dimension['dir']; level: number; grow: number };
+
+/** Dimensions go on straight drawings: not turned, not in perspective, not the angled one. */
+const straight = (v: SheetView) => !v.perspective && !v.orbit[0] && !v.orbit[1] && v.dir !== 'iso';
+const dot2 = (a: P2, b: P2) => a[0] * b[0] + a[1] * b[1];
+const dist = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+/** A linear dimension's direction across which its offset counts (see `linear`). */
+const across = (dir: Dimension['dir'], a: P2, b: P2): P2 => {
+  if (dir === 'h') return [0, 1];
+  if (dir === 'v') return [1, 0];
+  const l = dist(a, b) || 1;
+  return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+};
+
+/** A drawing's points, circles and arcs (picture mm): line ends and corners, circles' centres and quadrants, arcs' centres; arcs going round together a whole circle. */
+function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
+  const pts: P2[] = [];
+  const rounds: Round[] = [];
+  const arcs: { c: P2; r: number; turn: number }[] = [];
+  for (const c of l.lines) {
+    if (c.circle) {
+      const { c: m, r } = c.circle;
+      rounds.push({ c: m, r, full: true });
+      pts.push(m, [m[0] + r, m[1]], [m[0] - r, m[1]], [m[0], m[1] + r], [m[0], m[1] - r]);
+      continue;
+    }
+    pts.push(...c.pts);
+    c.curves.forEach((q, i) => {
+      const arc = q && 'mid' in q ? arcOf(c.pts[i], q.mid, c.pts[(i + 1) % c.pts.length]) : null;
+      if (arc) arcs.push({ c: arc.c, r: arc.r, turn: Math.abs(arc.a1 - arc.a0) }), pts.push(arc.c);
+    });
+  }
+  // arcs on one circle (as halves, say): a whole one when together they go all round
+  const same = (a: { c: P2; r: number }) => arcs.filter((b) => dist(a.c, b.c) < 1e-3 && Math.abs(a.r - b.r) < 1e-3);
+  for (const a of arcs) rounds.push({ c: a.c, r: a.r, full: same(a).reduce((n, b) => n + b.turn, 0) > 2 * Math.PI - 0.01 });
+  return { pts, rounds };
+}
+/** What can be done on the paper with no tool on, for the hint bar. */
+const DRAG_HINT = "Drag a view, text or dimension to move it (projected views stay in line with the front) · [Shift] or [⌘] click: add one · drag a selected view's corner: its scale ([Alt] any) · double-click a text or title block value: edit it, empty paper: a new text · [Del] removes · drawing tools draw on the paper · right-drag pans, wheel zooms";
 /** The title block's id among what is selected on the paper. */
 const BLOCK = 'title-block';
 
@@ -69,6 +129,18 @@ export function drawingsUI(host: DrawingsHost) {
   let pages: string[] = [];
   /** The Text tool on: the next click on the paper places a text. */
   let placing = false;
+  /** The Dimension tool's mode (null: off), how far its dimension got, and Tab's switch (Ø ↔ R, along the points ↔ level). */
+  let dimMode: DimMode | null = null;
+  let dimStep: DimStep | null = null;
+  let flip = false;
+  /** The Dimension tool's preview and the snap point it would take (paper mm), its value at the pointer. */
+  let preview: P2[][] = [];
+  let rings: P2[] = [];
+  const valueLabel = Object.assign(document.createElement('div'), { className: 'orbit-label' });
+  /** The straight drawings of the open page as last drawn: what dimensions snap to, and their picture to paper. */
+  let geometry = new Map<string, Geometry>();
+  /** Drawings' points and circles, worked out once per drawing. */
+  const geometries = new WeakMap<ViewDrawing, Pick<Geometry, 'pts' | 'rounds'>>();
   /** The paper's own pointer, key and drop handlers are on. */
   let listening = false;
   /** Drawing mode: a page open, or none yet (`empty` shows instead). */
@@ -96,6 +168,29 @@ export function drawingsUI(host: DrawingsHost) {
   };
   const change = (fn: (s: Sheet) => Sheet, join = false) => open && changeSheet(open, fn, join);
   const changeText = (id: string, fn: (t: SheetText) => SheetText, join = false) => change((s) => ({ ...s, texts: s.texts.map((t) => (t.id === id ? fn(t) : t)) }), join);
+  const changeDim = (id: string, fn: (d: Dimension) => Dimension, join = false) => change((s) => ({ ...s, dims: s.dims.map((d) => (d.id === id ? fn(d) : d)) }), join);
+
+  /**
+   * Dimension `d` on paper, in drawing `g`: its value measured in the picture (model mm); a diameter or radius of
+   * the circle around its centre as drawn now (else as picked), a thread's size where one is seen end on there.
+   */
+  const dimDrawn = (d: Dimension, g: Geometry, threads: () => { c: P2; r: number; size: string }[]): DimDrawn => {
+    if (d.kind === 'linear') return linear(d.dir, g.map(d.pts[0]), g.map(d.pts[1]), d.offset, dimText(linearSize(d, d.pts[0], d.pts[1])));
+    const c = d.pts[0];
+    const r = g.rounds.filter((o) => dist(o.c, c) < 0.01).reduce((best, o) => (Math.abs(o.r - d.r) < Math.abs(best - d.r) ? o.r : best), Infinity);
+    const now = Number.isFinite(r) ? r : d.r;
+    const thread = d.kind === 'diameter' && threads().find((t) => dist(t.c, c) < 0.05 && Math.abs(t.r - now) < t.r * 0.3);
+    return round(g.map(c), now * g.scale, d.at, thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now)}` : `R${dimText(now)}`);
+  };
+  /** A drawn dimension's lines and value as they go on a page, and where it lies for picking (its dimension line or leader and value). */
+  const dimOnPage = (drawn: DimDrawn, pen: 'dim' = 'dim') => {
+    const texts = layout(drawn.text.text, drawn.text.at, { ...PLAIN_TEXT, size: DIM.text, align: drawn.text.align }, measureWidth);
+    const lines = drawn.lines.map((pts) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen }));
+    const [x0, y0, x1, y1] = linesBox(texts);
+    const main = drawn.lines[drawn.lines.length === 2 ? 0 : 2];
+    const box: Box = [Math.min(x0, ...main.map((p) => p[0])), Math.min(y0, ...main.map((p) => p[1])), Math.max(x1, ...main.map((p) => p[0])), Math.max(y1, ...main.map((p) => p[1]))];
+    return { lines, texts, box };
+  };
 
   /** A view's drawing: its locked one, else asked once per state of what it shows. */
   /** Per view: the drawing last shown (it stands in while the next is worked out: nothing flickers), and whether one is being worked out. */
@@ -130,8 +225,9 @@ export function drawingsUI(host: DrawingsHost) {
   };
 
   /** A sheet as it goes on paper, where its views and texts lie, and how many views are still being worked out (left out). */
-  const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number } => {
+  const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry> } => {
     const out = new Map<string, Box>();
+    const geo = new Map<string, Geometry>();
     let waiting = 0;
     const border = borderOf(s);
     const drawn = [...border.lines.map((pts) => ({ hole: false, pts, curves: pts.slice(1).map(() => null), open: true })), ...sketchCuts(host.sheetShapes(s.id)).map((c) => mapCut(c, ([x, y]) => [x, -y]))].map((cut) => ({ cut, pen: 'drawn' as const }));
@@ -139,6 +235,11 @@ export function drawingsUI(host: DrawingsHost) {
       const { drawing: l, fresh } = viewLines(v);
       if (!fresh) waiting++;
       if (!l) return [];
+      if (straight(v) && l.lines.length) {
+        const mid = viewMiddle(l.lines);
+        if (!geometries.has(l)) geometries.set(l, geometryOf(l));
+        geo.set(v.id, { ...geometries.get(l)!, scale: v.scale, map: (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale] });
+      }
       const placed = placedView(v, l);
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
       return placed;
@@ -152,24 +253,149 @@ export function drawingsUI(host: DrawingsHost) {
       if (lines.length) out.set(t.id, linesBox(lines));
       return lines;
     });
+    // dimensions on straight drawings drawn now (on others they wait)
+    const dims = s.dims.flatMap((d) => {
+      const g = geo.get(d.view);
+      if (!g) return [];
+      const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!)));
+      out.set(d.id, placed.box);
+      return [placed];
+    });
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
     const right = paperSize(s)[0] - FRAME.margin;
     if (bw && bh) out.set(BLOCK, [right - bw, FRAME.margin, right, FRAME.margin + bh]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views], texts, images: border.images }, boxes: out, waiting };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: border.images }, boxes: out, waiting, geo };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
   function show() {
     const s = sheet();
     if (!s) return;
-    const { page, boxes: b } = pageOf(s, sheets());
-    boxes = b;
-    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || (id === BLOCK && b.has(BLOCK)));
+    const { page, boxes: b, geo } = pageOf(s, sheets());
+    [boxes, geometry] = [b, geo];
+    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (id === BLOCK && b.has(BLOCK)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
     // one drawing selected: its blue point to turn it by, in its middle
     const box = one ? b.get(chosen[0]) : undefined;
     dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
-    host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides });
+    host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: preview, rings });
+  }
+
+  /** The point of a straight drawing nearest paper point `p` (within `PICK.snap` px; of drawing `only` if given): its drawing and picture point. */
+  function pointAt(p: P2, only?: string): { view: string; pt: P2 } | null {
+    let best: { view: string; pt: P2 } | null = null;
+    let near = PICK.snap / pxPerMm();
+    for (const [view, g] of geometry)
+      if (!only || view === only)
+        for (const pt of g.pts) {
+          const d = dist(g.map(pt), p);
+          if (d < near) [near, best] = [d, { view, pt }];
+        }
+    return best;
+  }
+  /** The circle or arc of a straight drawing whose line passes nearest paper point `p` (within `PICK.snap` px). */
+  function roundAt(p: P2): { view: string; round: Round } | null {
+    let best: { view: string; round: Round } | null = null;
+    let near = PICK.snap / pxPerMm();
+    for (const [view, g] of geometry)
+      for (const round of g.rounds) {
+        const d = Math.abs(dist(g.map(round.c), p) - round.r * g.scale);
+        if (d < near) [near, best] = [d, { view, round }];
+      }
+    return best;
+  }
+  /** Along which a dimension between paper points `a` and `b` runs, placed at `p`: across the side `p` lies beside, else the longer way. */
+  const autoDir = (a: P2, b: P2, p: P2): Dimension['dir'] => {
+    const within = (k: 0 | 1) => p[k] > Math.min(a[k], b[k]) && p[k] < Math.max(a[k], b[k]);
+    if (within(0) !== within(1)) return within(0) ? 'h' : 'v';
+    return Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? 'h' : 'v';
+  };
+  /** The dimension a click at paper point `p` makes now in the Dimension tool; null: none yet. */
+  function wouldMake(p: P2): Dimension | null {
+    const st = dimStep;
+    const g = st && geometry.get(st.view);
+    if (!st || !g) return null;
+    const made = { id: '', view: st.view, dir: 'h' as Dimension['dir'], offset: 0, r: 0, at: [0, 0] as P2 };
+    if (st.kind === 'round') {
+      const c = g.map(st.round.c);
+      return { ...made, kind: st.round.full !== flip ? 'diameter' : 'radius', pts: [st.round.c], r: st.round.r, at: [+(p[0] - c[0]).toFixed(2), +(p[1] - c[1]).toFixed(2)] };
+    }
+    if (st.kind === 'ab') {
+      const [a, b] = [g.map(st.a), g.map(st.b)];
+      const dir = flip ? 'aligned' : autoDir(a, b, p);
+      return { ...made, kind: 'linear', pts: [st.a, st.b], dir, offset: +dot2([p[0] - a[0], p[1] - a[1]], across(dir, a, b)).toFixed(2) };
+    }
+    if (st.kind !== 'series') return null;
+    const hit = pointAt(p, st.view);
+    if (!hit || dist(hit.pt, st.from) < 1e-6) return null;
+    const [a, b] = [g.map(st.from), g.map(hit.pt)];
+    return { ...made, kind: 'linear', pts: [st.from, hit.pt], dir: st.dir, offset: +(st.level - dot2(a, across(st.dir, a, b))).toFixed(2) };
+  }
+  /** The Dimension tool following the pointer: the snap point under it, the dimension a click would make (orange), its value beside it. */
+  function track(e: PointerEvent) {
+    if (!dimMode || !open || host.viewer.activeTool) return;
+    const p = paperAt(e);
+    if (!p) return;
+    const st = dimStep;
+    const g = st && geometry.get(st.view);
+    const before = JSON.stringify([preview, rings]);
+    preview = [];
+    rings = [];
+    // what a click takes next: a point (from the same drawing once one is picked), or a circle's line
+    const first = !st && (pointAt(p) ?? null);
+    const next = st && (st.kind === 'a' || st.kind === 'series') ? pointAt(p, st.view) : first;
+    if (next) rings = [geometry.get(next.view)!.map(next.pt)];
+    else if (!st) {
+      const o = roundAt(p);
+      const og = o && geometry.get(o.view)!;
+      if (o) preview = [Array.from({ length: 49 }, (_, k) => [og!.map(o.round.c)[0] + o.round.r * og!.scale * Math.cos((k * Math.PI) / 24), og!.map(o.round.c)[1] + o.round.r * og!.scale * Math.sin((k * Math.PI) / 24)] as P2)];
+    }
+    if (st?.kind === 'a' && g) preview = [[g.map(st.a), next ? geometry.get(next.view)!.map(next.pt) : p]];
+    const d = wouldMake(p);
+    const drawn = d && g && dimDrawn(d, g, () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!));
+    if (drawn) preview = drawn.lines;
+    valueLabel.textContent = drawn ? drawn.text.text : '';
+    if (drawn) Object.assign(valueLabel.style, { left: `${e.clientX + 14}px`, top: `${e.clientY + 14}px` }), document.body.append(valueLabel);
+    else valueLabel.remove();
+    // drawn again only when the preview changed, once a frame
+    if (JSON.stringify([preview, rings]) !== before) trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show()));
+  }
+  let trackFrame = 0;
+  /** A click with the Dimension tool at paper point `p`: a point or circle picked, or the dimension made (a chain or cumulative series goes on). */
+  function dimClick(p: P2) {
+    const st = dimStep;
+    if (!st) {
+      const hit = pointAt(p);
+      const o = !hit && roundAt(p);
+      if (hit) dimStep = { kind: 'a', view: hit.view, a: hit.pt };
+      else if (o) dimStep = { kind: 'round', view: o.view, round: o.round };
+      else if (under(p)?.kind === 'view') host.notify('Dimensions go on straight drawings: not turned, not in perspective, not the angled one', true);
+      return;
+    }
+    if (st.kind === 'a') {
+      const hit = pointAt(p, st.view);
+      if (hit && dist(hit.pt, st.a) > 1e-6) dimStep = { kind: 'ab', view: st.view, a: st.a, b: hit.pt };
+      return;
+    }
+    const d = wouldMake(p);
+    if (!d) return;
+    change((s) => ({ ...s, dims: [...s.dims, { ...d, id: newId() }] }));
+    flip = false;
+    const g = geometry.get(st.view)!;
+    if (st.kind === 'ab' && dimMode !== 'linear' && d.dir !== 'aligned') {
+      // the series: a chain goes on from the last point on the same line, a cumulative one from the first a line further out
+      const a = g.map(st.a);
+      const level = dot2(a, across(d.dir, a, g.map(st.b))) + d.offset;
+      const grow = dimMode === 'cumulative' ? (Math.sign(d.offset) || 1) * DIM.step : 0;
+      dimStep = { kind: 'series', view: st.view, from: dimMode === 'chain' ? st.b : st.a, dir: d.dir, level: level + grow, grow };
+    } else if (st.kind === 'series') dimStep = { ...st, from: st.grow ? st.from : d.pts[1], level: st.level + st.grow };
+    else dimStep = null;
+  }
+  /** The Dimension tool's picks dropped (its preview too); `off`: the tool too. */
+  function dimReset(off = false) {
+    [dimStep, flip, preview, rings] = [null, false, [], []];
+    valueLabel.remove();
+    if (off) dimMode = null;
   }
   /** The selected drawing's turning point (paper mm), as last drawn; the lines a dragged view snapped to. */
   let dot: P2 | null = null;
@@ -239,6 +465,8 @@ export function drawingsUI(host: DrawingsHost) {
     const s = sheet()!;
     const reach = PICK.px / pxPerMm();
     const inBox = (b: Box | undefined) => b && p[0] >= b[0] - reach && p[0] <= b[2] + reach && p[1] >= b[1] - reach && p[1] <= b[3] + reach;
+    const dim = s.dims.find((d) => inBox(boxes.get(d.id)));
+    if (dim) return { kind: 'dim', id: dim.id };
     const text = s.texts.find((t) => inBox(boxes.get(t.id)));
     if (text) return { kind: 'text', id: text.id };
     const view = [...s.views].reverse().find((v) => inBox(boxes.get(v.id)));
@@ -271,6 +499,13 @@ export function drawingsUI(host: DrawingsHost) {
       host.refresh();
       return void requestAnimationFrame(() => newText(p));
     }
+    if (dimMode) {
+      e.stopPropagation();
+      e.preventDefault();
+      dimClick(p);
+      host.refresh(); // its hint
+      return track(e);
+    }
     // the selected drawing's blue point: turning it
     const turning = dot && Math.hypot(p[0] - dot[0], p[1] - dot[1]) < PICK.px / pxPerMm() && sheet()!.views.find((v) => v.id === chosen[0]);
     if (turning) {
@@ -291,7 +526,8 @@ export function drawingsUI(host: DrawingsHost) {
     const s = sheet()!;
     const v = s.views.find((x) => x.id === hit.id);
     const t = s.texts.find((x) => x.id === hit.id);
-    const from: P2 = (v ?? t)!.at;
+    const d = s.dims.find((x) => x.id === hit.id);
+    const from: P2 = (v ?? t)?.at ?? p;
     const start = boxes.get(hit.id);
     const reach = Math.hypot(p[0] - from[0], p[1] - from[1]) || 1;
     let first = true;
@@ -309,6 +545,13 @@ export function drawingsUI(host: DrawingsHost) {
       const at: P2 = [+(from[0] + q[0] - p[0]).toFixed(2), +(from[1] + q[1] - p[1]).toFixed(2)];
       if (v) change((s) => ({ ...s, views: movedViews(s.views, v.id, snapped(v.id, start, from, at)) }), join);
       else if (t) changeText(t.id, (x) => ({ ...x, at }), join);
+      else if (d) {
+        // a linear one's line further off or nearer, a leader's end where it is dragged
+        const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
+        const g = geometry.get(d.view);
+        if (d.kind !== 'linear') changeDim(d.id, (x) => ({ ...x, at: [+(d.at[0] + dx).toFixed(2), +(d.at[1] + dy).toFixed(2)] }), join);
+        else if (g) changeDim(d.id, (x) => ({ ...x, offset: +(d.offset + dot2([dx, dy], across(d.dir, g.map(d.pts[0]), g.map(d.pts[1])))).toFixed(2) }), join);
+      }
     };
     // the view's own handling never sees this press: its letting go and click go nowhere else
     const swallow = (x: Event) => x.stopPropagation();
@@ -331,7 +574,7 @@ export function drawingsUI(host: DrawingsHost) {
     const p = paperAt(e);
     if (!p) return;
     const hit = under(p);
-    if (hit?.kind === 'view' || hit?.kind === 'block') return;
+    if (dimMode || hit?.kind === 'view' || hit?.kind === 'block' || hit?.kind === 'dim') return;
     e.stopPropagation();
     if (hit?.kind === 'field') return editField(hit.id);
     if (hit) return editText(hit.id);
@@ -375,6 +618,11 @@ export function drawingsUI(host: DrawingsHost) {
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */
   function keys(e: KeyboardEvent) {
     if (placing && pressed(e, 'cancel')) return e.stopPropagation(), (placing = false), picked();
+    if (dimMode && !(e.target as HTMLElement).closest('input, textarea, select')) {
+      // Esc: the picks go, else the tool; Tab: Ø ↔ R, or along the points ↔ level
+      if (pressed(e, 'cancel')) return e.stopPropagation(), dimReset(!dimStep), picked();
+      if (pressed(e, 'otherSide') && (dimStep?.kind === 'ab' || dimStep?.kind === 'round')) return e.stopPropagation(), e.preventDefault(), (flip = !flip), host.refresh();
+    }
     if (!open || !chosen.length || (e.target as HTMLElement).closest('input, textarea, select')) return;
     if (pressed(e, 'deselect')) return e.stopPropagation(), (chosen = []), picked();
     if (!pressed(e, 'delete')) return;
@@ -386,7 +634,7 @@ export function drawingsUI(host: DrawingsHost) {
   /** Views and texts `ids` of the open sheet deleted. */
   function removeViews(ids: string[]) {
     chosen = chosen.filter((id) => !ids.includes(id));
-    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), texts: s.texts.filter((t) => !ids.includes(t.id)) }));
+    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)) }));
   }
 
   /** Every shown sheet, once all their views are worked out: one PDF, or an SVG or DXF each (several in a ZIP). */
@@ -437,11 +685,13 @@ export function drawingsUI(host: DrawingsHost) {
     open = last = id;
     chosen = [];
     pages = [id];
+    dimReset();
     empty.remove();
     if (!listening) {
       listening = true;
       host.viewer.el.addEventListener('pointerdown', press, { capture: true });
       host.viewer.el.addEventListener('dblclick', twice, { capture: true });
+      host.viewer.el.addEventListener('pointermove', track);
       host.viewer.el.addEventListener('dragover', over);
       host.viewer.el.addEventListener('drop', drop);
       addEventListener('keydown', keys, { capture: true });
@@ -509,9 +759,11 @@ export function drawingsUI(host: DrawingsHost) {
     chosen = [];
     empty.remove();
     placing = false;
+    dimReset(true);
     listening = false;
     host.viewer.el.removeEventListener('pointerdown', press, { capture: true });
     host.viewer.el.removeEventListener('dblclick', twice, { capture: true });
+    host.viewer.el.removeEventListener('pointermove', track);
     host.viewer.el.removeEventListener('dragover', over);
     host.viewer.el.removeEventListener('drop', drop);
     removeEventListener('keydown', keys, { capture: true });
@@ -520,8 +772,33 @@ export function drawingsUI(host: DrawingsHost) {
   }
 
   return {
-    /** What can be done on the paper, for the hint bar. */
-    hint: "Drag a view or text to move it (projected views stay in line with the front) · [Shift] or [⌘] click: add one · drag a selected view's corner: its scale ([Alt] any) · double-click a text or title block value: edit it, empty paper: a new text · [Del] removes · drawing tools draw on the paper · right-drag pans, wheel zooms",
+    /** What can be done on the paper, for the hint bar (the Dimension tool on: what it does next). */
+    get hint() {
+      if (dimMode) {
+        const st = dimStep;
+        const mode = { linear: 'Dimension', chain: 'Chain dimensions', cumulative: 'Cumulative dimensions' }[dimMode];
+        if (!st) return `${mode}: click a point of a straight drawing, or a circle or arc (its Ø or R; a thread: its size) · the button again: the next mode · [Esc] stops`;
+        if (st.kind === 'a') return `${mode}: click the second point · [Esc] starts over`;
+        if (st.kind === 'round') return `${mode}: click where its value goes · [Tab] ${flip !== st.round.full ? 'Ø' : 'R'} instead · [Esc] starts over`;
+        if (st.kind === 'ab') return `${mode}: click where its line goes (beside them: vertical, above or below: horizontal) · [Tab] ${flip ? 'horizontal or vertical' : 'along the points'} · [Esc] starts over`;
+        return `${mode}: click the next point (${st.grow ? 'measured from the first' : 'from the last'}) · [Esc] ends the series`;
+      }
+      return DRAG_HINT;
+    },
+    /** The Dimension tool's mode (null: off), and switching it (the toolbar's Dimension: on, then the next mode, round). */
+    get dimMode() {
+      return dimMode;
+    },
+    dimTool() {
+      placing = false;
+      dimReset();
+      dimMode = dimMode ? (DIM_MODES[(DIM_MODES.indexOf(dimMode) + 1) % DIM_MODES.length] as DimMode) : 'linear';
+      picked();
+    },
+    /** Dimensions `ids` of the open page changed by `fn`. */
+    setDims(ids: string[], fn: (d: Dimension) => Dimension) {
+      change((s) => ({ ...s, dims: s.dims.map((d) => (ids.includes(d.id) ? fn(d) : d)) }));
+    },
     /** The open sheet's id (null: the model is shown). */
     get open() {
       return open;
@@ -555,6 +832,8 @@ export function drawingsUI(host: DrawingsHost) {
     },
     placeText() {
       placing = !placing;
+      dimReset(true);
+      show();
       host.refresh();
     },
     /** Whether drawing mode is on (a page open or none yet). */
@@ -635,7 +914,9 @@ export function drawingsUI(host: DrawingsHost) {
       const doc = host.doc();
       const moving = (doc.sheets ?? []).flatMap((s) => (s.id === to ? [] : s.views.filter((v) => ids.includes(v.id))));
       if (!moving.length) return;
-      host.commit({ ...doc, sheets: doc.sheets!.map((s) => (s.id === to ? { ...s, views: [...s.views, ...moving] } : { ...s, views: s.views.filter((v) => !ids.includes(v.id)) })) });
+      // their dimensions go with them
+      const dims = (doc.sheets ?? []).flatMap((s) => (s.id === to ? [] : s.dims.filter((d) => ids.includes(d.view))));
+      host.commit({ ...doc, sheets: doc.sheets!.map((s) => (s.id === to ? { ...s, views: [...s.views, ...moving], dims: [...s.dims, ...dims] } : { ...s, views: s.views.filter((v) => !ids.includes(v.id)), dims: s.dims.filter((d) => !ids.includes(d.view)) })) });
       go(to);
       chosen = moving.map((v) => v.id);
       picked();
@@ -653,7 +934,7 @@ export function drawingsUI(host: DrawingsHost) {
       const doc = host.doc();
       const there = new Set([...doc.bodies, ...doc.groups].map((o) => o.id));
       const gone = (v: SheetView) => !v.fresh && !v.locked && !v.show.some((id) => there.has(id));
-      if ((doc.sheets ?? []).some((s) => s.views.some(gone))) return host.commit({ ...doc, sheets: doc.sheets!.map((s) => ({ ...s, views: s.views.filter((v) => !gone(v)) })) }, true);
+      if ((doc.sheets ?? []).some((s) => s.views.some(gone))) return host.commit({ ...doc, sheets: doc.sheets!.map((s) => ({ ...s, views: s.views.filter((v) => !gone(v)), dims: s.dims.filter((d) => !s.views.some((v) => v.id === d.view && gone(v))) })) }, true);
       if (!active) return;
       // the open page gone: the last one opened (else the first), else none left
       const now = sheet();

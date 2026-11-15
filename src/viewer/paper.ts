@@ -10,8 +10,8 @@ import { cssFont } from '../doc/text';
 
 type P2 = [number, number];
 
-/** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's half size, the turning point's radius (px). */
-const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4, dot: 7 };
+/** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's half size, the turning point's and a snap ring's radius (px). */
+const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, dim: 1, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4, dot: 7, snap: 6 };
 
 /** A cut's polyline (arcs and curves in short pieces), for the screen only. */
 function polyline(c: Cut, steps = 48): P2[] {
@@ -81,15 +81,16 @@ function imagePlane(im: Page['images'][number], redraw: () => void) {
 
 /**
  * What is drawn over a sheet: `marks` (x0, y0, x1, y1) outlined orange a little outside, with grips at their `corners`;
- * `dot`: the blue point a drawing turns by; `guides`: orange dashed lines a drag snapped to (paper mm).
+ * `dot`: the blue point a drawing turns by; `guides`: orange dashed lines a drag snapped to; `orange`: a tool's preview
+ * (polylines); `rings`: snap points a tool would take (paper mm).
  */
-export type PaperOverlay = { marks?: [number, number, number, number][]; corners?: boolean; dot?: P2 | null; guides?: [P2, P2][] };
+export type PaperOverlay = { marks?: [number, number, number, number][]; corners?: boolean; dot?: P2 | null; guides?: [P2, P2][]; orange?: P2[][]; rings?: P2[] };
 
 /**
  * A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its pictures, lines
  * and texts, and `overlay` over them (`mmPerPx`: the size of its grips and point).
  */
-export function paperGroup(page: Page, w: number, h: number, { marks = [], corners = false, dot = null, guides = [] }: PaperOverlay = {}, mmPerPx = 0.2, redraw = () => {}): THREE.Group {
+export function paperGroup(page: Page, w: number, h: number, { marks = [], corners = false, dot = null, guides = [], orange = [], rings = [] }: PaperOverlay = {}, mmPerPx = 0.2, redraw = () => {}): THREE.Group {
   const group = new THREE.Group();
   const [pw, ph] = page.size;
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -127,6 +128,14 @@ export function paperGroup(page: Page, w: number, h: number, { marks = [], corne
     const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(guides.flatMap(([a, b]) => [a[0], a[1], 0.03, b[0], b[1], 0.03])), material);
     lines.computeLineDistances();
     group.add(lines);
+  }
+  // a tool's preview and the snap points it would take: orange (temporary)
+  const ring = (c: P2, r: number) => Array.from({ length: 24 }, (_, k) => [c[0] + r * Math.cos((k * Math.PI) / 12), c[1] + r * Math.sin((k * Math.PI) / 12)] as P2).concat([[c[0] + r, c[1]]]);
+  const shown = [...orange, ...rings.map((c) => ring(c, LOOK.snap * mmPerPx))];
+  if (shown.length) {
+    const material = new LineMaterial({ color: 0xff8c1a, linewidth: 1.5 });
+    material.resolution.set(w, h);
+    group.add(new LineSegments2(new LineSegmentsGeometry().setPositions(shown.flatMap((pts) => pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.035, b[0], b[1], 0.035]))), material));
   }
   if (dot) {
     const point = new THREE.Mesh(new THREE.CircleGeometry(LOOK.dot * mmPerPx, 24), new THREE.MeshBasicMaterial({ color: 0x2f7cf6 }));

@@ -224,7 +224,7 @@ export type PageLook = Pick<Sheet, 'paper' | 'landscape' | 'titleBlock' | 'field
 export const FIRST_PAGE: PageLook = { paper: 'A3', landscape: true, titleBlock: 'iso', fields: {} };
 
 /** A new sheet named `name` (also its title) looking like `look`. */
-export const newSheet = (name: string, look: PageLook = FIRST_PAGE, views: SheetView[] = []): Sheet => ({ id: newId(), name, ...look, hidden: false, views, texts: [] });
+export const newSheet = (name: string, look: PageLook = FIRST_PAGE, views: SheetView[] = []): Sheet => ({ id: newId(), name, ...look, hidden: false, views, texts: [], dims: [] });
 
 /** Each auto view's width and height at 1:1 for a world box (`lo`, `hi`): the box seen from there (the angled one: its corners). */
 export function boxSizes(lo: V3, hi: V3): Record<'front' | 'top' | 'left' | 'iso', P2> {

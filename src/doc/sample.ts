@@ -265,12 +265,12 @@ function slantedPlane(): WorkPlane {
 }
 
 /** A design with nothing in it. */
-export const emptyDoc = (units: Unit = 'mm'): Doc => ({ schema: 37, units, params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
+export const emptyDoc = (units: Unit = 'mm'): Doc => ({ schema: 38, units, params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
 
 /**
  * A playground: a plate drawn as a sketch (the holes are circles inside the rectangle), a disc built from own shapes,
  * and overlapping pieces to try booleans on: a pin through the plate, a block over its back edge with a ball on its
- * corner (both in a group), a hex nut sunk into the disc, a free sketch on the front plane that no body uses yet, and
+ * corner (both in a group), a hex nut (M16 thread) sunk into the disc, a free sketch on the front plane that no body uses yet, and
  * test pieces for newer features (finishes, booleans, cuts, loft and revolve, joints, a slanted work plane, linked
  * copies, laser export).
  */
@@ -343,9 +343,11 @@ export function sampleDoc(): Doc {
   };
   const attached = attachTest();
   const turned = turnedGroup();
-  const nut = solid('Hex nut', '#e3d48f', [110, 0, 4], [{ id: newId(), kind: 'ngon', x: ex(0), y: ex(0), d: ex(30), sides: ex(6), rot: ex(0) }, circle(0, 0, 14)], 10);
+  const hex = solid('Hex nut', '#e3d48f', [110, 0, 4], [{ id: newId(), kind: 'ngon', x: ex(0), y: ex(0), d: ex(30), sides: ex(6), rot: ex(0) }, circle(0, 0, 14)], 10);
+  // its hole an M16 thread (shown, not modelled): a drawing's Ø dimension on it reads M16
+  const nut: Body = { ...hex, features: [...hex.features, { id: newId(), type: 'thread', at: [0, 0, 0], dir: [0, 0, 1], r: 7, inside: true, size: 'M16', d: ex(16), pitch: ex(2), length: ex(10), modeled: false }] };
   return {
-    schema: 37,
+    schema: 38,
     units: 'mm',
     params: { $ply: ex('4mm') },
     bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...shellCoatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest()],
