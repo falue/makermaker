@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
-import { makeBox, makeCylinder, setOC } from 'replicad';
+import { makeBox, makeCompound, makeCylinder, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { pictureAxes, project } from './drawing';
 
@@ -28,6 +28,21 @@ describe('drawing views', () => {
     const hidden = all.filter((l) => l.hidden);
     // the hole's two sides, upright at x 25 and 35 (and the back's sides, behind the front's)
     expect(hidden.map((l) => l.pts.map((p) => +p[0].toFixed(6))).filter(([a, b]) => a === b).map(([a]) => a).sort((a, b) => a - b)).toEqual([10, 25, 35, 50]);
+  });
+  it('in perspective far from the origin: the same picture as near it, both outlines of a cylinder seen (bug report 2026-11-15)', () => {
+    const parts = (at: [number, number, number]) => makeCompound([makeBox([-20, -15, 0], [20, 15, 20]).translate(at), makeCylinder(5, 25, [12, 0, 20]).translate(at)]) as Shape3D;
+    const eye: [number, number, number] = [-0.74, 0.62, 0.26];
+    const lines = (at: [number, number, number]) => {
+      const s = parts(at);
+      const got = project(s, eye, true, null, undefined, true).lines.filter((l) => l.pts.length === 2 && !l.circle);
+      s.delete();
+      return got.map((l) => [l.hidden ?? false, ...l.pts.flat().map((v) => +v.toFixed(3))]).sort((a, b) => String(a).localeCompare(String(b)));
+    };
+    const near = lines([0, 0, 0]);
+    expect(lines([0, -210, 40])).toEqual(near);
+    // the pin's outlines: upright, above the box (picture y past its top), both seen
+    const outlines = near.filter(([, , y0, , y1]) => Math.abs((y1 as number) - (y0 as number)) > 15 && Math.max(y0 as number, y1 as number) > 20);
+    expect(outlines.map(([hidden]) => hidden)).toEqual([false, false]);
   });
   it('keeps circles and arcs exact', () => {
     const can = makeCylinder(10, 30, [5, 5, 0]);

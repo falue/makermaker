@@ -34,10 +34,12 @@ export type LineKind = 'sharp' | 'smooth' | 'seam' | 'outline';
 export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: boolean, each: (edge: Edge, seen: boolean) => void, right?: V3, persp?: Perspective) {
   const oc = getOC();
   const { eye: e, x } = pictureAxes(eye, right);
-  // in perspective the picture plane goes through its middle, the eye `persp.far` in front of it
-  const camera = new ProjectionCamera(persp?.at ?? [0, 0, 0], e, x);
+  // in perspective the picture plane goes through its middle, the eye `persp.far` in front of it; the shape is moved
+  // there to the origin first (far from it OpenCascade gets curved faces' outlines wrong), the picture stays the same
+  const camera = new ProjectionCamera([0, 0, 0], e, x);
+  const moved = persp && shape.clone().translate(persp.at.map((v) => -v) as V3);
   const algo = new oc.HLRBRep_Algo();
-  algo.Add(shape.wrapped, 0);
+  algo.Add((moved || shape).wrapped, 0);
   const projector = persp ? new oc.HLRAlgo_Projector(camera.wrapped, persp.far) : new oc.HLRAlgo_Projector(camera.wrapped);
   algo.Projector(projector);
   algo.Update();
@@ -60,7 +62,7 @@ export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: 
       }
       part.delete();
     }
-  [shapes, projector, algo, camera].forEach((o) => o.delete());
+  [shapes, projector, algo, camera, ...(moved ? [moved] : [])].forEach((o) => o.delete());
 }
 
 /** A drawing's line: a path (arcs exact) or a circle, `hidden`: behind the shape (drawn thin dashed). */
