@@ -2400,10 +2400,15 @@ const MODES: Partial<Record<ToolKind, Mode[]>> = {
 const BALL_POINTS: Record<string, number> = { diameter: 2, three: 3, four: 4 };
 
 /** The drawing mode's pictogram (dashed: construction lines), name and how to change it, top left in the view for a moment. */
-function showMode(toggles: HTMLElement, kind: ToolKind, m: Mode, construction: boolean, ms = 3000) {
-  toggles.parentElement?.querySelector('.mode-note')?.remove();
+function showMode(toggles: HTMLElement, kind: ToolKind, m: Mode, construction: boolean) {
   const q = kind === 'sphere' ? '' : ` · ${comboText(keysOf('construction')[0])}: ${construction ? 'normal lines' : 'construction lines'}`;
-  const note = Object.assign(document.createElement('div'), { className: `mode-note${construction && kind !== 'sphere' ? ' construction' : ''}`, innerHTML: `${icon(`${kind}-${m.id}`)}<span>${m.name}<small>Change with ${comboText(keysOf(kind as Action)[0])} or Alt${q}</small></span>` });
+  modeNote(toggles, `${kind}-${m.id}`, m.name, `Change with ${comboText(keysOf(kind as Action)[0])} or Alt${q}`, construction && kind !== 'sphere');
+}
+
+/** A tool's drawing mode shown for `ms`, top left above `toggles`: its icon, name, and how to change it (`construction`: dashed). */
+export function modeNote(toggles: HTMLElement, iconName: string, name: string, change: string, construction = false, ms = 3000) {
+  toggles.parentElement?.querySelector('.mode-note')?.remove();
+  const note = Object.assign(document.createElement('div'), { className: `mode-note${construction ? ' construction' : ''}`, innerHTML: `${icon(iconName)}<span>${name}<small>${change}</small></span>` });
   toggles.before(note); // above the switches
   setTimeout(() => note.remove(), ms);
 }

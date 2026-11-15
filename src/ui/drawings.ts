@@ -11,6 +11,7 @@ import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
 import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, viewMiddle, winAnsi, type Page } from '../io/drawings';
 import { DOT_PX, type PaperOverlay } from '../viewer/paper';
+import { modeNote } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
 import { layout, linesBox, PLAIN_TEXT, restyled, withParams } from '../doc/text';
@@ -44,6 +45,8 @@ export interface DrawingsHost {
     el: HTMLElement;
     activeTool: unknown;
     setPaper(id: string | null, page: Page | null, overlay?: PaperOverlay): void;
+    /** The view's switches top left: mode notes go above them. */
+    toggles: HTMLElement;
     pointOnPlane(e: MouseEvent, at: Vector3, n: Vector3): Vector3 | null;
     pixelsPerMm(at: Vector3): number;
     toScreen(p: Vector3): [number, number];
@@ -65,6 +68,8 @@ type Hit = { kind: 'view' | 'text' | 'dim' | 'field' | 'block'; id: string };
 /** The Dimension tool's modes: one at a time, a chain (each from the last point, on one line), cumulative (each from the first point, stacked). */
 export const DIM_MODES = ['linear', 'chain', 'cumulative'] as const;
 export type DimMode = (typeof DIM_MODES)[number];
+/** Each mode's name in its note (see `modeNote`). */
+const DIM_NAMES: Record<DimMode, string> = { linear: 'Dimension: one at a time', chain: 'Dimension: chain (each from the last point, on one line)', cumulative: 'Dimension: cumulative (each from the first point, stacked)' };
 /** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc; `seen`: all round as seen lines. */
 type Round = { c: P2; r: number; full: boolean; seen: boolean };
 /** What a drawing offers dimensions (picture mm): the points to snap to, its circles and arcs; and its picture to paper. */
@@ -145,6 +150,8 @@ export function drawingsUI(host: DrawingsHost) {
   };
   /** The Dimension tool's mode (null: off), how far its dimension got, and Tab's switch (Ø ↔ R, along the points ↔ level). */
   let dimMode: DimMode | null = null;
+  /** The mode the tool comes back in (as a line tool's: this session). */
+  let dimKept: DimMode = 'linear';
   let dimStep: DimStep | null = null;
   let flip = false;
   /** The Dimension tool's preview and the snap point it would take (paper mm), its value at the pointer. */
@@ -506,6 +513,16 @@ export function drawingsUI(host: DrawingsHost) {
     } else if (st.kind === 'series') dimStep = { ...st, from: st.grow ? st.from : d.pts[1], level: st.level + st.grow };
     else dimStep = null;
   }
+  /** The Dimension tool's mode shown for a moment, as the drawing tools' (top left). */
+  const dimNote = () => dimMode && modeNote(host.viewer.toggles, `dimension-${dimMode}`, DIM_NAMES[dimMode], 'Change with this button or Alt');
+  /** The Dimension tool's next mode (`by` -1: the one before), kept; a series going on ends, picked points stay. */
+  function dimSwitch(by: number) {
+    if (!dimMode) return;
+    dimMode = dimKept = DIM_MODES[(DIM_MODES.indexOf(dimMode) + by + DIM_MODES.length) % DIM_MODES.length];
+    if (dimStep?.kind === 'series') dimStep = null;
+    dimNote();
+    picked();
+  }
   /** The Dimension tool's picks dropped (its preview too); `off`: the tool too. */
   function dimReset(off = false) {
     [dimStep, flip, preview, rings] = [null, false, [], []];
@@ -732,6 +749,8 @@ export function drawingsUI(host: DrawingsHost) {
   function keys(e: KeyboardEvent) {
     if (placing && pressed(e, 'cancel') && !(e.target as HTMLElement).closest('input, textarea')) return e.stopPropagation(), setPlacing(false), picked();
     if (dimMode && !(e.target as HTMLElement).closest('input, textarea, select')) {
+      // Alt: the next mode, Shift + Alt the one before (as the drawing tools)
+      if (e.key === 'Alt' && !e.repeat) return e.preventDefault(), dimSwitch(e.shiftKey ? -1 : 1);
       // Esc: the picks go, else the tool; Tab: Ø ↔ R, or along the points ↔ level
       if (pressed(e, 'cancel')) return e.stopPropagation(), dimReset(!dimStep), picked();
       if (pressed(e, 'otherSide') && (dimStep?.kind === 'ab' || dimStep?.kind === 'round')) return e.stopPropagation(), e.preventDefault(), (flip = !flip), host.refresh();
@@ -904,8 +923,10 @@ export function drawingsUI(host: DrawingsHost) {
     },
     dimTool() {
       setPlacing(false);
+      if (dimMode) return dimSwitch(1);
       dimReset();
-      dimMode = dimMode ? (DIM_MODES[(DIM_MODES.indexOf(dimMode) + 1) % DIM_MODES.length] as DimMode) : 'linear';
+      dimMode = dimKept;
+      dimNote();
       picked();
     },
     /** Dimensions `ids` of the open page changed by `fn`. */

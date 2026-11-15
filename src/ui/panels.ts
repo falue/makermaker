@@ -740,12 +740,10 @@ const MODE_TIP = ' · this button again (or Alt): its next drawing mode';
 function toolbar(ctx: UIContext): Node[] {
   const on = (name: string) => ctx.active === name;
   // on a page: Text under the line tool (a click on the paper places one there)
-  const mode = ctx.drawings.dimMode ?? 'linear';
-  const dimTip = { linear: 'Dimension: two points, then where its line goes; a circle or arc: its Ø or R (a thread: its size)', chain: 'Chain dimensions: each from the last point, on one line', cumulative: 'Cumulative dimensions: each from the first point, stacked' }[mode];
   const text = ctx.drawings.open
     ? [
         tool('text', 'Text: click the page where a new text goes, type, Enter keeps it; the tool stays on for the next (Esc ends it; a double click on empty paper makes one too)', ctx.drawings.placeText, ctx.drawings.placing),
-        tool(`dimension-${mode}`, `${dimTip} (ISO, on straight drawings)${MODE_TIP.replace(' (or Alt)', '')}`, ctx.drawings.dimTool, !!ctx.drawings.dimMode && !ctx.active),
+        tool('dimension-linear', `Dimension (ISO, on straight drawings): two points, then where its line goes; a circle or arc: its Ø or R (a thread: its size). Modes: one at a time, chain (each from the last point), cumulative (each from the first)${MODE_TIP}`, ctx.drawings.dimTool, !!ctx.drawings.dimMode && !ctx.active),
       ]
     : [];
   if (ctx.sketching)
