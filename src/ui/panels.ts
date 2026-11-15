@@ -728,6 +728,8 @@ const MODE_TIP = ' · this button again (or Alt): its next drawing mode';
 
 function toolbar(ctx: UIContext): Node[] {
   const on = (name: string) => ctx.active === name;
+  // drawing mode: the model's tools do nothing there; the green button goes back to it, as a sketch's does
+  if (ctx.drawings.active) return [Object.assign(tool('leaveSketch', 'Leave drawing mode: back to the 3D model', ctx.drawings.toggle), { className: 'tool ok' })];
   if (ctx.sketching)
     return [
       tool('select', 'Select (Esc stops sketching): pick and edit shapes', ctx.stopTool, !ctx.active),
@@ -747,9 +749,11 @@ function toolbar(ctx: UIContext): Node[] {
   ];
 }
 
-/** Above the 3D view: the tools that edit things (shaping, moving, joints). */
+/** Above the 3D view: the tools that edit things (shaping, moving, joints); in drawing mode only the way back. */
 function editbar(ctx: UIContext): Node[] {
   const on = (name: string) => ctx.active === name;
+  // drawing mode: the model's tools do nothing there; the green button goes back to it, as a sketch's does
+  if (ctx.drawings.active) return [Object.assign(tool('leaveSketch', 'Leave drawing mode: back to the 3D model', ctx.drawings.toggle), { className: 'tool ok' })];
   if (ctx.sketching)
     return [
       tool('extrude', 'Extrude (E): the selected shapes, or the whole sketch, picked; click more, Enter pulls them', ctx.extrude, on('extrude')),
