@@ -111,7 +111,6 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## Terminal
 - A drawing tool between clicks (no button down) does not hold off a script's result.
 - `cad.measure` knows bodies as built when the run began; a box of something turned in the run is the turned box's box; it only gets numbers when the run's text contains the word measure.
-- `cad.move` on a group without its own origin leaves sketches on work planes behind.
 
 ## Imports
 - cadmpeg: Hasi.f3z brings 15 solids more than Fusion's export (a block, bars and pads) and one tiny Pi part sits 0.5 mm off. NX and Creo .prt give no geometry. No test runs it (needs a Worker). Whether other formats' hidden parts reach its STEP is not checked.

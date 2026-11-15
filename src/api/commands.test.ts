@@ -121,6 +121,16 @@ describe('move', () => {
     expect([s.plane.offset.e, s.shapes[0].x!.e, s.shapes[0].y!.e]).toEqual(['5', '6', '0']);
     expect(s.shapes[1].pts).toEqual([[5, -1], [8, -1]]);
   });
+  it("takes a group's sketches on a work plane along: along it their shapes, across it onto a fixed plane", () => {
+    const mm = (e: string) => ({ e, u: 'mm' });
+    const plane = { id: 'w', o: [0, 0, 10], x: [1, 0, 0], y: [0, 1, 0], n: [0, 0, 1], offset: mm('2'), turn: mm('0'), axis: null, points: [] };
+    const sketch = { id: 's', group: 'g', plane: { kind: 'work', plane: 'w' }, shapes: [{ id: 'l', kind: 'line', pts: [[0, 0], [3, 0]] }] };
+    const doc = { ...empty(), planes: [plane], sketches: [sketch], groups: [{ id: 'g', parent: null, origin: { kind: 'parent' } }] } as unknown as Doc;
+    const along = runCommand(doc, 'move', { ids: ['g'], by: [5, -1, 0] }).doc.sketches[0] as unknown as typeof sketch;
+    expect([along.plane, along.shapes[0].pts]).toEqual([{ kind: 'work', plane: 'w' }, [[5, -1], [8, -1]]]);
+    const off = runCommand(doc, 'move', { ids: ['g'], by: [5, 0, 3] }).doc.sketches[0];
+    expect(off.plane).toEqual({ kind: 'plane', o: [5, 0, 15], x: [1, 0, 0], y: [0, 1, 0], n: [0, 0, 1] });
+  });
   it('writes the distance (mm) in each value\'s own unit', () => {
     const doc = { ...empty(), bodies: [{ id: 'a', group: null, features: [], position: [{ e: '1', u: 'in' }, { e: '2', u: 'cm' }, { e: '$h', u: 'mm' }] }] } as unknown as Doc;
     const next = runCommand(doc, 'move', { ids: ['a'], by: [25.4, 10, 5] }).doc;

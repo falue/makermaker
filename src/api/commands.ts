@@ -7,7 +7,8 @@ import { Matrix4, Vector3 } from 'three';
 import { alignedFrames, alignOrigins, originTo, placesOf, turnOf } from '../doc/origins';
 import { ex, newId, unturned } from '../doc/sample';
 import { UNITS } from '../doc/expr';
-import { paramLookup } from '../doc/resolve';
+import { paramLookup, resolve } from '../doc/resolve';
+import { workFrame } from '../doc/workplane';
 import { patterned, patternMoves } from '../doc/sketchPattern';
 import { autoSheet, FIRST_PAGE, PAPERS, titleBlockOf } from '../doc/sheets';
 import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Paper, Profile, Sketch, SketchPattern, SketchPlacement, Unit } from '../doc/types';
@@ -293,7 +294,7 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   move: {
-    doc: 'Moves bodies and groups by a distance (in their group’s coordinates; a group with all it holds, its sketches no body is made from too).',
+    doc: 'Moves bodies and groups by a distance (in their group’s coordinates; a group with all it holds, its sketches no body is made from too: on a work plane along it, across it off it onto a fixed plane).',
     params: [{ name: 'ids', type: 'ids', doc: 'the bodies and groups' }, { name: 'by', type: 'point3', doc: '[dx, dy, dz] mm' }],
     run: (doc, a) => {
       const by = xyz(a.by);
@@ -305,7 +306,7 @@ export const COMMANDS: Record<string, Command> = {
         if (g.origin.kind === 'custom') return void groups.add(id); // what it holds sits in its coordinates
         doc.bodies.filter((x) => x.group === id).forEach((x) => bodies.add(x.id));
         // its sketches on a base or fixed plane no body is made from (those go with their body)
-        doc.sketches.filter((k) => k.group === id && !made.has(k.id) && (k.plane.kind === 'base' || k.plane.kind === 'plane')).forEach((k) => sketches.add(k.id));
+        doc.sketches.filter((k) => k.group === id && !made.has(k.id) && (k.plane.kind === 'base' || k.plane.kind === 'plane' || k.plane.kind === 'work')).forEach((k) => sketches.add(k.id));
         doc.groups.filter((x) => x.parent === id).forEach((x) => take(x.id));
       };
       (a.ids as string[]).forEach(take);
@@ -316,18 +317,36 @@ export const COMMANDS: Record<string, Command> = {
       };
       const moved = (at: [Expr, Expr, Expr]) => at.map((e, k) => add(e, by[k])) as [Expr, Expr, Expr];
       const along = (v: number[]) => v[0] * by[0] + v[1] * by[1] + v[2] * by[2];
-      /** A sketch moved: a base plane's shapes along it and its offset across it; a fixed plane itself. */
+      /** Shapes moved `du`, `dv` in their plane. */
+      const shiftedShapes = (shapes: Profile[], du: number, dv: number) => {
+        const sh = ([x, y]: [number, number]): [number, number] => [x + du, y + dv];
+        return shapes.map((q): Profile =>
+          'pts' in q ? { ...q, pts: q.pts.map(sh), ...(q.curves ? { curves: q.curves.map((c): Curve | null => (!c ? null : 'c1' in c ? { c1: sh(c.c1), c2: sh(c.c2) } : { mid: sh(c.mid) })) } : {}) } : { ...q, x: add(q.x, du), y: add(q.y, dv) },
+        );
+      };
+      const lookup = paramLookup(doc.params);
+      let world: ReturnType<typeof placesOf>['world'] | undefined; // asked only for a work plane's sketch
+      /**
+       * A sketch moved: a base plane's shapes along it and its offset across it; a fixed plane itself; a work plane's
+       * shapes along it, or (moved across it) the sketch onto a fixed plane where the work plane would be moved to.
+       */
       const sketchMoved = (k: Sketch): Sketch => {
         const p = k.plane;
         if (p.kind === 'plane') return { ...k, plane: { ...p, o: p.o.map((v, i) => v + by[i]) as typeof p.o } };
+        if (p.kind === 'work') {
+          const w = doc.planes.find((x) => x.id === p.plane);
+          if (!w) return k;
+          const num = (e: Expr) => resolve(e, lookup, '', new Map()) || 0;
+          const f = workFrame({ o: w.o, x: w.x, y: w.y, n: w.n }, num(w.offset), num(w.turn), w.axis, w.points.map((q) => q.map(num) as [number, number, number]));
+          // the distance in the world (work planes lie in it), from its group's turned axes
+          const b = new Vector3(...by).applyMatrix4(new Matrix4().extractRotation((world ??= placesOf(doc).world).get(k.group ?? '') ?? new Matrix4())).toArray();
+          const on = (v: number[]) => v[0] * b[0] + v[1] * b[1] + v[2] * b[2];
+          if (Math.abs(on(f.n)) < 1e-9) return { ...k, shapes: shiftedShapes(k.shapes, on(f.x), on(f.y)) };
+          return { ...k, plane: { kind: 'plane', o: f.o.map((v, i) => v + b[i]) as [number, number, number], x: f.x, y: f.y, n: f.n } };
+        }
         if (p.kind !== 'base') return k;
         const f = BASE[p.axis];
-        const [du, dv] = [along(f.x), along(f.y)];
-        const sh = ([x, y]: [number, number]): [number, number] => [x + du, y + dv];
-        const shapes = k.shapes.map((q): Profile =>
-          'pts' in q ? { ...q, pts: q.pts.map(sh), ...(q.curves ? { curves: q.curves.map((c): Curve | null => (!c ? null : 'c1' in c ? { c1: sh(c.c1), c2: sh(c.c2) } : { mid: sh(c.mid) })) } : {}) } : { ...q, x: add(q.x, du), y: add(q.y, dv) },
-        );
-        return { ...k, shapes, plane: { ...p, offset: add(p.offset, along(f.n)) } };
+        return { ...k, shapes: shiftedShapes(k.shapes, along(f.x), along(f.y)), plane: { ...p, offset: add(p.offset, along(f.n)) } };
       };
       return {
         doc: {
