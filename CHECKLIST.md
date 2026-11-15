@@ -14,6 +14,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-15
 
+- [ ] Drawings: the turning point bigger, the orbit icon white in it (328db66)
 - [ ] Drawing scale: the standard scales behind an arrow in the field, any other still typed (de8ebda)
 - [ ] Dimensions: extension lines 4 mm off the feature (314c728)
 - [ ] Drawings: new drawings label their holes (Ø, threads as M-size); vertical dimension values turned, reading upwards on the left; extension lines 2 mm off the feature (d68938b)
