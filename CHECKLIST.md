@@ -12,6 +12,20 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ## Commits to check
 
+### 2026-11-16
+
+- [ ] Detail tool: a circle over a drawing, a second where it shows again bigger, joined by a line; drawing tools on a page draw only on the paper (433f78b)
+- [ ] Dimension tool: Angle mode (two lines, then where the arc goes) (dbeaae9)
+- [ ] Text tool: Label mode (an arrow, then its text on a line); modes switch as the line tool's (76b597c)
+- [ ] Perspective drawings: curves drawn exactly from their model edges (no coarse polygons) (198f3da)
+- [ ] Title block values: the one under the pointer outlined, an empty one too (to double-click) (f9ca2fb)
+- [ ] Dimensions: their own text, edited by a double-click or the Text tool; {value} the measurement, sums and parameters worked out (9c05091)
+- [ ] Hole dimensions: inside the circle across it where they fit, else close outside clear of the drawing's lines; a value inside on the line through the centre (27047f9)
+- [ ] Drawings: their seen straight edges are snap lines for drawing tools (guides across drawings) (8339e66)
+- [ ] Drawings: Border in the page settings; the drawing button makes a page only when there is none (of all objects); drawings named after their objects; a selected dimension's own lines orange (9916a9c)
+- [ ] Drawings: each view moves and scales on its own (snaps in line, guides); scale shown while dragged, Shift for standard ones; exact selection box; orange grips; no automatic dimensions on angled views (988ba57)
+- [ ] Drawings: snap corners only where a drawing has lines (no stray far dimension); one focus outline on a title block value field (d83caa8)
+
 ### 2026-11-15
 
 - [ ] Title blocks edited on a page of their own with every page tool (drawing tools, Text tool, pictures); pictures on any page; the old editor dialog gone (2c0e2e1)
