@@ -7,12 +7,13 @@ import type { Cut } from '../io/cutfile';
 import { PENS, type Page, type Pen } from '../io/drawings';
 import { rasterOf } from '../io/raster';
 import { cssFont } from '../doc/text';
+import { marks as squircles } from './marks';
 import { icon } from '../ui/icons';
 
 type P2 = [number, number];
 
-/** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's half size, a snap ring's radius (px). */
-const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, dim: 1, tick: 2, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4, snap: 6 };
+/** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's and a snap point's size (px). */
+const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, dim: 1, tick: 2, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 11, snap: 12 };
 /** The radius (px) of the blue point a selected drawing turns by. */
 export const DOT_PX = 11;
 
@@ -73,9 +74,13 @@ function dotLook(redraw: () => void) {
   if (dotTexture) return dotTexture;
   const canvas = Object.assign(document.createElement('canvas'), { width: 96, height: 96 });
   const g = canvas.getContext('2d')!;
+  // a squircle, as every point marker (see `marks`)
   g.fillStyle = '#2f7cf6';
   g.beginPath();
-  g.arc(48, 48, 48, 0, 2 * Math.PI);
+  for (let i = 0; i <= 64; i++) {
+    const [c, s] = [Math.cos((i / 32) * Math.PI), Math.sin((i / 32) * Math.PI)];
+    g.lineTo(48 + 47 * Math.sign(c) * Math.abs(c) ** 0.5, 48 + 47 * Math.sign(s) * Math.abs(s) ** 0.5);
+  }
   g.fill();
   const made = new THREE.CanvasTexture(canvas);
   made.colorSpace = THREE.SRGBColorSpace;
@@ -147,11 +152,11 @@ export function overlayGroup({ marks = [], corners = false, dot = null, guides =
   for (const mark of marks) {
     const m = 3 * mmPerPx;
     const [x0, y0, x1, y1] = [mark[0] - m, mark[1] - m, mark[2] + m, mark[3] + m];
-    const g = LOOK.grip * mmPerPx;
-    const squares = corners ? [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].flatMap(([x, y]) => [[x - g, y - g], [x + g, y - g], [x + g, y + g], [x - g, y + g]].flatMap((p, i, q) => [...p, 0.03, ...q[(i + 1) % 4], 0.03])) : [];
     const material = new LineMaterial({ color: 0xff8c1a, linewidth: 1.5 });
     material.resolution.set(w, h);
-    group.add(new LineSegments2(new LineSegmentsGeometry().setPositions([x0, y0, 0.03, x1, y0, 0.03, x1, y0, 0.03, x1, y1, 0.03, x1, y1, 0.03, x0, y1, 0.03, x0, y1, 0.03, x0, y0, 0.03, ...squares]), material));
+    group.add(new LineSegments2(new LineSegmentsGeometry().setPositions([x0, y0, 0.03, x1, y0, 0.03, x1, y0, 0.03, x1, y1, 0.03, x1, y1, 0.03, x0, y1, 0.03, x0, y1, 0.03, x0, y0, 0.03]), material));
+    // its grips as every handle: green squircles
+    if (corners) group.add(squircles([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => new THREE.Vector3(x, y, 0.03)), 0x2fae5a, LOOK.grip));
   }
   if (guides.length) {
     const material = new LineMaterial({ color: 0xff8c1a, linewidth: 1, dashed: true, dashSize: 6 * mmPerPx, gapSize: 4 * mmPerPx });
@@ -161,13 +166,13 @@ export function overlayGroup({ marks = [], corners = false, dot = null, guides =
     group.add(lines);
   }
   // a tool's preview and the snap points it would take: orange (temporary)
-  const ring = (c: P2, r: number) => Array.from({ length: 24 }, (_, k) => [c[0] + r * Math.cos((k * Math.PI) / 12), c[1] + r * Math.sin((k * Math.PI) / 12)] as P2).concat([[c[0] + r, c[1]]]);
-  const shown = [...orange, ...rings.map((c) => ring(c, LOOK.snap * mmPerPx))];
-  if (shown.length) {
+  if (orange.length) {
     const material = new LineMaterial({ color: 0xff8c1a, linewidth: 1.5 });
     material.resolution.set(w, h);
-    group.add(new LineSegments2(new LineSegmentsGeometry().setPositions(shown.flatMap((pts) => pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.035, b[0], b[1], 0.035]))), material));
+    group.add(new LineSegments2(new LineSegmentsGeometry().setPositions(orange.flatMap((pts) => pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.035, b[0], b[1], 0.035]))), material));
   }
+  // snap points as everywhere: orange squircles
+  if (rings.length) group.add(squircles(rings.map(([x, y]) => new THREE.Vector3(x, y, 0.04)), 0xff8c1a, LOOK.snap));
   if (dot) {
     const material = new THREE.MeshBasicMaterial({ map: dotLook(redraw), transparent: true, depthWrite: false });
     material.userData.shared = true;
@@ -181,6 +186,8 @@ export function overlayGroup({ marks = [], corners = false, dot = null, guides =
 /** Frees what `paperGroup` made. */
 export function disposePaper(group: THREE.Group) {
   group.traverse((o) => {
+    // markers' squircle picture is shared: theirs stays
+    if (o instanceof THREE.Points) o.geometry.dispose(), (o.material as THREE.Material).dispose();
     if (o instanceof THREE.Mesh || o instanceof LineSegments2) {
       o.geometry.dispose();
       const m = o.material as THREE.MeshBasicMaterial;
