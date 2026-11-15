@@ -747,11 +747,9 @@ function toolbar(ctx: UIContext): Node[] {
   ];
 }
 
-/** Above the 3D view: the tools that edit things (shaping, moving, joints); in drawing mode only the way back. */
+/** Above the 3D view: the tools that edit things (shaping, moving, joints); in drawing mode the way back at the end. */
 function editbar(ctx: UIContext): Node[] {
   const on = (name: string) => ctx.active === name;
-  // drawing mode: the model's tools do nothing there; the green button goes back to it, as a sketch's does
-  if (ctx.drawings.active) return [Object.assign(tool('leaveSketch', 'Leave drawing mode: back to the 3D model', ctx.drawings.toggle), { className: 'tool ok' })];
   if (ctx.sketching)
     return [
       tool('extrude', 'Extrude (E): the selected shapes, or the whole sketch, picked; click more, Enter pulls them', ctx.extrude, on('extrude')),
@@ -761,7 +759,7 @@ function editbar(ctx: UIContext): Node[] {
       h('hr'),
       Object.assign(tool('leaveSketch', 'Leave the sketch (Esc)', ctx.exitSketch), { className: 'tool ok' }),
     ];
-  return [
+  const tools = [
     tool('extrude', 'Extrude (E): what is selected (shapes, a sketch, faces) is picked, Enter pulls it; or click a face or sketch shape (Shift-click: more, then Enter)', ctx.extrude, on('extrude')),
     tool('revolve', 'Revolve (U): closed sketch shapes (selected, or the outline clicked next) turned around a line or edge in their plane', ctx.revolveTool),
     tool('sweep', 'Sweep: a line or shape outline clicked (the path), then the outline of a closed sketch shape to run along it (the profile)', ctx.sweepTool),
@@ -801,6 +799,8 @@ function editbar(ctx: UIContext): Node[] {
     tool('entangle', 'Entangle: the selected objects (two or more) move and turn as one, at once; nothing selected: click them, then Enter', ctx.attachTool),
     tool('measure', 'Distance measure (D): click an edge (its length) or two points (how far apart along X / Y / Z, and straight); a click on a value copies it', ctx.measureTool),
   ];
+  // drawing mode: at the end the green button back to the model, as a sketch's
+  return ctx.drawings.active ? [...tools, h('hr'), Object.assign(tool('leaveSketch', 'Leave drawing mode: back to the 3D model', ctx.drawings.toggle), { className: 'tool ok' })] : tools;
 }
 
 /** The context of the last `renderUI`. */
