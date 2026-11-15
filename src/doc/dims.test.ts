@@ -27,6 +27,12 @@ describe('dimensions (ISO 129)', () => {
     const below = linear('h', [0, 0], [10, 0], -6, '10');
     close(below.lines[0].flat(), [0, -DIM.gap, 0, -6 - DIM.over]);
   });
+  it('puts a value too wide for the line past its far end, the line carried on under it', () => {
+    const d = linear('h', [0, 0], [4, 0], 5, '12.5', 6);
+    expect(d.lines[2]).toEqual([[0, 5], [4 + 6 + 2 * DIM.gap, 5]]);
+    expect(d.text).toEqual({ at: [4 + DIM.gap + 3, 5 + DIM.lift], text: '12.5', align: 'center' });
+    expect(linear('h', [0, 0], [20, 0], 5, '20', 6).lines[2]).toEqual([[0, 5], [20, 5]]);
+  });
   it('draws a diameter leader: an arrow at the rim, the shoulder to the side the value is on', () => {
     const d = round([0, 0], 5, [10, 10], 'Ø10');
     const [leader, arrow] = d.lines;

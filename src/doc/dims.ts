@@ -15,6 +15,7 @@ export type DimDrawn = { lines: P2[][]; text: { at: P2; text: string; align: 'le
 const sub = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
 const add = (a: P2, b: P2, k = 1): P2 => [a[0] + b[0] * k, a[1] + b[1] * k];
 const len = (v: P2) => Math.hypot(v[0], v[1]);
+const dot = (a: P2, b: P2) => a[0] * b[0] + a[1] * b[1];
 const unit = (v: P2): P2 => {
   const l = len(v) || 1;
   return [v[0] / l, v[1] / l];
@@ -29,9 +30,10 @@ export const linearSize = (d: Pick<Dimension, 'dir'>, a: P2, b: P2) => (d.dir ==
 /**
  * A linear dimension between paper points `a` and `b`: its dimension line `offset` paper mm from `a` (across `dir`:
  * horizontal: up, vertical: right, aligned: to the left of a→b), extension lines from both points, oblique ticks
- * where they meet, the value above the line (beside a vertical one).
+ * where they meet, the value above the line (beside a vertical one). A value `width` mm wide that does not fit between
+ * the ticks goes past the far one, the line carried on under it.
  */
-export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, value: string): DimDrawn {
+export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, value: string, width = 0): DimDrawn {
   // along the dimension line (u) and across it (n), and where the line runs through a and b
   const u: P2 = dir === 'h' ? [1, 0] : dir === 'v' ? [0, 1] : unit(sub(b, a));
   const n: P2 = dir === 'v' ? [1, 0] : dir === 'h' ? [0, 1] : [-u[1], u[0]];
@@ -46,8 +48,19 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
   const t = unit(add(u, n));
   const tick = (p: P2) => [add(p, t, -DIM.tick / 2), add(p, t, DIM.tick / 2)];
   const mid: P2 = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
-  const text: DimDrawn['text'] = dir === 'v' ? { at: [mid[0] - DIM.lift, mid[1] - DIM.text / 2], text: value, align: 'right' } : { at: add(mid, n, DIM.lift), text: value, align: 'center' };
-  return { lines: [ext(a, p1), ext(b, p2), [p1, p2], tick(p1), tick(p2)], text };
+  // room along the line: the value's width, or a vertical one's height
+  const along = len(sub(p2, p1));
+  if ((dir === 'v' ? DIM.text : width) + 2 * DIM.gap <= along) {
+    const text: DimDrawn['text'] = dir === 'v' ? { at: [mid[0] - DIM.lift, mid[1] - DIM.text / 2], text: value, align: 'right' } : { at: add(mid, n, DIM.lift), text: value, align: 'center' };
+    return { lines: [ext(a, p1), ext(b, p2), [p1, p2], tick(p1), tick(p2)], text };
+  }
+  // too short: past the end further along the line
+  const far = dot(p2, u) >= dot(p1, u) ? p2 : p1;
+  const near = far === p2 ? p1 : p2;
+  const reach = dir === 'v' ? DIM.text : width;
+  const end = add(far, u, reach + 2 * DIM.gap);
+  const text: DimDrawn['text'] = dir === 'v' ? { at: [far[0] - DIM.lift, far[1] + DIM.gap], text: value, align: 'right' } : { at: add(add(far, u, DIM.gap + reach / 2), n, DIM.lift), text: value, align: 'center' };
+  return { lines: [ext(a, p1), ext(b, p2), [near, end], tick(p1), tick(p2)], text };
 }
 
 /**

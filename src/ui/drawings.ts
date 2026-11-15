@@ -80,6 +80,8 @@ type DimStep =
   | { kind: 'round'; view: string; round: Round }
   | { kind: 'series'; view: string; from: P2; dir: Dimension['dir']; level: number; grow: number };
 
+/** A dimension's value as written (ISO 129: 3.5 mm). */
+const DIM_LOOK = { ...PLAIN_TEXT, size: DIM.text };
 /** Dimensions go on straight drawings: not turned, not in perspective, not the angled one. */
 const straight = (v: SheetView) => !v.perspective && !v.orbit[0] && !v.orbit[1] && v.dir !== 'iso';
 const dot2 = (a: P2, b: P2) => a[0] * b[0] + a[1] * b[1];
@@ -92,7 +94,7 @@ const across = (dir: Dimension['dir'], a: P2, b: P2): P2 => {
   return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
 };
 
-/** A drawing's points, circles and arcs (picture mm): line ends and corners, circles' centres and quadrants, arcs' centres; arcs going round together a whole circle. */
+/** A drawing's points, circles and arcs (picture mm): line ends, corners and straight sides' middles, circles' centres and quadrants, arcs' centres; arcs going round together a whole circle. */
 function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
   const pts: P2[] = [];
   const rounds: Round[] = [];
@@ -106,7 +108,9 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
     }
     pts.push(...c.pts);
     c.curves.forEach((q, i) => {
-      const arc = q && 'mid' in q ? arcOf(c.pts[i], q.mid, c.pts[(i + 1) % c.pts.length]) : null;
+      const [a, b] = [c.pts[i], c.pts[(i + 1) % c.pts.length]];
+      if (!q && (i < c.pts.length - 1 || !c.open)) pts.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      const arc = q && 'mid' in q ? arcOf(a, q.mid, b) : null;
       if (arc) arcs.push({ c: arc.c, r: arc.r, turn: Math.abs(arc.a1 - arc.a0) }), pts.push(arc.c);
     });
   }
@@ -175,7 +179,10 @@ export function drawingsUI(host: DrawingsHost) {
    * the circle around its centre as drawn now (else as picked), a thread's size where one is seen end on there.
    */
   const dimDrawn = (d: Dimension, g: Geometry, threads: () => { c: P2; r: number; size: string }[]): DimDrawn => {
-    if (d.kind === 'linear') return linear(d.dir, g.map(d.pts[0]), g.map(d.pts[1]), d.offset, dimText(linearSize(d, d.pts[0], d.pts[1])));
+    if (d.kind === 'linear') {
+      const value = dimText(linearSize(d, d.pts[0], d.pts[1]));
+      return linear(d.dir, g.map(d.pts[0]), g.map(d.pts[1]), d.offset, value, measureWidth(value, DIM_LOOK));
+    }
     const c = d.pts[0];
     const r = g.rounds.filter((o) => dist(o.c, c) < 0.01).reduce((best, o) => (Math.abs(o.r - d.r) < Math.abs(best - d.r) ? o.r : best), Infinity);
     const now = Number.isFinite(r) ? r : d.r;
@@ -184,7 +191,7 @@ export function drawingsUI(host: DrawingsHost) {
   };
   /** A drawn dimension's lines and value as they go on a page, and where it lies for picking (its dimension line or leader and value). */
   const dimOnPage = (drawn: DimDrawn, pen: 'dim' = 'dim') => {
-    const texts = layout(drawn.text.text, drawn.text.at, { ...PLAIN_TEXT, size: DIM.text, align: drawn.text.align }, measureWidth);
+    const texts = layout(drawn.text.text, drawn.text.at, { ...DIM_LOOK, align: drawn.text.align }, measureWidth);
     const lines = drawn.lines.map((pts) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen }));
     const [x0, y0, x1, y1] = linesBox(texts);
     const main = drawn.lines[drawn.lines.length === 2 ? 0 : 2];
