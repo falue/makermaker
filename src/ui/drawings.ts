@@ -146,12 +146,6 @@ export function drawingsUI(host: DrawingsHost) {
   let chosen: string[] = [];
   /** The sheets selected in the Drawings tab (the open one among them; several: their settings set together). */
   let pages: string[] = [];
-  /** The Text tool on: the next click on the paper places a text. */
-  let placing = false;
-  const setPlacing = (on: boolean) => {
-    placing = on;
-    host.viewer.el.classList.toggle('placing-text', on);
-  };
   /** The Dimension tool's mode (null: off), how far its dimension got, and Tab's switch (Ø ↔ R, along the points ↔ level). */
   let dimMode: DimMode | null = null;
   /** The mode the tool comes back in (as a line tool's: this session). */
@@ -307,14 +301,16 @@ export function drawingsUI(host: DrawingsHost) {
     const s = sheet();
     if (!s) return;
     const { page, boxes: b, geo } = pageOf(s, sheets());
-    const border = borderOf(s).lines;
+    // what drawing tools snap to besides drawings: the border and title block, dimensions' lines, texts' outlines
+    const around = ([x0, y0, x1, y1]: Box): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+    const snaps = [...borderOf(s).lines, ...page.lines.filter((l) => l.pen === 'dim').map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : []))];
     [boxes, geometry] = [b, geo];
     chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (id === BLOCK && b.has(BLOCK)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
     // one drawing selected: its blue point to turn it by, in its middle
     const box = one ? b.get(chosen[0]) : undefined;
     dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
-    host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: preview, rings, snaps: border });
+    host.viewer.setPaper(s.id, page, { marks: chosen.flatMap((id) => (b.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: preview, rings, snaps });
     autoDim(s);
   }
 
@@ -639,11 +635,6 @@ export function drawingsUI(host: DrawingsHost) {
     if (!open || e.button !== 0 || host.viewer.activeTool || !(e.target instanceof HTMLCanvasElement)) return;
     const p = paperAt(e);
     if (!p) return;
-    if (placing) {
-      e.stopPropagation();
-      e.preventDefault(); // its focus would take the field's away
-      return void requestAnimationFrame(() => newText(p));
-    }
     if (dimMode) {
       e.stopPropagation();
       e.preventDefault();
@@ -762,7 +753,6 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */
   function keys(e: KeyboardEvent) {
-    if (placing && pressed(e, 'cancel') && !(e.target as HTMLElement).closest('input, textarea')) return e.stopPropagation(), setPlacing(false), picked();
     if (dimMode && !(e.target as HTMLElement).closest('input, textarea, select')) {
       // Alt: the next mode, Shift + Alt the one before (as the drawing tools)
       if (e.key === 'Alt' && !e.repeat) return e.preventDefault(), dimSwitch(e.shiftKey ? -1 : 1);
@@ -905,7 +895,6 @@ export function drawingsUI(host: DrawingsHost) {
     open = null;
     chosen = [];
     empty.remove();
-    setPlacing(false);
     dimReset(true);
     listening = false;
     host.viewer.el.removeEventListener('pointerdown', press, { capture: true });
@@ -937,7 +926,6 @@ export function drawingsUI(host: DrawingsHost) {
       return dimMode;
     },
     dimTool() {
-      setPlacing(false);
       if (dimMode) return dimSwitch(1);
       dimReset();
       dimMode = dimKept;
@@ -982,15 +970,15 @@ export function drawingsUI(host: DrawingsHost) {
       textLook = patch && { ids, patch };
       show();
     },
-    /** The Text tool on (see `placing`), and switching it (the toolbar's Text). */
-    get placing() {
-      return placing;
+    /** The Text tool's point (paper mm): a new text there, typed in place (after the click, so its focus stays). */
+    textAt(p: P2) {
+      dimReset(true);
+      requestAnimationFrame(() => newText([p[0], p[1]]));
     },
-    placeText() {
-      setPlacing(!placing);
+    /** The Dimension tool off (the Text tool or a drawing tool starts). */
+    dimOff() {
       dimReset(true);
       show();
-      host.refresh();
     },
     /** Whether drawing mode is on (a page open or none yet). */
     get active() {

@@ -1046,6 +1046,7 @@ export class Viewer implements ToolView {
     this.stopTool();
     this.tool = new SketchTool(kind, this, host, mode);
     this.renderer.domElement.classList.add('drawing');
+    this.el.classList.toggle('placing-text', kind === 'text');
     this.toolButtons(true);
     this.renderSketches(); // no handles while a tool runs
   }
@@ -2449,6 +2450,7 @@ export class Viewer implements ToolView {
     this.toolButtons(false);
     this.toolPress = false;
     this.renderer.domElement.classList.remove('drawing');
+    this.el.classList.remove('placing-text');
     this.renderSketches(); // handles come back
   }
 

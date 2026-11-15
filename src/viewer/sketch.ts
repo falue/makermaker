@@ -18,7 +18,8 @@ import { inName } from '../doc/expr';
 import { sizeHtml } from '../ui/axes';
 import { icon } from '../ui/icons';
 
-export type ToolKind = 'rect' | 'circle' | 'ngon' | 'line' | 'sphere';
+/** The drawing tools; `text`: a point picked as the others' first (snaps, guides), for a page's new text. */
+export type ToolKind = 'rect' | 'circle' | 'ngon' | 'line' | 'sphere' | 'text';
 export type { DrawnProfile };
 
 /** End face of an extrude feature, in world coordinates. */
@@ -69,6 +70,8 @@ export interface SketchResult {
   areas?: Area[];
   /** A ball (world centre on the plane), instead of shapes. */
   sphere?: { center: V3; d: number; typed?: string };
+  /** The Text tool's point (world), instead of shapes: the tool goes on. */
+  point?: V3;
   depth: number;
   depthTyped?: string;
   /** Pulled on a body: what it does to it (see `pullOp`); else a new body. */
@@ -404,7 +407,7 @@ const sameSeg = (p: Segment | null, q: Segment | null) => p === q || (!!p && !!q
 /** The keys that lock a 3D line's open side to the world's X, Y or Z. */
 const AXIS_KEYS = ['moveX', 'moveY', 'moveZ'] as const;
 const AXIS_NAME: Record<BasePlane, string> ={ xy: 'the ground (XY)', xz: 'the front plane (XZ)', yz: 'the right plane (YZ)' };
-const NAMES: Record<ToolKind, string> = { rect: 'a rectangle', circle: 'a circle', ngon: 'a regular polygon', line: 'a line', sphere: 'a sphere' };
+const NAMES: Record<ToolKind, string> = { rect: 'a rectangle', circle: 'a circle', ngon: 'a regular polygon', line: 'a line', sphere: 'a sphere', text: 'a text' };
 
 /**
  * Draws rectangles, circles and polygons into sketches and pulls them into extrusions. A shape goes into the sketch
@@ -602,6 +605,7 @@ export class SketchTool implements Tool {
       }
       const at = this.spaceAt(e, target) ?? this.point(e, target);
       if (!at) return true;
+      if (this.kind === 'text') return this.host.done({ target, depth: 0, point: v3(toWorld(target.frame, ...at)).toArray() as V3 }), true;
       this.view.markFace();
       this.litPlane(null);
       // a tangent circle starts on a line
@@ -1119,6 +1123,7 @@ export class SketchTool implements Tool {
   private hoverHint(target?: Target) {
     if (this.ballMode()) return this.ballHint();
     if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Click: Open this sketch' : `Click ${target ? target.name : 'a top face or empty space'} to draw on it`} · [Esc] Abort`;
+    if (this.kind === 'text') return 'Click where a new text goes (it snaps as the drawing tools do), type it, Enter keeps it; the tool goes on · [Esc] stops';
     const m = this.drawMode();
     const how = this.kind === 'line' ? ({ polygon: 'Click points', bezier: 'Click points, drag to pull handles', arc: 'Click a start and an end, then the bulge' }[m?.id ?? ''] ?? 'Click two points') : m?.lines ? 'Click a line' : m && m.clicks > 2 ? 'Click three times' : 'Drag (or click twice)';
     const modes = m ? ` · ${m.name} ([Alt], or the tool's button again: the next mode)` : '';
