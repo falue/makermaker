@@ -102,7 +102,8 @@ function imagePlane(im: Page['images'][number], redraw: () => void) {
     made.colorSpace = THREE.SRGBColorSpace;
     made.anisotropy = 4;
     pictures.set(im.src, made);
-    void rasterOf(im.src).then((canvas) => ((made.image = canvas), (made.needsUpdate = true), redraw()));
+    // freed first: the picture's own size needs new room on the graphics card
+    void rasterOf(im.src).then((canvas) => (made.dispose(), (made.image = canvas), (made.needsUpdate = true), redraw()));
     texture = made;
   }
   const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });

@@ -35,7 +35,6 @@ import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
 import { drawingsUI } from './ui/drawings';
-import { titleBlockEditor } from './ui/titleBlocks';
 import { pickFont, systemFont, useFonts } from './ui/fonts';
 import { fontSource } from './ui/textStyle';
 import { autoSheet, NO_CUT, shownBodies, titleBlockOf, viewAxes } from './doc/sheets';
@@ -8306,7 +8305,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (viewer.activeTool === 'text' ? stopTool() : (drawings.dimOff(), startTool('text')), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: (id) => titleBlockEditor({ doc: () => history.current, commit, notify }, id) },
+    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (viewer.activeTool === 'text' ? stopTool() : (drawings.dimOff(), startTool('text')), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; } },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;

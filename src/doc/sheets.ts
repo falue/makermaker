@@ -11,7 +11,8 @@ type P2 = [number, number];
 export const PAPERS: Record<Paper, P2> = { A4: [210, 297], A3: [297, 420], A2: [420, 594], A1: [594, 841], A0: [841, 1189], Letter: [215.9, 279.4], Tabloid: [279.4, 431.8] };
 
 /** A sheet's paper, width and height as it lies (mm). */
-export const paperSize = (s: Pick<Sheet, 'paper' | 'landscape'>): P2 => {
+export const paperSize = (s: Pick<Sheet, 'paper' | 'landscape' | 'size'>): P2 => {
+  if (s.size) return s.size;
   const [w, h] = PAPERS[s.paper];
   return s.landscape ? [h, w] : [w, h];
 };
@@ -51,7 +52,7 @@ export const FRAME = { left: 20, margin: 10, gap: 15 };
 type Cell = { box: [number, number, number, number]; key?: string; label?: string; value?: string; at?: P2; look?: Partial<TextStyle> };
 
 /** Segments of `lines` on one line merged where they touch or overlap (level and upright ones; slanted ones as they are). */
-export function merged(lines: [P2, P2][]): [P2, P2][] {
+function merged(lines: [P2, P2][]): [P2, P2][] {
   const runs = new Map<string, [number, number][]>();
   const slanted = lines.filter(([a, b]) => a[0] !== b[0] && a[1] !== b[1]);
   for (const [a, b] of lines) {
@@ -165,13 +166,14 @@ export const fieldOf = (s: Sheet, key: string) => (key === 'title' ? s.name : (s
 
 /**
  * A sheet's border (if its title block has one) and title block `block`: their lines (paper mm), the block's texts (ids `hdr:` and the text's),
- * variables not filled in, and its pictures.
+ * variables not filled in, and its pictures; `origin`: the block's bottom left there (its own page's sketches go there).
  */
-export function frame(s: Sheet, block: TitleBlock): { lines: P2[][]; texts: SheetText[]; images: PageImage[] } {
+export function frame(s: Sheet, block: TitleBlock): { lines: P2[][]; texts: SheetText[]; images: PageImage[]; origin: P2 } {
   const [w, h] = paperSize(s);
   const [x0, y0, x1, y1] = [FRAME.left, FRAME.margin, w - FRAME.margin, h - FRAME.margin];
   const at = ([x, y]: P2): P2 => [x1 - block.size[0] + x, y0 + y];
   return {
+    origin: at([0, 0]),
     lines: [...(block.border ? [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]] as P2[]] : []), ...block.lines.map(([a, b]) => [at(a), at(b)])],
     texts: block.texts.map((t) => ({ ...t, id: `hdr:${t.id}`, at: at(t.at) })),
     images: block.images.map((im) => ({ ...im, at: at(im.at) })),

@@ -2,9 +2,9 @@ import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
 import { EYES, fieldOf, filled, frame, FRAME, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValue } from '../doc/sheets';
-import { picturesFrom } from './titleBlocks';
+import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
-import type { Curve, Dimension, Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
+import type { Curve, Dimension, Doc, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
 import { arrowHead, DIM, dimText, linear, linearSize, round, type DimDrawn } from '../doc/dims';
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
@@ -63,8 +63,8 @@ export interface DrawingsHost {
 /** The look of selection on the paper: its handles' reach, how near a dragged view snaps (px); degrees a turning point's pixel turns, and its steps. */
 const PICK = { px: 8, snap: 6, orbit: 0.5, orbitStep: 5 };
 
-/** What lies on the paper: a view, a text, a dimension, a title block text holding a value (`hdr:` and its id), or the rest of the title block (`BLOCK`). */
-type Hit = { kind: 'view' | 'text' | 'dim' | 'field' | 'block'; id: string };
+/** What lies on the paper: a view, a text, a dimension, a picture, a title block text holding a value (`hdr:` and its id), or the rest of the title block (`BLOCK`). */
+type Hit = { kind: 'view' | 'text' | 'dim' | 'image' | 'field' | 'block'; id: string };
 
 /** The Dimension tool's modes: one at a time, a chain (each from the last point, on one line), cumulative (each from the first point, stacked). */
 export const DIM_MODES = ['linear', 'chain', 'cumulative'] as const;
@@ -177,11 +177,21 @@ export function drawingsUI(host: DrawingsHost) {
   let boxes = new Map<string, Box>();
 
   const sheets = () => host.doc().sheets ?? [];
-  /** A sheet's border and title block (see `frame`). */
-  const borderOf = (s: Sheet) => frame(s, titleBlockOf(host.doc(), s.titleBlock));
-  const sheet = () => sheets().find((s) => s.id === open);
+  /** The title block being edited on its own page (see `blockPage`), and the page it was opened from. */
+  let editing: { block: string; from: string | null } | null = null;
+  /** Title block `b` as a page of its own: its paper the block, its texts and pictures the block's (its lines are sketches on it). */
+  const blockPage = (b: TitleBlock): Sheet => ({ id: b.id, name: b.name, paper: 'A4', landscape: false, size: b.size, titleBlock: '', fields: {}, hidden: true, views: [], texts: b.texts, dims: [], images: b.images, block: true });
+  /** A sheet's border and title block (see `frame`); a title block's own page: its preset lines, nothing else. */
+  const borderOf = (s: Sheet) => (s.block ? { lines: titleBlockOf(host.doc(), s.id).lines as P2[][], texts: [], images: [], origin: [0, 0] as P2 } : frame(s, titleBlockOf(host.doc(), s.titleBlock)));
+  const sheet = () => (editing && open === editing.block ? blockPage(titleBlockOf(host.doc(), editing.block)) : sheets().find((s) => s.id === open));
   const changeSheet = (id: string, fn: (s: Sheet) => Sheet, join = false) => {
     const doc = host.doc();
+    // the title block's own page: its texts and pictures go back into the block
+    if (editing?.block === id) {
+      const b = titleBlockOf(doc, id);
+      const next = fn(blockPage(b));
+      return host.commit(withBlock(doc, { ...b, texts: next.texts, images: next.images ?? [] }), join);
+    }
     host.commit({ ...doc, sheets: (doc.sheets ?? []).map((s) => (s.id === id ? fn(s) : s)) }, join);
   };
   const change = (fn: (s: Sheet) => Sheet, join = false) => open && changeSheet(open, fn, join);
@@ -269,7 +279,10 @@ export function drawingsUI(host: DrawingsHost) {
     const geo = new Map<string, Geometry>();
     let waiting = 0;
     const border = borderOf(s);
-    const drawn = [...border.lines.map((pts) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen: 'drawn' as const })), ...host.sheetShapes(s.id).flatMap(shapeOnPage)];
+    // the title block's own sketches at its place on the page (on its own page they are the page's)
+    const [ox, oy] = border.origin;
+    const blockShapes = s.block ? [] : host.sheetShapes(s.titleBlock).flatMap(shapeOnPage).map((l) => ({ ...l, cut: mapCut(l.cut, ([x, y]) => [x + ox, y + oy]) }));
+    const drawn = [...border.lines.map((pts) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen: 'drawn' as const })), ...blockShapes, ...host.sheetShapes(s.id).flatMap(shapeOnPage)];
     const views = s.views.flatMap((v) => {
       const { drawing: l, fresh } = viewLines(v);
       if (!fresh) waiting++;
@@ -291,7 +304,8 @@ export function drawingsUI(host: DrawingsHost) {
     const params = (text: string) => withParams(text, paramLookup(doc.params), doc.units);
     const own = textLook ? s.texts.map((t) => (textLook!.ids.includes(t.id) ? restyled(t, textLook!.patch, measureWidth) : t)) : s.texts;
     const texts = [...border.texts, ...own].flatMap((t) => {
-      const lines = layout(filled(t.text, s, all, params), t.at, t, measureWidth).filter((l) => l.text);
+      // a title block's own page: its {variables} as typed
+      const lines = layout(s.block ? t.text : filled(t.text, s, all, params), t.at, t, measureWidth).filter((l) => l.text);
       if (lines.length) out.set(t.id, linesBox(lines));
       return lines;
     });
@@ -305,8 +319,11 @@ export function drawingsUI(host: DrawingsHost) {
     });
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
     const right = paperSize(s)[0] - FRAME.margin;
-    if (bw && bh) out.set(BLOCK, [right - bw, FRAME.margin, right, FRAME.margin + bh]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: border.images }, boxes: out, waiting, geo };
+    if (bw && bh && !s.block) out.set(BLOCK, [right - bw, FRAME.margin, right, FRAME.margin + bh]);
+    // its own pictures, for picking too
+    const images = s.images ?? [];
+    for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
@@ -318,7 +335,7 @@ export function drawingsUI(host: DrawingsHost) {
     const around = ([x0, y0, x1, y1]: Box): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
     const snaps = [...borderOf(s).lines, ...page.lines.filter((l) => l.pen === 'dim').map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : []))];
     [boxes, geometry] = [b, geo];
-    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (id === BLOCK && b.has(BLOCK)));
+    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (s.images ?? []).some((im) => im.id === id) || (id === BLOCK && b.has(BLOCK)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
     // one drawing selected: its blue point to turn it by, in its middle
     const box = one ? b.get(chosen[0]) : undefined;
@@ -669,6 +686,8 @@ export function drawingsUI(host: DrawingsHost) {
     if (dim) return { kind: 'dim', id: dim.id };
     const text = s.texts.find((t) => inBox(boxes.get(t.id)));
     if (text) return { kind: 'text', id: text.id };
+    const image = [...(s.images ?? [])].reverse().find((im) => inBox(boxes.get(im.id)));
+    if (image) return { kind: 'image', id: image.id };
     const view = [...s.views].reverse().find((v) => inBox(boxes.get(v.id)));
     if (view) return { kind: 'view', id: view.id };
     const field = borderOf(s).texts.find((t) => variables([t]).length && inBox(boxes.get(t.id)));
@@ -723,7 +742,8 @@ export function drawingsUI(host: DrawingsHost) {
     const v = s.views.find((x) => x.id === hit.id);
     const t = s.texts.find((x) => x.id === hit.id);
     const d = s.dims.find((x) => x.id === hit.id);
-    const from: P2 = (v ?? t)?.at ?? p;
+    const im = s.images?.find((x) => x.id === hit.id);
+    const from: P2 = (v ?? t ?? im)?.at ?? p;
     const start = boxes.get(hit.id);
     const reach = Math.hypot(p[0] - from[0], p[1] - from[1]) || 1;
     let first = true;
@@ -741,6 +761,7 @@ export function drawingsUI(host: DrawingsHost) {
       const at: P2 = [+(from[0] + q[0] - p[0]).toFixed(2), +(from[1] + q[1] - p[1]).toFixed(2)];
       if (v) change((s) => ({ ...s, views: movedViews(s.views, v.id, snapped(v.id, start, from, at)) }), join);
       else if (t) changeText(t.id, (x) => ({ ...x, at }), join);
+      else if (im) change((x) => ({ ...x, images: (x.images ?? []).map((y) => (y.id === im.id ? { ...y, at } : y)) }), join);
       else if (d) {
         // a linear one's line further off or nearer (its series' with it), a leader's end where it is dragged
         const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
@@ -837,7 +858,7 @@ export function drawingsUI(host: DrawingsHost) {
   /** Views and texts `ids` of the open sheet deleted. */
   function removeViews(ids: string[]) {
     chosen = chosen.filter((id) => !ids.includes(id));
-    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)) }));
+    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)), ...(s.images ? { images: s.images.filter((im) => !ids.includes(im.id)) } : {}) }));
   }
 
   /** Every shown sheet, once all their views are worked out: one PDF, or an SVG or DXF each (several in a ZIP). */
@@ -907,7 +928,7 @@ export function drawingsUI(host: DrawingsHost) {
   }
   /**
    * Dropped onto the open page: objects get their own front, top, side and angled views, their middle where they land,
-   * selected; picture files go into its title block where they land (elsewhere on the paper: said where they go).
+   * selected; picture files go onto the page where they land (a title block's own page: into the block), selected.
    */
   function drop(e: DragEvent) {
     if (!objectsIn(e) && !filesIn(e)) return;
@@ -916,12 +937,14 @@ export function drawingsUI(host: DrawingsHost) {
     const s = sheet()!;
     const p = paperAt(e);
     if (filesIn(e)) {
-      const b = boxes.get(BLOCK);
-      if (!p || !b || p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3]) return host.notify('Drop pictures onto the title block (or into its editor: ✎ in the page settings)', true);
-      const block = titleBlockOf(host.doc(), s.titleBlock);
-      void picturesFrom([...e.dataTransfer!.files], block.size[1], [+(p[0] - b[0]).toFixed(1), +(p[1] - b[1]).toFixed(1)], host.notify).then((added) => {
-        const now = titleBlockOf(host.doc(), s.titleBlock);
-        if (added.length) host.commit(withBlock(host.doc(), { ...now, images: [...now.images, ...added] }));
+      if (!p) return;
+      // 15 mm high in a title block (at most its height less 2), 40 mm on a page
+      const high = s.block ? Math.min(15, paperSize(s)[1] - 2) : 40;
+      void picturesFrom([...e.dataTransfer!.files], high, [+p[0].toFixed(1), +p[1].toFixed(1)], host.notify).then((added) => {
+        if (!added.length) return;
+        changeSheet(s.id, (x) => ({ ...x, images: [...(x.images ?? []), ...added] }));
+        chosen = added.map((im) => im.id);
+        picked();
       });
       return;
     }
@@ -955,8 +978,40 @@ export function drawingsUI(host: DrawingsHost) {
     host.refresh();
   }
 
+  /**
+   * Title block `id` edited on a page of its own (`blockPage`): its lines become sketches there (a preset's: once, the
+   * design's copy then), so every drawing tool, the Text tool and dropped pictures work on it; the page it was opened
+   * from comes back with the ✓.
+   */
+  function editBlock(id: string) {
+    const doc = host.doc();
+    const b = titleBlockOf(doc, id);
+    if (b.lines.length) {
+      const shapes = b.lines.map(([a, c]) => ({ id: newId(), kind: 'line' as const, pts: [[...a], [...c]] as [number, number][] }));
+      const sketch = { id: newId(), name: b.name, group: null, plane: { kind: 'sheet' as const, sheet: id }, shapes, groups: [], visible: true };
+      host.commit({ ...withBlock(doc, { ...b, lines: [] }), sketches: [...doc.sketches, sketch] });
+    }
+    editing = { block: id, from: open };
+    open = id;
+    chosen = [];
+    dimReset(true);
+    host.enter(b.size);
+    show();
+    host.refresh();
+  }
+  /** Back from a title block's own page to the page it was opened from. */
+  function leaveBlock() {
+    const from = editing?.from;
+    editing = null;
+    open = null;
+    if (from && sheets().some((s) => s.id === from)) go(from);
+    else close();
+    host.refresh();
+  }
+
   function close() {
     if (!active) return;
+    editing = null;
     active = false;
     open = null;
     chosen = [];
@@ -1024,10 +1079,16 @@ export function drawingsUI(host: DrawingsHost) {
     /** The toolbar button: the selection's sheet (made if there is none), else the last one; again: back to the model. */
     /** Drawing mode, from the model or back to it (the toolbar button): the page open last, else the first, else none yet; it never makes one. */
     toggle() {
+      if (editing) return leaveBlock();
       if (active) return close();
       const s = sheets().find((x) => x.id === (last ?? host.doc().openSheet)) ?? sheets()[0];
       if (s) go(s.id);
       else noPages();
+    },
+    editBlock,
+    /** The title block edited on its own page (its id), else null. */
+    get editing() {
+      return editing?.block ?? null;
     },
     /** The open page's paper (mm, as it lies), for Fit; null: none open. */
     paper: (): P2 | null => (sheet() ? paperSize(sheet()!) : null),

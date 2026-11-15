@@ -480,10 +480,11 @@ export type Paper = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'Tabloid';
 export type ViewDir = 'front' | 'back' | 'top' | 'bottom' | 'left' | 'right' | 'iso';
 
 /**
- * A title block of drawing pages, at the border's bottom right: its size, lines and texts (mm from its bottom left). In
- * its texts {title} is the page's name, {scale}, {sheet}, {sheets} and {date} are filled in; any other {variable} is a
- * value each page types (`Sheet.fields`). The presets are built in (`PRESETS` in src/doc/sheets.ts); one edited is kept
- * in the design under its id.
+ * A title block of drawing pages, at the border's bottom right: its size, lines, texts and pictures (mm from its bottom
+ * left; a preset's lines; edited, its lines are sketches on its own page, placement `sheet` with its id). In its texts
+ * {title} is the page's name, {scale}, {sheet}, {sheets} and {date} are filled in; any other {variable} is a value each
+ * page types (`Sheet.fields`). The presets are built in (`PRESETS` in src/doc/sheets.ts); one edited is kept in the
+ * design under its id.
  */
 export interface TitleBlock {
   id: string;
@@ -532,6 +533,11 @@ export interface Sheet {
   dims: Dimension[];
   /** Decimal places its dimensions show (left out: the document's). */
   decimals?: number;
+  /** Pictures on it (dropped onto the paper). */
+  images?: PageImage[];
+  /** A title block's own page while it is edited (never kept): its paper is the block (`size`), its texts and pictures the block's. */
+  block?: boolean;
+  size?: [number, number];
 }
 
 /**

@@ -3,11 +3,11 @@ import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { newFinish, newId } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaledViews, scaleText, showsIn, titleBlockOf, titleBlocks, variables, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
+import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaledViews, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
-import type { Body, BooleanOp, Dimension, Doc, Expr, Feature, Group, Joint, LinePen, Material, Paper, Profile, RenderTo, Sheet, SheetText, SheetView, Unit, ViewCut, ViewDir } from '../doc/types';
+import type { Body, BooleanOp, Dimension, Doc, Expr, Feature, Group, Joint, LinePen, Material, PageImage, Paper, Profile, RenderTo, Sheet, SheetText, SheetView, TitleBlock, Unit, ViewCut, ViewDir } from '../doc/types';
 import { PENS } from '../io/drawings';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
 import type { ToolKind } from '../viewer/sketch';
@@ -266,6 +266,8 @@ export interface UIContext {
     /** Texts `ids` shown in look `patch` at once (null: as they are), while it is being chosen. */
     previewTexts(ids: string[], patch: Partial<TextStyle> | null): void;
     editBlock(id: string): void;
+    /** The title block edited on its own page (its id), else null. */
+    editingBlock: string | null;
   };
   /** Snapshot: downloads the view as a PNG (and keeps it in the renders). */
   renderImage(): void;
@@ -823,7 +825,7 @@ function editbar(ctx: UIContext): Node[] {
     tool('measure', 'Distance measure (D): click an edge (its length) or two points (how far apart along X / Y / Z, and straight); a click on a value copies it', ctx.measureTool),
   ];
   // drawing mode: at the end the green button back to the model, as a sketch's
-  return ctx.drawings.active ? [...tools, h('hr'), Object.assign(tool('leaveSketch', 'Leave drawing mode: back to the 3D model', ctx.drawings.toggle), { className: 'tool ok' })] : tools;
+  return ctx.drawings.active ? [...tools, h('hr'), Object.assign(tool('leaveSketch', ctx.drawings.editingBlock ? 'Done: back to the page' : 'Leave drawing mode: back to the 3D model', ctx.drawings.toggle), { className: 'tool ok' })] : tools;
 }
 
 /** The context of the last `renderUI`. */
@@ -1526,8 +1528,11 @@ function inheritedLabel(ctx: UIContext, body: Body) {
 /** The Drawings workspace's right column: the selected drawings' settings (several: all at once), else the selected pages' (also with the title block or a text selected on the paper). */
 function drawingsPanel(ctx: UIContext): Node[] {
   const sheets = ctx.doc.sheets ?? [];
+  // a title block's own page: the block's texts and pictures as a page's
+  const editing = ctx.drawings.editingBlock;
+  const b = editing ? titleBlockOf(ctx.doc, editing) : null;
   const i = sheets.findIndex((s) => s.id === ctx.drawings.open);
-  const s = sheets[i];
+  const s: Sheet | undefined = b ? { id: b.id, name: b.name, paper: 'A4', landscape: false, size: b.size, titleBlock: '', fields: {}, hidden: true, views: [], texts: b.texts, dims: [], images: b.images, block: true } : sheets[i];
   if (!s) return [h('p', { className: 'hint' }, 'No pages yet: New page (or + in the Drawings tab) makes one of the selected objects, else of all shown ones.')];
   // shapes drawn on it selected: their look
   const k = ctx.shapes.length ? ctx.doc.sketches.findIndex((x) => x.plane.kind === 'sheet' && x.plane.sheet === s.id && x.shapes.some((q) => ctx.shapes.includes(q.id))) : -1;
@@ -1538,8 +1543,58 @@ function drawingsPanel(ctx: UIContext): Node[] {
   if (texts.length) return textPanel(ctx, s, i, texts);
   const dims = s.dims.filter((d) => ctx.drawings.chosen.includes(d.id));
   if (dims.length) return dimPanel(ctx, s, dims);
+  const images = (s.images ?? []).filter((im) => ctx.drawings.chosen.includes(im.id));
+  if (images.length) return pagePicturePanel(ctx, s, images);
+  if (b) return blockPanel(ctx, b);
   const pages = sheets.filter((x) => ctx.drawings.pages.includes(x.id));
   return pagePanel(ctx, pages.length ? pages : [s]);
+}
+
+/** Pictures selected on a page (a title block's own page: the block's): their width (their shape kept), delete. */
+function pagePicturePanel(ctx: UIContext, s: Sheet, images: PageImage[]): Node[] {
+  const ids = images.map((im) => im.id);
+  const set = (fn: (im: PageImage) => PageImage) => {
+    const doc = ctx.doc;
+    const map = (list: PageImage[]) => list.map((im) => (ids.includes(im.id) ? fn(im) : im));
+    if (s.block) return ctx.commit(withBlock(doc, { ...titleBlockOf(doc, s.id), images: map(titleBlockOf(doc, s.id).images) }));
+    ctx.commit({ ...doc, sheets: (doc.sheets ?? []).map((x) => (x.id === s.id ? { ...x, images: map(x.images ?? []) } : x)) });
+  };
+  const w = images.every((im) => im.size[0] === images[0].size[0]) ? images[0].size[0] : undefined;
+  const width = input(`images.${ids[0]}.w`, w === undefined ? '' : String(+w.toFixed(2)), (text) => {
+    const n = Number(text);
+    if (n > 0) set((im) => ({ ...im, size: [n, +((im.size[1] * n) / im.size[0]).toFixed(2)] }));
+    else ctx.notify('Width: mm, more than 0');
+  });
+  width.placeholder = 'mixed';
+  return [
+    h('div', { className: 'head' }, h('span', { className: 'title' }, images.length === 1 ? 'Picture' : `${images.length} pictures`), deleteButton(`Delete ${images.length === 1 ? 'this picture' : 'these pictures'} (undo brings ${images.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
+    h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'W'), width)),
+    h('p', { className: 'hint' }, 'Drag it on the page to move it · [Del] removes it · its height follows its width'),
+  ];
+}
+
+/**
+ * The title block edited on its own page, when nothing on it is selected: its name, size, the page border with it,
+ * a preset's original back; what its texts' {variables} do.
+ */
+function blockPanel(ctx: UIContext, b: TitleBlock): Node[] {
+  const save = (next: TitleBlock) => ctx.commit(withBlock(ctx.doc, next));
+  const size = (k: 0 | 1) => {
+    const el = input(`blocks.${b.id}.size.${k}`, String(b.size[k]), (text) => {
+      const n = Number(text);
+      if (n > 0) save({ ...b, size: (k ? [b.size[0], n] : [n, b.size[1]]) as [number, number] });
+      else ctx.notify('Size: mm, more than 0');
+    });
+    return h('label', { className: 'field' }, h('span', {}, k ? 'H' : 'W'), el);
+  };
+  const preset = b.id in PRESETS;
+  return [
+    h('div', { className: 'head' }, input(`blocks.${b.id}.name`, b.name, (name) => save({ ...b, name }))),
+    h('div', { className: 'row' }, size(0), size(1)),
+    toggleRow('Border', "The page's border (ISO 5457) drawn with it", b.border, (border) => save({ ...b, border })),
+    ...(preset ? [h('div', { className: 'row' }, button('As built in', () => ctx.commit({ ...ctx.doc, titleBlocks: (ctx.doc.titleBlocks ?? []).filter((x) => x.id !== b.id), sketches: ctx.doc.sketches.filter((x) => !(x.plane.kind === 'sheet' && x.plane.sheet === b.id)) }), 'Click: This preset as built in again (your changes go; undo brings them back)'))] : []),
+    h('p', { className: 'hint' }, "Editing the title block: every page using it shows the changes. Draw its lines with the drawing tools, place texts with the Text tool, drop pictures onto it. In its texts {title}, {scale}, {sheet}, {sheets} and {date} fill in; any other {variable} is a value each page types. ✓ goes back to the page."),
+  ];
 }
 
 /** Shapes selected in sketch `k` on a page: their look there (width, colour, dashes, an open line's arrowheads), each change for all. */
@@ -1606,6 +1661,7 @@ function textPanel(ctx: UIContext, s: Sheet, i: number, texts: SheetText[]): Nod
   // on the design as it is then: adding a font (awaited) changes it in between
   const setTexts = (fn: (t: SheetText) => SheetText) => {
     const doc = latest!.doc;
+    if (s.block) return ctx.commit(withBlock(doc, { ...titleBlockOf(doc, s.id), texts: titleBlockOf(doc, s.id).texts.map((t) => (ids.includes(t.id) ? fn(t) : t)) }));
     const k = doc.sheets!.findIndex((x) => x.id === s.id);
     ctx.commit(setIn(doc, ['sheets', String(k), 'texts'], doc.sheets![k].texts.map((t) => (ids.includes(t.id) ? fn(t) : t))));
   };
