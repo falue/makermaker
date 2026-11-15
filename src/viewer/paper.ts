@@ -76,7 +76,7 @@ function dotLook(redraw: () => void) {
   g.fill();
   const made = new THREE.CanvasTexture(canvas);
   made.colorSpace = THREE.SRGBColorSpace;
-  const svg = icon('orbit').replace('<svg ', '<svg width="64" height="64" ').replaceAll('currentColor', '#ffffff').replace('stroke-width="1.5"', 'stroke-width="2"').replace('class="faint"', 'opacity="0.6"');
+  const svg = icon('viewOrbit').replace('<svg ', '<svg width="64" height="64" ').replaceAll('currentColor', '#ffffff').replace('stroke-width="1.5"', 'stroke-width="2"').replace('class="faint"', 'opacity="0.6"');
   const img = new Image();
   img.onload = () => (g.drawImage(img, 16, 16, 64, 64), (made.needsUpdate = true), redraw());
   img.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
