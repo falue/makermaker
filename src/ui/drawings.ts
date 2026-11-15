@@ -205,6 +205,10 @@ export function drawingsUI(host: DrawingsHost) {
   let dimKept: DimMode = 'linear';
   let dimStep: DimStep | null = null;
   let flip = false;
+  /** Shift held with the Dimension tool: a linear dimension (or series) slanted, along its points. */
+  let slanted = false;
+  /** The pointer's last move over the paper, to draw the preview again when Shift is pressed or let go. */
+  let lastMove: PointerEvent | null = null;
   /** The Dimension tool's preview and the snap point it would take (paper mm), its value at the pointer. */
   let preview: P2[][] = [];
   let rings: P2[] = [];
@@ -650,7 +654,7 @@ export function drawingsUI(host: DrawingsHost) {
       const [a, b] = [g.map(st.a), g.map(st.b)];
       // a turned or angled drawing: between model corners, along the line between them
       const pts3 = g.straight ? null : [st.a, st.b].map((q) => g.corners.find((c) => dist(c.p, q) < 1e-6)?.at);
-      const dir = !g.straight || flip ? 'aligned' : autoDir(a, b, p);
+      const dir = !g.straight || slanted ? 'aligned' : autoDir(a, b, p);
       const offset = +dot2([p[0] - a[0], p[1] - a[1]], across(dir, a, b)).toFixed(2);
       return { ...made, kind: 'linear', pts: [st.a, st.b], ...(pts3?.every(Boolean) ? { pts3: pts3 as V3[] } : {}), dir, offset };
     }
@@ -665,7 +669,7 @@ export function drawingsUI(host: DrawingsHost) {
     const g = geometry.get(st.view)!;
     const at = st.pts.map(g.map);
     const [a0, z] = [at[0], at[at.length - 1]];
-    const dir = !g.straight || flip ? 'aligned' : autoDir(a0, z, p);
+    const dir = !g.straight || slanted ? 'aligned' : autoDir(a0, z, p);
     const n = across(dir, a0, z);
     const level = dot2(p, n);
     const side = Math.sign(level - dot2(a0, n)) || 1;
@@ -690,6 +694,7 @@ export function drawingsUI(host: DrawingsHost) {
     if (!open) return;
     const p = paperAt(e);
     if (!p) return;
+    [lastMove, slanted] = [e, e.shiftKey];
     // the Detail tool's first circle drawn: it stays orange, a line from its middle to the pointer
     if (detailFrom) {
       const { at, R } = detailFrom;
@@ -802,7 +807,7 @@ export function drawingsUI(host: DrawingsHost) {
     addEventListener('pointerup', up, { capture: true });
   }
   /** The Dimension tool's mode shown for a moment, as the drawing tools' (top left). */
-  const dimNote = () => dimMode && modeNote(host.viewer.toggles, `dimension-${dimMode}`, DIM_NAMES[dimMode], 'Change with this button or Alt · Tab: slanted');
+  const dimNote = () => dimMode && modeNote(host.viewer.toggles, `dimension-${dimMode}`, DIM_NAMES[dimMode], 'Change with this button or Alt · Shift held: slanted');
   /** The Dimension tool's next mode (`by` -1: the one before), kept; a series going on ends, picked points stay. */
   function dimSwitch(by: number) {
     if (!dimMode) return;
@@ -920,7 +925,9 @@ export function drawingsUI(host: DrawingsHost) {
     if (!open || e.button !== 0 || host.viewer.activeTool || !(e.target instanceof HTMLCanvasElement)) return;
     const p = paperAt(e);
     if (!p) return;
-    if (dimMode) {
+    // the Dimension tool on, nothing picked yet: a dimension clicked where nothing snaps is selected as without it
+    const onDim = dimMode && !dimStep && under(p)?.kind === 'dim' && !(dimMode === 'angle' ? segAt(p) : pointAt(p) ?? roundAt(p));
+    if (dimMode && !onDim) {
       e.stopPropagation();
       e.preventDefault();
       dimClick(p);
@@ -950,8 +957,9 @@ export function drawingsUI(host: DrawingsHost) {
     const s = sheet()!;
     const v = s.views.find((x) => x.id === hit.id);
     const t = s.texts.find((x) => x.id === hit.id);
-    const d = s.dims.find((x) => x.id === hit.id);
     const im = s.images?.find((x) => x.id === hit.id);
+    // what moves: the selection (a series' dimensions with it)
+    const moving = many ? chosen : group;
     const from: P2 = (v ?? t ?? im)?.at ?? p;
     const start = boxes.get(hit.id);
     const reach = Math.hypot(p[0] - from[0], p[1] - from[1]) || 1;
@@ -969,23 +977,28 @@ export function drawingsUI(host: DrawingsHost) {
         if (scale !== sheet()!.views.find((x) => x.id === v.id)!.scale) change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, scale } : x)) }), join);
         return;
       }
-      const at: P2 = [+(from[0] + q[0] - p[0]).toFixed(2), +(from[1] + q[1] - p[1]).toFixed(2)];
-      if (v) change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, at: snapped(v.id, start, from, at) } : x)) }), join);
-      else if (t) changeText(t.id, (x) => ({ ...x, at }), join);
-      else if (im) change((x) => ({ ...x, images: (x.images ?? []).map((y) => (y.id === im.id ? { ...y, at } : y)) }), join);
-      else if (d) {
-        // a linear one's line further off or nearer (its series' with it), a leader's end where it is dragged
-        const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
-        const g = geometry.get(d.view);
-        const was = new Map(s.dims.filter((x) => group.includes(x.id)).map((x) => [x.id, x]));
-        const moved = (x: Dimension): Dimension => {
-          const o = was.get(x.id);
-          if (!o) return x;
-          if (o.kind !== 'linear') return { ...x, at: [+(o.at[0] + dx).toFixed(2), +(o.at[1] + dy).toFixed(2)] };
-          return g ? { ...x, offset: +(o.offset + dot2([dx, dy], across(o.dir, g.map(o.pts[0]), g.map(o.pts[1])))).toFixed(2) } : x;
-        };
-        change((s) => ({ ...s, dims: s.dims.map(moved) }), join);
+      // everything selected moves along (a single view snaps in line with the others)
+      let [dx, dy] = [q[0] - p[0], q[1] - p[1]];
+      if (v && moving.length === 1) {
+        const at = snapped(v.id, start, from, [from[0] + dx, from[1] + dy]);
+        [dx, dy] = [at[0] - from[0], at[1] - from[1]];
       }
+      const by = (a: P2): P2 => [+(a[0] + dx).toFixed(2), +(a[1] + dy).toFixed(2)];
+      const was = <T extends { id: string }>(list: T[] | undefined, id: string) => list?.find((x) => x.id === id);
+      change((x) => ({
+        ...x,
+        views: x.views.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.views, y.id)!.at) } : y)),
+        texts: x.texts.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.texts, y.id)!.at) } : y)),
+        ...(x.images ? { images: x.images.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.images, y.id)!.at) } : y)) } : {}),
+        // a linear dimension's line further off or nearer, a leader's or arc's end where it is dragged
+        dims: x.dims.map((y) => {
+          const o = moving.includes(y.id) && was(s.dims, y.id);
+          if (!o) return y;
+          if (o.kind !== 'linear') return { ...y, at: by(o.at) };
+          const g = geometry.get(o.view);
+          return g ? { ...y, offset: +(o.offset + dot2([dx, dy], across(o.dir, g.map(o.pts[0]), g.map(o.pts[1])))).toFixed(2) } : y;
+        }),
+      }), join);
     };
     // the view's own handling never sees this press: its letting go and click go nowhere else
     const swallow = (x: Event) => x.stopPropagation();
@@ -1068,6 +1081,11 @@ export function drawingsUI(host: DrawingsHost) {
     editOnPaper(t, fieldOf(s, key), (text) => text !== fieldOf(s, key) && change((x) => withValue(x, key, text)));
   }
 
+  /** Shift pressed or let go with the Dimension tool: its preview slanted or not at once. */
+  function shift(e: KeyboardEvent) {
+    if (e.key === 'Shift' && !e.repeat && dimMode && lastMove) track(new PointerEvent('pointermove', { clientX: lastMove.clientX, clientY: lastMove.clientY, shiftKey: e.type === 'keydown' }));
+  }
+
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */
   function keys(e: KeyboardEvent) {
     if (dimMode && !(e.target as HTMLElement).closest('input, textarea, select')) {
@@ -1075,7 +1093,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (e.key === 'Alt' && !e.repeat) return e.preventDefault(), dimSwitch(e.shiftKey ? -1 : 1);
       // Esc: the picks go, else the tool; Tab: Ø ↔ R, or along the points ↔ level
       if (pressed(e, 'cancel')) return e.stopPropagation(), dimReset(!dimStep), picked();
-      if (pressed(e, 'otherSide') && dimStep && dimStep.kind !== 'a') return e.stopPropagation(), e.preventDefault(), (flip = !flip), host.refresh();
+      if (pressed(e, 'otherSide') && dimStep?.kind === 'round') return e.stopPropagation(), e.preventDefault(), (flip = !flip), host.refresh();
     }
     if (!open || !chosen.length || (e.target as HTMLElement).closest('input, textarea, select')) return;
     if (pressed(e, 'deselect')) return e.stopPropagation(), (chosen = []), picked();
@@ -1145,6 +1163,7 @@ export function drawingsUI(host: DrawingsHost) {
       host.viewer.el.addEventListener('dragover', over);
       host.viewer.el.addEventListener('drop', drop);
       addEventListener('keydown', keys, { capture: true });
+      for (const k of ['keydown', 'keyup'] as const) addEventListener(k, shift);
     }
     if (first) host.enter(paperSize(s));
     show();
@@ -1254,6 +1273,7 @@ export function drawingsUI(host: DrawingsHost) {
     host.viewer.el.removeEventListener('dragover', over);
     host.viewer.el.removeEventListener('drop', drop);
     removeEventListener('keydown', keys, { capture: true });
+    for (const k of ['keydown', 'keyup'] as const) removeEventListener(k, shift);
     host.viewer.setPaper(null, null);
     host.leave();
   }
@@ -1268,9 +1288,9 @@ export function drawingsUI(host: DrawingsHost) {
         if (!st) return `${mode}: click a point of a drawing${dimMode === 'linear' ? ', or a circle or arc (its Ø or R; a thread: its size)' : ''} · the button again or [Alt]: the next mode · [Esc] stops`;
         if (st.kind === 'a') return `${mode}: click the second point · [Esc] starts over`;
         if (st.kind === 'round') return `${mode}: click where its value goes · [Tab] ${flip !== st.round.full ? 'Ø' : 'R'} instead · [Esc] starts over`;
-        if (st.kind === 'ab') return `${mode}: click where its line goes (beside them: vertical, above or below: horizontal) · [Tab] ${flip ? 'horizontal or vertical' : 'along the points'} · [Esc] starts over`;
+        if (st.kind === 'ab') return `${mode}: click where its line goes (beside them: vertical, above or below: horizontal) · [Shift] held: slanted, along the points · [Esc] starts over`;
         if (st.kind !== 'points') return '';
-        return `${mode}: click the next point${st.pts.length > 1 ? ', or click (or drag to) beside them where the line goes' : ''} · [Tab] ${flip ? 'horizontal or vertical' : 'slanted'} · [Esc] starts over`;
+        return `${mode}: click the next point${st.pts.length > 1 ? ', or click (or drag to) beside them where the line goes' : ''} · [Shift] held: slanted · [Esc] starts over`;
       }
       return DRAG_HINT;
     },
