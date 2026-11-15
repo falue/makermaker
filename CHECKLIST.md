@@ -14,6 +14,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 
+- [ ] Detail lines and label leaders bow round what lies between (round arcs) (5886d71)
 - [ ] Detail tool: a circle over a drawing, a second where it shows again bigger, joined by a line; drawing tools on a page draw only on the paper (433f78b)
 - [ ] Dimension tool: Angle mode (two lines, then where the arc goes) (dbeaae9)
 - [ ] Text tool: Label mode (an arrow, then its text on a line); modes switch as the line tool's (76b597c)
