@@ -14,6 +14,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-15
 
+- [ ] Drawings: ticks half as long and twice as thick, dimension lines past the extension lines; grips keep their size at any zoom; long texts never cut off; Main sizes for selected drawings (e5916ae)
+- [ ] Drawings: where bodies overlap or touch, the line where one runs into another is drawn (general fuse before hidden line removal) (33faad4)
 - [ ] Dimension tool: modes switch as the line tool's (button again or Alt, Shift + Alt back, a note top left, the mode kept) (b672050)
 - [ ] Drawings: the turning point shows a view orbit icon of its own (not the rocket's) (c397537)
 - [ ] Text tool: a text cursor, stays on after a text is typed; a text's new size, font or face keeps its top left (d2d23d0)
