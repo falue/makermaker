@@ -1,6 +1,7 @@
 import { zlibSync } from 'fflate';
 import { arcOf } from '../doc/profiles';
 import type { SheetView } from '../doc/types';
+import { FONTS, type TextLine } from '../doc/text';
 import type { DrawLine, ViewDrawing } from '../kernel/drawing';
 import { boxOf, dxfOf, svgShape, xml, type Cut } from './cutfile';
 import type { Pixels } from './raster';
@@ -11,8 +12,11 @@ type P2 = [number, number];
 export const PENS = { seen: { width: 0.5 }, hidden: { width: 0.25, dash: [3, 1.5] }, hatch: { width: 0.18 }, drawn: { width: 0.35 } } as const;
 export type Pen = keyof typeof PENS;
 
-/** A sheet as it goes on paper (mm, y up from its bottom left): its lines with their pens, its texts (baseline left, size mm), its pictures (bottom left, size mm, data URL). */
-export type Page = { size: P2; lines: { cut: Cut; pen: Pen }[]; texts: { at: P2; text: string; size: number }[]; images: { at: P2; size: P2; src: string }[] };
+/** A sheet as it goes on paper (mm, y up from its bottom left): its lines with their pens, its texts' lines as laid out (see `layout`), its pictures (bottom left, size mm, data URL). */
+export type Page = { size: P2; lines: { cut: Cut; pen: Pen }[]; texts: TextLine[]; images: { at: P2; size: P2; src: string }[] };
+
+/** Which of a font's four PDF faces a line's look takes. */
+const face = (t: Pick<TextLine, 'bold' | 'italic'>) => +t.bold + 2 * +t.italic;
 
 /** `c` with each point mapped by `f`, a circle's radius times `k`. */
 export function mapCut(c: Cut, f: (p: P2) => P2, k = 1): Cut {
@@ -81,7 +85,7 @@ export function pageSvg(page: Page): string {
     const dash = 'dash' in p ? ` stroke-dasharray="${p.dash.join(' ')}"` : '';
     return of.length ? `\n  <g fill="none" stroke="#000000" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${dash}>\n    ${of.map((l) => svgShape(mapCut(l.cut, down))).join('\n    ')}\n  </g>` : '';
   });
-  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="Helvetica, Arial, sans-serif" fill="#000000">${xml(t.text)}</text>`);
+  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(FONTS[t.font].css)}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}">${xml(t.text)}</text>`);
   const images = page.images.map((im) => `\n  <image x="${f(im.at[0])}" y="${f(h - im.at[1] - im.size[1])}" width="${f(im.size[0])}" height="${f(im.size[1])}" preserveAspectRatio="none" href="${xml(im.src)}"/>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">
@@ -120,19 +124,26 @@ function pdfPath(c: Cut): string {
   return `${pt(c.pts[0])} m\n${sides.join('\n')}\n${c.open ? 'S' : 'h S'}`;
 }
 
-/** A text as PDF's built-in Helvetica takes it (WinAnsi): letters it lacks become ?, ( ) \ escaped. */
+/** A text as PDF's built-in fonts take it (WinAnsi): letters it lacks become ?, ( ) \ escaped. */
 const pdfText = (t: string) => [...t].map((ch) => (ch.charCodeAt(0) < 256 ? ch : '?')).join('').replace(/[\\()]/g, '\\$&');
 
 /** Bytes as a string of one character each (PDF streams in a Latin-1 file). */
 const bytes = (b: Uint8Array) => Array.from({ length: Math.ceil(b.length / 8192) }, (_, k) => String.fromCharCode(...b.subarray(k * 8192, (k + 1) * 8192))).join('');
 
-/** Pages as one PDF, each at true size when printed at 100 % (mm; built-in Helvetica, no fonts embedded); their pictures from `pixels` (by data URL; one missing: left out). */
+/** Pages as one PDF, each at true size when printed at 100 % (mm; PDF's built-in fonts, none embedded); their pictures from `pixels` (by data URL; one missing: left out). */
 export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>()): Uint8Array<ArrayBuffer> {
   const objects: string[] = [];
   const add = (body: string) => objects.push(body);
   add('<< /Type /Catalog /Pages 2 0 R >>');
   add(''); // the page tree, once the pages are known
-  add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  // each font face the texts use, once
+  const fonts = new Map<string, number>();
+  for (const t of pages.flatMap((p) => p.texts)) {
+    const name = FONTS[t.font].pdf[face(t)];
+    if (!fonts.has(name)) add(`<< /Type /Font /Subtype /Type1 /BaseFont /${name} /Encoding /WinAnsiEncoding >>`), fonts.set(name, objects.length);
+  }
+  const fontDict = [...fonts.values()].map((n) => `/F${n} ${n} 0 R`).join(' ');
+  const rgb = (hex: string) => [1, 3, 5].map((k) => f(parseInt(hex.slice(k, k + 2), 16) / 255)).join(' ');
   const kids: number[] = [];
   const pt = 72 / 25.4;
   // each picture once, its alpha as a soft mask
@@ -159,11 +170,11 @@ export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>()): Uin
       const p = PENS[pen];
       ops.push(`${p.width} w`, 'dash' in p ? `[${p.dash.join(' ')}] 0 d` : '[] 0 d', ...of.map((l) => pdfPath(l.cut)).filter(Boolean));
     }
-    for (const t of page.texts) if (t.text) ops.push(`BT /F1 ${f(t.size)} Tf ${f(t.at[0])} ${f(t.at[1])} Td (${pdfText(t.text)}) Tj ET`);
+    for (const t of page.texts) if (t.text) ops.push(`${rgb(t.color)} rg BT /F${fonts.get(FONTS[t.font].pdf[face(t)])} ${f(t.size)} Tf ${f(t.at[0])} ${f(t.at[1])} Td (${pdfText(t.text)}) Tj ET`);
     const stream = ops.join('\n');
     add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
     const xobjects = shown.length ? ` /XObject << ${[...new Set(shown.map((im) => pictures.get(im.src)!))].map((n) => `/Im${n} ${n} 0 R`).join(' ')} >>` : '';
-    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(page.size[0] * pt)} ${f(page.size[1] * pt)}] /Resources << /Font << /F1 3 0 R >>${xobjects} >> /Contents ${objects.length} 0 R >>`);
+    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(page.size[0] * pt)} ${f(page.size[1] * pt)}] /Resources << /Font << ${fontDict} >>${xobjects} >> /Contents ${objects.length} 0 R >>`);
     kids.push(objects.length);
   }
   objects[1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;

@@ -1,4 +1,5 @@
 import type { ViewDrawing } from '../kernel/drawing';
+import type { TextStyle } from './text';
 
 export type Unit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
 
@@ -543,12 +544,14 @@ export interface ViewCut {
   custom: string[];
 }
 
-/** A text on a sheet: its baseline's left end, `size` mm high; {scale}, {sheet}, {sheets}, {date}, {name} are filled in. */
-export interface SheetText {
+/**
+ * A text on a sheet or in a title block: where it stands (its first line's baseline: the left end, its middle or right
+ * end by its alignment), what it says ({variables} and $parameters filled in, see `filled`), how it looks.
+ */
+export interface SheetText extends TextStyle {
   id: string;
   at: [number, number];
   text: string;
-  size: number;
 }
 
 /**
@@ -578,7 +581,7 @@ export interface Joint {
 export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
 
 export interface Doc {
-  schema: 35;
+  schema: 36;
   units: Unit;
   params: Record<string, Expr>;
   bodies: Body[];

@@ -6,6 +6,7 @@ import { arcOf } from '../doc/profiles';
 import type { Cut } from '../io/cutfile';
 import { PENS, type Page, type Pen } from '../io/drawings';
 import { rasterOf } from '../io/raster';
+import { cssFont } from '../doc/text';
 
 type P2 = [number, number];
 
@@ -38,13 +39,13 @@ function textPlane(t: Page['texts'][number]) {
   const canvas = document.createElement('canvas');
   const g = canvas.getContext('2d')!;
   const px = t.size * LOOK.textPx;
-  const font = `${px}px Helvetica, Arial, sans-serif`;
+  const font = cssFont(t, px);
   g.font = font;
   const w = Math.min(4096, Math.ceil(g.measureText(t.text).width) + 4);
   const h = Math.ceil(px * 1.3);
   Object.assign(canvas, { width: w, height: h });
   g.font = font;
-  g.fillStyle = '#000';
+  g.fillStyle = t.color;
   g.textBaseline = 'alphabetic';
   g.fillText(t.text, 0, px);
   const texture = new THREE.CanvasTexture(canvas);

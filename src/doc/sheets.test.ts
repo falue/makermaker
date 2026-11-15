@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDoc } from './sample';
+import { PLAIN_TEXT } from './text';
 import { autoLayout, autoSheet, boxSizes, filled, frame, movedViews, scaledViews, FRAME, nearestScale, newSheet, newView, NO_CUT, paperSize, PRESETS, titleBlockOf, titleBlocks, variables, parseScale, scaleText, showsIn, withShown, withValue, type Shown } from './sheets';
 import type { Doc } from './types';
 
@@ -36,7 +37,7 @@ describe('sheets', () => {
     sheet.views.push({ id: 'v', dir: 'front', scale: 0.5, at: [0, 0], hiddenLines: false, show: [], hide: [], fresh: true, locked: null, cut: NO_CUT, joints: {} });
     const doc = emptyDoc();
     // the ISO block's value texts (each label's text is followed by its value's)
-    const values = (s: typeof sheet) => frame(s, titleBlockOf(doc, s.titleBlock)).texts.filter((t) => !t.id.endsWith(' label')).map((t) => filled(t.text, s, [other, s], new Date('2026-11-14T12:00:00Z')));
+    const values = (s: typeof sheet) => frame(s, titleBlockOf(doc, s.titleBlock)).texts.filter((t) => !t.id.endsWith(' label')).map((t) => filled(t.text, s, [other, s], undefined, new Date('2026-11-14T12:00:00Z')));
     expect(values(sheet)).toEqual(['Bracket', '1:2', '', '', '1 / 1', '', '2026-11-14', 'First angle']);
     expect(variables(PRESETS.iso.texts)).toEqual(['title', 'part no', 'material', 'drawn by', 'projection']);
     const typed = withValue(withValue(sheet, 'material', 'Birch ply'), 'projection', '');
@@ -53,11 +54,11 @@ describe('sheets', () => {
     expect(frame({ ...sheet, titleBlock: 'none' }, PRESETS.none).lines).toHaveLength(1);
   });
   it('takes a title block of the design: edited presets and its own, a new {variable} a value', () => {
-    const own = { ...PRESETS.small, id: 'mine', name: 'Mine', texts: [...PRESETS.small.texts, { id: 'x', at: [0, 0] as [number, number], text: 'Rev {new var} of {sheets}', size: 3 }] };
+    const own = { ...PRESETS.small, id: 'mine', name: 'Mine', texts: [...PRESETS.small.texts, { ...PLAIN_TEXT, id: 'x', at: [0, 0] as [number, number], text: 'Rev {new var} of {sheets} · {$ply}', size: 3 }] };
     const edited = { ...PRESETS.iso, name: 'ISO, ours' };
     const doc: Doc = { ...emptyDoc(), titleBlocks: [edited, own] };
     expect(titleBlocks(doc).map((b) => b.name)).toEqual(['ISO, ours', 'Small title block', 'Border only', 'Mine']);
-    expect(variables(own.texts)).toEqual(['title', 'new var']);
+    expect(variables(own.texts)).toEqual(['title', 'new var']); // {$ply}: a parameter, no value of its own
     const sheet = withValue({ ...newSheet('P'), titleBlock: 'mine' }, 'new var', 'B');
     expect(filled('Rev {new var} of {sheets}', sheet, [sheet])).toBe('Rev B of 1');
     expect(titleBlockOf(doc, 'gone').id).toBe('iso');

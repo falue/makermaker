@@ -14,7 +14,7 @@ const page: Page = {
     }),
     { cut: { hole: false, pts: [[0, 0], [10, 0], [10, 10]], curves: [null, { mid: [10 - Math.SQRT1_2 * 10 + 10 - 10, 10 - Math.SQRT1_2 * 10 + 0] }, null] }, pen: 'drawn' },
   ],
-  texts: [{ at: [300, 20], text: 'Größe (1:2)', size: 3.5 }],
+  texts: [{ at: [300, 20], text: 'Größe (1:2)', size: 3.5, width: 20, font: 'sans', bold: false, italic: false, color: '#000000' }],
   images: [],
 };
 
@@ -52,6 +52,13 @@ describe('drawing files', () => {
     const c = dxf.indexOf('CIRCLE');
     expect(dxf.slice(c, c + 14)).toEqual(expect.arrayContaining(['10', '100', '20', '200', '40', '5']));
     expect(dxf).toContain('Größe (1:2)');
+  });
+  it('writes texts in their font, face and colour', () => {
+    const styled: Page = { ...page, texts: [{ ...page.texts[0], font: 'serif', bold: true, italic: true, color: '#ff0000' }] };
+    const text = String.fromCharCode(...pagesPdf([styled]));
+    expect(text).toContain('/BaseFont /Times-BoldItalic');
+    expect(text).toMatch(/1 0 0 rg BT \/F\d+ 3.5 Tf/);
+    expect(pageSvg(styled)).toContain('font-weight="bold" font-style="italic" fill="#ff0000"');
   });
   it('puts pictures into the PDF once each, see-through ones with a soft mask, and into the SVG', () => {
     const logo = 'data:image/png;base64,AAAA';

@@ -57,7 +57,7 @@ describe('design file', () => {
   });
 
   it('rejects unknown schemas', () => {
-    expect(() => unpack(pack({ ...sampleDoc(), schema: 9 as 35 }, []))).toThrow('schema');
+    expect(() => unpack(pack({ ...sampleDoc(), schema: 9 as 36 }, []))).toThrow('schema');
   });
 
   it('keeps cached meshes: exact numbers as they are, points and normals within a hair', () => {

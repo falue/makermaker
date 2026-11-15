@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { paramLookup } from './resolve';
+import { layout, linesBox, PLAIN_TEXT, roughWidth, withParams } from './text';
+
+// a letter 1 mm wide at size 2: easy widths
+const width = (text: string) => text.length;
+const style = { ...PLAIN_TEXT, size: 2 };
+
+describe('texts', () => {
+  it('lays a text out on one line, aligned to where it stands', () => {
+    expect(layout('abcd', [10, 20], style, width).map((l) => [l.text, l.at])).toEqual([['abcd', [10, 20]]]);
+    expect(layout('abcd', [10, 20], { ...style, align: 'center' }, width)[0].at).toEqual([8, 20]);
+    expect(layout('abcd', [10, 20], { ...style, align: 'right' }, width)[0].at).toEqual([6, 20]);
+  });
+  it('wraps words at its width, a long word alone; lines aligned within the width, 1.25 sizes apart', () => {
+    const lines = layout('one two three fourteenletters', [0, 10], { ...style, wrap: 9 }, width);
+    expect(lines.map((l) => l.text)).toEqual(['one two', 'three', 'fourteenletters']);
+    expect(lines.map((l) => l.at[1])).toEqual([10, 7.5, 5]);
+    expect(layout('ab cd', [0, 0], { ...style, wrap: 3, align: 'right' }, width).map((l) => l.at[0])).toEqual([1, 1]);
+    expect(linesBox(lines)).toEqual([0, 4.5, 15, 11.6]);
+  });
+  it('keeps its look on each line; a rough width without a browser', () => {
+    const [line] = layout('x', [0, 0], { ...style, font: 'mono', bold: true, color: '#ff0000' }, roughWidth);
+    expect(line).toMatchObject({ font: 'mono', bold: true, color: '#ff0000', width: 1.2 });
+  });
+  it('fills in parameters: bare and in braces as expressions, in the design units; unknown ones stay', () => {
+    const lookup = paramLookup({ $ply: { e: '6', u: 'mm' }, $n: { e: '3', u: 'mm' } });
+    expect(withParams('Ply $ply mm, {$ply * 2} total, $nope, {x}', lookup, 'mm')).toBe('Ply 6 mm, 12 total, $nope, {x}');
+    // a length shows in the design's units, a plain number as it is
+    const lengths = paramLookup({ $ply: { e: '6mm', u: 'mm' } });
+    expect(withParams('{$ply}', lengths, 'cm')).toBe('0.6');
+    expect(withParams('$n', lookup, 'cm')).toBe('3');
+  });
+});

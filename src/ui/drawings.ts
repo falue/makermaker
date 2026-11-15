@@ -7,6 +7,9 @@ import type { Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
 import { boxOf, sketchCuts } from '../io/cutfile';
 import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, type Page } from '../io/drawings';
 import { pixelsOf } from '../io/raster';
+import { paramLookup } from '../doc/resolve';
+import { layout, linesBox, PLAIN_TEXT, withParams } from '../doc/text';
+import { editInPlace, measureWidth } from './textStyle';
 import type { ViewDrawing } from '../kernel/drawing';
 import { closeButton } from './icons';
 import { pressed, role } from './keys';
@@ -109,8 +112,14 @@ export function drawingsUI(host: DrawingsHost) {
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
       return placed;
     });
-    const texts = [...border.texts, ...s.texts].map((t) => ({ ...t, text: filled(t.text, s, all) }));
-    for (const t of texts) if (t.text) out.set(t.id, [t.at[0], t.at[1] - t.size * 0.25, t.at[0] + t.text.length * t.size * 0.6, t.at[1] + t.size]);
+    // each text laid out with its variables and parameters filled in; where it lies, for picking
+    const doc = host.doc();
+    const params = (text: string) => withParams(text, paramLookup(doc.params), doc.units);
+    const texts = [...border.texts, ...s.texts].flatMap((t) => {
+      const lines = layout(filled(t.text, s, all, params), t.at, t, measureWidth).filter((l) => l.text);
+      if (lines.length) out.set(t.id, linesBox(lines));
+      return lines;
+    });
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
     const right = paperSize(s)[0] - FRAME.margin;
     if (bw && bh) out.set(BLOCK, [right - bw, FRAME.margin, right, FRAME.margin + bh]);
@@ -221,42 +230,25 @@ export function drawingsUI(host: DrawingsHost) {
     e.stopPropagation();
     if (hit?.kind === 'field') return editField(hit.id);
     if (hit) return editText(hit.id);
-    const t: SheetText = { id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: '', size: 3.5 };
+    const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: '' };
     change((s) => ({ ...s, texts: [...s.texts, t] }));
     editText(t.id);
   }
 
-  /** A field over text `t` on the paper: Enter (or leaving it) hands `done` what was typed, Esc keeps it as it was. */
-  function editOnPaper(t: Pick<SheetText, 'at' | 'size' | 'text'>, done: (text: string) => void) {
+  /** A field over text `t` on the paper (at its first line), typing `value`: Enter (or leaving it) hands `done` what was typed, Esc what it was. */
+  function editOnPaper(t: SheetText, value: string, done: (text: string) => void) {
     const r = host.viewer.el.getBoundingClientRect();
-    const [sx, sy] = host.viewer.toScreen(new Vector3(t.at[0], t.at[1], 0));
+    const first = layout(value || ' ', t.at, t, measureWidth)[0].at;
+    const [sx, sy] = host.viewer.toScreen(new Vector3(first[0], first[1], 0));
     const px = t.size * pxPerMm();
-    const input = Object.assign(document.createElement('input'), { className: 'paper-text', value: t.text, spellcheck: false });
-    Object.assign(input.style, { left: `${r.left + sx}px`, top: `${r.top + sy - px * 1.15}px`, fontSize: `${px}px`, height: `${px * 1.4}px` });
-    let ended = false;
-    const end = (keep: boolean) => {
-      if (ended) return;
-      ended = true;
-      input.remove();
-      done(keep ? input.value : t.text);
-      show();
-    };
-    input.onkeydown = (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') end(true);
-      if (e.key === 'Escape') end(false);
-    };
-    input.onblur = () => end(true);
-    document.body.append(input);
-    input.focus();
-    input.select();
+    editInPlace(r.left + sx, r.top + sy - px * 1.15, px, t, value, (text) => (done(text), show()));
   }
 
   /** Text `id` edited on the paper; left empty it goes. */
   function editText(id: string) {
     const t = sheet()?.texts.find((x) => x.id === id);
     if (!t) return;
-    editOnPaper(t, (text) => {
+    editOnPaper(t, t.text, (text) => {
       if (!text.trim()) change((s) => ({ ...s, texts: s.texts.filter((x) => x.id !== id) }), !t.text);
       else if (text !== t.text) changeText(id, (x) => ({ ...x, text }));
     });
@@ -267,7 +259,7 @@ export function drawingsUI(host: DrawingsHost) {
     const s = sheet()!;
     const t = borderOf(s).texts.find((x) => x.id === id)!;
     const key = variables([t])[0];
-    editOnPaper({ ...t, text: fieldOf(s, key) }, (text) => text !== fieldOf(s, key) && change((x) => withValue(x, key, text)));
+    editOnPaper(t, fieldOf(s, key), (text) => text !== fieldOf(s, key) && change((x) => withValue(x, key, text)));
   }
 
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */

@@ -4,7 +4,7 @@ import { alignedFrames, placesOf } from '../doc/origins';
 import type { Doc } from '../doc/types';
 import { COMMANDS, describe as tools, fingersFor, fingersScaled, runCommand, shared } from './commands';
 
-const empty = (): Doc => ({ schema: 35, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
+const empty = (): Doc => ({ schema: 36, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
 
 /** Runs commands one after another, each on the last one's document; their results. */
 function script(steps: [string, Record<string, unknown> | ((r: unknown[]) => Record<string, unknown>)][]) {
@@ -147,7 +147,7 @@ describe('finger joint fingers', () => {
 });
 
 describe('coat', () => {
-  const made = runCommand({ schema: 35, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] }, 'box', { length: 10, width: 10, height: 10 });
+  const made = runCommand({ schema: 36, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] }, 'box', { length: 10, width: 10, height: 10 });
   it('as a new body: its own steps and the skin, the body itself as it was', () => {
     const out = runCommand(made.doc, 'coat', { id: made.result, thickness: 1, newBody: true });
     const [a, b] = out.doc.bodies;
@@ -173,7 +173,7 @@ describe('coat', () => {
 
 describe('attach', () => {
   it('attaches objects to one and detaches them; refuses what is not there', () => {
-    let doc = runCommand({ schema: 35, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] }, 'box', { length: 10, width: 10, height: 10 }).doc;
+    let doc = runCommand({ schema: 36, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] }, 'box', { length: 10, width: 10, height: 10 }).doc;
     doc = runCommand(doc, 'box', { length: 5, width: 5, height: 5 }).doc;
     const [a, b] = doc.bodies.map((x) => x.id);
     const made = runCommand(doc, 'attach', { id: a, ids: [b], at: [0, 0, 10] });

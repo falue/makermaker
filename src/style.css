@@ -3879,12 +3879,38 @@ body.nav-held.nav-orbit canvas {
   vector-effect: non-scaling-stroke;
 }
 .title-block-canvas text {
-  font-family: Helvetica, Arial, sans-serif;
-  fill: #000;
   user-select: none;
 }
-.title-block-canvas text.on {
-  fill: #ff8c1a;
+.title-block-canvas rect.wrap {
+  fill: none;
+  stroke: #ff8c1a;
+  stroke-dasharray: 4 3;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+/* a text's look (src/ui/textStyle.ts): its controls in a row, B and I as they read */
+.text-style {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.text-style > * {
+  flex: none;
+}
+.text-style select {
+  width: auto;
+}
+.text-style .field input {
+  width: 3.5em;
+}
+.text-style button.bold {
+  font-weight: 700;
+}
+.text-style button.italic {
+  font-style: italic;
+}
+.text-style button.on {
+  background: var(--accent);
+  color: #fff;
 }
 .title-block-canvas rect.on {
   fill: none;

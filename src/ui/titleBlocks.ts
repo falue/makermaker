@@ -2,6 +2,8 @@ import { newId } from '../doc/sample';
 import { PRESETS, titleBlockOf } from '../doc/sheets';
 import type { Doc, PageImage, SheetText, TitleBlock } from '../doc/types';
 import { pictureSize } from '../io/raster';
+import { FONTS, layout, linesBox, PLAIN_TEXT } from '../doc/text';
+import { editInPlace, measureWidth, textStyleBar } from './textStyle';
 import { closeButton, deleteButton } from './icons';
 import { pressed } from './keys';
 
@@ -39,8 +41,10 @@ function toSegment([x, y]: P2, [a, b]: [P2, P2]) {
   return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
 }
 
-/** A text's box (mm: x0, y0, x1, y1), its letters taken as 0.6 of its height wide. */
-const textBox = (t: SheetText) => [t.at[0], t.at[1] - t.size * 0.25, t.at[0] + Math.max(1, t.text.length) * t.size * 0.6, t.at[1] + t.size];
+/** A text's box (mm: x0, y0, x1, y1). */
+const textBox = (t: SheetText) => linesBox(linesOf(t));
+/** A text's lines as laid out (an empty one: a space, to show and pick). */
+const linesOf = (t: SheetText) => layout(t.text || ' ', t.at, t, measureWidth);
 
 /**
  * The title block editor (a dialog, like a small sketch): Line draws by dragging (its ends snap to 0.5 mm and to other
@@ -71,9 +75,9 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
   };
   const [wLabel, wField] = sizeField(0, 'W');
   const [hLabel, hField] = sizeField(1, 'H');
-  const textSize = html('input', { title: "The selected text's height (mm)" });
-  const sizeLabel = html('label', { className: 'field' }, html('span', {}, 'Text'), textSize);
-  textSize.onchange = () => picked?.kind === 'text' && +textSize.value > 0 && save({ ...block(), texts: block().texts.map((t) => (t.id === (picked as { id: string }).id ? { ...t, size: +textSize.value } : t)) });
+  // the selected text's look (see `textStyleBar`), made anew when another is selected or its look changed
+  const styleRow = html('div', { className: 'style-row' });
+  let styleFor = '';
   const imageWidth = html('input', { title: "The selected picture's width (mm); it keeps its shape" });
   const imageLabel = html('label', { className: 'field' }, html('span', {}, 'Picture W'), imageWidth);
   imageWidth.onchange = () => {
@@ -90,7 +94,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     picked = null;
     draw();
   } });
-  const hint = html('p', { className: 'hint', textContent: "Line: drag to draw, click a line to select it · Text: click to place one · drag a text or picture to move it, double-click a text to edit it · drop SVG, PNG or JPG files to add pictures · Del removes · in a text {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves; any other {variable} becomes a value in the page settings." });
+  const hint = html('p', { className: 'hint', textContent: "Line: drag to draw, click a line to select it · Text: click to place one · drag a text or picture to move it, double-click a text to edit it, a selected text's font, size, colour, bold, italic, alignment and wrapping above · drop SVG, PNG or JPG files to add pictures · Del removes · in a text {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves; any other {variable} becomes a value in the page settings; $parameters fill in ($ply, {$ply * 2})." });
   const close = () => {
     dialog.remove();
     removeEventListener('keydown', keys, { capture: true });
@@ -99,7 +103,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     'div',
     // files dropped beside the drawing: not opened by the app either
     { className: 'settings title-block', ondrop: (e: DragEvent) => (e.preventDefault(), e.stopPropagation()) },
-    html('div', { className: 'box' }, html('div', { className: 'head' }, html('h2', {}, 'Title block'), name, closeButton('Close (Esc)', close)), html('div', { className: 'row tools' }, modes, addPicture, wLabel, hLabel, sizeLabel, imageLabel, remove, reset), svg, hint),
+    html('div', { className: 'box' }, html('div', { className: 'head' }, html('h2', {}, 'Title block'), name, closeButton('Close (Esc)', close)), html('div', { className: 'row tools' }, modes, addPicture, wLabel, hLabel, imageLabel, remove, reset), styleRow, svg, hint),
   );
 
   /** Pointer (client px) to block mm, y up; and px per mm. */
@@ -145,17 +149,28 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     }
     b.lines.forEach(([a, c], i) => parts.push(svgEl('line', { x1: a[0], y1: Y(a[1]), x2: c[0], y2: Y(c[1]), class: picked?.kind === 'line' && picked.i === i ? 'on' : '' })));
     for (const t of b.texts) {
-      const el = svgEl('text', { x: t.at[0], y: Y(t.at[1]), 'font-size': t.size, class: picked?.kind === 'text' && picked.id === t.id ? 'on' : '' });
-      el.textContent = t.text || ' ';
-      parts.push(el);
+      const on = picked?.kind === 'text' && picked.id === t.id;
+      for (const l of linesOf(t)) {
+        const el = svgEl('text', { x: l.at[0], y: Y(l.at[1]), 'font-size': l.size, 'font-family': FONTS[l.font].css, 'font-weight': l.bold ? 'bold' : 'normal', 'font-style': l.italic ? 'italic' : 'normal', fill: on ? '#ff8c1a' : l.color });
+        el.textContent = l.text;
+        parts.push(el);
+      }
+      // wrapped: the width it wraps at
+      if (on && t.wrap) {
+        const [, y0, , y1] = textBox(t);
+        parts.push(svgEl('rect', { x: t.at[0], y: Y(y1), width: t.wrap, height: y1 - y0, class: 'wrap' }));
+      }
     }
     if (drawing) parts.push(svgEl('line', { x1: drawing[0][0], y1: Y(drawing[0][1]), x2: drawing[1][0], y2: Y(drawing[1][1]), class: 'on' }));
     svg.replaceChildren(...parts);
     // the fields: what it is now (not the one typed in)
     for (const [el, v] of [[name, b.name], [wField, String(b.size[0])], [hField, String(b.size[1])]] as const) if (document.activeElement !== el) el.value = v;
     const text = picked?.kind === 'text' ? b.texts.find((t) => t.id === (picked as { id: string }).id) : undefined;
-    sizeLabel.style.display = text ? '' : 'none';
-    if (text && document.activeElement !== textSize) textSize.value = String(text.size);
+    const key = text ? JSON.stringify(text) : '';
+    if (key !== styleFor) {
+      styleFor = key;
+      styleRow.replaceChildren(...(text ? [textStyleBar(text, (patch) => save({ ...block(), texts: block().texts.map((t) => (t.id === text.id ? { ...t, ...patch } : t)) }))] : []));
+    }
     const image = picked?.kind === 'image' ? b.images.find((im) => im.id === (picked as { id: string }).id) : undefined;
     imageLabel.style.display = image ? '' : 'none';
     if (image && document.activeElement !== imageWidth) imageWidth.value = String(+image.size[0].toFixed(2));
@@ -210,28 +225,13 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     const r = svg.getBoundingClientRect();
     const k = pxPerMm();
     const m = LOOK.margin;
-    const input = html('input', { className: 'paper-text', value: t.text, spellcheck: false });
-    Object.assign(input.style, { left: `${r.left + (t.at[0] + m) * k}px`, top: `${r.top + (block().size[1] - t.at[1] - t.size + m) * k - 2}px`, fontSize: `${t.size * k}px`, height: `${t.size * k * 1.4}px` });
-    let ended = false;
-    const end = (keep: boolean) => {
-      if (ended) return;
-      ended = true;
+    const first = linesOf(t)[0].at;
+    editInPlace(r.left + (first[0] + m) * k, r.top + (block().size[1] - first[1] - t.size + m) * k - 2, t.size * k, t, t.text, (text) => {
       editing = false;
-      input.remove();
-      const text = keep ? input.value : t.text;
       const b = block();
       if (!text.trim()) save({ ...b, texts: b.texts.filter((x) => x.id !== tid) }, fresh);
       else if (text !== t.text) save({ ...b, texts: b.texts.map((x) => (x.id === tid ? { ...x, text } : x)) }, fresh);
-    };
-    input.onkeydown = (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') end(true);
-      if (e.key === 'Escape') end(false);
-    };
-    input.onblur = () => end(true);
-    document.body.append(input);
-    input.focus();
-    input.select();
+    });
   }
 
   svg.onpointerdown = (e) => {
@@ -257,7 +257,7 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
       });
     }
     if (mode === 'text') {
-      const t: SheetText = { id: newId(), at: snap(p), text: '', size: 3.5 };
+      const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: snap(p), text: '' };
       save({ ...block(), texts: [...block().texts, t] });
       picked = { kind: 'text', id: t.id };
       // after this click: its focus would take the field's away

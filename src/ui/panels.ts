@@ -7,7 +7,7 @@ import { FIELDS, fieldOf, NO_CUT, PAPERS, parseScale, scaledViews, scaleText, sh
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
-import type { Body, BooleanOp, Doc, Expr, Feature, Group, Joint, Material, Paper, Profile, RenderTo, Sheet, SheetView, Unit, ViewCut, ViewDir } from '../doc/types';
+import type { Body, BooleanOp, Doc, Expr, Feature, Group, Joint, Material, Paper, Profile, RenderTo, Sheet, SheetText, SheetView, Unit, ViewCut, ViewDir } from '../doc/types';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
 import type { ToolKind } from '../viewer/sketch';
 import type { CappedEdge } from '../kernel/build';
@@ -16,6 +16,7 @@ import { closeButton, deleteButton, icon, tool, type IconName } from './icons';
 import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
 import type { Command } from './commandBox';
 import { rocket } from './rocket';
+import { textStyleBar } from './textStyle';
 
 /** On error notes (a click copies them: see main). */
 export const COPY_TIP = 'Copy warning';
@@ -1497,8 +1498,24 @@ function drawingsPanel(ctx: UIContext): Node[] {
   if (!s) return [];
   const views = s.views.filter((v) => ctx.drawings.chosen.includes(v.id));
   if (views.length) return viewPanel(ctx, s, i, views);
+  const texts = s.texts.filter((t) => ctx.drawings.chosen.includes(t.id));
+  if (texts.length) return textPanel(ctx, s, i, texts);
   const pages = sheets.filter((x) => ctx.drawings.pages.includes(x.id));
   return pagePanel(ctx, pages.length ? pages : [s]);
+}
+
+/** Texts selected on a page: what the first says, their look (each change for all), delete. */
+function textPanel(ctx: UIContext, s: Sheet, i: number, texts: SheetText[]): Node[] {
+  const ids = texts.map((t) => t.id);
+  const setTexts = (fn: (t: SheetText) => SheetText) => ctx.commit(setIn(ctx.doc, ['sheets', String(i), 'texts'], s.texts.map((t) => (ids.includes(t.id) ? fn(t) : t))));
+  const words = input(`sheets.${i}.text`, texts[0].text, (text) => setTexts((t) => ({ ...t, text })));
+  words.dataset.complete = ''; // $parameters complete
+  return [
+    h('div', { className: 'head' }, h('span', { className: 'title' }, texts.length === 1 ? 'Text' : `${texts.length} texts`), deleteButton(`Delete ${texts.length === 1 ? 'this text' : 'these texts'} (undo brings ${texts.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
+    ...(texts.length === 1 ? [h('div', { className: 'row' }, words)] : []),
+    textStyleBar(texts[0], (patch) => setTexts((t) => ({ ...t, ...patch }))),
+    h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}). Double-click it on the page to type there."),
+  ];
 }
 
 /** A switch row: its label, and a checkbox; `on` undefined: some of what it sets are on, some off. */
@@ -1533,6 +1550,7 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
   const fields = keys.map((key) => {
     const now = same((s) => fieldOf(s, key));
     const el = input(`pages.fields.${key}`, now ?? '', (text) => setAll((s) => withValue(s, key, text)), undefined, key !== 'title');
+    el.dataset.complete = ''; // $parameters complete (they fill in on the page)
     el.placeholder = now === undefined ? 'mixed' : (FIELDS[key] ?? '');
     return h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, key), el));
   });

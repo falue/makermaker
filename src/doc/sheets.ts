@@ -1,5 +1,6 @@
 import { parentOf } from './groups';
 import { newId } from './sample';
+import { PLAIN_TEXT } from './text';
 import type { Doc, PageImage, Paper, Sheet, SheetText, SheetView, TitleBlock, ViewCut, ViewDir } from './types';
 
 type V3 = [number, number, number];
@@ -50,8 +51,8 @@ function preset(id: string, name: string, size: P2, cells: Cell[], values: Recor
       if (!seen.has(key)) seen.add(key), lines.push(side);
     }
   const texts = cells.flatMap(({ key, label, box: [x, y, , h] }) => [
-    { id: `${key} label`, at: [x + 1.5, y + h - 3] as P2, text: label, size: 2 },
-    { id: key, at: [x + 1.5, y + 2] as P2, text: values[key] ?? `{${key}}`, size: 3.5 },
+    { ...PLAIN_TEXT, id: `${key} label`, at: [x + 1.5, y + h - 3] as P2, text: label, size: 2 },
+    { ...PLAIN_TEXT, id: key, at: [x + 1.5, y + 2] as P2, text: values[key] ?? `{${key}}` },
   ]);
   return { id, name, size, lines, texts, images: [] };
 }
@@ -89,8 +90,8 @@ export const AUTO = ['scale', 'sheet', 'sheets', 'date', 'name'];
 /** A variable's value when a page types none. */
 export const FIELDS: Record<string, string> = { projection: 'First angle' };
 
-/** The {variables} in `texts`, each once, in order (`AUTO` ones left out: they fill in by themselves). */
-export const variables = (texts: { text: string }[]) => [...new Set(texts.flatMap((t) => [...t.text.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1].trim())))].filter((k) => !AUTO.includes(k));
+/** The {variables} in `texts`, each once, in order (`AUTO` ones left out: they fill in by themselves; `{$…}` is a parameter's value). */
+export const variables = (texts: { text: string }[]) => [...new Set(texts.flatMap((t) => [...t.text.matchAll(/\{([^{}$]+)\}/g)].map((m) => m[1].trim())))].filter((k) => !AUTO.includes(k));
 
 /** Sheet `s` with variable `key` set to `text`: the title renames it (not to nothing), a default value is left out. */
 export function withValue(s: Sheet, key: string, text: string): Sheet {
@@ -146,12 +147,15 @@ export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2, block
 /** The views auto placement makes, in first-angle order. */
 export const AUTO_VIEWS: ViewDir[] = ['front', 'top', 'left', 'iso'];
 
-/** `text` on sheet `sheet` with its variables filled in: {scale}, {sheet}, {sheets} (hidden sheets not counted), {date}, {name} and {title}, the others its values. */
-export function filled(text: string, sheet: Sheet, sheets: Sheet[], date = new Date()): string {
+/**
+ * `text` on sheet `sheet` with its variables filled in: {scale}, {sheet}, {sheets} (hidden sheets not counted), {date},
+ * {name} and {title}, the others its values; then `params` fills in parameters (see `withParams`), also in those values.
+ */
+export function filled(text: string, sheet: Sheet, sheets: Sheet[], params: (text: string) => string = (t) => t, date = new Date()): string {
   const main = sheet.views[0]?.scale;
   const shown = sheets.filter((s) => !s.hidden);
   const values: Record<string, string> = { scale: main ? scaleText(main) : '', sheet: String(shown.indexOf(sheet) + 1 || '–'), sheets: String(shown.length), date: date.toISOString().slice(0, 10), name: sheet.name };
-  return text.replace(/\{([^{}]+)\}/g, (_, k: string) => values[k.trim()] ?? fieldOf(sheet, k.trim()));
+  return params(text.replace(/\{([^{}$]+)\}/g, (_, k: string) => values[k.trim()] ?? fieldOf(sheet, k.trim())));
 }
 
 /** A page's paper and title block, and their values. */
