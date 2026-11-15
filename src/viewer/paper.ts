@@ -53,8 +53,11 @@ function textPlane(t: Page['texts'][number]) {
   texture.anisotropy = 4;
   const [mw, mh] = [w / LOOK.textPx, h / LOOK.textPx];
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
-  // the canvas' baseline lies `px` down from its top
-  mesh.position.set(t.at[0] + mw / 2, t.at[1] + t.size - mh / 2, 0.02);
+  // the canvas' baseline lies `px` down from its top; turned around its left end
+  const turn = ((t.turn ?? 0) * Math.PI) / 180;
+  const [dx, dy] = [mw / 2, t.size - mh / 2];
+  mesh.position.set(t.at[0] + dx * Math.cos(turn) - dy * Math.sin(turn), t.at[1] + dx * Math.sin(turn) + dy * Math.cos(turn), 0.02);
+  mesh.rotation.z = turn;
   return mesh;
 }
 

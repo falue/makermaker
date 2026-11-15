@@ -58,6 +58,15 @@ describe('drawing views', () => {
     expect(left.map(r2)).toEqual([[[0, 5], [5, 0]]]);
     expect(left[0].curves[0] && 'mid' in left[0].curves[0] && left[0].curves[0].mid.map((v) => +v.toFixed(6) + 0)).toEqual([-3.535534, -3.535534]);
   });
+  it('finds holes seen end on, not bosses or holes seen from the side', () => {
+    // a plate with a Ø10 hole and a Ø20 boss on it with a Ø8 bore
+    const part = makeBox([0, 0, 0], [60, 40, 10]).cut(makeCylinder(5, 10, [15, 20, 0])).fuse(makeCylinder(10, 15, [40, 20, 10])).cut(makeCylinder(4, 25, [40, 20, 0]));
+    const top = project(part, [0, 0, 1]).holes.map((h) => [...h.c, h.r].map((v) => +v.toFixed(6) + 0)).sort((a, b) => a[0] - b[0]);
+    // seen from the top: x right, y the world's y; the bore's two faces (in the plate and the boss) both found
+    expect(top.filter((h, k) => !k || String(h) !== String(top[k - 1]))).toEqual([[15, 20, 5], [40, 20, 4]]);
+    expect(project(part, [0, -1, 0]).holes).toEqual([]);
+    part.delete();
+  });
   it('keeps circles and arcs exact', () => {
     const can = makeCylinder(10, 30, [5, 5, 0]);
     const top = project(can, [0, 0, 1]).lines;

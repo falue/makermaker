@@ -46,8 +46,8 @@ export const roughWidth: Measure = (text, look) => text.length * look.size * (lo
 /** A look's CSS font at `px` pixels a size. */
 export const cssFont = (look: Letters, px: number) => `${look.italic ? 'italic ' : ''}${look.bold ? 'bold ' : ''}${px}px ${cssFamily(look.font)}`;
 
-/** One line of a text as laid out: its letters, its baseline's left end (mm, y up), its width, its look. */
-export type TextLine = Letters & { text: string; at: P2; width: number; color: string };
+/** One line of a text as laid out: its letters, its baseline's left end (mm, y up), its width, its look; `turn`: degrees counter-clockwise around that end (90: reading upwards). */
+export type TextLine = Letters & { text: string; at: P2; width: number; color: string; turn?: number };
 
 /** Lines lie this many sizes apart. */
 const LEADING = 1.25;
@@ -77,7 +77,13 @@ export function layout(text: string, at: P2, style: TextStyle, measure: Measure)
 /** Lines' box (x0, y0, x1, y1; mm): from below the last baseline to the top of the first line's letters. */
 export function linesBox(lines: TextLine[]): [number, number, number, number] {
   if (!lines.length) return [0, 0, 0, 0];
-  return [Math.min(...lines.map((l) => l.at[0])), Math.min(...lines.map((l) => l.at[1] - l.size * 0.25)), Math.max(...lines.map((l) => l.at[0] + l.width)), Math.max(...lines.map((l) => l.at[1] + l.size * 0.8))];
+  // each line's corners, turned around its baseline's left end
+  const pts = lines.flatMap((l) => {
+    const [c, s] = [Math.cos(((l.turn ?? 0) * Math.PI) / 180), Math.sin(((l.turn ?? 0) * Math.PI) / 180)];
+    return [[0, -l.size * 0.25], [l.width, -l.size * 0.25], [0, l.size * 0.8], [l.width, l.size * 0.8]].map(([x, y]) => [l.at[0] + x * c - y * s, l.at[1] + x * s + y * c]);
+  });
+  const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
 /**

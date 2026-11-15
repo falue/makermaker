@@ -65,8 +65,8 @@ type Hit = { kind: 'view' | 'text' | 'dim' | 'field' | 'block'; id: string };
 /** The Dimension tool's modes: one at a time, a chain (each from the last point, on one line), cumulative (each from the first point, stacked). */
 export const DIM_MODES = ['linear', 'chain', 'cumulative'] as const;
 export type DimMode = (typeof DIM_MODES)[number];
-/** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc. */
-type Round = { c: P2; r: number; full: boolean };
+/** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc; `seen`: all round as seen lines. */
+type Round = { c: P2; r: number; full: boolean; seen: boolean };
 /** What a drawing offers dimensions (picture mm): the points to snap to, its circles and arcs; and its picture to paper. */
 type Geometry = { pts: P2[]; rounds: Round[]; map: (p: P2) => P2; scale: number };
 /**
@@ -98,11 +98,11 @@ const across = (dir: Dimension['dir'], a: P2, b: P2): P2 => {
 function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
   const pts: P2[] = [];
   const rounds: Round[] = [];
-  const arcs: { c: P2; r: number; turn: number }[] = [];
+  const arcs: { c: P2; r: number; turn: number; hidden: boolean }[] = [];
   for (const c of l.lines) {
     if (c.circle) {
       const { c: m, r } = c.circle;
-      rounds.push({ c: m, r, full: true });
+      rounds.push({ c: m, r, full: true, seen: !c.hidden });
       pts.push(m, [m[0] + r, m[1]], [m[0] - r, m[1]], [m[0], m[1] + r], [m[0], m[1] - r]);
       continue;
     }
@@ -112,7 +112,7 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
       if (!q && (i < c.pts.length - 1 || !c.open)) pts.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
       const arc = q && 'mid' in q ? arcOf(a, q.mid, b) : null;
       if (!arc) return;
-      arcs.push({ c: arc.c, r: arc.r, turn: Math.abs(arc.a1 - arc.a0) });
+      arcs.push({ c: arc.c, r: arc.r, turn: Math.abs(arc.a1 - arc.a0), hidden: !!c.hidden });
       pts.push(arc.c);
       // its quadrant points along it (a slot's ends: the widest)
       const q4 = Math.PI / 2;
@@ -121,7 +121,8 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
   }
   // arcs on one circle (as halves, say): a whole one when together they go all round
   const same = (a: { c: P2; r: number }) => arcs.filter((b) => dist(a.c, b.c) < 1e-3 && Math.abs(a.r - b.r) < 1e-3);
-  for (const a of arcs) rounds.push({ c: a.c, r: a.r, full: same(a).reduce((n, b) => n + b.turn, 0) > 2 * Math.PI - 0.01 });
+  const round = (of: typeof arcs) => of.reduce((n, b) => n + b.turn, 0) > 2 * Math.PI - 0.01;
+  for (const a of arcs) rounds.push({ c: a.c, r: a.r, full: round(same(a)), seen: round(same(a).filter((b) => !b.hidden)) });
   return { pts, rounds };
 }
 /** What can be done on the paper with no tool on, for the hint bar. */
@@ -196,7 +197,7 @@ export function drawingsUI(host: DrawingsHost) {
   };
   /** A drawn dimension's lines and value as they go on a page, and where it lies for picking (its dimension line or leader and value). */
   const dimOnPage = (drawn: DimDrawn, pen: 'dim' = 'dim') => {
-    const texts = layout(drawn.text.text, drawn.text.at, { ...DIM_LOOK, align: drawn.text.align }, measureWidth);
+    const texts = layout(drawn.text.text, drawn.text.at, { ...DIM_LOOK, align: drawn.text.align }, measureWidth).map((l) => (drawn.text.turn ? { ...l, turn: drawn.text.turn } : l));
     const lines = drawn.lines.map((pts) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen }));
     const [x0, y0, x1, y1] = linesBox(texts);
     const main = drawn.lines[drawn.lines.length === 2 ? 0 : 2];
@@ -219,7 +220,7 @@ export function drawingsUI(host: DrawingsHost) {
   const linesOf = (v: SheetView): ViewDrawing | Promise<ViewDrawing> | null => {
     if (v.locked) return v.locked;
     const asked = host.project(live?.id === v.id ? { ...v, orbit: live.orbit } : v);
-    if (!asked) return { lines: [], hatch: [] };
+    if (!asked) return { lines: [], hatch: [], holes: [] };
     const got = lines.get(asked.key);
     if (got) return got;
     if (busy.has(v.id)) return null;
@@ -314,17 +315,21 @@ export function drawingsUI(host: DrawingsHost) {
   /**
    * The main sizes of drawings `vs` on sheet `s`, as last drawn: each one's width and height, `away` paper mm outside
    * it (below or above, right or left: where nothing lies), unless a drawing of the same objects on the page has that
-   * size (along the same axis) already, or an earlier one of `vs`.
+   * size (along the same axis) already, or an earlier one of `vs`; and a Ø (a thread's size where one is seen there)
+   * on one hole of each size seen end on, unless one of that size has one already, its leader outwards.
    */
   function mainDims(s: Sheet, vs: SheetView[], away = 10): Dimension[] {
     // the axis a straight drawing's width or height runs along, with what it shows
+    const objects = (v: SheetView) => [[...v.show].sort(), [...v.hide].sort(), v.fresh];
     const keyOf = (v: SheetView, dir: Dimension['dir']) => {
       const [x, eye] = [VIEW_X[v.dir], EYES[v.dir]].map((a) => a.findIndex((c) => c !== 0));
-      return JSON.stringify([[...v.show].sort(), [...v.hide].sort(), v.fresh, v.group, dir === 'h' ? x : 3 - x - eye]);
+      return JSON.stringify([...objects(v), v.group, dir === 'h' ? x : 3 - x - eye]);
     };
+    const holeKey = (v: SheetView, r: number) => JSON.stringify([...objects(v), 'Ø', dimText(2 * r)]);
     const taken = new Set(s.dims.flatMap((d) => {
       const v = s.views.find((x) => x.id === d.view);
-      return v && d.kind === 'linear' && d.dir !== 'aligned' ? [keyOf(v, d.dir)] : [];
+      if (!v) return [];
+      return d.kind === 'linear' ? (d.dir !== 'aligned' ? [keyOf(v, d.dir)] : []) : [holeKey(v, d.r)];
     }));
     const [w, h] = paperSize(s);
     const out: Dimension[] = [];
@@ -333,6 +338,8 @@ export function drawingsUI(host: DrawingsHost) {
       const [g, box] = [geometry.get(v.id), boxes.get(v.id)];
       if (!g || !box) continue;
       const others = [...[...boxes].filter(([id]) => id !== v.id).map(([, b]) => b), ...bands];
+      // a box inside the border, clear of the rest
+      const clear = (b: Box) => b[0] >= FRAME.left && b[1] >= FRAME.margin && b[2] <= w - FRAME.margin && b[3] <= h - FRAME.margin && others.every((o) => o[0] > b[2] || o[2] < b[0] || o[1] > b[3] || o[3] < b[1]);
       for (const dir of ['h', 'v'] as const) {
         // k: along the dimension, c: across it
         const [k, c] = dir === 'h' ? [0, 1] : [1, 0];
@@ -347,7 +354,6 @@ export function drawingsUI(host: DrawingsHost) {
           const [a0, a1] = [level - DIM.text - 2 * DIM.gap, level + DIM.text + 2 * DIM.gap];
           return dir === 'h' ? [box[0], a0, box[2], a1] : [a0, box[1], a1, box[3]];
         };
-        const clear = (b: Box) => b[0] >= FRAME.left && b[1] >= FRAME.margin && b[2] <= w - FRAME.margin && b[3] <= h - FRAME.margin && others.every((o) => o[0] > b[2] || o[2] < b[0] || o[1] > b[3] || o[3] < b[1]);
         const sides = dir === 'h' ? [-1, 1] : [1, -1];
         const side = sides.find((sd) => clear(bandOf(sd))) ?? sides[0];
         // from its outermost points, those nearest that side
@@ -357,6 +363,30 @@ export function drawingsUI(host: DrawingsHost) {
         out.push({ id: newId(), view: v.id, kind: 'linear', pts: [a, b], dir, offset: +(level - g.map(a)[c]).toFixed(2), r: 0, at: [0, 0] });
         bands.push(bandOf(side));
         others.push(bandOf(side));
+      }
+      // holes seen whole as circles, by size: the one furthest out, its leader away from the drawing's middle
+      const mid: P2 = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+      const holes = (lastShown.get(v.id)?.holes ?? []).flatMap((h) => g.rounds.filter((o) => o.seen && o.full && dist(o.c, h.c) < 1e-3 && Math.abs(o.r - h.r) < 1e-3).slice(0, 1));
+      for (const h of holes.sort((a, b) => dist(g.map(b.c), mid) - dist(g.map(a.c), mid))) {
+        const key = holeKey(v, h.r);
+        if (taken.has(key)) continue;
+        taken.add(key);
+        const c = g.map(h.c);
+        // at 45°, out past the drawing's box by half `away`: away from its middle, else the first way its value lies clear
+        const [sx, sy] = [Math.sign(c[0] - mid[0]) || 1, Math.sign(c[1] - mid[1]) || 1];
+        const wide = DIM.shoulder + measureWidth(`Ø${dimText(2 * h.r)}`, DIM_LOOK);
+        const ways = ([[sx, sy], [-sx, sy], [sx, -sy], [-sx, -sy]] as P2[]).map(([x, y]) => {
+          const u: P2 = [x * Math.SQRT1_2, y * Math.SQRT1_2];
+          const exit = Math.min(...([0, 1] as const).map((k) => ((u[k] > 0 ? box[k + 2] : box[k]) - c[k]) / u[k]));
+          const at: P2 = [0, 1].map((k) => u[k] * (Math.max(h.r * g.scale, exit) + away / 2)) as P2;
+          const end: P2 = [c[0] + at[0], c[1] + at[1]];
+          const label: Box = [Math.min(end[0], end[0] + x * wide), end[1] - DIM.gap, Math.max(end[0], end[0] + x * wide), end[1] + DIM.lift + DIM.text + DIM.gap];
+          return { at, label };
+        });
+        const { at, label } = ways.find((o) => clear(o.label)) ?? ways[0];
+        out.push({ id: newId(), view: v.id, kind: 'diameter', pts: [h.c], dir: 'h', offset: 0, r: h.r, at: [+at[0].toFixed(2), +at[1].toFixed(2)] });
+        bands.push(label);
+        others.push(label);
       }
     }
     return out;
@@ -959,7 +989,7 @@ export function drawingsUI(host: DrawingsHost) {
       const s = sheet();
       if (!s) return;
       const views = s.views.filter((v) => ids.includes(v.id));
-      const got = new Map(await Promise.all(views.map(async (v) => [v.id, on ? ((await linesOf(v)) ?? lastShown.get(v.id) ?? { lines: [], hatch: [] }) : null] as const)));
+      const got = new Map(await Promise.all(views.map(async (v) => [v.id, on ? ((await linesOf(v)) ?? lastShown.get(v.id) ?? { lines: [], hatch: [], holes: [] }) : null] as const)));
       changeSheet(s.id, (x) => ({ ...x, views: x.views.map((v) => (got.has(v.id) ? { ...v, locked: got.get(v.id)! } : v)) }));
     },
     removeViews,

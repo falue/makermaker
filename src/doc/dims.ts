@@ -4,13 +4,13 @@ type P2 = [number, number];
 
 /**
  * ISO 129 dimensions on paper (mm): thin lines, oblique ticks 3 mm long ending linear dimension lines, extension
- * lines 1 mm off the feature and 2 mm past the dimension line, values 3.5 mm high above it (unidirectional: always
- * upright), arrows 3 mm on diameter and radius leaders with a 5 mm shoulder; parallel (cumulative) lines 7 mm apart.
+ * lines 2 mm off the feature and 2 mm past the dimension line, values 3.5 mm high above it (aligned: a vertical
+ * line's left of it, reading upwards), arrows 3 mm on diameter and radius leaders with a 5 mm shoulder; parallel (cumulative) lines 7 mm apart.
  */
-export const DIM = { tick: 3, gap: 1, over: 2, text: 3.5, lift: 1, arrow: 3, shoulder: 5, step: 7 };
+export const DIM = { tick: 3, gap: 1, off: 2, over: 2, text: 3.5, lift: 1, arrow: 3, shoulder: 5, step: 7 };
 
 /** A dimension as it goes on paper: its lines (paper mm) and its value's text (its anchor, how it aligns there). */
-export type DimDrawn = { lines: P2[][]; text: { at: P2; text: string; align: 'left' | 'center' | 'right' } };
+export type DimDrawn = { lines: P2[][]; text: { at: P2; text: string; align: 'left' | 'center' | 'right'; turn?: number } };
 
 const sub = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
 const add = (a: P2, b: P2, k = 1): P2 => [a[0] + b[0] * k, a[1] + b[1] * k];
@@ -31,7 +31,7 @@ export const linearSize = (d: Pick<Dimension, 'dir'>, a: P2, b: P2) => (d.dir ==
  * A linear dimension between paper points `a` and `b`: its dimension line `offset` paper mm from `a` (across `dir`:
  * horizontal: up, vertical: right, aligned: to the left of a→b), extension lines from both points, oblique ticks
  * where they meet, the value above the line (beside a vertical one). A value `width` mm wide that does not fit between
- * the ticks goes past the far one, the line carried on under it.
+ * the ticks goes past the far one, the line carried on under it (beside it, a vertical one).
  */
 export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, value: string, width = 0): DimDrawn {
   // along the dimension line (u) and across it (n), and where the line runs through a and b
@@ -42,25 +42,21 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
   const [p1, p2] = [onLine(a), onLine(b)];
   const ext = (p: P2, q: P2) => {
     const s = Math.sign(level - (p[0] * n[0] + p[1] * n[1])) || 1;
-    return [add(p, n, s * DIM.gap), add(q, n, s * DIM.over)];
+    return [add(p, n, s * DIM.off), add(q, n, s * DIM.over)];
   };
   // ticks: 45° to the line, through where the extension lines meet it
   const t = unit(add(u, n));
   const tick = (p: P2) => [add(p, t, -DIM.tick / 2), add(p, t, DIM.tick / 2)];
   const mid: P2 = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
-  // room along the line: the value's width, or a vertical one's height
+  // room along the line for the value; a vertical one's turned, reading upwards on its left (its baseline's start)
   const along = len(sub(p2, p1));
-  if ((dir === 'v' ? DIM.text : width) + 2 * DIM.gap <= along) {
-    const text: DimDrawn['text'] = dir === 'v' ? { at: [mid[0] - DIM.lift, mid[1] - DIM.text / 2], text: value, align: 'right' } : { at: add(mid, n, DIM.lift), text: value, align: 'center' };
-    return { lines: [ext(a, p1), ext(b, p2), [p1, p2], tick(p1), tick(p2)], text };
-  }
+  const placed = (at: P2): DimDrawn['text'] => (dir === 'v' ? { at: [at[0] - DIM.lift, at[1] - width / 2], text: value, align: 'left', turn: 90 } : { at: add(at, n, DIM.lift), text: value, align: 'center' });
+  if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1), ext(b, p2), [p1, p2], tick(p1), tick(p2)], text: placed(mid) };
   // too short: past the end further along the line
   const far = dot(p2, u) >= dot(p1, u) ? p2 : p1;
   const near = far === p2 ? p1 : p2;
-  const reach = dir === 'v' ? DIM.text : width;
-  const end = add(far, u, reach + 2 * DIM.gap);
-  const text: DimDrawn['text'] = dir === 'v' ? { at: [far[0] - DIM.lift, far[1] + DIM.gap], text: value, align: 'right' } : { at: add(add(far, u, DIM.gap + reach / 2), n, DIM.lift), text: value, align: 'center' };
-  return { lines: [ext(a, p1), ext(b, p2), [near, end], tick(p1), tick(p2)], text };
+  const end = add(far, u, width + 2 * DIM.gap);
+  return { lines: [ext(a, p1), ext(b, p2), [near, end], tick(p1), tick(p2)], text: placed(add(far, u, DIM.gap + width / 2)) };
 }
 
 /**

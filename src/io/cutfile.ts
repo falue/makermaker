@@ -28,7 +28,7 @@ export function sketchCuts(shapes: DrawnProfile[]): Cut[] {
 const f = (x: number) => +x.toFixed(4);
 
 /** A piece's name on the sheet: its baseline's left end (y down), its height (mm). */
-export type Label = { at: P2; text: string; size: number };
+export type Label = { at: P2; text: string; size: number; turn?: number };
 
 /** A label's box: its letters taken as 0.6 of its height wide. */
 const labelBox = (l: Label) => [l.at[0], l.at[1] - l.size, l.at[0] + l.text.length * l.size * 0.6, l.at[1] + l.size * 0.25];
@@ -168,7 +168,7 @@ export function dxfOf(cuts: Cut[], labels: Label[] = [], layerOf?: (c: Cut) => [
     out.push(0, 'SEQEND', 8, layer);
   }
   const ascii = (t: string) => [...t].map((ch) => (ch.charCodeAt(0) < 128 ? ch : `\\U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`)).join('');
-  for (const l of labels) out.push(0, 'TEXT', 8, 'LABEL', 62, 7, 10, f(l.at[0]), 20, f(-l.at[1]), 30, 0, 40, f(l.size), 1, ascii(l.text), 7, 'STANDARD');
+  for (const l of labels) out.push(0, 'TEXT', 8, 'LABEL', 62, 7, 10, f(l.at[0]), 20, f(-l.at[1]), 30, 0, 40, f(l.size), 1, ascii(l.text), ...(l.turn ? [50, f(l.turn)] : []), 7, 'STANDARD');
   const table = (name: string, rows: (string | number)[][]) => [0, 'TABLE', 2, name, 70, rows.length, ...rows.flat(), 0, 'ENDTAB'];
   const head = [
     ...[0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC'],

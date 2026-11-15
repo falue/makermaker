@@ -109,7 +109,7 @@ export function pageSvg(page: Page, fonts = new Map<string, { data: string; form
     const dash = 'dash' in p ? ` stroke-dasharray="${p.dash.join(' ')}"` : '';
     return of.length ? `\n  <g fill="none" stroke="#000000" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${dash}>\n    ${of.map((l) => svgShape(mapCut(l.cut, down))).join('\n    ')}\n  </g>` : '';
   });
-  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(cssFamily(t.font))}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}">${xml(t.text)}</text>`);
+  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(cssFamily(t.font))}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}"${t.turn ? ` transform="rotate(${f(-t.turn)} ${f(t.at[0])} ${f(h - t.at[1])})"` : ''}>${xml(t.text)}</text>`);
   const images = page.images.map((im) => `\n  <image x="${f(im.at[0])}" y="${f(h - im.at[1] - im.size[1])}" width="${f(im.size[0])}" height="${f(im.size[1])}" preserveAspectRatio="none" href="${xml(im.src)}"/>`);
   const used = [...new Set(page.texts.map((t) => t.font))].filter((id) => fonts.has(id));
   const faces = used.length ? `\n  <style>${used.map((id) => `@font-face { font-family: "mm-${id}"; src: url(data:font/${fonts.get(id)!.format === 'truetype' ? 'ttf' : 'otf'};base64,${fonts.get(id)!.data}); }`).join(' ')}</style>` : '';
@@ -239,7 +239,9 @@ export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), adde
     const key = fontKey(t);
     const own = embedded.has(key);
     const bold = own && t.bold ? `${rgb(t.color)} RG 2 Tr ${f(t.size * 0.03)} w ` : '';
-    const at = own && t.italic ? `1 0 0.21 1 ${f(t.at[0])} ${f(t.at[1])} Tm` : `${f(t.at[0])} ${f(t.at[1])} Td`;
+    // slanted (an embedded font's italic), then turned
+    const [k, c, s] = [own && t.italic ? 0.21 : 0, Math.cos(((t.turn ?? 0) * Math.PI) / 180), Math.sin(((t.turn ?? 0) * Math.PI) / 180)];
+    const at = k || t.turn ? `${[c, s, k * c - s, k * s + c, ...t.at].map(f).join(' ')} Tm` : `${f(t.at[0])} ${f(t.at[1])} Td`;
     const shown = own ? `<${glyphs(key, t.text).map((g) => g.toString(16).padStart(4, '0')).join('')}>` : `(${pdfText(t.text)})`;
     return `q ${rgb(t.color)} rg ${bold}BT /F${fonts.get(key)} ${f(t.size)} Tf ${at} ${shown} Tj ET Q`;
   };

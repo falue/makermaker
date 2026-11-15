@@ -71,8 +71,11 @@ export type DrawLine = Cut & { hidden?: boolean };
 /** A perspective: the middle the picture plane goes through, how far in front of it the eye is (mm). */
 type Perspective = { at: V3; far: number };
 
-/** A drawing view: its lines, and its cut faces as triangles to hatch, per part (x0, y0, x1, y1, x2, y2 … in the picture plane, model mm). */
-export type ViewDrawing = { lines: DrawLine[]; hatch: number[][] };
+/**
+ * A drawing view: its lines, its cut faces as triangles to hatch, per part (x0, y0, x1, y1, x2, y2 … in the picture
+ * plane, model mm), and its holes seen end on (see `holesOf`; straight views only).
+ */
+export type ViewDrawing = { lines: DrawLine[]; hatch: number[][]; holes: { c: P2; r: number }[] };
 
 /**
  * A section of a drawing (mm): what is kept is the union of `boxes` (per axis [from, to], null open; in the axes of
@@ -227,7 +230,7 @@ function arcSpan(a: P2, mid: P2, b: P2) {
  */
 export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | null = null, right?: V3, perspective = false): ViewDrawing {
   const part = cut ? sectioned(shape, cut) : { shape, planes: [] };
-  if (!part) return { lines: [], hatch: [] };
+  if (!part) return { lines: [], hatch: [], holes: [] };
   // perspective: the eye twice the shape's size away from its middle
   const [lo, hi] = part.shape.boundingBox.bounds as [V3, V3];
   const persp = perspective ? { at: lo.map((c, i) => (c + hi[i]) / 2) as V3, far: 2 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1 } : undefined;
@@ -240,6 +243,39 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   const solids = part.planes.length ? part.shape.solids : [];
   const hatch = solids.map((s) => cutFaces(s, part.planes, eye, right, persp)).filter((t) => t.length);
   solids.forEach((s) => s.delete());
+  const holes = perspective ? [] : holesOf(part.shape, eye, right);
   if (part.shape !== shape) part.shape.delete();
-  return { lines: hidden ? withoutDoubled(lines) : lines, hatch };
+  return { lines: hidden ? withoutDoubled(lines) : lines, hatch, holes };
+}
+
+/**
+ * The holes of `shape` seen end on from `eye`: its cylinder faces around an axis along the eye that curve inward (their
+ * normal towards the axis); their axis in the picture (mm, see `pictureAxes`) and radius.
+ */
+export function holesOf(shape: Shape3D, eye: V3, right?: V3): { c: P2; r: number }[] {
+  const { eye: e, x, y } = pictureAxes(eye, right);
+  const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const take = <T>(v: { toTuple(): T; delete(): void }) => {
+    const t = v.toTuple();
+    v.delete();
+    return t;
+  };
+  const out: { c: P2; r: number }[] = [];
+  for (const face of shape.faces) {
+    if (face.geomType === 'CYLINDRE') {
+      // three points round it: its circle's centre (circumcentre) and axis
+      const [p1, p2, p3] = [0, 0.4, 0.8].map((u) => take(face.pointOnSurface(u, 0.5)) as V3);
+      const [a, b] = [sub(p1, p3), sub(p2, p3)];
+      const n = cross(a, b);
+      const nn = dot(n, n);
+      if (nn > 1e-12 && Math.abs(dot(n, e)) / Math.sqrt(nn) > 1 - 1e-6) {
+        const k = cross(sub(b.map((v) => v * dot(a, a)) as V3, a.map((v) => v * dot(b, b)) as V3), n).map((v) => v / (2 * nn));
+        const c: V3 = [p3[0] + k[0], p3[1] + k[1], p3[2] + k[2]];
+        if (dot(take(face.normalAt(p1)) as V3, sub(c, p1)) > 0) out.push({ c: [dot(c, x), dot(c, y)], r: Math.hypot(...sub(p1, c)) });
+      }
+    }
+    face.delete();
+  }
+  return out;
 }

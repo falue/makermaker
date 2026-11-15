@@ -15,6 +15,7 @@ const page: Page = {
         { hole: false, pts: [], curves: [], circle: { c: [20, 10], r: 10 } },
       ],
       hatch: [],
+      holes: [],
     }),
     { cut: { hole: false, pts: [[0, 0], [10, 0], [10, 10]], curves: [null, { mid: [10 - Math.SQRT1_2 * 10 + 10 - 10, 10 - Math.SQRT1_2 * 10 + 0] }, null] }, pen: 'drawn' },
   ],
@@ -90,6 +91,12 @@ describe('drawing files', () => {
     expect(text).toContain('/BaseFont /Times-BoldItalic');
     expect(text).toMatch(/1 0 0 rg BT \/F\d+ 3.5 Tf/);
     expect(pageSvg(styled)).toContain('font-weight="bold" font-style="italic" fill="#ff0000"');
+  });
+  it('writes turned texts turned around their baseline start (a vertical dimension value)', () => {
+    const turned: Page = { ...page, texts: [{ ...page.texts[0], text: '52', turn: 90 }] };
+    expect(String.fromCharCode(...pagesPdf([turned]))).toContain('0 1 -1 0 300 20 Tm (52) Tj');
+    expect(pageSvg(turned)).toMatch(/<text x="300" y="(\d+)" [^>]* transform="rotate\(-90 300 \1\)">52</);
+    expect(pageDxf(turned).split('\r\n').map((l) => l.trim()).join(' ')).toContain('1 52 50 90');
   });
   it('embeds a font of the design once; bold drawn by stroking, italic slanted', () => {
     const din = { ...page.texts[0], font: 'din1', bold: true, italic: true };
