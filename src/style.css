@@ -543,6 +543,7 @@ select:not([multiple]) {
   outline-offset: -1px;
 }
 .field > input:focus,
+.field > textarea:focus,
 .axis-move .cell > input:focus {
   outline: none;
 }

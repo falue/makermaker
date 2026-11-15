@@ -293,7 +293,10 @@ export function drawingsUI(host: DrawingsHost) {
         const flat = straight(v);
         if (!geometries.has(l)) geometries.set(l, flat ? geometryOf(l) : { pts: [], rounds: [] });
         const own = geometries.get(l)!;
-        geo.set(v.id, { pts: [...own.pts, ...l.corners.map((c) => c.p)], rounds: own.rounds, corners: l.corners, straight: flat, scale: v.scale, map: (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale] });
+        // corners only where the drawing has lines (a model edge it draws nothing of: none)
+        const [x0, y0, x1, y1] = boxOf(l.lines) as Box;
+        const corners = l.corners.filter(({ p: [x, y] }) => x >= x0 - 1e-3 && x <= x1 + 1e-3 && y >= y0 - 1e-3 && y <= y1 + 1e-3);
+        geo.set(v.id, { pts: [...own.pts, ...corners.map((c) => c.p)], rounds: own.rounds, corners, straight: flat, scale: v.scale, map: (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale] });
       }
       const placed = placedView(v, l);
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
