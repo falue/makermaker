@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import { disposePaper, paperGroup, type PaperOverlay } from './paper';
+import { disposePaper, overlayGroup, paperGroup, type PaperOverlay } from './paper';
 import type { Page } from '../io/drawings';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -1204,6 +1204,8 @@ export class Viewer implements ToolView {
   /** The Drawings workspace's sheet shown (paper mm on the xy plane, bottom left at the origin; sketch tools draw on it); null: the model. */
   sheet: { id: string; w: number; h: number } | null = null;
   private paperView = new THREE.Group();
+  /** What is drawn over the sheet (see `PaperOverlay`), and at which zoom (mm a pixel) it was made. */
+  private paperOverlay: { overlay: PaperOverlay; group: THREE.Group | null; mmPerPx: number } = { overlay: {}, group: null, mmPerPx: 0 };
   /** Whether the grid and origin were shown before a sheet was. */
   private modelHelpers = [true, true];
 
@@ -1215,7 +1217,9 @@ export class Viewer implements ToolView {
     this.sheet = id && page ? { id, w: page.size[0], h: page.size[1] } : null;
     this.paperSnaps = pageSnaps(this.sheet ? (overlay.snaps ?? []) : []);
     this.joinSnaps();
-    if (id && page) this.paperView.add(paperGroup(page, this.el.clientWidth, this.el.clientHeight, overlay, 1 / this.pixelsPerMm(new THREE.Vector3()), () => this.render()));
+    if (id && page) this.paperView.add(paperGroup(page, this.el.clientWidth, this.el.clientHeight, () => this.render()));
+    this.paperOverlay = { overlay, group: null, mmPerPx: 0 };
+    this.sizePaperOverlay();
     if (was !== !!this.sheet) {
       // paper: nothing of the model's frame or marks there (the group frame back when leaving)
       this.setFrame(this.wantedFrame);
@@ -3405,9 +3409,21 @@ export class Viewer implements ToolView {
     Object.assign(this.axes, { matrixAutoUpdate: false, matrixWorldNeedsUpdate: true }).matrix.copy(this.groupFrame).scale(new THREE.Vector3(k, k, k));
   }
 
+  /** The sheet's overlay made anew when the zoom changed: its grips and point keep their size on screen. */
+  private sizePaperOverlay() {
+    const o = this.paperOverlay;
+    const mmPerPx = 1 / this.pixelsPerMm(new THREE.Vector3());
+    if (o.group && Math.abs(mmPerPx / o.mmPerPx - 1) < 1e-3) return;
+    if (o.group) this.paperView.remove(o.group), disposePaper(o.group);
+    o.group = this.sheet ? overlayGroup(o.overlay, this.el.clientWidth, this.el.clientHeight, mmPerPx, () => this.render()) : null;
+    o.mmPerPx = mmPerPx;
+    if (o.group) this.paperView.add(o.group);
+  }
+
   /** One frame of the view: everything that follows the camera, then the picture. */
   private paint() {
     this.placeWheel();
+    this.sizePaperOverlay();
     this.sizeAxes();
     this.drawSky();
     if (this.lightNow.followCamera || this.lightNow.cameraOn) this.aimLights();

@@ -10,7 +10,7 @@ import { fontMetrics } from './sfnt';
 type P2 = [number, number];
 
 /** Pens (ISO 128): a view's seen edges thick, its hidden ones thin dashed, its cut faces' hatching and dimensions thin, what is drawn on the sheet medium. */
-export const PENS = { seen: { width: 0.5 }, hidden: { width: 0.25, dash: [3, 1.5] }, hatch: { width: 0.18 }, dim: { width: 0.25 }, drawn: { width: 0.35 } } as const;
+export const PENS = { seen: { width: 0.5 }, hidden: { width: 0.25, dash: [3, 1.5] }, hatch: { width: 0.18 }, dim: { width: 0.25 }, tick: { width: 0.5 }, drawn: { width: 0.35 } } as const;
 export type Pen = keyof typeof PENS;
 
 /** A sheet as it goes on paper (mm, y up from its bottom left): its lines with their pens, its texts' lines as laid out (see `layout`), its pictures (bottom left, size mm, data URL). */

@@ -3,14 +3,15 @@ import type { Dimension } from './types';
 type P2 = [number, number];
 
 /**
- * ISO 129 dimensions on paper (mm): thin lines, oblique ticks 3 mm long ending linear dimension lines, extension
- * lines 4 mm off the feature and 2 mm past the dimension line, values 3.5 mm high above it (aligned: a vertical
+ * ISO 129 dimensions on paper (mm): thin lines, oblique ticks 1.5 mm long (drawn twice as thick: the TICK pen)
+ * ending linear dimension lines, which run on past their extension lines as far as the ticks reach; extension lines
+ * 4 mm off the feature and 2 mm past the dimension line, values 3.5 mm high above it (aligned: a vertical
  * line's left of it, reading upwards), arrows 3 mm on diameter and radius leaders with a 5 mm shoulder; parallel (cumulative) lines 7 mm apart.
  */
-export const DIM = { tick: 3, gap: 1, off: 4, over: 2, text: 3.5, lift: 1, arrow: 3, shoulder: 5, step: 7 };
+export const DIM = { tick: 1.5, gap: 1, off: 4, over: 2, text: 3.5, lift: 1, arrow: 3, shoulder: 5, step: 7 };
 
-/** A dimension as it goes on paper: its lines (paper mm) and its value's text (its anchor, how it aligns there). */
-export type DimDrawn = { lines: P2[][]; text: { at: P2; text: string; align: 'left' | 'center' | 'right'; turn?: number } };
+/** A dimension as it goes on paper: its lines and ticks (paper mm) and its value's text (its anchor, how it aligns there). */
+export type DimDrawn = { lines: P2[][]; ticks: P2[][]; text: { at: P2; text: string; align: 'left' | 'center' | 'right'; turn?: number } };
 
 const sub = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
 const add = (a: P2, b: P2, k = 1): P2 => [a[0] + b[0] * k, a[1] + b[1] * k];
@@ -47,16 +48,17 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
   // ticks: 45° to the line, through where the extension lines meet it
   const t = unit(add(u, n));
   const tick = (p: P2) => [add(p, t, -DIM.tick / 2), add(p, t, DIM.tick / 2)];
+  const ticks = [tick(p1), tick(p2)];
+  // the line on past both extension lines, as far as a tick reaches along it
+  const reach = (DIM.tick / 2) * Math.SQRT1_2;
+  const [lo, hi] = dot(p2, u) >= dot(p1, u) ? [p1, p2] : [p2, p1];
   const mid: P2 = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
   // room along the line for the value; a vertical one's turned, reading upwards on its left (its baseline's start)
   const along = len(sub(p2, p1));
   const placed = (at: P2): DimDrawn['text'] => (dir === 'v' ? { at: [at[0] - DIM.lift, at[1] - width / 2], text: value, align: 'left', turn: 90 } : { at: add(at, n, DIM.lift), text: value, align: 'center' });
-  if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1), ext(b, p2), [p1, p2], tick(p1), tick(p2)], text: placed(mid) };
+  if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, reach)]], ticks, text: placed(mid) };
   // too short: past the end further along the line
-  const far = dot(p2, u) >= dot(p1, u) ? p2 : p1;
-  const near = far === p2 ? p1 : p2;
-  const end = add(far, u, width + 2 * DIM.gap);
-  return { lines: [ext(a, p1), ext(b, p2), [near, end], tick(p1), tick(p2)], text: placed(add(far, u, DIM.gap + width / 2)) };
+  return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, width + 2 * DIM.gap)]], ticks, text: placed(add(hi, u, DIM.gap + width / 2)) };
 }
 
 /**
@@ -78,5 +80,5 @@ export function round(c: P2, r: number, at: P2, value: string): DimDrawn {
     const a = (deg * Math.PI) / 180;
     return add(tip, [back[0] * Math.cos(a) - back[1] * Math.sin(a), back[0] * Math.sin(a) + back[1] * Math.cos(a)], DIM.arrow);
   };
-  return { lines: [[tip, end, shoulder], [wing(10), tip, wing(-10)]], text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
+  return { lines: [[tip, end, shoulder], [wing(10), tip, wing(-10)]], ticks: [], text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
 }

@@ -12,26 +12,29 @@ describe('dimensions (ISO 129)', () => {
   });
   it('draws a horizontal one: extension lines off the feature and past the line, ticks at 45°, the value above', () => {
     const d = linear('h', [10, 0], [40, 5], 10, '30');
-    const [ext1, ext2, line, tick1] = d.lines;
+    const [ext1, ext2, line] = d.lines;
+    const tick1 = d.ticks[0];
+    const o = (DIM.tick / 2) * Math.SQRT1_2;
     close(ext1.flat(), [10, DIM.off, 10, 10 + DIM.over]);
     close(ext2.flat(), [40, 5 + DIM.off, 40, 10 + DIM.over]);
-    close(line.flat(), [10, 10, 40, 10]);
+    // on past the extension lines as far as the ticks reach
+    close(line.flat(), [10 - o, 10, 40 + o, 10]);
     expect(Math.hypot(tick1[1][0] - tick1[0][0], tick1[1][1] - tick1[0][1])).toBeCloseTo(DIM.tick, 9);
     expect(tick1[1][0] - tick1[0][0]).toBeCloseTo(tick1[1][1] - tick1[0][1], 9); // 45°
     expect(d.text).toEqual({ at: [25, 10 + DIM.lift], text: '30', align: 'center' });
   });
   it('draws a vertical one with its value turned on its left, reading upwards, and one below its points with extension lines downward', () => {
     const v = linear('v', [0, 0], [0, 20], -8, '20', 4);
-    close(v.lines[2].flat(), [-8, 0, -8, 20]);
+    close(v.lines[2].flat(), [-8, -(DIM.tick / 2) * Math.SQRT1_2, -8, 20 + (DIM.tick / 2) * Math.SQRT1_2]);
     expect(v.text).toEqual({ at: [-8 - DIM.lift, 8], text: '20', align: 'left', turn: 90 });
     const below = linear('h', [0, 0], [10, 0], -6, '10');
     close(below.lines[0].flat(), [0, -DIM.off, 0, -6 - DIM.over]);
   });
   it('puts a value too wide for the line past its far end, the line carried on under it', () => {
     const d = linear('h', [0, 0], [4, 0], 5, '12.5', 6);
-    expect(d.lines[2]).toEqual([[0, 5], [4 + 6 + 2 * DIM.gap, 5]]);
+    close(d.lines[2].flat(), [-(DIM.tick / 2) * Math.SQRT1_2, 5, 4 + 6 + 2 * DIM.gap, 5]);
     expect(d.text).toEqual({ at: [4 + DIM.gap + 3, 5 + DIM.lift], text: '12.5', align: 'center' });
-    expect(linear('h', [0, 0], [20, 0], 5, '20', 6).lines[2]).toEqual([[0, 5], [20, 5]]);
+    close(linear('h', [0, 0], [20, 0], 5, '20', 6).lines[2].flat(), [-(DIM.tick / 2) * Math.SQRT1_2, 5, 20 + (DIM.tick / 2) * Math.SQRT1_2, 5]);
   });
   it('draws a diameter leader: an arrow at the rim, the shoulder to the side the value is on', () => {
     const d = round([0, 0], 5, [10, 10], 'Ø10');

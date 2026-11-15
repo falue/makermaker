@@ -207,9 +207,10 @@ export function drawingsUI(host: DrawingsHost) {
     return round(g.map(c), now * g.scale, d.at, thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now)}` : `R${dimText(now)}`);
   };
   /** A drawn dimension's lines and value as they go on a page, and where it lies for picking (its dimension line or leader and value). */
-  const dimOnPage = (drawn: DimDrawn, pen: 'dim' = 'dim') => {
+  const dimOnPage = (drawn: DimDrawn) => {
     const texts = layout(drawn.text.text, drawn.text.at, { ...DIM_LOOK, align: drawn.text.align }, measureWidth).map((l) => (drawn.text.turn ? { ...l, turn: drawn.text.turn } : l));
-    const lines = drawn.lines.map((pts) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen }));
+    const cut = (pts: P2[]) => ({ hole: false, pts, curves: pts.slice(1).map(() => null), open: true });
+    const lines = [...drawn.lines.map((pts) => ({ cut: cut(pts), pen: 'dim' as const })), ...drawn.ticks.map((pts) => ({ cut: cut(pts), pen: 'tick' as const }))];
     const [x0, y0, x1, y1] = linesBox(texts);
     const main = drawn.lines[drawn.lines.length === 2 ? 0 : 2];
     const box: Box = [Math.min(x0, ...main.map((p) => p[0])), Math.min(y0, ...main.map((p) => p[1])), Math.max(x1, ...main.map((p) => p[0])), Math.max(y1, ...main.map((p) => p[1]))];
@@ -327,11 +328,12 @@ export function drawingsUI(host: DrawingsHost) {
    * The main sizes of drawings `vs` on sheet `s`, as last drawn: each one's width and height, `away` paper mm outside
    * it (below or above, right or left: where nothing lies), unless a drawing of the same objects on the page has that
    * size (along the same axis) already, or an earlier one of `vs`; and a Ø (a thread's size where one is seen there)
-   * on one hole of each size seen end on, unless one of that size has one already, its leader outwards.
+   * on one hole of each size seen end on, unless one of that size has one already, its leader outwards. `alone`: each
+   * drawing on its own (the others' sizes not counted).
    */
-  function mainDims(s: Sheet, vs: SheetView[], away = 10): Dimension[] {
-    // the axis a straight drawing's width or height runs along, with what it shows
-    const objects = (v: SheetView) => [[...v.show].sort(), [...v.hide].sort(), v.fresh];
+  function mainDims(s: Sheet, vs: SheetView[], alone = false, away = 10): Dimension[] {
+    // the axis a straight drawing's width or height runs along, with what it shows (alone: the drawing itself)
+    const objects = (v: SheetView) => (alone ? [v.id] : [[...v.show].sort(), [...v.hide].sort(), v.fresh]);
     const keyOf = (v: SheetView, dir: Dimension['dir']) => {
       const [x, eye] = [VIEW_X[v.dir], EYES[v.dir]].map((a) => a.findIndex((c) => c !== 0));
       return JSON.stringify([...objects(v), v.group, dir === 'h' ? x : 3 - x - eye]);
@@ -475,7 +477,7 @@ export function drawingsUI(host: DrawingsHost) {
     if (st?.kind === 'a' && g) preview = [[g.map(st.a), next ? geometry.get(next.view)!.map(next.pt) : p]];
     const d = wouldMake(p);
     const drawn = d && g && dimDrawn(d, g, () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!));
-    if (drawn) preview = drawn.lines;
+    if (drawn) preview = [...drawn.lines, ...drawn.ticks];
     valueLabel.textContent = drawn ? drawn.text.text : '';
     if (drawn) Object.assign(valueLabel.style, { left: `${e.clientX + 14}px`, top: `${e.clientY + 14}px` }), document.body.append(valueLabel);
     else valueLabel.remove();
@@ -928,6 +930,13 @@ export function drawingsUI(host: DrawingsHost) {
       dimMode = dimKept;
       dimNote();
       picked();
+    },
+    /** Drawings `ids` of the open page get each their main sizes they lack (see `mainDims`); how many were added. */
+    mainSizes(ids: string[]) {
+      const s = sheet();
+      const made = s ? mainDims(s, s.views.filter((v) => ids.includes(v.id) && straight(v)), true) : [];
+      if (made.length) change((x) => ({ ...x, dims: [...x.dims, ...made] }));
+      else host.notify(s?.views.some((v) => ids.includes(v.id) && straight(v)) ? 'Nothing to add: they have their main sizes' : 'Main sizes go on straight drawings: not turned, not in perspective, not the angled one', true);
     },
     /** Dimensions `ids` of the open page changed by `fn`. */
     setDims(ids: string[], fn: (d: Dimension) => Dimension) {

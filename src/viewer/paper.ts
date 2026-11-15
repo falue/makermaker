@@ -12,7 +12,7 @@ import { icon } from '../ui/icons';
 type P2 = [number, number];
 
 /** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's half size, a snap ring's radius (px). */
-const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, dim: 1, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4, snap: 6 };
+const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, dim: 1, tick: 2, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4, snap: 6 };
 /** The radius (px) of the blue point a selected drawing turns by. */
 export const DOT_PX = 11;
 
@@ -41,7 +41,10 @@ function polyline(c: Cut, steps = 48): P2[] {
 function textPlane(t: Page['texts'][number]) {
   const canvas = document.createElement('canvas');
   const g = canvas.getContext('2d')!;
-  const px = t.size * LOOK.textPx;
+  // a long line in fewer pixels a mm: a canvas is 4096 px wide at most
+  g.font = cssFont(t, t.size * LOOK.textPx);
+  const k = LOOK.textPx * Math.min(1, 4000 / (g.measureText(t.text).width + 4));
+  const px = t.size * k;
   const font = cssFont(t, px);
   g.font = font;
   const w = Math.min(4096, Math.ceil(g.measureText(t.text).width) + 4);
@@ -54,7 +57,7 @@ function textPlane(t: Page['texts'][number]) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
-  const [mw, mh] = [w / LOOK.textPx, h / LOOK.textPx];
+  const [mw, mh] = [w / k, h / k];
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
   // the canvas' baseline lies `px` down from its top; turned around its left end
   const turn = ((t.turn ?? 0) * Math.PI) / 180;
@@ -111,11 +114,8 @@ function imagePlane(im: Page['images'][number], redraw: () => void) {
  */
 export type PaperOverlay = { marks?: [number, number, number, number][]; corners?: boolean; dot?: P2 | null; guides?: [P2, P2][]; orange?: P2[][]; rings?: P2[]; snaps?: P2[][] };
 
-/**
- * A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its pictures, lines
- * and texts, and `overlay` over them (`mmPerPx`: the size of its grips and point).
- */
-export function paperGroup(page: Page, w: number, h: number, { marks = [], corners = false, dot = null, guides = [], orange = [], rings = [] }: PaperOverlay = {}, mmPerPx = 0.2, redraw = () => {}): THREE.Group {
+/** A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its pictures, lines and texts. */
+export function paperGroup(page: Page, w: number, h: number, redraw = () => {}): THREE.Group {
   const group = new THREE.Group();
   const [pw, ph] = page.size;
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -138,6 +138,12 @@ export function paperGroup(page: Page, w: number, h: number, { marks = [], corne
     group.add(lines);
   }
   for (const t of page.texts) if (t.text) group.add(textPlane(t));
+  return group;
+}
+
+/** `overlay` over a sheet on screen, its grips, point, rings and dashes the same size on screen at `mmPerPx` (made anew when the zoom changes). */
+export function overlayGroup({ marks = [], corners = false, dot = null, guides = [], orange = [], rings = [] }: PaperOverlay, w: number, h: number, mmPerPx: number, redraw = () => {}): THREE.Group {
+  const group = new THREE.Group();
   for (const mark of marks) {
     const m = 3 * mmPerPx;
     const [x0, y0, x1, y1] = [mark[0] - m, mark[1] - m, mark[2] + m, mark[3] + m];
