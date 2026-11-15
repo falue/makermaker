@@ -31,7 +31,7 @@ export const linearSize = (d: Pick<Dimension, 'dir'>, a: P2, b: P2) => (d.dir ==
 /**
  * A linear dimension between paper points `a` and `b`: its dimension line `offset` paper mm from `a` (across `dir`:
  * horizontal: up, vertical: right, aligned: to the left of a→b), extension lines from both points, oblique ticks
- * where they meet, the value above the line (beside a vertical one). A value `width` mm wide that does not fit between
+ * where they meet, the value above the line, turned along it (`width`: its width, mm). A value `width` mm wide that does not fit between
  * the ticks goes past the far one, the line carried on under it (beside it, a vertical one).
  */
 export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, value: string, width = 0): DimDrawn {
@@ -53,9 +53,11 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
   const reach = (DIM.tick / 2) * Math.SQRT1_2;
   const [lo, hi] = dot(p2, u) >= dot(p1, u) ? [p1, p2] : [p2, p1];
   const mid: P2 = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
-  // room along the line for the value; a vertical one's turned, reading upwards on its left (its baseline's start)
+  // the value centred on `at`, above the line as it reads: turned along it, never upside down (a vertical one's reads upwards on its left)
+  const r: P2 = u[0] > 1e-9 || (Math.abs(u[0]) <= 1e-9 && u[1] > 0) ? u : [-u[0], -u[1]];
+  const turn = +((Math.atan2(r[1], r[0]) * 180) / Math.PI).toFixed(6);
+  const placed = (at: P2): DimDrawn['text'] => ({ at: add(add(at, [-r[1], r[0]], DIM.lift), r, -width / 2), text: value, align: 'left', ...(turn ? { turn } : {}) });
   const along = len(sub(p2, p1));
-  const placed = (at: P2): DimDrawn['text'] => (dir === 'v' ? { at: [at[0] - DIM.lift, at[1] - width / 2], text: value, align: 'left', turn: 90 } : { at: add(at, n, DIM.lift), text: value, align: 'center' });
   if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, reach)]], ticks, text: placed(mid) };
   // too short: past the end further along the line
   return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, width + 2 * DIM.gap)]], ticks, text: placed(add(hi, u, DIM.gap + width / 2)) };

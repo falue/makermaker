@@ -80,14 +80,13 @@ type Round = { c: P2; r: number; full: boolean; seen: boolean };
 type Geometry = { pts: P2[]; rounds: Round[]; corners: { p: P2; at: V3 }[]; map: (p: P2) => P2; scale: number; straight: boolean };
 /**
  * How far a dimension got in the Dimension tool: its first point, both (being placed), a circle (being placed), or a
- * series going on (the next point makes the next one, from `from`, its line at `level` across `dir`; cumulative: the
- * level steps out by `grow` each).
+ * chain or cumulative series' points picked so far (a click beside them places it).
  */
 type DimStep =
   | { kind: 'a'; view: string; a: P2 }
   | { kind: 'ab'; view: string; a: P2; b: P2 }
   | { kind: 'round'; view: string; round: Round }
-  | { kind: 'series'; view: string; from: P2; dir: Dimension['dir']; level: number; grow: number };
+  | { kind: 'points'; view: string; pts: P2[] };
 
 /** A dimension's value as written (ISO 129: 3.5 mm). */
 const DIM_LOOK = { ...PLAIN_TEXT, size: DIM.text };
@@ -187,7 +186,6 @@ export function drawingsUI(host: DrawingsHost) {
   };
   const change = (fn: (s: Sheet) => Sheet, join = false) => open && changeSheet(open, fn, join);
   const changeText = (id: string, fn: (t: SheetText) => SheetText, join = false) => change((s) => ({ ...s, texts: s.texts.map((t) => (t.id === id ? fn(t) : t)) }), join);
-  const changeDim = (id: string, fn: (d: Dimension) => Dimension, join = false) => change((s) => ({ ...s, dims: s.dims.map((d) => (d.id === id ? fn(d) : d)) }), join);
 
   /**
    * Dimension `d` on paper, in drawing `g`: its value measured in the picture (model mm), or between its model corners
@@ -460,11 +458,36 @@ export function drawingsUI(host: DrawingsHost) {
       const offset = +dot2([p[0] - a[0], p[1] - a[1]], across(dir, a, b)).toFixed(2);
       return { ...made, kind: 'linear', pts: [st.a, st.b], ...(pts3?.every(Boolean) ? { pts3: pts3 as V3[] } : {}), dir, offset };
     }
-    if (st.kind !== 'series') return null;
-    const hit = pointAt(p, st.view);
-    if (!hit || dist(hit.pt, st.from) < 1e-6) return null;
-    const [a, b] = [g.map(st.from), g.map(hit.pt)];
-    return { ...made, kind: 'linear', pts: [st.from, hit.pt], dir: st.dir, offset: +(st.level - dot2(a, across(st.dir, a, b))).toFixed(2) };
+    return null;
+  }
+  /**
+   * The series picked (`st`) placed with its line at paper point `p`: a chain between each point and the next, on one
+   * line; cumulative from the first to each, a line further out each (`DIM.step`); along `autoDir` of its ends (a
+   * turned or angled drawing, or Tab: slanted, between model corners there). One `chain` id for all.
+   */
+  function seriesAt(st: Extract<DimStep, { kind: 'points' }>, p: P2): Dimension[] {
+    const g = geometry.get(st.view)!;
+    const at = st.pts.map(g.map);
+    const [a0, z] = [at[0], at[at.length - 1]];
+    const dir = !g.straight || flip ? 'aligned' : autoDir(a0, z, p);
+    const n = across(dir, a0, z);
+    const level = dot2(p, n);
+    const side = Math.sign(level - dot2(a0, n)) || 1;
+    const chain = newId();
+    const pairs = dimMode === 'cumulative' ? at.slice(1).map((_, i) => [0, i + 1]) : at.slice(1).map((_, i) => [i, i + 1]);
+    return pairs.map(([i, j], k) => {
+      const pts3 = g.straight ? null : [st.pts[i], st.pts[j]].map((q) => g.corners.find((c) => dist(c.p, q) < 1e-6)?.at);
+      const line = dimMode === 'cumulative' ? level + side * DIM.step * k : level;
+      return { id: newId(), view: st.view, kind: 'linear', pts: [st.pts[i], st.pts[j]], ...(pts3?.every(Boolean) ? { pts3: pts3 as V3[] } : {}), dir, offset: +(line - dot2(at[i], across(dir, at[i], at[j]))).toFixed(2), r: 0, at: [0, 0], chain };
+    });
+  }
+  /** The series picked placed at paper point `p` (see `seriesAt`), and the tool ready for the next. */
+  function placeSeries(p: P2) {
+    const st = dimStep;
+    if (st?.kind !== 'points' || st.pts.length < 2) return;
+    const made = seriesAt(st, p);
+    change((s) => ({ ...s, dims: [...s.dims, ...made] }));
+    [dimStep, flip] = [null, false];
   }
   /** The Dimension tool following the pointer: the snap point under it, the dimension a click would make (orange), its value beside it. */
   function track(e: PointerEvent) {
@@ -478,8 +501,16 @@ export function drawingsUI(host: DrawingsHost) {
     rings = [];
     // what a click takes next: a point (from the same drawing once one is picked), or a circle's line
     const first = !st && (pointAt(p) ?? null);
-    const next = st && (st.kind === 'a' || st.kind === 'series') ? pointAt(p, st.view) : first;
+    const next = st && (st.kind === 'a' || st.kind === 'points') ? pointAt(p, st.view) : first;
     if (next) rings = [geometry.get(next.view)!.map(next.pt)];
+    // a series: its points stay marked; beside them, the series as a click there places it
+    if (st?.kind === 'points' && g) {
+      rings.push(...st.pts.map(g.map));
+      if (!next && st.pts.length > 1) for (const dm of seriesAt(st, p)) {
+        const drawn = dimDrawn(dm, g, () => [], placesOf(sheet()!, dm));
+        preview.push(...drawn.lines, ...drawn.ticks);
+      }
+    }
     else if (!st) {
       const o = roundAt(p);
       const og = o && geometry.get(o.view)!;
@@ -496,13 +527,23 @@ export function drawingsUI(host: DrawingsHost) {
     if (JSON.stringify([preview, rings]) !== before) trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show()));
   }
   let trackFrame = 0;
-  /** A click with the Dimension tool at paper point `p`: a point or circle picked, or the dimension made (a chain or cumulative series goes on). */
+  /**
+   * A click with the Dimension tool at paper point `p`: a point or circle picked, or the dimension made; a chain or
+   * cumulative series takes points until a click beside them (or a drag's letting go there) places it.
+   */
   function dimClick(p: P2) {
     const st = dimStep;
+    if (st?.kind === 'points') {
+      const hit = pointAt(p, st.view);
+      if (hit && !st.pts.some((q) => dist(q, hit.pt) < 1e-6)) st.pts.push(hit.pt);
+      else if (!hit && st.pts.length > 1) placeOnRelease();
+      return;
+    }
     if (!st) {
       const hit = pointAt(p);
       const o = !hit && roundAt(p);
-      if (hit) dimStep = { kind: 'a', view: hit.view, a: hit.pt };
+      if (hit && dimMode !== 'linear') dimStep = { kind: 'points', view: hit.view, pts: [hit.pt] };
+      else if (hit) dimStep = { kind: 'a', view: hit.view, a: hit.pt };
       else if (o) dimStep = { kind: 'round', view: o.view, round: o.round };
       else if (under(p)?.kind === 'view') host.notify('Dimensions go on drawings not in perspective', true);
       return;
@@ -515,24 +556,25 @@ export function drawingsUI(host: DrawingsHost) {
     const d = wouldMake(p);
     if (!d) return;
     change((s) => ({ ...s, dims: [...s.dims, { ...d, id: newId() }] }));
-    flip = false;
-    const g = geometry.get(st.view)!;
-    if (st.kind === 'ab' && dimMode !== 'linear' && d.dir !== 'aligned') {
-      // the series: a chain goes on from the last point on the same line, a cumulative one from the first a line further out
-      const a = g.map(st.a);
-      const level = dot2(a, across(d.dir, a, g.map(st.b))) + d.offset;
-      const grow = dimMode === 'cumulative' ? (Math.sign(d.offset) || 1) * DIM.step : 0;
-      dimStep = { kind: 'series', view: st.view, from: dimMode === 'chain' ? st.b : st.a, dir: d.dir, level: level + grow, grow };
-    } else if (st.kind === 'series') dimStep = { ...st, from: st.grow ? st.from : d.pts[1], level: st.level + st.grow };
-    else dimStep = null;
+    [dimStep, flip] = [null, false];
+  }
+  /** The series placed where the pointer is let go (a click, or a drag beside its points). */
+  function placeOnRelease() {
+    const up = (e: PointerEvent) => {
+      removeEventListener('pointerup', up, { capture: true });
+      const q = paperAt(e);
+      if (q) placeSeries(q);
+      picked();
+    };
+    addEventListener('pointerup', up, { capture: true });
   }
   /** The Dimension tool's mode shown for a moment, as the drawing tools' (top left). */
-  const dimNote = () => dimMode && modeNote(host.viewer.toggles, `dimension-${dimMode}`, DIM_NAMES[dimMode], 'Change with this button or Alt');
+  const dimNote = () => dimMode && modeNote(host.viewer.toggles, `dimension-${dimMode}`, DIM_NAMES[dimMode], 'Change with this button or Alt · Tab: slanted');
   /** The Dimension tool's next mode (`by` -1: the one before), kept; a series going on ends, picked points stay. */
   function dimSwitch(by: number) {
     if (!dimMode) return;
     dimMode = dimKept = DIM_MODES[(DIM_MODES.indexOf(dimMode) + by + DIM_MODES.length) % DIM_MODES.length];
-    if (dimStep?.kind === 'series') dimStep = null;
+    if (dimStep?.kind === 'points') dimStep = null;
     dimNote();
     picked();
   }
@@ -658,9 +700,12 @@ export function drawingsUI(host: DrawingsHost) {
     e.preventDefault();
     // the title block: selected (the page's settings show), its values edited by a double click
     if (hit.kind === 'field' || hit.kind === 'block') return (chosen = [BLOCK]), picked();
-    if (role(e, 'add') || role(e, 'addOne')) return (chosen = chosen.includes(hit.id) ? chosen.filter((id) => id !== hit.id) : [...chosen, hit.id]), picked();
-    const many = chosen.includes(hit.id) && chosen.length > 1; // a click without a drag selects it alone
-    if (!many) (chosen = [hit.id]), picked();
+    // a dimension of a series: the whole series (with the Faces and edges key: that one)
+    const of = sheet()!.dims.find((x) => x.id === hit.id);
+    const group = of?.chain && !role(e, 'parts') ? sheet()!.dims.filter((x) => x.chain === of.chain).map((x) => x.id) : [hit.id];
+    if (role(e, 'add') || role(e, 'addOne')) return (chosen = chosen.includes(hit.id) ? chosen.filter((id) => !group.includes(id)) : [...chosen, ...group]), picked();
+    const many = chosen.includes(hit.id) && chosen.length > group.length; // a click without a drag selects it alone
+    if (!many) (chosen = group), picked();
     const s = sheet()!;
     const v = s.views.find((x) => x.id === hit.id);
     const t = s.texts.find((x) => x.id === hit.id);
@@ -684,11 +729,17 @@ export function drawingsUI(host: DrawingsHost) {
       if (v) change((s) => ({ ...s, views: movedViews(s.views, v.id, snapped(v.id, start, from, at)) }), join);
       else if (t) changeText(t.id, (x) => ({ ...x, at }), join);
       else if (d) {
-        // a linear one's line further off or nearer, a leader's end where it is dragged
+        // a linear one's line further off or nearer (its series' with it), a leader's end where it is dragged
         const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
         const g = geometry.get(d.view);
-        if (d.kind !== 'linear') changeDim(d.id, (x) => ({ ...x, at: [+(d.at[0] + dx).toFixed(2), +(d.at[1] + dy).toFixed(2)] }), join);
-        else if (g) changeDim(d.id, (x) => ({ ...x, offset: +(d.offset + dot2([dx, dy], across(d.dir, g.map(d.pts[0]), g.map(d.pts[1])))).toFixed(2) }), join);
+        const was = new Map(s.dims.filter((x) => group.includes(x.id)).map((x) => [x.id, x]));
+        const moved = (x: Dimension): Dimension => {
+          const o = was.get(x.id);
+          if (!o) return x;
+          if (o.kind !== 'linear') return { ...x, at: [+(o.at[0] + dx).toFixed(2), +(o.at[1] + dy).toFixed(2)] };
+          return g ? { ...x, offset: +(o.offset + dot2([dx, dy], across(o.dir, g.map(o.pts[0]), g.map(o.pts[1])))).toFixed(2) } : x;
+        };
+        change((s) => ({ ...s, dims: s.dims.map(moved) }), join);
       }
     };
     // the view's own handling never sees this press: its letting go and click go nowhere else
@@ -760,7 +811,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (e.key === 'Alt' && !e.repeat) return e.preventDefault(), dimSwitch(e.shiftKey ? -1 : 1);
       // Esc: the picks go, else the tool; Tab: Ø ↔ R, or along the points ↔ level
       if (pressed(e, 'cancel')) return e.stopPropagation(), dimReset(!dimStep), picked();
-      if (pressed(e, 'otherSide') && (dimStep?.kind === 'ab' || dimStep?.kind === 'round')) return e.stopPropagation(), e.preventDefault(), (flip = !flip), host.refresh();
+      if (pressed(e, 'otherSide') && dimStep && dimStep.kind !== 'a') return e.stopPropagation(), e.preventDefault(), (flip = !flip), host.refresh();
     }
     if (!open || !chosen.length || (e.target as HTMLElement).closest('input, textarea, select')) return;
     if (pressed(e, 'deselect')) return e.stopPropagation(), (chosen = []), picked();
@@ -915,11 +966,11 @@ export function drawingsUI(host: DrawingsHost) {
       if (dimMode) {
         const st = dimStep;
         const mode = { linear: 'Dimension', chain: 'Chain dimensions', cumulative: 'Cumulative dimensions' }[dimMode];
-        if (!st) return `${mode}: click a point of a straight drawing, or a circle or arc (its Ø or R; a thread: its size) · the button again: the next mode · [Esc] stops`;
+        if (!st) return `${mode}: click a point of a drawing${dimMode === 'linear' ? ', or a circle or arc (its Ø or R; a thread: its size)' : ''} · the button again or [Alt]: the next mode · [Esc] stops`;
         if (st.kind === 'a') return `${mode}: click the second point · [Esc] starts over`;
         if (st.kind === 'round') return `${mode}: click where its value goes · [Tab] ${flip !== st.round.full ? 'Ø' : 'R'} instead · [Esc] starts over`;
         if (st.kind === 'ab') return `${mode}: click where its line goes (beside them: vertical, above or below: horizontal) · [Tab] ${flip ? 'horizontal or vertical' : 'along the points'} · [Esc] starts over`;
-        return `${mode}: click the next point (${st.grow ? 'measured from the first' : 'from the last'}) · [Esc] ends the series`;
+        return `${mode}: click the next point${st.pts.length > 1 ? ', or click (or drag to) beside them where the line goes' : ''} · [Tab] ${flip ? 'horizontal or vertical' : 'slanted'} · [Esc] starts over`;
       }
       return DRAG_HINT;
     },

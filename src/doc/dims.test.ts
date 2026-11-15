@@ -21,7 +21,7 @@ describe('dimensions (ISO 129)', () => {
     close(line.flat(), [10 - o, 10, 40 + o, 10]);
     expect(Math.hypot(tick1[1][0] - tick1[0][0], tick1[1][1] - tick1[0][1])).toBeCloseTo(DIM.tick, 9);
     expect(tick1[1][0] - tick1[0][0]).toBeCloseTo(tick1[1][1] - tick1[0][1], 9); // 45°
-    expect(d.text).toEqual({ at: [25, 10 + DIM.lift], text: '30', align: 'center' });
+    expect(d.text).toEqual({ at: [25, 10 + DIM.lift], text: '30', align: 'left' });
   });
   it('draws a vertical one with its value turned on its left, reading upwards, and one below its points with extension lines downward', () => {
     const v = linear('v', [0, 0], [0, 20], -8, '20', 4);
@@ -36,8 +36,14 @@ describe('dimensions (ISO 129)', () => {
   it('puts a value too wide for the line past its far end, the line carried on under it', () => {
     const d = linear('h', [0, 0], [4, 0], 5, '12.5', 6);
     close(d.lines[2].flat(), [-(DIM.tick / 2) * Math.SQRT1_2, 5, 4 + 6 + 2 * DIM.gap, 5]);
-    expect(d.text).toEqual({ at: [4 + DIM.gap + 3, 5 + DIM.lift], text: '12.5', align: 'center' });
+    expect(d.text).toEqual({ at: [4 + DIM.gap, 5 + DIM.lift], text: '12.5', align: 'left' });
     close(linear('h', [0, 0], [20, 0], 5, '20', 6).lines[2].flat(), [-(DIM.tick / 2) * Math.SQRT1_2, 5, 20 + (DIM.tick / 2) * Math.SQRT1_2, 5]);
+  });
+  it('turns a slanted one\'s value along its line, reading left to right', () => {
+    // from upper right to lower left: read the other way, its value above the line as read
+    const d = linear('aligned', [10, 10], [0, 0], 0, '14.14', 6);
+    expect(d.text.turn).toBeCloseTo(45, 9);
+    close(d.text.at, [5 - DIM.lift * Math.SQRT1_2 - 3 * Math.SQRT1_2, 5 + DIM.lift * Math.SQRT1_2 - 3 * Math.SQRT1_2]);
   });
   it('draws a diameter leader: an arrow at the rim, the shoulder to the side the value is on', () => {
     const d = round([0, 0], 5, [10, 10], 'Ø10');

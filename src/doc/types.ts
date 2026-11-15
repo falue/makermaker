@@ -549,6 +549,8 @@ export interface Dimension {
   at: [number, number];
   /** Decimal places its value shows (left out: its drawing's). */
   decimals?: number;
+  /** The chain or cumulative series it was made in: they are selected and moved together. */
+  chain?: string;
 }
 
 /**
