@@ -55,7 +55,12 @@ export type Profile = (
   construction?: boolean;
   /** The sub-group of its sketch group it is in (none: directly in the sketch group). */
   group?: string;
+  /** Its look on a drawing page (a sketch on a sheet; left out: the page's thin black line). */
+  pen?: LinePen;
 };
+
+/** A drawn line's look on a page: width (mm), colour, dashed or dotted, arrowheads at an open line's start and end. */
+export type LinePen = { width?: number; color?: string; dash?: 'dashed' | 'dotted'; start?: boolean; end?: boolean };
 
 /** A group of shapes inside a sketch group; `parent`: the sub-group it is in (null: directly in the sketch group). */
 export type ShapeGroup = { id: string; name: string; parent: string | null };

@@ -63,6 +63,16 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
   return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, width + 2 * DIM.gap)]], ticks, text: placed(add(hi, u, DIM.gap + width / 2)) };
 }
 
+/** An arrowhead at `tip` pointing away from `from`: two strokes `size` mm back towards it, 20° apart. */
+export function arrowHead(tip: P2, from: P2, size = DIM.arrow): P2[] {
+  const back = unit(sub(from, tip));
+  const wing = (deg: number): P2 => {
+    const a = (deg * Math.PI) / 180;
+    return add(tip, [back[0] * Math.cos(a) - back[1] * Math.sin(a), back[0] * Math.sin(a) + back[1] * Math.cos(a)], size);
+  };
+  return [wing(10), tip, wing(-10)];
+}
+
 /**
  * A diameter or radius dimension of a circle around paper point `c`, `r` paper mm: a leader from the rim towards
  * `at` (paper, from `c`), an arrow at the rim pointing at it, a shoulder towards that side and the value on it.
@@ -76,11 +86,5 @@ export function round(c: P2, r: number, at: P2, value: string): DimDrawn {
   const tip = outside ? rim : add(c, d, -r);
   const side = (end[0] >= c[0] ? 1 : -1) as 1 | -1;
   const shoulder: P2 = [end[0] + side * DIM.shoulder, end[1]];
-  // the arrow at the rim: two strokes back along the leader, 20° apart
-  const back = unit(sub(end, tip));
-  const wing = (deg: number): P2 => {
-    const a = (deg * Math.PI) / 180;
-    return add(tip, [back[0] * Math.cos(a) - back[1] * Math.sin(a), back[0] * Math.sin(a) + back[1] * Math.cos(a)], DIM.arrow);
-  };
-  return { lines: [[tip, end, shoulder], [wing(10), tip, wing(-10)]], ticks: [], text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
+  return { lines: [[tip, end, shoulder], arrowHead(tip, end)], ticks: [], text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
 }

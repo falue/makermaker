@@ -4,12 +4,12 @@ import type { DrawnProfile } from '../doc/profiles';
 import { EYES, fieldOf, filled, frame, FRAME, movedViews, newView, scaledViews, nearestScale, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValue } from '../doc/sheets';
 import { picturesFrom } from './titleBlocks';
 import { newId } from '../doc/sample';
-import type { Dimension, Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
-import { DIM, dimText, linear, linearSize, round, type DimDrawn } from '../doc/dims';
+import type { Curve, Dimension, Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
+import { arrowHead, DIM, dimText, linear, linearSize, round, type DimDrawn } from '../doc/dims';
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
-import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, viewMiddle, winAnsi, type Page } from '../io/drawings';
+import { mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedView, viewMiddle, winAnsi, type Page } from '../io/drawings';
 import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { modeNote } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
@@ -207,6 +207,19 @@ export function drawingsUI(host: DrawingsHost) {
   };
   /** The decimal places dimension `d` on sheet `s` shows: its own, else its drawing's, its page's, the document's, else 2. */
   const placesOf = (s: Sheet, d: Dimension) => d.decimals ?? s.views.find((v) => v.id === d.view)?.decimals ?? s.decimals ?? host.doc().decimals ?? 2;
+  /** A shape drawn on a page as it goes on it: its lines in its own look (`LinePen`), an open line's arrowheads too. */
+  const shapeOnPage = (q: DrawnProfile) => {
+    const pen = q.pen;
+    const look = pen && { width: pen.width ?? PENS.drawn.width, color: pen.color ?? '#000000', dash: pen.dash ?? null };
+    const cuts = sketchCuts([q]).map((c) => mapCut(c, ([x, y]) => [x, -y]));
+    // arrowheads along its first and last side (an arc: towards its middle, a curve: its handle), longer for a wider line
+    const size = DIM.arrow * Math.max(1, (look?.width ?? 0) / 0.35);
+    const toward = (pts: P2[], c: Curve | null | undefined, last: boolean): P2 => (c ? ('mid' in c ? c.mid : last ? c.c2 : c.c1) : last ? pts.at(-2)! : pts[1]);
+    const heads = q.kind === 'line' && pen && q.pts.length > 1 ? [pen.start && arrowHead(q.pts[0], toward(q.pts, q.curves?.[0], false), size), pen.end && arrowHead(q.pts.at(-1)!, toward(q.pts, q.curves?.[q.pts.length - 2], true), size)].filter((h): h is P2[] => !!h) : [];
+    const lines = cuts.map((cut) => ({ cut, pen: 'drawn' as const, ...(look ? { look } : {}) }));
+    // arrowheads solid, even on a dashed line
+    return [...lines, ...heads.map((pts) => ({ cut: { hole: false, pts, curves: [null, null], open: true }, pen: 'drawn' as const, look: { ...look!, dash: null } }))];
+  };
   /** A drawn dimension's lines and value as they go on a page, and where it lies for picking (its dimension line or leader and value). */
   const dimOnPage = (drawn: DimDrawn) => {
     const texts = layout(drawn.text.text, drawn.text.at, { ...DIM_LOOK, align: drawn.text.align }, measureWidth).map((l) => (drawn.text.turn ? { ...l, turn: drawn.text.turn } : l));
@@ -256,7 +269,7 @@ export function drawingsUI(host: DrawingsHost) {
     const geo = new Map<string, Geometry>();
     let waiting = 0;
     const border = borderOf(s);
-    const drawn = [...border.lines.map((pts) => ({ hole: false, pts, curves: pts.slice(1).map(() => null), open: true })), ...sketchCuts(host.sheetShapes(s.id)).map((c) => mapCut(c, ([x, y]) => [x, -y]))].map((cut) => ({ cut, pen: 'drawn' as const }));
+    const drawn = [...border.lines.map((pts) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen: 'drawn' as const })), ...host.sheetShapes(s.id).flatMap(shapeOnPage)];
     const views = s.views.flatMap((v) => {
       const { drawing: l, fresh } = viewLines(v);
       if (!fresh) waiting++;

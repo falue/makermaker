@@ -13,8 +13,31 @@ type P2 = [number, number];
 export const PENS = { seen: { width: 0.5 }, hidden: { width: 0.25, dash: [3, 1.5] }, hatch: { width: 0.18 }, dim: { width: 0.25 }, tick: { width: 0.5 }, drawn: { width: 0.35 } } as const;
 export type Pen = keyof typeof PENS;
 
-/** A sheet as it goes on paper (mm, y up from its bottom left): its lines with their pens, its texts' lines as laid out (see `layout`), its pictures (bottom left, size mm, data URL). */
-export type Page = { size: P2; lines: { cut: Cut; pen: Pen }[]; texts: TextLine[]; images: { at: P2; size: P2; src: string }[] };
+/** A line's own look on a page (a drawn shape's pen, see `LinePen`): width (mm), colour, dashes. */
+export type LineLook = { width: number; color: string; dash: 'dashed' | 'dotted' | null };
+
+/**
+ * A sheet as it goes on paper (mm, y up from its bottom left): its lines with their pens (or their own look), its
+ * texts' lines as laid out (see `layout`), its pictures (bottom left, size mm, data URL).
+ */
+export type Page = { size: P2; lines: { cut: Cut; pen: Pen; look?: LineLook }[]; texts: TextLine[]; images: { at: P2; size: P2; src: string }[] };
+
+/**
+ * A page's lines by how they are drawn: each pen's (black), then each own look's; `dash`: mm on and off (dotted: a
+ * dot each, with round ends) or null.
+ */
+export function strokes(page: Page): { width: number; color: string; dash: number[] | null; cuts: Cut[] }[] {
+  const out = new Map<string, { width: number; color: string; dash: number[] | null; cuts: Cut[] }>();
+  for (const { cut, pen, look } of page.lines) {
+    const p = PENS[pen];
+    const width = look?.width ?? p.width;
+    const dash = look ? (look.dash === 'dashed' ? [3, 1.5].map((d) => d * Math.max(1, width / 0.35)) : look.dash === 'dotted' ? [0, 2.5 * width] : null) : 'dash' in p ? [...p.dash] : null;
+    const color = look?.color ?? '#000000';
+    const key = JSON.stringify([width, color, dash]);
+    (out.get(key) ?? out.set(key, { width, color, dash, cuts: [] }).get(key)!).cuts.push(cut);
+  }
+  return [...out.values()];
+}
 
 /** Which of a font's four PDF faces a line's look takes. */
 const face = (t: Pick<TextLine, 'bold' | 'italic'>) => +t.bold + 2 * +t.italic;
@@ -103,12 +126,7 @@ const f = (x: number) => +x.toFixed(4);
 export function pageSvg(page: Page, fonts = new Map<string, { data: string; format: 'truetype' | 'opentype' }>()): string {
   const [w, h] = page.size;
   const down = ([x, y]: P2): P2 => [x, h - y];
-  const groups = (Object.keys(PENS) as Pen[]).map((pen) => {
-    const of = page.lines.filter((l) => l.pen === pen);
-    const p = PENS[pen];
-    const dash = 'dash' in p ? ` stroke-dasharray="${p.dash.join(' ')}"` : '';
-    return of.length ? `\n  <g fill="none" stroke="#000000" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${dash}>\n    ${of.map((l) => svgShape(mapCut(l.cut, down))).join('\n    ')}\n  </g>` : '';
-  });
+  const groups = strokes(page).map(({ width, color, dash, cuts }) => `\n  <g fill="none" stroke="${color}" stroke-width="${f(width)}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash.map(f).join(' ')}"` : ''}>\n    ${cuts.map((c) => svgShape(mapCut(c, down))).join('\n    ')}\n  </g>`);
   const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(cssFamily(t.font))}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}"${t.turn ? ` transform="rotate(${f(-t.turn)} ${f(t.at[0])} ${f(h - t.at[1])})"` : ''}>${xml(t.text)}</text>`);
   const images = page.images.map((im) => `\n  <image x="${f(im.at[0])}" y="${f(h - im.at[1] - im.size[1])}" width="${f(im.size[0])}" height="${f(im.size[1])}" preserveAspectRatio="none" href="${xml(im.src)}"/>`);
   const used = [...new Set(page.texts.map((t) => t.font))].filter((id) => fonts.has(id));
@@ -261,12 +279,7 @@ export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), adde
     const ops = [`${f(pt)} 0 0 ${f(pt)} 0 0 cm`, '1 J 1 j'];
     const shown = page.images.filter((im) => pictures.has(im.src));
     for (const im of shown) ops.push(`q ${f(im.size[0])} 0 0 ${f(im.size[1])} ${f(im.at[0])} ${f(im.at[1])} cm /Im${pictures.get(im.src)} Do Q`);
-    for (const pen of Object.keys(PENS) as Pen[]) {
-      const of = page.lines.filter((l) => l.pen === pen);
-      if (!of.length) continue;
-      const p = PENS[pen];
-      ops.push(`${p.width} w`, 'dash' in p ? `[${p.dash.join(' ')}] 0 d` : '[] 0 d', ...of.map((l) => pdfPath(l.cut)).filter(Boolean));
-    }
+    for (const { width, color, dash, cuts } of strokes(page)) ops.push(`${rgb(color)} RG ${f(width)} w`, dash ? `[${dash.map(f).join(' ')}] 0 d` : '[] 0 d', ...cuts.map(pdfPath).filter(Boolean));
     for (const t of page.texts) if (t.text) ops.push(textOps(t));
     const stream = ops.join('\n');
     add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);

@@ -1773,6 +1773,8 @@ export class Viewer implements ToolView {
         // on a page in the paper's ink: one line with the paper's own drawing of it
         const color = s.id === this.activeSketch && this.selectedShapes.includes(p.id) ? 0xff8c1a : s.placement.kind === 'sheet' ? 0x000000 : s.color;
         const q = this.overrides.get(p.id) ?? p;
+        // a page's shape with a look of its own: the paper draws it (here only selected or being changed)
+        if (s.placement.kind === 'sheet' && p.pen && color !== 0xff8c1a && q === p && !by) continue;
         const faint = this.focus ? s.id !== this.focus.sketch || !inGroup(s, p, this.focus.group) : !!this.kept && !this.kept.has(s.id); // outside the open (sub-)group, or the selection's group
         if (this.moving && (q !== p || by)) this.sketchView.add(outline(p, s.frame, 0x8a8f98, onFace)); // where it was
         const line = this.sketchView.add(outline(q, frame, color, onFace, 1.5, 2, faint ? 0.25 : 1)).children.at(-1)!;

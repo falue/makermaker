@@ -7,7 +7,8 @@ import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaledVie
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
-import type { Body, BooleanOp, Dimension, Doc, Expr, Feature, Group, Joint, Material, Paper, Profile, RenderTo, Sheet, SheetText, SheetView, Unit, ViewCut, ViewDir } from '../doc/types';
+import type { Body, BooleanOp, Dimension, Doc, Expr, Feature, Group, Joint, LinePen, Material, Paper, Profile, RenderTo, Sheet, SheetText, SheetView, Unit, ViewCut, ViewDir } from '../doc/types';
+import { PENS } from '../io/drawings';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
 import type { ToolKind } from '../viewer/sketch';
 import type { CappedEdge } from '../kernel/build';
@@ -1528,6 +1529,9 @@ function drawingsPanel(ctx: UIContext): Node[] {
   const i = sheets.findIndex((s) => s.id === ctx.drawings.open);
   const s = sheets[i];
   if (!s) return [h('p', { className: 'hint' }, 'No pages yet: New page (or + in the Drawings tab) makes one of the selected objects, else of all shown ones.')];
+  // shapes drawn on it selected: their look
+  const k = ctx.shapes.length ? ctx.doc.sketches.findIndex((x) => x.plane.kind === 'sheet' && x.plane.sheet === s.id && x.shapes.some((q) => ctx.shapes.includes(q.id))) : -1;
+  if (k >= 0) return linePanel(ctx, k);
   const views = s.views.filter((v) => ctx.drawings.chosen.includes(v.id));
   if (views.length) return viewPanel(ctx, s, i, views);
   const texts = s.texts.filter((t) => ctx.drawings.chosen.includes(t.id));
@@ -1536,6 +1540,35 @@ function drawingsPanel(ctx: UIContext): Node[] {
   if (dims.length) return dimPanel(ctx, s, dims);
   const pages = sheets.filter((x) => ctx.drawings.pages.includes(x.id));
   return pagePanel(ctx, pages.length ? pages : [s]);
+}
+
+/** Shapes selected in sketch `k` on a page: their look there (width, colour, dashes, an open line's arrowheads), each change for all. */
+function linePanel(ctx: UIContext, k: number): Node[] {
+  const sketch = ctx.doc.sketches[k];
+  const shapes = sketch.shapes.filter((q) => ctx.shapes.includes(q.id));
+  const set = (patch: LinePen) => ctx.commit(setIn(ctx.doc, ['sketches', String(k), 'shapes'], sketch.shapes.map((q) => (ctx.shapes.includes(q.id) ? { ...q, pen: { ...q.pen, ...patch } } : q))));
+  /** What all of them have; undefined: they differ. */
+  const same = <T,>(get: (p: LinePen) => T) => (shapes.every((q) => get(q.pen ?? {}) === get(shapes[0].pen ?? {})) ? get(shapes[0].pen ?? {}) : undefined);
+  const width = same((p) => p.width);
+  const widthField = input(`sketches.${k}.pen.width`, width === undefined ? '' : String(width), (text) => {
+    const w = Number(text);
+    if (!text) set({ width: undefined });
+    else if (w > 0) set({ width: w });
+    else ctx.notify('Width: mm, more than 0');
+  }, undefined, true);
+  widthField.placeholder = shapes.some((q) => q.pen?.width !== width) ? 'mixed' : String(PENS.drawn.width);
+  const color = same((p) => p.color) ?? '#000000';
+  const swatch = h('input', { type: 'color', value: color, className: 'color', title: 'Its colour', onchange: () => set({ color: swatch.value }) });
+  const dash = same((p) => p.dash ?? 'solid');
+  const dashes = h('span', { className: 'segmented' }, ...(['solid', 'dashed', 'dotted'] as const).map((d) => h('button', { className: dash === d ? 'on' : '', title: `Click: ${d[0].toUpperCase()}${d.slice(1)}`, onclick: () => set({ dash: d === 'solid' ? undefined : d }) }, `${d[0].toUpperCase()}${d.slice(1)}`)));
+  const open = shapes.filter((q) => q.kind === 'line');
+  return [
+    h('div', { className: 'head' }, h('span', { className: 'title' }, shapes.length === 1 ? 'Line' : `${shapes.length} lines`)),
+    h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'Width'), widthField), swatch),
+    h('div', { className: 'row' }, dashes),
+    ...(open.length ? [toggleRow('Arrow at the start', 'An arrowhead at its first point', open.every((q) => q.pen?.start) || (open.some((q) => q.pen?.start) ? undefined : false), (on) => set({ start: on || undefined })), toggleRow('Arrow at the end', 'An arrowhead at its last point', open.every((q) => q.pen?.end) || (open.some((q) => q.pen?.end) ? undefined : false), (on) => set({ end: on || undefined }))] : []),
+    h('p', { className: 'hint' }, 'How they are drawn on the page and in its PDF and SVG (width in mm; empty: thin, 0.35)'),
+  ];
 }
 
 /**

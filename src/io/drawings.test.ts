@@ -93,6 +93,11 @@ describe('drawing files', () => {
     expect(text).toMatch(/1 0 0 rg BT \/F\d+ 3.5 Tf/);
     expect(pageSvg(styled)).toContain('font-weight="bold" font-style="italic" fill="#ff0000"');
   });
+  it('draws a line in its own look: width, colour, dots', () => {
+    const own: Page = { ...page, texts: [], lines: [{ cut: { hole: false, pts: [[0, 0], [10, 0]], curves: [null], open: true }, pen: 'drawn', look: { width: 1, color: '#d02020', dash: 'dotted' } }] };
+    expect(pageSvg(own)).toContain('stroke="#d02020" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="0 2.5"');
+    expect(String.fromCharCode(...pagesPdf([own]))).toContain('0.8157 0.1255 0.1255 RG 1 w\n[0 2.5] 0 d');
+  });
   it('writes turned texts turned around their baseline start (a vertical dimension value)', () => {
     const turned: Page = { ...page, texts: [{ ...page.texts[0], text: '52', turn: 90 }] };
     expect(String.fromCharCode(...pagesPdf([turned]))).toContain('0 1 -1 0 300 20 Tm (52) Tj');

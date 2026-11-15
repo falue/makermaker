@@ -4,7 +4,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { arcOf } from '../doc/profiles';
 import type { Cut } from '../io/cutfile';
-import { PENS, type Page, type Pen } from '../io/drawings';
+import { strokes, type Page } from '../io/drawings';
 import { rasterOf } from '../io/raster';
 import { cssFont } from '../doc/text';
 import { marks as squircles } from './marks';
@@ -12,8 +12,8 @@ import { icon } from '../ui/icons';
 
 type P2 = [number, number];
 
-/** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's and a snap point's size (px). */
-const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, dim: 1, tick: 2, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 11, snap: 12 };
+/** How the sheet looks on screen: px a mm of a line's width, text sharpness (canvas px per mm), a corner grip's and a snap point's size (px). */
+const LOOK = { pxPerMm: 3.7, textPx: 24, grip: 11, snap: 12 };
 /** The radius (px) of the blue point a selected drawing turns by. */
 export const DOT_PX = 11;
 
@@ -129,17 +129,16 @@ export function paperGroup(page: Page, w: number, h: number, redraw = () => {}):
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(pw + 2, ph + 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 }));
   shade.position.set(pw / 2 + 0.8, ph / 2 - 0.8, -0.1);
   group.add(shade, sheet, ...page.images.map((im) => imagePlane(im, redraw)));
-  for (const pen of Object.keys(PENS) as Pen[]) {
-    const segs = page.lines.filter((l) => l.pen === pen).flatMap((l) => {
-      const pts = polyline(l.cut);
+  for (const { width, color, dash, cuts } of strokes(page)) {
+    const segs = cuts.flatMap((c) => {
+      const pts = polyline(c);
       return pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.01, b[0], b[1], 0.01]);
     });
-    if (!segs.length) continue;
-    const p = PENS[pen];
-    const material = new LineMaterial({ color: 0x000000, linewidth: LOOK.px[pen], ...('dash' in p ? { dashed: true, dashSize: p.dash[0], gapSize: p.dash[1] } : {}) });
+    // dots on screen: short dashes (its lines have no round ends)
+    const material = new LineMaterial({ color: new THREE.Color(color), linewidth: Math.max(0.8, width * LOOK.pxPerMm), ...(dash ? { dashed: true, dashSize: dash[0] || width, gapSize: dash[1] } : {}) });
     material.resolution.set(w, h);
     const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(segs), material);
-    if ('dash' in p) lines.computeLineDistances();
+    if (dash) lines.computeLineDistances();
     group.add(lines);
   }
   for (const t of page.texts) if (t.text) group.add(textPlane(t));
