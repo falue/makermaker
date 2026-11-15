@@ -1,6 +1,8 @@
 import { cast, getOC, makeBox, ProjectionCamera, type Edge, type Shape3D } from 'replicad';
 import { arcOf, biarcs } from '../doc/profiles';
 import type { Cut } from '../io/cutfile';
+import { placed as inWorld, unplaced, type Place } from '../doc/frames';
+import { placeShape } from './build';
 
 type V3 = [number, number, number];
 type P2 = [number, number];
@@ -71,19 +73,22 @@ type Perspective = { at: V3; far: number };
 export type ViewDrawing = { lines: DrawLine[]; hatch: number[] };
 
 /**
- * A section of a drawing (world mm): what is kept is the union of `boxes` (per axis [from, to], null open), each cut by
- * `planes` (each keeps the side its normal points to), as the 3D view's section shows it.
+ * A section of a drawing (mm): what is kept is the union of `boxes` (per axis [from, to], null open; in the axes of
+ * `place`, a group's turned origin, else the world's), each cut by `planes` (world; each keeps the side its normal
+ * points to), as the 3D view's section shows it.
  */
-export type DrawCut = { boxes: [number | null, number | null][][]; planes: { point: V3; normal: V3 }[] };
+export type DrawCut = { boxes: [number | null, number | null][][]; planes: { point: V3; normal: V3 }[]; place?: Place };
 
 /** `shape` with `cut` taken off; null: nothing left. Its cut planes, for the faces lying on them (see `cutFaces`). */
 function sectioned(shape: Shape3D, cut: DrawCut): { shape: Shape3D; planes: { point: V3; normal: V3 }[] } | null {
   const [lo, hi] = shape.boundingBox.bounds as [V3, V3];
   const reach = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) + 1;
-  // boxes and half spaces one mm past the shape where they are open
+  // the boxes in their own axes, open ends past the shape all round, then turned into place
+  const middle = (cut.place ? unplaced(cut.place, lo.map((c, i) => (c + hi[i]) / 2) as V3) : lo.map((c, i) => (c + hi[i]) / 2)) as V3;
   const keep = cut.boxes.map((box) => {
-    const [a, b] = [0, 1].map((k) => box.map(([f, t], i) => (k ? (t ?? hi[i] + 1) : (f ?? lo[i] - 1))) as V3);
-    return makeBox(a, b) as Shape3D;
+    const [a, b] = [0, 1].map((k) => box.map(([f, t], i) => (k ? (t ?? middle[i] + reach) : (f ?? middle[i] - reach))) as V3);
+    const made = makeBox(a, b) as Shape3D;
+    return cut.place ? placeShape(made, cut.place) : made;
   });
   const halves = cut.planes.map(({ point, normal }) => {
     const n = unit(normal);
@@ -100,11 +105,13 @@ function sectioned(shape: Shape3D, cut: DrawCut): { shape: Shape3D; planes: { po
   kept.delete();
   if (!out.faces.length) return out.delete(), null;
   const planes = [...cut.planes.map((p) => ({ point: p.point, normal: unit(p.normal) }))];
+  // the boxes' cut planes, in the world
+  const world = (p: V3, direction = false) => (cut.place ? inWorld(cut.place, p, direction) : p);
   for (const box of cut.boxes)
     box.forEach(([f, t], i) => {
       const n: V3 = [0, 0, 0];
       n[i] = 1;
-      for (const [v, s] of [[f, 1], [t, -1]] as const) if (v !== null) planes.push({ point: n.map((c) => c * v) as V3, normal: n.map((c) => c * s) as V3 });
+      for (const [v, s] of [[f, 1], [t, -1]] as const) if (v !== null) planes.push({ point: world(n.map((c) => c * v) as V3), normal: world(n.map((c) => c * s) as V3, true) });
     });
   return { shape: out, planes };
 }

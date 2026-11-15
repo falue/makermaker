@@ -55,4 +55,14 @@ describe('drawing views', () => {
     expect(project(box, [0, 0, 1], false, { boxes: [[[null, null], [15, null], [null, null]]], planes: [] }).hatch).toEqual([]);
     box.delete();
   });
+  it('cuts along a turned frame: its boxes in those axes', () => {
+    // turned a quarter round z: the frame's y runs along the world's −x; keeping its y ≥ −30 keeps the world's x ≤ 30
+    const box = makeBox([10, 0, 0], [50, 30, 20]).cut(makeCylinder(5, 20, [30, 15, 0]));
+    const area = (t: number[]) => Array.from({ length: t.length / 6 }, (_, k) => Math.abs((t[6 * k + 2] - t[6 * k]) * (t[6 * k + 5] - t[6 * k + 1]) - (t[6 * k + 4] - t[6 * k]) * (t[6 * k + 3] - t[6 * k + 1])) / 2).reduce((a, b) => a + b, 0);
+    const turned = project(box, [1, 0, 0], false, { boxes: [[[null, null], [-30, null], [null, null]]], planes: [], place: { axis: [0, 0, 1], angle: 90, offset: [0, 0, 0] } });
+    const world = project(box, [1, 0, 0], false, { boxes: [[[null, 30], [null, null], [null, null]]], planes: [] });
+    expect(area(turned.hatch)).toBeCloseTo(30 * 20 - 10 * 20, 3);
+    expect(area(turned.hatch)).toBeCloseTo(area(world.hatch), 6);
+    box.delete();
+  });
 });

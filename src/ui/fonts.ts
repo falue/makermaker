@@ -71,7 +71,17 @@ export function fontFile(bytes: Uint8Array, postscript = ''): { data: Uint8Array
 }
 
 /** A font as the browser's Local Font Access lists it (Chromium). */
-type LocalFont = { family: string; fullName: string; postscriptName: string; blob(): Promise<Blob> };
+type LocalFont = { family: string; fullName: string; style: string; postscriptName: string; blob(): Promise<Blob> };
+
+/** Font family `family` from this computer (its regular face), to keep in a design; null: not there, or the browser does not let the page see it. */
+export async function systemFont(family: string): Promise<Omit<FontFile, 'id'> | null> {
+  const query = (window as unknown as { queryLocalFonts?: () => Promise<LocalFont[]> }).queryLocalFonts;
+  const faces = (await query?.().catch(() => []))?.filter((f) => f.family === family) ?? [];
+  const face = faces.find((f) => /^(regular|normal|roman|book)$/i.test(f.style)) ?? faces[0];
+  if (!face) return null;
+  const file = fontFile(new Uint8Array(await (await face.blob()).arrayBuffer()), face.postscriptName);
+  return file && { name: family, data: toBase64(file.data), format: file.format };
+}
 
 /**
  * Picks a font to add: from the fonts on this computer (DIN and the common web fonts first, a filter narrows them; the

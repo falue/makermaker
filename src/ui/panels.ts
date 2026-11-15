@@ -17,6 +17,7 @@ import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type A
 import type { Command } from './commandBox';
 import { rocket } from './rocket';
 import { textStyleBar, wordsField } from './textStyle';
+import type { TextStyle } from '../doc/text';
 
 /** On error notes (a click copies them: see main). */
 export const COPY_TIP = 'Copy warning';
@@ -255,6 +256,8 @@ export interface UIContext {
     /** The Text tool: on (the next click on the paper places a text), and switching it. */
     placing: boolean;
     placeText(): void;
+    /** Texts `ids` shown in look `patch` at once (null: as they are), while it is being chosen. */
+    previewTexts(ids: string[], patch: Partial<TextStyle> | null): void;
     editBlock(id: string): void;
   };
   /** Snapshot: downloads the view as a PNG (and keeps it in the renders). */
@@ -1532,7 +1535,7 @@ function textPanel(ctx: UIContext, s: Sheet, i: number, texts: SheetText[]): Nod
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, texts.length === 1 ? 'Text' : `${texts.length} texts`), deleteButton(`Delete ${texts.length === 1 ? 'this text' : 'these texts'} (undo brings ${texts.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     ...(texts.length === 1 ? [h('div', { className: 'row' }, words)] : []),
-    textStyleBar(texts[0], (patch) => setTexts((t) => ({ ...t, ...patch }))),
+    textStyleBar(texts[0], (patch) => setTexts((t) => ({ ...t, ...patch })), (patch) => ctx.drawings.previewTexts(ids, patch)),
     h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}). Double-click it on the page to type there; Shift + Enter breaks the line."),
   ];
 }

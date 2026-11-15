@@ -1,7 +1,10 @@
 import { cssFont, FONTS, type Font, type Measure, type TextStyle } from '../doc/text';
 
-/** The fonts a design has besides the built-in ones, and adding one (its id; null: none added); set by the app. */
-export const fontSource: { list(): { id: string; name: string }[]; add(): Promise<string | null> } = { list: () => [], add: async () => null };
+/** The fonts a design has besides the built-in ones, and adding one (`family`: that one from this computer, else picked; its id; null: none added); set by the app. */
+export const fontSource: { list(): { id: string; name: string }[]; add(family?: string): Promise<string | null> } = { list: () => [], add: async () => null };
+
+/** The classic web-safe fonts, offered in every font list (taken from this computer into the design when chosen). */
+export const WEB_SAFE = ['Arial', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Georgia', 'Times New Roman', 'Courier New', 'Palatino', 'Garamond', 'Impact', 'Comic Sans MS', 'Lucida Console'];
 
 const ruler = document.createElement('canvas').getContext('2d')!;
 /** A text's width (mm) as the browser sets it (measured at 100 px a size, for its fractions). */
@@ -20,18 +23,20 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTML
  * A text's look as a row of controls (any text: pages, title blocks, sketches later): font, size (mm), colour, bold,
  * italic, alignment, wrapping and its width (mm). `set` gets what changed.
  */
-export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) => void): HTMLElement {
-  // the built-in fonts, the design's, and adding one (it is then taken)
-  const font = make('select', { title: "Font: Sans, Serif and Mono are PDF's own; added ones are kept in the design and embedded", onchange: async () => {
-    if (font.value !== '+') return set({ font: font.value as Font });
-    const id = await fontSource.add();
+export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) => void, preview: (patch: Partial<TextStyle> | null) => void = () => {}): HTMLElement {
+  // the built-in fonts, the design's, the web-safe ones (taken from this computer into the design when chosen), and adding any
+  const font = make('select', { title: "Font: Sans, Serif and Mono are PDF's own; the others are kept in the design and embedded", onchange: async () => {
+    if (!['+', ...WEB_SAFE.map((f) => `web:${f}`)].includes(font.value)) return set({ font: font.value as Font });
+    const id = await fontSource.add(font.value.startsWith('web:') ? font.value.slice(4) : undefined);
     if (id) set({ font: id });
     else font.value = style.font;
   } });
-  const fonts = [...Object.entries(FONTS).map(([id, f]) => ({ id, name: f.name })), ...fontSource.list()];
-  font.append(...fonts.map((f) => make('option', { value: f.id, selected: f.id === style.font }, f.name)), make('option', { value: '+' }, 'Add font…'));
-  /** A number field (typed; Enter keeps it), dragged sideways it scrubs by `step` a pixel, kept when let go. */
-  const number = (value: number, title: string, apply: (v: number) => void, className: string, step: number) => {
+  const own = fontSource.list();
+  const fonts = [...Object.entries(FONTS).map(([id, f]) => ({ id, name: f.name })), ...own];
+  const web = WEB_SAFE.filter((f) => !own.some((o) => o.name === f));
+  font.append(...fonts.map((f) => make('option', { value: f.id, selected: f.id === style.font }, f.name)), make('optgroup', { label: 'Web-safe fonts' }, ...web.map((f) => make('option', { value: `web:${f}` }, f))), make('option', { value: '+' }, 'Add font…'));
+  /** A number field (typed; Enter keeps it), dragged sideways it scrubs by `step` a pixel (`show` shows it at once), kept when let go. */
+  const number = (value: number, title: string, apply: (v: number) => void, className: string, step: number, show: (v: number | null) => void) => {
     const el = make('input', { className, value: String(+value.toFixed(2)), title: `${title} · drag sideways: change it`, spellcheck: false, onchange: () => (+el.value > 0 ? apply(+el.value) : (el.value = String(value))) });
     el.onpointerdown = (e) => {
       if (document.activeElement === el) return; // typing in it: its text is selected as usual
@@ -41,10 +46,12 @@ export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) 
       const move = (m: PointerEvent) => {
         now = Math.max(step, +(value + Math.round((m.clientX - x0) / 2) * step).toFixed(2));
         el.value = String(now);
+        show(now);
       };
       const up = (m: PointerEvent) => {
         removeEventListener('pointermove', move);
         removeEventListener('pointerup', up);
+        show(null);
         if (Math.abs(m.clientX - x0) < 3) return el.focus(), el.select(); // a click: type it
         if (now !== value) apply(now);
       };
@@ -53,9 +60,9 @@ export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) 
     };
     return el;
   };
-  const size = number(style.size, 'Font size (mm)', (v) => set({ size: v }), 'size', 0.1);
-  // the colour as a swatch: a click opens the picker
-  const color = make('input', { type: 'color', value: style.color, title: 'Text colour', onchange: () => set({ color: color.value }) });
+  const size = number(style.size, 'Font size (mm)', (v) => set({ size: v }), 'size', 0.1, (v) => preview(v === null ? null : { size: v }));
+  // the colour as a swatch: a click opens the picker, shown at once while picking, kept when it closes
+  const color = make('input', { type: 'color', value: style.color, title: 'Text colour', oninput: () => (swatch.style.setProperty('--color', color.value), preview({ color: color.value })), onchange: () => (preview(null), set({ color: color.value })) });
   const swatch = make('label', { className: 'swatch', title: 'Text colour' }, color);
   swatch.style.setProperty('--color', style.color);
   const button = (html: string, on: boolean, title: string, apply: () => void) => make('button', { innerHTML: html, title, className: on ? 'on' : '', onclick: apply });
@@ -66,7 +73,7 @@ export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) 
   const align = group(...(['left', 'center', 'right'] as const).map((a) => button(ALIGN[a], style.align === a, `Align ${a === 'center' ? 'to the middle' : a}`, () => set({ align: a }))));
   // wrapping: on, its width beside it
   const wrapIcon = '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="1.5" rx=".5"/><path d="M2 8.2h9.5a2.3 2.3 0 0 1 0 4.6H8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.5 10.8 7.5 12.8l2 2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
-  const wrap = group(button(wrapIcon, style.wrap !== null, style.wrap === null ? 'Wrap its words at a width' : 'One line, not wrapped', () => set({ wrap: style.wrap === null ? 40 : null })), ...(style.wrap === null ? [] : [number(style.wrap, 'The width its words wrap at (mm)', (v) => set({ wrap: v }), 'width', 1)]));
+  const wrap = group(button(wrapIcon, style.wrap !== null, style.wrap === null ? 'Wrap its words at a width' : 'One line, not wrapped', () => set({ wrap: style.wrap === null ? 40 : null })), ...(style.wrap === null ? [] : [number(style.wrap, 'The width its words wrap at (mm)', (v) => set({ wrap: v }), 'width', 1, (v) => preview(v === null ? null : { wrap: v }))]));
   return make('div', { className: 'text-style' }, font, size, swatch, faces, align, wrap);
 }
 

@@ -5,6 +5,7 @@ import { fieldOf, filled, frame, FRAME, movedViews, newView, scaledViews, neares
 import { picturesFrom } from './titleBlocks';
 import { newId } from '../doc/sample';
 import type { Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
+import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
 import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, type Page } from '../io/drawings';
 import type { PaperOverlay } from '../viewer/paper';
@@ -97,21 +98,35 @@ export function drawingsUI(host: DrawingsHost) {
   const changeText = (id: string, fn: (t: SheetText) => SheetText, join = false) => change((s) => ({ ...s, texts: s.texts.map((t) => (t.id === id ? fn(t) : t)) }), join);
 
   /** A view's drawing: its locked one, else asked once per state of what it shows. */
-  const linesOf = (v: SheetView): ViewDrawing | Promise<ViewDrawing> => {
+  /** Per view: the drawing last shown (it stands in while the next is worked out: nothing flickers), and whether one is being worked out. */
+  const lastShown = new Map<string, ViewDrawing>();
+  const busy = new Set<string>();
+  /** Texts of the open page shown in another look while it is being chosen (scrubbed, picked; not kept yet). */
+  let textLook: { ids: string[]; patch: Partial<TextStyle> } | null = null;
+  /** A view being turned by its blue point: its turn so far (kept when let go). */
+  let live: { id: string; orbit: [number, number] } | null = null;
+  /**
+   * A view's drawing: its locked one, else asked once per state of what it shows (being turned: as turned now), one
+   * at a time per view; null: its last one is still being worked out (the newest is asked once that one is in).
+   */
+  const linesOf = (v: SheetView): ViewDrawing | Promise<ViewDrawing> | null => {
     if (v.locked) return v.locked;
-    const asked = host.project(v);
+    const asked = host.project(live?.id === v.id ? { ...v, orbit: live.orbit } : v);
     if (!asked) return { lines: [], hatch: [] };
     const got = lines.get(asked.key);
     if (got) return got;
+    if (busy.has(v.id)) return null;
+    busy.add(v.id);
     const p = asked.drawing();
     lines.set(asked.key, p);
-    void p.then((l) => (lines.set(asked.key, l), show()));
+    void p.then((l) => (lines.set(asked.key, l), busy.delete(v.id), show()));
     return p;
   };
-  /** A view's drawing if it is there (else drawn again once it comes). */
-  const viewLines = (v: SheetView): ViewDrawing | null => {
+  /** A view's drawing to show (`fresh`: the one for what it shows now; else its last one stands in). */
+  const viewLines = (v: SheetView): { drawing: ViewDrawing | null; fresh: boolean } => {
     const l = linesOf(v);
-    return l instanceof Promise ? null : l;
+    if (l && !(l instanceof Promise)) return lastShown.set(v.id, l), { drawing: l, fresh: true };
+    return { drawing: lastShown.get(v.id) ?? null, fresh: false };
   };
 
   /** A sheet as it goes on paper, where its views and texts lie, and how many views are still being worked out (left out). */
@@ -121,8 +136,9 @@ export function drawingsUI(host: DrawingsHost) {
     const border = borderOf(s);
     const drawn = [...border.lines.map((pts) => ({ hole: false, pts, curves: pts.slice(1).map(() => null), open: true })), ...sketchCuts(host.sheetShapes(s.id)).map((c) => mapCut(c, ([x, y]) => [x, -y]))].map((cut) => ({ cut, pen: 'drawn' as const }));
     const views = s.views.flatMap((v) => {
-      const l = viewLines(v);
-      if (!l) return waiting++, [];
+      const { drawing: l, fresh } = viewLines(v);
+      if (!fresh) waiting++;
+      if (!l) return [];
       const placed = placedView(v, l);
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
       return placed;
@@ -130,7 +146,8 @@ export function drawingsUI(host: DrawingsHost) {
     // each text laid out with its variables and parameters filled in; where it lies, for picking
     const doc = host.doc();
     const params = (text: string) => withParams(text, paramLookup(doc.params), doc.units);
-    const texts = [...border.texts, ...s.texts].flatMap((t) => {
+    const own = textLook ? s.texts.map((t) => (textLook!.ids.includes(t.id) ? { ...t, ...textLook!.patch } : t)) : s.texts;
+    const texts = [...border.texts, ...own].flatMap((t) => {
       const lines = layout(filled(t.text, s, all, params), t.at, t, measureWidth).filter((l) => l.text);
       if (lines.length) out.set(t.id, linesBox(lines));
       return lines;
@@ -188,17 +205,22 @@ export function drawingsUI(host: DrawingsHost) {
     const label = Object.assign(document.createElement('div'), { className: 'orbit-label' });
     document.body.append(label);
     let turn = v.orbit;
+    let frame = 0;
     const move = (m: PointerEvent) => {
       const step = m.altKey ? 1 : PICK.orbitStep;
       const round = (d: number) => Math.round(d / step) * step;
       turn = [round(v.orbit[0] + (m.clientX - x0) * PICK.orbit), Math.max(-90, Math.min(90, round(v.orbit[1] - (m.clientY - y0) * PICK.orbit)))];
       label.textContent = `↻ ${turn[0]}°  ↕ ${turn[1]}°`;
       Object.assign(label.style, { left: `${m.clientX + 14}px`, top: `${m.clientY + 14}px` });
+      // shown turned at once (drawn anew as fast as the worker gives it)
+      live = { id: v.id, orbit: turn };
+      frame ||= requestAnimationFrame(() => ((frame = 0), show()));
     };
     const up = () => {
       removeEventListener('pointermove', move, { capture: true });
       removeEventListener('pointerup', up, { capture: true });
       label.remove();
+      live = null;
       if (turn !== v.orbit) change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, orbit: turn } : x)) }));
     };
     addEventListener('pointermove', move, { capture: true });
@@ -522,6 +544,11 @@ export function drawingsUI(host: DrawingsHost) {
     },
     /** The open page's paper (mm, as it lies), for Fit; null: none open. */
     paper: (): P2 | null => (sheet() ? paperSize(sheet()!) : null),
+    /** Texts `ids` of the open page shown in look `patch` at once (null: as they are). */
+    previewTexts(ids: string[], patch: Partial<TextStyle> | null) {
+      textLook = patch && { ids, patch };
+      show();
+    },
     /** The Text tool on (see `placing`), and switching it (the toolbar's Text). */
     get placing() {
       return placing;
@@ -572,7 +599,7 @@ export function drawingsUI(host: DrawingsHost) {
       const s = sheet();
       if (!s) return;
       const views = s.views.filter((v) => ids.includes(v.id));
-      const got = new Map(await Promise.all(views.map(async (v) => [v.id, on ? await linesOf(v) : null] as const)));
+      const got = new Map(await Promise.all(views.map(async (v) => [v.id, on ? ((await linesOf(v)) ?? lastShown.get(v.id) ?? { lines: [], hatch: [] }) : null] as const)));
       changeSheet(s.id, (x) => ({ ...x, views: x.views.map((v) => (got.has(v.id) ? { ...v, locked: got.get(v.id)! } : v)) }));
     },
     removeViews,

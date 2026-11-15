@@ -36,7 +36,7 @@ import type { CoatFeature, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
 import { drawingsUI } from './ui/drawings';
 import { titleBlockEditor } from './ui/titleBlocks';
-import { pickFont, useFonts } from './ui/fonts';
+import { pickFont, systemFont, useFonts } from './ui/fonts';
 import { fontSource } from './ui/textStyle';
 import { autoSheet, NO_CUT, shownBodies, titleBlockOf, viewAxes } from './doc/sheets';
 import { stepsKey } from './kernel/key';
@@ -480,9 +480,11 @@ function syncDrawers() {
   const open = (v: number | null, end: number) => v ?? end;
   sections.load(c ? { sections: { x: [open(c.sections.x[0], -Infinity), open(c.sections.x[1], Infinity)], y: [open(c.sections.y[0], -Infinity), open(c.sections.y[1], Infinity)], z: [open(c.sections.z[0], -Infinity), open(c.sections.z[1], Infinity)] }, inverted: c.inverted } : viewer.sectionState());
   sections.paper(!!drawings.open);
-  // the sliders span the drawing's objects (back in the model: all shown)
+  // the sliders span the drawing's objects, in its group's axes if it has one (back in the model: all shown)
   const doc = history.current;
-  const box = (views ? shownBodies(doc, views[0] ?? { show: [], hide: [], fresh: false }) : exportable().map((b) => b.id)).reduce((b, id) => (worldBox(doc, id) ? b.union(worldBox(doc, id)!) : b), new Box3());
+  const first = views?.[0];
+  const ids = first ? shownBodies(doc, first) : views ? [] : exportable().map((b) => b.id);
+  const box = first?.group ? viewer.boxAlong(ids, groupPlace(first.group).clone().invert()) : ids.reduce((b, id) => (worldBox(doc, id) ? b.union(worldBox(doc, id)!) : b), new Box3());
   if (!box.isEmpty()) sections.bounds({ min: { x: box.min.x, y: box.min.y, z: box.min.z }, max: { x: box.max.x, y: box.max.y, z: box.max.z } });
   jointsKey = '';
   renderJoints();
@@ -581,8 +583,8 @@ function sectionPlane(doc: Doc, i: number, errors = new Map<string, string>()): 
   return [{ point: f.o, normal: f.n }];
 }
 
-/** A drawing's section for the geometry worker: its boxes kept (inverted axes: what lies outside), its custom planes; null: it cuts nothing. */
-function drawCut(doc: Doc, cut: ViewCut): DrawCut | null {
+/** A drawing's section for the geometry worker: its boxes kept (inverted axes: what lies outside; in the axes of `place`, a group's), its custom planes; null: it cuts nothing. */
+function drawCut(doc: Doc, cut: ViewCut, place?: Place): DrawCut | null {
   const spans = (a: 'x' | 'y' | 'z'): [number | null, number | null][] => {
     const [lo, hi] = cut.sections[a];
     if (!cut.inverted[a] || (lo === null && hi === null)) return [[lo, hi]];
@@ -591,13 +593,16 @@ function drawCut(doc: Doc, cut: ViewCut): DrawCut | null {
   const planes = doc.sections.flatMap((c, i) => (cut.custom.includes(c.id) ? sectionPlane(doc, i) : []));
   const open = (['x', 'y', 'z'] as const).every((a) => cut.sections[a].every((v) => v === null));
   if (open && !planes.length) return null;
-  return { boxes: spans('x').flatMap((x) => spans('y').flatMap((y) => spans('z').map((z) => [x, y, z]))), planes };
+  return { boxes: spans('x').flatMap((x) => spans('y').flatMap((y) => spans('z').map((z) => [x, y, z]))), planes, ...(place ? { place } : {}) };
 }
 
 // texts' fonts: the design's, and adding one (kept in the design)
 fontSource.list = () => (history.current.fonts ?? []).map(({ id, name }) => ({ id, name }));
-fontSource.add = async () => {
-  const font = await pickFont();
+fontSource.add = async (family) => {
+  // a web-safe one straight from this computer (missing or not allowed: picked instead)
+  const found = family ? await systemFont(family) : null;
+  if (family && !found) notify(`${family} could not be taken from this computer: pick it or a font file`, true);
+  const font = found ?? (await pickFont());
   if (!font) return null;
   const id = newId();
   commit({ ...history.current, fonts: [...(history.current.fonts ?? []), { id, ...font }] });
@@ -620,8 +625,8 @@ const drawings = drawingsUI({
     const lookup = paramLookup(doc.params);
     const moved = Object.keys(v.joints).length ? jointed(doc, ownPlaces, (j) => v.joints[j.id] ?? jointValue(j, lookup)).placed : null;
     const bodies = ids.map((id) => ({ features: built.get(id)!, place: moved?.has(id) ? toPlace(moved.get(id)!) : bodyPlace(id) }));
-    const cut = drawCut(doc, v.cut);
-    // seen along its group's axes as turned now (else the world's)
+    // seen and cut along its group's axes as turned now (else the world's)
+    const cut = drawCut(doc, v.cut, v.group ? toPlace(groupPlace(v.group)) : undefined);
     const turn = v.group ? new Quaternion().setFromRotationMatrix(groupPlace(v.group)) : null;
     const axis = (d: V3): V3 => (turn ? (new Vector3(...d).applyQuaternion(turn).toArray() as V3) : d);
     const local = viewAxes(v);
@@ -6568,7 +6573,8 @@ function foldAll(owner: string) {
 function bodyMenu(id: string, x: number, y: number, usual = false): boolean {
   const doc = history.current;
   // a drawing page of it (a group's: of all in it)
-  const page: MenuItem = { label: 'New drawing page of it', title: 'A page with its front, top, side and angled drawings; drawing mode opens on it', run: () => ((selected = [id]), showSelection(), drawings.add(), render()) };
+  // of the selection if it is in it, else of it alone
+  const page: MenuItem = { label: selected.includes(id) && selected.length > 1 ? 'New drawing page of these' : 'New drawing page of it', title: 'A page with front, top, side and angled drawings; drawing mode opens on it', run: () => (selected.includes(id) || ((selected = [id]), showSelection()), drawings.add(), render()) };
   if (doc.groups.some((g) => g.id === id)) return contextMenu(x, y, [page]), true;
   const owners = ownersOf(doc);
   const owner = owners.get(id);
@@ -8268,7 +8274,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, placing: drawings.placing, placeText: drawings.placeText, editBlock: (id) => titleBlockEditor({ doc: () => history.current, commit, notify }, id) },
+    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: drawings.add, pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, placing: drawings.placing, placeText: drawings.placeText, previewTexts: drawings.previewTexts, editBlock: (id) => titleBlockEditor({ doc: () => history.current, commit, notify }, id) },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;
