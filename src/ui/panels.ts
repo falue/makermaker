@@ -337,6 +337,9 @@ const LEFT_TABS: [LeftTab, string, IconName][] = [
 /** The open one (remembered in this browser) and each one's filter text. */
 let leftTab: LeftTab = LEFT_TABS.find(([t]) => t === localStorage.getItem('makermaker.leftTab'))?.[0] ?? 'objects';
 const filters: Record<LeftTab, string> = { objects: '', aids: '', params: '', drawings: '' };
+/** The Drawings tab's export format (remembered in this browser). */
+type PageFormat = 'pdf' | 'dxf' | 'svg';
+let pageFormat: PageFormat = (['pdf', 'dxf', 'svg'] as const).find((f) => f === localStorage.getItem('makermaker.pageFormat')) ?? 'pdf';
 
 /** Opens tab `tab` of the left column (shown at the next render). */
 export function showTab(tab: LeftTab) {
@@ -1286,13 +1289,14 @@ function left(ctx: UIContext): Node[] {
   }
   const body = h('div', { className: 'list-body' }, ...contents[leftTab]);
   body.dataset.list = leftTab;
-  // Drawings: export on top (SVG and DXF: the open page)
-  const closed = !ctx.drawings.open;
-  const exportButton = (format: 'pdf' | 'svg' | 'dxf', title: string) => Object.assign(button(format.toUpperCase(), () => ctx.drawings.exportAs(format), title), { disabled: format !== 'pdf' && closed });
+  // Drawings: at the bottom the format (PDF, DXF, SVG) and Export: every page shown
+  const formats = h('span', { className: 'segmented' }, ...(['pdf', 'dxf', 'svg'] as const).map((f) =>
+    h('button', { className: f === pageFormat ? 'on' : '', title: `Click: Export as ${f.toUpperCase()}${f === 'pdf' ? ' (all pages in one file)' : ' (a file per page, several in a ZIP)'}`, onclick: () => ((pageFormat = f), localStorage.setItem('makermaker.pageFormat', f), renderUI(latest!)) }, f.toUpperCase()),
+  ));
   const exports = leftTab === 'drawings' && doc.sheets?.length
-    ? [h('div', { className: 'row' }, exportButton('pdf', 'Click: Export all pages as one PDF, hidden ones left out (true size when printed at 100 %)'), exportButton('svg', closed ? 'Open a page first' : 'Click: Export the open page as SVG (true size, mm)'), exportButton('dxf', closed ? 'Open a page first' : 'Click: Export the open page as DXF (mm; layers SEEN, HIDDEN, DRAWN, LABEL)'))]
+    ? [h('div', { className: 'row page-export' }, formats, h('button', { className: 'primary', title: `Click: Export every page shown (an eye off leaves one out) as ${pageFormat.toUpperCase()}, true size`, onclick: () => ctx.drawings.exportAs(pageFormat) }, 'Export'))]
     : [];
-  return [tabs, h('div', { className: 'list-section' }, ...exports, head, body)];
+  return [tabs, h('div', { className: 'list-section' }, head, body, ...exports)];
 }
 
 function right(ctx: UIContext): Node[] {

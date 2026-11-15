@@ -245,6 +245,15 @@ span.error,
 #left > .list-section {
   flex: 1;
 }
+/* the Drawings tab's export row: at the bottom of the column, under the list */
+.list-section > .page-export {
+  flex: none;
+  margin: auto 0 0;
+  padding: 6px 10px 0 0;
+}
+.page-export > .segmented {
+  flex: none;
+}
 #left .tree-head {
   gap: 4px;
   margin-bottom: 6px;

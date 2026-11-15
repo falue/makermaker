@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
 import { filled, frame, movedViews, newView, scaledViews, nearestScale, paperSize, shownBodies, withValue } from '../doc/sheets';
@@ -277,18 +278,24 @@ export function drawingsUI(host: DrawingsHost) {
     host.place(bar);
   }
 
-  /** Every shown sheet as one PDF, or the open one as SVG or DXF, once all its views are worked out. */
+  /** Every shown sheet, once all their views are worked out: one PDF, or an SVG or DXF each (several in a ZIP). */
   async function exportAs(format: 'pdf' | 'svg' | 'dxf') {
     const all = sheets();
-    const of = format === 'pdf' ? all.filter((s) => !s.hidden) : [sheet()!];
+    const of = all.filter((s) => !s.hidden);
     if (!of.length) return host.notify('Export: all pages are hidden', true);
     for (let tries = 0; tries < 600; tries++) {
-      const pages = of.map((s) => pageOf(s, all));
-      if (pages.every((p) => !p.waiting)) {
-        const name = format === 'pdf' ? host.name() : `${host.name()} ${of[0].name}`;
-        const [data, type] = format === 'pdf' ? [pagesPdf(pages.map((p) => p.page)), 'application/pdf'] : format === 'svg' ? [pageSvg(pages[0].page), 'image/svg+xml'] : [pageDxf(pages[0].page), 'application/dxf'];
-        host.download(new Blob([data], { type }), `${name}.${format}`);
-        return host.notify(`Exported ${format === 'pdf' ? `${of.length} page${of.length === 1 ? '' : 's'} as one PDF` : `${of[0].name} as ${format.toUpperCase()}`}`);
+      const laid = of.map((s) => pageOf(s, all));
+      const pages = laid.map((l) => l.page);
+      if (laid.every((l) => !l.waiting)) {
+        const count = `${of.length} page${of.length === 1 ? '' : 's'}`;
+        if (format === 'pdf') {
+          host.download(new Blob([pagesPdf(pages)], { type: 'application/pdf' }), `${host.name()}.pdf`);
+          return host.notify(`Exported ${count} as one PDF`);
+        }
+        const files = pages.map((p, k) => ({ name: `${host.name()} ${of[k].name}.${format}`, text: format === 'svg' ? pageSvg(p) : pageDxf(p) }));
+        if (files.length === 1) host.download(new Blob([files[0].text], { type: format === 'svg' ? 'image/svg+xml' : 'application/dxf' }), files[0].name);
+        else host.download(new Blob([zipSync(Object.fromEntries(files.map((f) => [f.name, strToU8(f.text)])))], { type: 'application/zip' }), `${host.name()}_${format}.zip`);
+        return host.notify(`Exported ${count} as ${files.length === 1 ? `one ${format.toUpperCase()}` : `${format.toUpperCase()} files in a ZIP`}`);
       }
       await new Promise((r) => setTimeout(r, 100));
     }
