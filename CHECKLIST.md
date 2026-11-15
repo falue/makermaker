@@ -14,6 +14,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-15
 
+- [ ] Dimensions: extension lines 4 mm off the feature (314c728)
 - [ ] Drawings: new drawings label their holes (Ø, threads as M-size); vertical dimension values turned, reading upwards on the left; extension lines 2 mm off the feature (d68938b)
 - [ ] Drawings: new drawings get their main sizes by themselves (width and height, each axis once per page); dimensions snap to arcs' quadrants (efafa3a)
 - [ ] PDF: every letter — design fonts embedded by glyph, a font of this computer for letters the built-in ones lack, € and quotes in WinAnsi (79fb2cf)
