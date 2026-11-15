@@ -8,7 +8,7 @@
   {"at":70,"text":"Rocket fuel 7/10 — vent valves cycling."},
   {"at":80,"text":"Rocket fuel 8/10 — final loading phase."},
   {"at":90,"text":"Rocket fuel 9/10 — topping off."},
-  {"at":100,"text":"Rocket fuel 10/10 — fully loaded!","icon":"rocketFull"},
+  {"at":100,"text":"Rocket fuel 10/10 — fully loaded!","icon":"full"},
   {"at":108,"text":"Launch Control: Beginning terminal system checks."},
   {"at":116,"text":"Ground: Fuel umbilicals secure."},
   {"at":124,"text":"Ground: Oxidizer umbilicals secure."},

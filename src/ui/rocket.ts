@@ -3,7 +3,7 @@ import { icon } from './icons';
 
 /**
  * Rocket clicker: a little game at the bottom of the toolbar. Each click counts one, kept in this browser whatever
- * file is open; reaching an achievement's `at` (rocket.json) shows its text, and its `icon`, if any, from then on.
+ * file is open; reaching an achievement's `at` (rocket.json) shows its text, and its `icon` (icons/rocket-<icon>.svg), if any, from then on.
  * Liftoff flies the rocket around the screen, stars pass behind it until it is home, mission complete fires fireworks.
  * On localhost, Shift-click jumps to the next icon, for trying the stages.
  */
@@ -21,7 +21,8 @@ try {
   // no storage: it counts this session only
 }
 
-const looks = () => STAGES.filter((a) => a.at <= count).at(-1)?.icon ?? 'rocket';
+/** The rocket's look now: its icon (rocket-…), the last stage reached's. */
+const looks = () => `rocket-${STAGES.filter((a) => a.at <= count).at(-1)?.icon ?? 'start'}`;
 
 /** The button and its counter above it (seen from the first click), built anew with each toolbar. */
 export function rocket(notify: (message: string) => void) {
@@ -70,7 +71,7 @@ function fly(roam = 3, speed = 650) {
     const r = document.querySelector('#toolbar .rocket .tool')!.getBoundingClientRect();
     return [r.left + r.width / 2, r.top + r.height / 2];
   };
-  const el = Object.assign(document.createElement('div'), { className: 'rocket-flight', innerHTML: icon('liftoff') });
+  const el = Object.assign(document.createElement('div'), { className: 'rocket-flight', innerHTML: icon('rocket-liftoff') });
   document.body.append(el);
   flying = true;
   let [x, y] = home();
