@@ -10,8 +10,8 @@ type P2 = [number, number];
  */
 export const DIM = { tick: 1.5, gap: 1, off: 4, over: 2, text: 3.5, lift: 1, arrow: 3, shoulder: 5, step: 7 };
 
-/** A dimension as it goes on paper: its lines and ticks (paper mm) and its value's text (its anchor, how it aligns there). */
-export type DimDrawn = { lines: P2[][]; ticks: P2[][]; text: { at: P2; text: string; align: 'left' | 'center' | 'right'; turn?: number } };
+/** A dimension as it goes on paper: its lines and ticks (paper mm; `curves`: its first line's sides, an angle's arc), its value's text (its anchor, how it aligns there). */
+export type DimDrawn = { lines: P2[][]; ticks: P2[][]; curves?: ({ mid: P2 } | null)[]; text: { at: P2; text: string; align: 'left' | 'center' | 'right'; turn?: number } };
 
 const sub = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
 const add = (a: P2, b: P2, k = 1): P2 => [a[0] + b[0] * k, a[1] + b[1] * k];
@@ -61,6 +61,24 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
   if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, reach)]], ticks, text: placed(mid) };
   // too short: past the end further along the line
   return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, width + 2 * DIM.gap)]], ticks, text: placed(add(hi, u, DIM.gap + width / 2)) };
+}
+
+/**
+ * An angle between two straight lines meeting at paper point `c`, from direction `a` counter-clockwise to `b` (units):
+ * an arc `r` paper mm from `c` with an arrow at each end, extension lines from the lines' far ends (`reach`: how far
+ * each line runs out along its direction) where the arc lies past them, the value outside the arc's middle, upright
+ * (`width`: its width, mm).
+ */
+export function angular(c: P2, a: P2, b: P2, r: number, reach: [number, number], value: string, width = 0): DimDrawn {
+  const [ta, tb0] = [Math.atan2(a[1], a[0]), Math.atan2(b[1], b[0])];
+  const tb = tb0 < ta ? tb0 + 2 * Math.PI : tb0;
+  const on = (t: number, k = r): P2 => [c[0] + k * Math.cos(t), c[1] + k * Math.sin(t)];
+  const [p, q, m] = [on(ta), on(tb), on((ta + tb) / 2)];
+  // arrows along the arc, each pointing out at its end
+  const lines: P2[][] = [[p, q], arrowHead(p, on(ta + DIM.arrow / r)), arrowHead(q, on(tb - DIM.arrow / r))];
+  for (const [t, d] of [[ta, reach[0]], [tb, reach[1]]]) if (r > d + DIM.off) lines.push([on(t, d + DIM.off), on(t, r + DIM.over)]);
+  const out = on((ta + tb) / 2, r + DIM.lift + DIM.text / 2);
+  return { lines, ticks: [], curves: [{ mid: m }], text: { at: [out[0] - width / 2, out[1] - DIM.text / 2], text: value, align: 'left' } };
 }
 
 /** An arrowhead at `tip` pointing away from `from`: two strokes `size` mm back towards it, 20° apart. */

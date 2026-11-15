@@ -5,7 +5,7 @@ import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, scaleText, 
 import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
 import type { Curve, Dimension, Doc, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
-import { arrowHead, DIM, dimText, linear, linearSize, round, type DimDrawn } from '../doc/dims';
+import { angular, arrowHead, DIM, dimText, linear, linearSize, round, type DimDrawn } from '../doc/dims';
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
@@ -67,17 +67,17 @@ const PICK = { px: 8, snap: 6, orbit: 0.5, orbitStep: 5 };
 type Hit = { kind: 'view' | 'text' | 'dim' | 'image' | 'field' | 'block'; id: string };
 
 /** The Dimension tool's modes: one at a time, a chain (each from the last point, on one line), cumulative (each from the first point, stacked). */
-export const DIM_MODES = ['linear', 'chain', 'cumulative'] as const;
+export const DIM_MODES = ['linear', 'chain', 'cumulative', 'angle'] as const;
 export type DimMode = (typeof DIM_MODES)[number];
 /** Each mode's name in its note (see `modeNote`). */
-const DIM_NAMES: Record<DimMode, string> = { linear: 'Dimension: one at a time', chain: 'Dimension: chain (each from the last point, on one line)', cumulative: 'Dimension: cumulative (each from the first point, stacked)' };
+const DIM_NAMES: Record<DimMode, string> = { linear: 'Dimension: one at a time', chain: 'Dimension: chain (each from the last point, on one line)', cumulative: 'Dimension: cumulative (each from the first point, stacked)', angle: 'Dimension: an angle (two straight lines, then where its arc goes)' };
 /** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc; `seen`: all round as seen lines. */
 type Round = { c: P2; r: number; full: boolean; seen: boolean };
 /**
  * What a drawing offers dimensions (picture mm): the points to snap to, its circles and arcs, its model corners (their
  * picture point, world point); its picture to paper; `straight`: measured in the picture (else between corners in 3D).
  */
-type Geometry = { pts: P2[]; rounds: Round[]; corners: { p: P2; at: V3 }[]; map: (p: P2) => P2; scale: number; straight: boolean };
+type Geometry = { pts: P2[]; rounds: Round[]; segs: [P2, P2][]; corners: { p: P2; at: V3 }[]; map: (p: P2) => P2; scale: number; straight: boolean };
 /**
  * How far a dimension got in the Dimension tool: its first point, both (being placed), a circle (being placed), or a
  * chain or cumulative series' points picked so far (a click beside them places it).
@@ -86,7 +86,9 @@ type DimStep =
   | { kind: 'a'; view: string; a: P2 }
   | { kind: 'ab'; view: string; a: P2; b: P2 }
   | { kind: 'round'; view: string; round: Round }
-  | { kind: 'points'; view: string; pts: P2[] };
+  | { kind: 'points'; view: string; pts: P2[] }
+  | { kind: 'line'; view: string; a: [P2, P2] }
+  | { kind: 'lines'; view: string; a: [P2, P2]; b: [P2, P2] };
 
 /** A dimension's value as written (ISO 129: 3.5 mm). */
 const DIM_LOOK = { ...PLAIN_TEXT, size: DIM.text };
@@ -101,6 +103,22 @@ const across = (dir: Dimension['dir'], a: P2, b: P2): P2 => {
   const l = dist(a, b) || 1;
   return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
 };
+
+/** The arc from `a` through `mid` to `b` as points, for a preview. */
+function arcPoints(a: P2, mid: P2, b: P2): P2[] {
+  const o = arcOf(a, mid, b);
+  if (!o) return [a, b];
+  return Array.from({ length: 33 }, (_, i) => [o.c[0] + o.r * Math.cos(o.a0 + ((o.a1 - o.a0) * i) / 32), o.c[1] + o.r * Math.sin(o.a0 + ((o.a1 - o.a0) * i) / 32)] as P2);
+}
+
+/** Where the lines through segments a and b meet; null: parallel. */
+function meet([a0, a1]: [P2, P2], [b0, b1]: [P2, P2]): P2 | null {
+  const [d1, d2] = [[a1[0] - a0[0], a1[1] - a0[1]], [b1[0] - b0[0], b1[1] - b0[1]]];
+  const den = d1[0] * d2[1] - d1[1] * d2[0];
+  if (Math.abs(den) < 1e-9 * Math.hypot(...d1) * Math.hypot(...d2)) return null;
+  const t = ((b0[0] - a0[0]) * d2[1] - (b0[1] - a0[1]) * d2[0]) / den;
+  return [a0[0] + t * d1[0], a0[1] + t * d1[1]];
+}
 
 /** Whether segment p–q passes through box `b` (x0, y0, x1, y1). */
 function crosses(p: P2, q: P2, [x0, y0, x1, y1]: Box) {
@@ -121,8 +139,9 @@ function crosses(p: P2, q: P2, [x0, y0, x1, y1]: Box) {
 }
 
 /** A drawing's points, circles and arcs (picture mm): line ends, corners and straight sides' middles, circles' centres and quadrants, arcs' centres and quadrants; arcs going round together a whole circle. */
-function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
+function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds' | 'segs'> {
   const pts: P2[] = [];
+  const segs: [P2, P2][] = [];
   const rounds: Round[] = [];
   const arcs: { c: P2; r: number; turn: number; hidden: boolean }[] = [];
   for (const c of l.lines) {
@@ -135,7 +154,7 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
     pts.push(...c.pts);
     c.curves.forEach((q, i) => {
       const [a, b] = [c.pts[i], c.pts[(i + 1) % c.pts.length]];
-      if (!q && (i < c.pts.length - 1 || !c.open)) pts.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      if (!q && (i < c.pts.length - 1 || !c.open)) pts.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]), segs.push([a, b]);
       const arc = q && 'mid' in q ? arcOf(a, q.mid, b) : null;
       if (!arc) return;
       arcs.push({ c: arc.c, r: arc.r, turn: Math.abs(arc.a1 - arc.a0), hidden: !!c.hidden });
@@ -149,7 +168,7 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds'> {
   const same = (a: { c: P2; r: number }) => arcs.filter((b) => dist(a.c, b.c) < 1e-3 && Math.abs(a.r - b.r) < 1e-3);
   const round = (of: typeof arcs) => of.reduce((n, b) => n + b.turn, 0) > 2 * Math.PI - 0.01;
   for (const a of arcs) rounds.push({ c: a.c, r: a.r, full: round(same(a)), seen: round(same(a).filter((b) => !b.hidden)) });
-  return { pts, rounds };
+  return { pts, rounds, segs };
 }
 /** What can be done on the paper with no tool on, for the hint bar. */
 const DRAG_HINT = "Drag a view, text or dimension to move it (a view snaps in line with the others, guides show where) · [Shift] or [⌘] click: add one · drag a selected view's corner: its scale ([Shift] the standard ones) · double-click a text, title block value or dimension: edit it ({value}: the measurement), empty paper: a new text · [Del] removes · drawing tools draw on the paper · right-drag pans, wheel zooms";
@@ -176,7 +195,7 @@ export function drawingsUI(host: DrawingsHost) {
   /** The straight drawings of the open page as last drawn: what dimensions snap to, and their picture to paper. */
   let geometry = new Map<string, Geometry>();
   /** Drawings' points and circles, worked out once per drawing. */
-  const geometries = new WeakMap<ViewDrawing, Pick<Geometry, 'pts' | 'rounds'>>();
+  const geometries = new WeakMap<ViewDrawing, Pick<Geometry, 'pts' | 'rounds' | 'segs'>>();
   /** The paper's own pointer, key and drop handlers are on. */
   let listening = false;
   /** Drawing mode: a page open, or none yet (`empty` shows instead). */
@@ -228,12 +247,33 @@ export function drawingsUI(host: DrawingsHost) {
       const value = d.text ? dimLabel(d.text, size, places, paramLookup(host.doc().params)) : dimText(size, places);
       return linear(d.dir, g.map(now[0]), g.map(now[1]), d.offset, value, measureWidth(value, DIM_LOOK));
     }
+    if (d.kind === 'angle') return angleDrawn(d, g, places);
     const c = d.pts[0];
     const r = g.rounds.filter((o) => dist(o.c, c) < 0.01).reduce((best, o) => (Math.abs(o.r - d.r) < Math.abs(best - d.r) ? o.r : best), Infinity);
     const now = Number.isFinite(r) ? r : d.r;
     const thread = d.kind === 'diameter' && threads().find((t) => dist(t.c, c) < 0.05 && Math.abs(t.r - now) < t.r * 0.3);
     const value = d.text ? dimLabel(d.text, d.kind === 'diameter' ? 2 * now : now, places, paramLookup(host.doc().params)) : thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now, places)}` : `R${dimText(now, places)}`;
     return round(g.map(c), now * g.scale, d.at, value, measureWidth(value, DIM_LOOK), d.kind === 'diameter');
+  };
+  /**
+   * Angle dimension `d` on paper: between its two lines (picture mm, `pts` two each), its arc around where they meet
+   * through `at` (paper mm from there), in the sector `at` lies in.
+   */
+  const angleDrawn = (d: Dimension, g: Geometry, places: number): DimDrawn => {
+    const [a0, a1, b0, b1] = d.pts.map(g.map);
+    const c = meet([a0, a1], [b0, b1]) ?? a0;
+    const unit = (v: P2): P2 => [v[0] / (Math.hypot(...v) || 1), v[1] / (Math.hypot(...v) || 1)];
+    const [u, w] = [unit([a1[0] - a0[0], a1[1] - a0[1]]), unit([b1[0] - b0[0], b1[1] - b0[1]])];
+    // the two rays (one of each line, either way) whose counter-clockwise sector holds `at`
+    const t = Math.atan2(d.at[1], d.at[0]);
+    const turn = (x: number) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    const rays = ([u, [-u[0], -u[1]]] as P2[]).flatMap((ra) => ([w, [-w[0], -w[1]]] as P2[]).flatMap((rb) => [[ra, rb, 0, 1], [rb, ra, 1, 0]] as [P2, P2, number, number][]));
+    const [ra, rb, ia, ib] = rays.find(([p, q]) => turn(Math.atan2(q[1], q[0]) - Math.atan2(p[1], p[0])) < Math.PI && turn(t - Math.atan2(p[1], p[0])) <= turn(Math.atan2(q[1], q[0]) - Math.atan2(p[1], p[0]))) ?? rays[0];
+    const ends = [[a0, a1], [b0, b1]];
+    const reach = (k: number, r: P2) => Math.max(0, ...ends[k].map((p) => dot2([p[0] - c[0], p[1] - c[1]], r)));
+    const deg = (turn(Math.atan2(rb[1], rb[0]) - Math.atan2(ra[1], ra[0])) * 180) / Math.PI;
+    const value = d.text ? dimLabel(d.text, deg, places, paramLookup(host.doc().params)) : `${dimText(deg, places)}°`;
+    return angular(c, ra, rb, Math.hypot(...d.at), [reach(ia, ra), reach(ib, rb)], value, measureWidth(value, DIM_LOOK));
   };
   /** The decimal places dimension `d` on sheet `s` shows: its own, else its drawing's, its page's, the document's, else 2. */
   const placesOf = (s: Sheet, d: Dimension) => d.decimals ?? s.views.find((v) => v.id === d.view)?.decimals ?? s.decimals ?? host.doc().decimals ?? 2;
@@ -253,8 +293,8 @@ export function drawingsUI(host: DrawingsHost) {
   /** A drawn dimension's lines and value as they go on a page, and where it lies for picking (its dimension line or leader and value). */
   const dimOnPage = (drawn: DimDrawn) => {
     const texts = layout(drawn.text.text, drawn.text.at, { ...DIM_LOOK, align: drawn.text.align }, measureWidth).map((l) => (drawn.text.turn ? { ...l, turn: drawn.text.turn } : l));
-    const cut = (pts: P2[]) => ({ hole: false, pts, curves: pts.slice(1).map(() => null), open: true });
-    const lines = [...drawn.lines.map((pts) => ({ cut: cut(pts), pen: 'dim' as const })), ...drawn.ticks.map((pts) => ({ cut: cut(pts), pen: 'tick' as const }))];
+    const cut = (pts: P2[], curves?: ({ mid: P2 } | null)[]) => ({ hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true });
+    const lines = [...drawn.lines.map((pts, i) => ({ cut: cut(pts, i ? undefined : drawn.curves), pen: 'dim' as const })), ...drawn.ticks.map((pts) => ({ cut: cut(pts), pen: 'tick' as const }))];
     const [x0, y0, x1, y1] = linesBox(texts);
     // a linear one's dimension line (after its two extension lines), a round one's leader or line across
     const main = drawn.lines[drawn.ticks.length ? 2 : 0];
@@ -314,12 +354,12 @@ export function drawingsUI(host: DrawingsHost) {
       if (!v.perspective && l.lines.length) {
         const mid = viewMiddle(l.lines);
         const flat = straight(v);
-        if (!geometries.has(l)) geometries.set(l, flat ? geometryOf(l) : { pts: [], rounds: [] });
+        if (!geometries.has(l)) geometries.set(l, flat ? geometryOf(l) : { pts: [], rounds: [], segs: [] });
         const own = geometries.get(l)!;
         // corners only where the drawing has lines (a model edge it draws nothing of: none)
         const [x0, y0, x1, y1] = boxOf(l.lines) as Box;
         const corners = l.corners.filter(({ p: [x, y] }) => x >= x0 - 1e-3 && x <= x1 + 1e-3 && y >= y0 - 1e-3 && y <= y1 + 1e-3);
-        geo.set(v.id, { pts: [...own.pts, ...corners.map((c) => c.p)], rounds: own.rounds, corners, straight: flat, scale: v.scale, map: (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale] });
+        geo.set(v.id, { pts: [...own.pts, ...corners.map((c) => c.p)], rounds: own.rounds, segs: own.segs, corners, straight: flat, scale: v.scale, map: (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale] });
       }
       const placed = placedView(v, l);
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
@@ -512,6 +552,21 @@ export function drawingsUI(host: DrawingsHost) {
         }
     return best;
   }
+  /** The straight line of a straight drawing nearest paper point `p` (within `PICK.snap` px; of drawing `only` if given): its drawing and picture ends. */
+  function segAt(p: P2, only?: string): { view: string; seg: [P2, P2] } | null {
+    let best: { view: string; seg: [P2, P2] } | null = null;
+    let near = PICK.snap / pxPerMm();
+    for (const [view, g] of geometry)
+      if (!only || view === only)
+        for (const seg of g.segs) {
+          const [a, b] = seg.map(g.map);
+          const d = [b[0] - a[0], b[1] - a[1]];
+          const t = Math.max(0, Math.min(1, dot2([p[0] - a[0], p[1] - a[1]], d as P2) / (dot2(d as P2, d as P2) || 1)));
+          const e = dist(p, [a[0] + t * d[0], a[1] + t * d[1]]);
+          if (e < near) [near, best] = [e, { view, seg }];
+        }
+    return best;
+  }
   /** The circle or arc of a straight drawing whose line passes nearest paper point `p` (within `PICK.snap` px). */
   function roundAt(p: P2): { view: string; round: Round } | null {
     let best: { view: string; round: Round } | null = null;
@@ -538,6 +593,10 @@ export function drawingsUI(host: DrawingsHost) {
     if (st.kind === 'round') {
       const c = g.map(st.round.c);
       return { ...made, kind: st.round.full !== flip ? 'diameter' : 'radius', pts: [st.round.c], r: st.round.r, at: [+(p[0] - c[0]).toFixed(2), +(p[1] - c[1]).toFixed(2)] };
+    }
+    if (st.kind === 'lines') {
+      const c = meet(st.a.map(g.map) as [P2, P2], st.b.map(g.map) as [P2, P2]);
+      return c && { ...made, kind: 'angle', pts: [...st.a, ...st.b], at: [+(p[0] - c[0]).toFixed(2), +(p[1] - c[1]).toFixed(2)] };
     }
     if (st.kind === 'ab') {
       const [a, b] = [g.map(st.a), g.map(st.b)];
@@ -599,6 +658,12 @@ export function drawingsUI(host: DrawingsHost) {
     const first = !st && (pointAt(p) ?? null);
     const next = st && (st.kind === 'a' || st.kind === 'points') ? pointAt(p, st.view) : first;
     if (next) rings = [geometry.get(next.view)!.map(next.pt)];
+    // an angle: the line under the pointer and those picked, orange
+    if (dimMode === 'angle' && st?.kind !== 'lines') {
+      const hit = segAt(p, st?.view);
+      const lit = [...(st?.kind === 'line' ? [{ view: st.view, seg: st.a }] : []), ...(hit ? [hit] : [])];
+      preview.push(...lit.map(({ view, seg }) => seg.map(geometry.get(view)!.map)));
+    }
     // a series: its points stay marked; beside them, the series as a click there places it
     if (st?.kind === 'points' && g) {
       rings.push(...st.pts.map(g.map));
@@ -615,7 +680,7 @@ export function drawingsUI(host: DrawingsHost) {
     if (st?.kind === 'a' && g) preview = [[g.map(st.a), next ? geometry.get(next.view)!.map(next.pt) : p]];
     const d = wouldMake(p);
     const drawn = d && g && dimDrawn(d, g, () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!), placesOf(sheet()!, d));
-    if (drawn) preview = [...drawn.lines, ...drawn.ticks];
+    if (drawn) preview = [...(drawn.curves ? [arcPoints(drawn.lines[0][0], drawn.curves[0]!.mid, drawn.lines[0][1]), ...drawn.lines.slice(1)] : drawn.lines), ...drawn.ticks];
     valueLabel.textContent = drawn ? drawn.text.text : '';
     if (drawn) Object.assign(valueLabel.style, { left: `${e.clientX + 14}px`, top: `${e.clientY + 14}px` }), document.body.append(valueLabel);
     else valueLabel.remove();
@@ -631,6 +696,18 @@ export function drawingsUI(host: DrawingsHost) {
    */
   function dimClick(p: P2) {
     const st = dimStep;
+    // an angle: two lines (not parallel), then where its arc goes
+    if (dimMode === 'angle' && st?.kind !== 'lines') {
+      const hit = segAt(p, st?.view);
+      if (!hit) return void (under(p)?.kind === 'view' && host.notify('Angles go between straight lines of straight drawings', true));
+      if (!st) dimStep = { kind: 'line', view: hit.view, a: hit.seg };
+      else if (st.kind === 'line' && hit.seg !== st.a) {
+        const g = geometry.get(st.view)!;
+        if (meet(st.a.map(g.map) as [P2, P2], hit.seg.map(g.map) as [P2, P2])) dimStep = { kind: 'lines', view: st.view, a: st.a, b: hit.seg };
+        else host.notify('These lines are parallel: no angle between them', true);
+      }
+      return;
+    }
     if (st?.kind === 'points') {
       const hit = pointAt(p, st.view);
       if (hit && !st.pts.some((q) => dist(q, hit.pt) < 1e-6)) st.pts.push(hit.pt);
@@ -672,7 +749,7 @@ export function drawingsUI(host: DrawingsHost) {
   function dimSwitch(by: number) {
     if (!dimMode) return;
     dimMode = dimKept = DIM_MODES[(DIM_MODES.indexOf(dimMode) + by + DIM_MODES.length) % DIM_MODES.length];
-    if (dimStep?.kind === 'points') dimStep = null;
+    if (dimStep?.kind === 'points' || dimMode === 'angle' || dimStep?.kind === 'line' || dimStep?.kind === 'lines') dimStep = null;
     dimNote();
     picked();
   }
@@ -1128,11 +1205,13 @@ export function drawingsUI(host: DrawingsHost) {
     get hint() {
       if (dimMode) {
         const st = dimStep;
-        const mode = { linear: 'Dimension', chain: 'Chain dimensions', cumulative: 'Cumulative dimensions' }[dimMode];
+        const mode = { linear: 'Dimension', chain: 'Chain dimensions', cumulative: 'Cumulative dimensions', angle: 'Angle' }[dimMode];
+        if (dimMode === 'angle') return `${mode}: ${!st ? 'click a straight line of a straight drawing' : st.kind === 'line' ? 'click the second line' : 'click where its arc goes (the side it lies on: which angle)'} · the button again or [Alt]: the next mode · [Esc] ${st ? 'starts over' : 'stops'}`;
         if (!st) return `${mode}: click a point of a drawing${dimMode === 'linear' ? ', or a circle or arc (its Ø or R; a thread: its size)' : ''} · the button again or [Alt]: the next mode · [Esc] stops`;
         if (st.kind === 'a') return `${mode}: click the second point · [Esc] starts over`;
         if (st.kind === 'round') return `${mode}: click where its value goes · [Tab] ${flip !== st.round.full ? 'Ø' : 'R'} instead · [Esc] starts over`;
         if (st.kind === 'ab') return `${mode}: click where its line goes (beside them: vertical, above or below: horizontal) · [Tab] ${flip ? 'horizontal or vertical' : 'along the points'} · [Esc] starts over`;
+        if (st.kind !== 'points') return '';
         return `${mode}: click the next point${st.pts.length > 1 ? ', or click (or drag to) beside them where the line goes' : ''} · [Tab] ${flip ? 'horizontal or vertical' : 'slanted'} · [Esc] starts over`;
       }
       return DRAG_HINT;

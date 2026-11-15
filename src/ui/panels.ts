@@ -258,7 +258,7 @@ export interface UIContext {
     placing: boolean;
     placeText(): void;
     /** The Dimension tool's mode (null: off), switching it (on, then the next mode), and dimensions changed. */
-    dimMode: 'linear' | 'chain' | 'cumulative' | null;
+    dimMode: 'linear' | 'chain' | 'cumulative' | 'angle' | null;
     dimTool(): void;
     setDims(ids: string[], fn: (d: Dimension) => Dimension): void;
     /** The selected drawings' automatic dimensions added again (width, height, holes), those each lacks. */
@@ -1654,7 +1654,7 @@ function dimPanel(ctx: UIContext, s: Sheet, dims: Dimension[]): Node[] {
   const one = dims.length === 1;
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, one ? 'Dimension' : `${dims.length} dimensions`), deleteButton(`Delete ${one ? 'this dimension' : 'these dimensions'} (undo brings ${one ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(dims.map((d) => d.id)))),
-    ...switches('Shows', dims.filter((d) => d.kind !== 'linear'), 'kind', [['diameter', 'Ø', 'Its diameter (a thread: its size)'], ['radius', 'R', 'Its radius']]),
+    ...switches('Shows', dims.filter((d) => d.kind === 'diameter' || d.kind === 'radius'), 'kind', [['diameter', 'Ø', 'Its diameter (a thread: its size)'], ['radius', 'R', 'Its radius']]),
     ...switches('Measures', dims.filter((d) => d.kind === 'linear'), 'dir', [['h', 'Across', 'The horizontal distance'], ['v', 'Up', 'The vertical distance'], ['aligned', 'Along', 'The distance along the points']]),
     h('div', { className: 'row' }, decimalsField(ctx, `dims.${dims[0].id}.decimals`, dims.every((d) => d.decimals === dims[0].decimals) ? dims[0].decimals : null, s.views.find((v) => v.id === dims[0].view)?.decimals ?? s.decimals ?? ctx.doc.decimals ?? 2, (decimals) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, decimals })), 'Decimal places its value shows (empty: as its drawing)')),
     h('p', { className: 'hint' }, 'Drag it on the page: a line further off or nearer, a value elsewhere · [Del] removes it · ISO 129: thin lines, oblique ticks, values above the line'),
