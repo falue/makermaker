@@ -10,7 +10,7 @@ import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
 import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, viewMiddle, winAnsi, type Page } from '../io/drawings';
-import type { PaperOverlay } from '../viewer/paper';
+import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
 import { layout, linesBox, PLAIN_TEXT, withParams } from '../doc/text';
@@ -618,7 +618,7 @@ export function drawingsUI(host: DrawingsHost) {
       return track(e);
     }
     // the selected drawing's blue point: turning it
-    const turning = dot && Math.hypot(p[0] - dot[0], p[1] - dot[1]) < PICK.px / pxPerMm() && sheet()!.views.find((v) => v.id === chosen[0]);
+    const turning = dot && Math.hypot(p[0] - dot[0], p[1] - dot[1]) < DOT_PX / pxPerMm() && sheet()!.views.find((v) => v.id === chosen[0]);
     if (turning) {
       e.stopPropagation();
       e.preventDefault();

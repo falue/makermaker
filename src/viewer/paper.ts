@@ -7,11 +7,14 @@ import type { Cut } from '../io/cutfile';
 import { PENS, type Page, type Pen } from '../io/drawings';
 import { rasterOf } from '../io/raster';
 import { cssFont } from '../doc/text';
+import { icon } from '../ui/icons';
 
 type P2 = [number, number];
 
-/** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's half size, the turning point's and a snap ring's radius (px). */
-const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, dim: 1, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4, dot: 7, snap: 6 };
+/** How the sheet looks on screen: pens' widths (px), text sharpness (canvas px per mm), a corner grip's half size, a snap ring's radius (px). */
+const LOOK = { px: { seen: 1.8, hidden: 1, hatch: 0.8, dim: 1, drawn: 1.3 } as Record<Pen, number>, textPx: 24, grip: 4, snap: 6 };
+/** The radius (px) of the blue point a selected drawing turns by. */
+export const DOT_PX = 11;
 
 /** A cut's polyline (arcs and curves in short pieces), for the screen only. */
 function polyline(c: Cut, steps = 48): P2[] {
@@ -59,6 +62,25 @@ function textPlane(t: Page['texts'][number]) {
   mesh.position.set(t.at[0] + dx * Math.cos(turn) - dy * Math.sin(turn), t.at[1] + dx * Math.sin(turn) + dy * Math.cos(turn), 0.02);
   mesh.rotation.z = turn;
   return mesh;
+}
+
+/** The turning point's look, made once: a blue disc, the orbit icon white in it (drawn in once loaded: `redraw` then shows it). */
+let dotTexture: THREE.CanvasTexture | null = null;
+function dotLook(redraw: () => void) {
+  if (dotTexture) return dotTexture;
+  const canvas = Object.assign(document.createElement('canvas'), { width: 96, height: 96 });
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#2f7cf6';
+  g.beginPath();
+  g.arc(48, 48, 48, 0, 2 * Math.PI);
+  g.fill();
+  const made = new THREE.CanvasTexture(canvas);
+  made.colorSpace = THREE.SRGBColorSpace;
+  const svg = icon('orbit').replace('<svg ', '<svg width="64" height="64" ').replaceAll('currentColor', '#ffffff').replace('stroke-width="1.5"', 'stroke-width="2"').replace('class="faint"', 'opacity="0.6"');
+  const img = new Image();
+  img.onload = () => (g.drawImage(img, 16, 16, 64, 64), (made.needsUpdate = true), redraw());
+  img.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  return (dotTexture = made);
 }
 
 /** Pictures' textures by data URL, made once (filled in once drawn: `redraw` then shows them). */
@@ -141,7 +163,9 @@ export function paperGroup(page: Page, w: number, h: number, { marks = [], corne
     group.add(new LineSegments2(new LineSegmentsGeometry().setPositions(shown.flatMap((pts) => pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.035, b[0], b[1], 0.035]))), material));
   }
   if (dot) {
-    const point = new THREE.Mesh(new THREE.CircleGeometry(LOOK.dot * mmPerPx, 24), new THREE.MeshBasicMaterial({ color: 0x2f7cf6 }));
+    const material = new THREE.MeshBasicMaterial({ map: dotLook(redraw), transparent: true, depthWrite: false });
+    material.userData.shared = true;
+    const point = new THREE.Mesh(new THREE.PlaneGeometry(2 * DOT_PX * mmPerPx, 2 * DOT_PX * mmPerPx), material);
     point.position.set(dot[0], dot[1], 0.04);
     group.add(point);
   }
