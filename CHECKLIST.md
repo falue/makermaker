@@ -14,6 +14,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-15
 
+- [ ] Perspective drawings: both outlines of a cylinder seen, also far from the origin (1a6588f)
 - [ ] Drawings: ISO dimensions — linear, chain and cumulative with oblique ticks, Ø / R on circles and arcs, threads read as their size (M16) (f295ae8)
 - [ ] Fixes from bug reports: one right-click menu in the view, the view cube turns around the selection, no list hover outlines on a page, shapes on a page stay flat; Tab through title block fields (f327f59)
 - [ ] Drawings: turning shown live, text size and colour shown while chosen, web-safe fonts in every list, sections along a group's axes, right-click page of the whole selection (d89838e)
