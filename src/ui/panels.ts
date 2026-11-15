@@ -479,7 +479,7 @@ export function renderUI(ctx: UIContext) {
   foot.dataset.base = axisHtml(ctx.hint ?? (ctx.sketching ? SKETCH_HINT : hint(ctx.selected.length, ctx.shapes.length))).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>');
   foot.innerHTML = foot.dataset.base;
   rendering = false;
-  const el = path && document.querySelector<HTMLInputElement>(`input[data-path="${CSS.escape(path)}"]`);
+  const el = path && document.querySelector<HTMLInputElement>(`:is(input, textarea)[data-path="${CSS.escape(path)}"]`);
   if (!el) return;
   el.focus();
   if (!typing) return el.select();
@@ -504,7 +504,8 @@ function input(path: string, shown: string, apply: (text: string) => void, error
     else el.value = shown;
   };
   el.oninput = () => (el.dataset.dirty = '1');
-  el.onblur = commit;
+  // left by Tab: kept once the focus is in the next field (the rebuild then gives it back there)
+  el.onblur = () => !rendering && setTimeout(commit);
   el.onkeydown = (e) => {
     if (pressed(e, 'confirm')) commit();
     else if (pressed(e, 'cancel')) {
@@ -1577,7 +1578,7 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
     // the title is the page's name: one line; the others as typed, Shift + Enter breaks a line ($parameters complete)
     const apply = (text: string) => setAll((s) => withValue(s, key, text));
     const el = key === 'title' ? input(`pages.fields.${key}`, now ?? '', apply) : wordsField(now ?? '', apply);
-    el.dataset.complete = '';
+    Object.assign(el.dataset, { complete: '', path: `pages.fields.${key}` }); // the focus found again after a rebuild (Tab from field to field)
     el.placeholder = now === undefined ? 'mixed' : (FIELDS[key] ?? '');
     return h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, key), el));
   });

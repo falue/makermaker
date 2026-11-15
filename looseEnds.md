@@ -45,6 +45,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - Views are built anew from the bodies' steps in the worker for every change of them (as the key drawing is): slow for big STEP designs; imported meshes are left out of views.
 - Border and title block are drawn from the page's settings, not a sketch: drawing tools on the paper do not snap to their lines. The title block editor draws only straight lines, texts and pictures (no rectangles or arcs; pictures are not left in DXF exports), and a title block made in the design cannot be deleted yet (only no longer chosen). A page sketch's lines show twice on screen: black on the paper, its sketch colour over them.
 - Texts: DXF keeps their places and sizes, not their font, face or colour. An added font is one file: its bold and italic are drawn (stroked, slanted), not its own bold or italic files. Letters outside Latin-1 become ? in PDFs.
+- Perspective drawings: OpenCascade's hidden line removal takes some silhouettes (a cylinder's outline, say) as hidden although they show (bug report 2026-11-15T12-58 kept): with hidden lines off that outline is missing. Its polygonal removal (which may judge them right) is not in the build; the way out is working out the silhouettes ourselves.
 - A hidden edge lying right behind a seen one is drawn too (dashed under the solid line: printed it looks solid).
 - Cut faces are hatched also where other parts lie in front of them (angled views of several parts), all parts at the same 45° (drawings alternate it between touching parts).
 

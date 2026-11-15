@@ -352,7 +352,7 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
     const i = history.current.planes.findIndex((w) => w.id === id);
     if (i >= 0) commit(setIn(history.current, ['planes', String(i), 'rect'], rect));
   },
-  bodyMenu: (id, x, y) => void bodyMenu(id, x, y),
+  bodyItems: (id) => bodyItems(id),
   facePicking: () => showNote(),
   sketchMenu: (id, x, y) => sketchMenu(id, x, y),
   dragMove: () => moveAlong(0, true) ?? (() => {}),
@@ -6571,11 +6571,19 @@ function foldAll(owner: string) {
  * the drawing page only.
  */
 function bodyMenu(id: string, x: number, y: number, usual = false): boolean {
+  const items = bodyItems(id, usual);
+  if (!items.length) return false;
+  contextMenu(x, y, items);
+  return true;
+}
+
+/** Body (or group) `id`'s right-click items (see `bodyMenu`; the view shows them under its face menu's). */
+function bodyItems(id: string, usual = false): MenuItem[] {
   const doc = history.current;
   // a drawing page of it (a group's: of all in it)
   // of the selection if it is in it, else of it alone
   const page: MenuItem = { label: selected.includes(id) && selected.length > 1 ? 'New drawing page of these' : 'New drawing page of it', title: 'A page with front, top, side and angled drawings; drawing mode opens on it', run: () => (selected.includes(id) || ((selected = [id]), showSelection()), drawings.add(), render()) };
-  if (doc.groups.some((g) => g.id === id)) return contextMenu(x, y, [page]), true;
+  if (doc.groups.some((g) => g.id === id)) return [page];
   const owners = ownersOf(doc);
   const owner = owners.get(id);
   const tools = [...owners].flatMap(([t, o]) => (o === id ? [doc.bodies.find((b) => b.id === t)!] : []));
@@ -6597,9 +6605,7 @@ function bodyMenu(id: string, x: number, y: number, usual = false): boolean {
     { label: 'Hide', title: 'Hide it (the eye in the list shows it again)', run: on(toggleVisible) },
     { label: 'Delete', title: 'Delete it (Undo brings it back)', run: on(remove) },
   );
-  if (!items.length) return false;
-  contextMenu(x, y, items);
-  return true;
+  return items;
 }
 
 /** A sketch's right-click menu: its shapes exported as a drawing. */

@@ -80,8 +80,8 @@ export interface ViewerHost {
   fit(): void;
   /** `add`: Shift- or ⌘ / Ctrl-click, adds the body to the selection or removes it. */
   select(id: string | null, add: boolean): void;
-  /** A right-click on body `id` at screen (x, y): its menu, if it has one. */
-  bodyMenu(id: string, x: number, y: number): void;
+  /** Body `id`'s own right-click items (fold, links, a drawing page …), below the face menu's. */
+  bodyItems(id: string): { label: string; title?: string; run(): void }[];
   /** A right-click on a shape of sketch `id` at screen (x, y): its menu. */
   sketchMenu(id: string, x: number, y: number): void;
   /** A tool began or stopped waiting for a face click (`picksFace`). */
@@ -946,8 +946,7 @@ export class Viewer implements ToolView {
       const hit = this.frontHit(e);
       const shape = !this.tool && this.shapeAt(this.ray(e), hit?.distance);
       if (shape) return this.host.sketchMenu(shape.sketch, e.clientX, e.clientY);
-      const id = hit?.object.userData.bodyId;
-      if (id) this.host.bodyMenu(id, e.clientX, e.clientY);
+      // on a body: one menu, the face's with the body's own items (see rightUp)
     });
     // scrolling sideways (trackpad) pans sideways, Shift + wheel up and down; plain up and down stays the orbit controls' zoom
     canvas.addEventListener(
@@ -1218,6 +1217,7 @@ export class Viewer implements ToolView {
     if (was !== !!this.sheet) {
       // paper: nothing of the model's frame or marks there (the group frame back when leaving)
       this.setFrame(this.wantedFrame);
+      this.hovered = [];
       this.markEdge();
       this.markFace();
       this.pointTo(null);
@@ -3618,8 +3618,8 @@ export class Viewer implements ToolView {
 
   /** Outlines bodies orange (hovered in the list; none: clears it); off the view, an arrow at its edge points to them. */
   lightBodies(ids: string[]) {
-    // hidden ones too, their outline shows where they are; not hidden tool bodies (folded into their body's cut)
-    this.hovered = ids.filter((id) => this.bodies.has(id) && !(this.cutters.has(id) && this.hidden.has(id)));
+    // hidden ones too, their outline shows where they are; not hidden tool bodies (folded into their body's cut); none on paper
+    this.hovered = this.sheet ? [] : ids.filter((id) => this.bodies.has(id) && !(this.cutters.has(id) && this.hidden.has(id)));
     this.render();
   }
 
@@ -5510,7 +5510,7 @@ export class Viewer implements ToolView {
   /** The wait before a right-click's face menu shows (0: none waiting): a second right press means its edge loop instead. */
   private faceMenu = 0;
 
-  /** A right-click on a face (not a drag, no second press soon): a menu to look at that face, here or in a new view. */
+  /** A right-click on a face (not a drag, no second press soon): a menu to look at that face, here or in a new view, and its body's own items. */
   private rightUp(e: PointerEvent, ms = 300) {
     const at = this.rightPress;
     this.rightPress = null;
@@ -5519,6 +5519,7 @@ export class Viewer implements ToolView {
     const hit = this.frontHit(e);
     if (!hit || this.shapeAt(this.ray(e), hit.distance)) return; // a sketch's shape in front: its own menu (see contextmenu)
     const look = { n: hit.face!.normal.clone(), at: hit.point.clone() };
+    const id: string | undefined = hit.object.userData.bodyId;
     this.faceMenu = window.setTimeout(() => {
       this.faceMenu = 0;
       const r = this.el.getBoundingClientRect();
@@ -5527,8 +5528,10 @@ export class Viewer implements ToolView {
       menu.style.top = `${e.clientY - r.top}px`;
       const gone = () => (menu.remove(), removeEventListener('pointerdown', away, true));
       const away = (ev: Event) => !menu.contains(ev.target as Node) && gone();
-      const item = (name: string, text: string, onclick: () => void) => Object.assign(document.createElement('button'), { className: 'menu-item', innerHTML: `${icon(name)}${text}`, onclick: () => (gone(), onclick()) });
+      const item = (name: string, text: string, onclick: () => void) => Object.assign(document.createElement('button'), { className: 'menu-item', innerHTML: `${name ? icon(name) : ''}${text}`, onclick: () => (gone(), onclick()) });
       menu.append(item('look', 'Look at this face', () => this.lookAlong(look.n, look.at)), item('lookNew', 'Look at this face in new view', () => this.addView('face', look)));
+      // the body's own items under them
+      for (const b of id ? this.host.bodyItems(id) : []) menu.append(Object.assign(item('', b.label, b.run), { title: b.title ?? '' }));
       this.el.append(menu);
       addEventListener('pointerdown', away, true);
     }, ms);
@@ -6761,11 +6764,13 @@ export class Viewer implements ToolView {
     }
     const controls = eye.controls;
     const target = controls.target;
-    const [t0, t1] = [target.clone(), at ?? target.clone()];
     const cam = eye.camera;
     const dist = cam.position.distanceTo(target);
     const from = cam.position.clone().sub(target).normalize();
     const turn = new THREE.Quaternion().setFromUnitVectors(from, dir.clone().normalize());
+    // as a drag orbits: around the selection's middle (its place on screen kept), the view's middle turned round it
+    const pivot = !at && eye === this.main ? this.middleOf(this.selection, this.activeSketch, this.selectedShapes) : null;
+    const [t0, t1] = [target.clone(), at ?? (pivot ? target.clone().sub(pivot).applyQuaternion(turn).add(pivot) : target.clone())];
     // the camera turns along with its position: re-aiming each frame (z up) would roll it in one go near the poles
     const [q0, q1] = [cam.quaternion.clone(), new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(t1.clone().addScaledVector(dir.clone().normalize(), dist), t1, cam.up))];
     // `box`: the ortho view's height eases to it, as `frameAll` sizes it

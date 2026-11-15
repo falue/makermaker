@@ -90,7 +90,8 @@ export function wordsField(value: string, done: (text: string) => void, classNam
     if (e.key === 'Enter' && !e.shiftKey) e.preventDefault(), area.blur();
     if (e.key === 'Escape') (area.value = value), area.blur();
   };
-  area.onblur = () => area.value !== value && done(area.value);
+  // left by Tab: kept once the focus is in the next field
+  area.onblur = () => area.value !== value && setTimeout(() => done(area.value));
   return area;
 }
 

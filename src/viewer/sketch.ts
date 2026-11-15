@@ -2044,9 +2044,9 @@ export class SketchTool implements Tool {
     this.host.done({ target: ph.target, drawn: { profile: { kind: 'line', pts: ph.pts, ...curves, ...(lifted ? { z: ph.z } : {}) }, typed: {}, sides: lifted ? undefined : ph.sides }, depth: 0 });
   }
 
-  /** A finished shape: in sketch mode or as a construction line it stays flat and drawing goes on, else pulling starts. */
+  /** A finished shape: in sketch mode, on a drawing page or as a construction line it stays flat and drawing goes on, else pulling starts. */
   private drawn(target: Target, drawn: Drawn) {
-    if (this.mode?.kind !== 'draw' && !this.host.construction()) return this.enterPull(target, [drawn.profile], drawn);
+    if (this.mode?.kind !== 'draw' && target.placement.kind !== 'sheet' && !this.host.construction()) return this.enterPull(target, [drawn.profile], drawn);
     this.phase = { kind: 'hover' };
     this.host.hint(this.hoverHint());
     this.host.done({ target, drawn, depth: 0 });
