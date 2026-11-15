@@ -15,6 +15,7 @@ const page: Page = {
     { cut: { hole: false, pts: [[0, 0], [10, 0], [10, 10]], curves: [null, { mid: [10 - Math.SQRT1_2 * 10 + 10 - 10, 10 - Math.SQRT1_2 * 10 + 0] }, null] }, pen: 'drawn' },
   ],
   texts: [{ at: [300, 20], text: 'Größe (1:2)', size: 3.5 }],
+  images: [],
 };
 
 describe('drawing files', () => {
@@ -51,6 +52,16 @@ describe('drawing files', () => {
     const c = dxf.indexOf('CIRCLE');
     expect(dxf.slice(c, c + 14)).toEqual(expect.arrayContaining(['10', '100', '20', '200', '40', '5']));
     expect(dxf).toContain('Größe (1:2)');
+  });
+  it('puts pictures into the PDF once each, see-through ones with a soft mask, and into the SVG', () => {
+    const logo = 'data:image/png;base64,AAAA';
+    const withLogo: Page = { ...page, images: [{ at: [10, 10], size: [20, 10], src: logo }, { at: [50, 10], size: [20, 10], src: logo }] };
+    const px = { w: 2, h: 1, rgb: new Uint8Array(6), alpha: new Uint8Array([255, 0]) };
+    const text = String.fromCharCode(...pagesPdf([withLogo, withLogo], new Map([[logo, px]])));
+    expect(text.match(/\/Subtype \/Image/g)).toHaveLength(2); // the colours and their mask, once
+    expect(text).toContain('/SMask');
+    expect(text.match(/ cm \/Im\d+ Do Q/g)).toHaveLength(4);
+    expect(pageSvg(withLogo)).toContain(`<image x="10" y="277" width="20" height="10" preserveAspectRatio="none" href="${logo}"/>`);
   });
   it('writes a PDF whose cross reference points at its objects', () => {
     const bytes = pagesPdf([page, page]);

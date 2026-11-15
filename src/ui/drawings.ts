@@ -6,6 +6,7 @@ import { newId } from '../doc/sample';
 import type { Doc, Sheet, SheetText, SheetView, ViewCut } from '../doc/types';
 import { boxOf, sketchCuts } from '../io/cutfile';
 import { mapCut, pageDxf, pagesPdf, pageSvg, placedView, type Page } from '../io/drawings';
+import { pixelsOf } from '../io/raster';
 import type { ViewDrawing } from '../kernel/drawing';
 import { closeButton } from './icons';
 import { pressed, role } from './keys';
@@ -113,7 +114,7 @@ export function drawingsUI(host: DrawingsHost) {
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
     const right = paperSize(s)[0] - FRAME.margin;
     if (bw && bh) out.set(BLOCK, [right - bw, FRAME.margin, right, FRAME.margin + bh]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views], texts }, boxes: out, waiting };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views], texts, images: border.images }, boxes: out, waiting };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked; the bar redrawn. */
@@ -303,7 +304,10 @@ export function drawingsUI(host: DrawingsHost) {
       if (laid.every((l) => !l.waiting)) {
         const count = `${of.length} page${of.length === 1 ? '' : 's'}`;
         if (format === 'pdf') {
-          host.download(new Blob([pagesPdf(pages)], { type: 'application/pdf' }), `${host.name()}.pdf`);
+          // the pictures' pixels, each once
+          const srcs = [...new Set(pages.flatMap((p) => p.images.map((im) => im.src)))];
+          const pixels = new Map(await Promise.all(srcs.map(async (src) => [src, await pixelsOf(src)] as const)));
+          host.download(new Blob([pagesPdf(pages, pixels)], { type: 'application/pdf' }), `${host.name()}.pdf`);
           return host.notify(`Exported ${count} as one PDF`);
         }
         const files = pages.map((p, k) => ({ name: `${host.name()} ${of[k].name}.${format}`, text: format === 'svg' ? pageSvg(p) : pageDxf(p) }));

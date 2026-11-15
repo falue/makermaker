@@ -1214,7 +1214,7 @@ export class Viewer implements ToolView {
     for (const g of this.paperView.children.splice(0)) disposePaper(g as THREE.Group);
     const was = !!this.sheet;
     this.sheet = id && page ? { id, w: page.size[0], h: page.size[1] } : null;
-    if (id && page) this.paperView.add(paperGroup(page, this.el.clientWidth, this.el.clientHeight, marks, corners, 1 / this.pixelsPerMm(new THREE.Vector3())));
+    if (id && page) this.paperView.add(paperGroup(page, this.el.clientWidth, this.el.clientHeight, marks, corners, 1 / this.pixelsPerMm(new THREE.Vector3()), () => this.render()));
     if (was !== !!this.sheet) {
       // grid and origin as they were switched before; on paper the view only pans and zooms (no view cube, no perspective)
       if (this.sheet) this.modelHelpers = [this.grid.visible, this.axes.visible];

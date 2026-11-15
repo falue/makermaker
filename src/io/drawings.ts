@@ -1,7 +1,9 @@
+import { zlibSync } from 'fflate';
 import { arcOf } from '../doc/profiles';
 import type { SheetView } from '../doc/types';
 import type { DrawLine, ViewDrawing } from '../kernel/drawing';
 import { boxOf, dxfOf, svgShape, xml, type Cut } from './cutfile';
+import type { Pixels } from './raster';
 
 type P2 = [number, number];
 
@@ -9,8 +11,8 @@ type P2 = [number, number];
 export const PENS = { seen: { width: 0.5 }, hidden: { width: 0.25, dash: [3, 1.5] }, hatch: { width: 0.18 }, drawn: { width: 0.35 } } as const;
 export type Pen = keyof typeof PENS;
 
-/** A sheet as it goes on paper (mm, y up from its bottom left): its lines with their pens, its texts (baseline left, size mm). */
-export type Page = { size: P2; lines: { cut: Cut; pen: Pen }[]; texts: { at: P2; text: string; size: number }[] };
+/** A sheet as it goes on paper (mm, y up from its bottom left): its lines with their pens, its texts (baseline left, size mm), its pictures (bottom left, size mm, data URL). */
+export type Page = { size: P2; lines: { cut: Cut; pen: Pen }[]; texts: { at: P2; text: string; size: number }[]; images: { at: P2; size: P2; src: string }[] };
 
 /** `c` with each point mapped by `f`, a circle's radius times `k`. */
 export function mapCut(c: Cut, f: (p: P2) => P2, k = 1): Cut {
@@ -80,9 +82,10 @@ export function pageSvg(page: Page): string {
     return of.length ? `\n  <g fill="none" stroke="#000000" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${dash}>\n    ${of.map((l) => svgShape(mapCut(l.cut, down))).join('\n    ')}\n  </g>` : '';
   });
   const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="Helvetica, Arial, sans-serif" fill="#000000">${xml(t.text)}</text>`);
+  const images = page.images.map((im) => `\n  <image x="${f(im.at[0])}" y="${f(h - im.at[1] - im.size[1])}" width="${f(im.size[0])}" height="${f(im.size[1])}" preserveAspectRatio="none" href="${xml(im.src)}"/>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">
-  <rect width="${f(w)}" height="${f(h)}" fill="#ffffff"/>${groups.join('')}${texts.join('')}
+  <rect width="${f(w)}" height="${f(h)}" fill="#ffffff"/>${images.join('')}${groups.join('')}${texts.join('')}
 </svg>
 `;
 }
@@ -120,8 +123,11 @@ function pdfPath(c: Cut): string {
 /** A text as PDF's built-in Helvetica takes it (WinAnsi): letters it lacks become ?, ( ) \ escaped. */
 const pdfText = (t: string) => [...t].map((ch) => (ch.charCodeAt(0) < 256 ? ch : '?')).join('').replace(/[\\()]/g, '\\$&');
 
-/** Pages as one PDF, each at true size when printed at 100 % (mm; built-in Helvetica, no fonts embedded). */
-export function pagesPdf(pages: Page[]): Uint8Array<ArrayBuffer> {
+/** Bytes as a string of one character each (PDF streams in a Latin-1 file). */
+const bytes = (b: Uint8Array) => Array.from({ length: Math.ceil(b.length / 8192) }, (_, k) => String.fromCharCode(...b.subarray(k * 8192, (k + 1) * 8192))).join('');
+
+/** Pages as one PDF, each at true size when printed at 100 % (mm; built-in Helvetica, no fonts embedded); their pictures from `pixels` (by data URL; one missing: left out). */
+export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>()): Uint8Array<ArrayBuffer> {
   const objects: string[] = [];
   const add = (body: string) => objects.push(body);
   add('<< /Type /Catalog /Pages 2 0 R >>');
@@ -129,8 +135,24 @@ export function pagesPdf(pages: Page[]): Uint8Array<ArrayBuffer> {
   add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   const kids: number[] = [];
   const pt = 72 / 25.4;
+  // each picture once, its alpha as a soft mask
+  const stream = (dict: string, data: Uint8Array) => {
+    const packed = zlibSync(data);
+    return `<< ${dict} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n${bytes(packed)}\nendstream`;
+  };
+  const pictures = new Map<string, number>();
+  for (const src of new Set(pages.flatMap((p) => p.images.map((im) => im.src)))) {
+    const px = pixels.get(src);
+    if (!px) continue;
+    const size = `/Type /XObject /Subtype /Image /Width ${px.w} /Height ${px.h} /BitsPerComponent 8`;
+    const mask = px.alpha ? (add(stream(`${size} /ColorSpace /DeviceGray`, px.alpha)), ` /SMask ${objects.length} 0 R`) : '';
+    add(stream(`${size} /ColorSpace /DeviceRGB${mask}`, px.rgb));
+    pictures.set(src, objects.length);
+  }
   for (const page of pages) {
     const ops = [`${f(pt)} 0 0 ${f(pt)} 0 0 cm`, '1 J 1 j'];
+    const shown = page.images.filter((im) => pictures.has(im.src));
+    for (const im of shown) ops.push(`q ${f(im.size[0])} 0 0 ${f(im.size[1])} ${f(im.at[0])} ${f(im.at[1])} cm /Im${pictures.get(im.src)} Do Q`);
     for (const pen of Object.keys(PENS) as Pen[]) {
       const of = page.lines.filter((l) => l.pen === pen);
       if (!of.length) continue;
@@ -140,7 +162,8 @@ export function pagesPdf(pages: Page[]): Uint8Array<ArrayBuffer> {
     for (const t of page.texts) if (t.text) ops.push(`BT /F1 ${f(t.size)} Tf ${f(t.at[0])} ${f(t.at[1])} Td (${pdfText(t.text)}) Tj ET`);
     const stream = ops.join('\n');
     add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
-    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(page.size[0] * pt)} ${f(page.size[1] * pt)}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objects.length} 0 R >>`);
+    const xobjects = shown.length ? ` /XObject << ${[...new Set(shown.map((im) => pictures.get(im.src)!))].map((n) => `/Im${n} ${n} 0 R`).join(' ')} >>` : '';
+    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(page.size[0] * pt)} ${f(page.size[1] * pt)}] /Resources << /Font << /F1 3 0 R >>${xobjects} >> /Contents ${objects.length} 0 R >>`);
     kids.push(objects.length);
   }
   objects[1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
@@ -157,7 +180,7 @@ export function pagesPdf(pages: Page[]): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(out, (ch) => ch.charCodeAt(0));
 }
 
-/** The page as a DXF (mm, y up): each pen a layer (SEEN, HIDDEN, DRAWN; all black), its texts on layer LABEL. */
+/** The page as a DXF (mm, y up): each pen a layer (SEEN, HIDDEN, DRAWN; all black), its texts on layer LABEL; pictures left out. */
 export function pageDxf(page: Page): string {
   const down = ([x, y]: P2): P2 => [x, -y]; // the writer takes y down
   const pens = new Map(page.lines.map(({ cut, pen }) => [mapCut(cut, down), pen] as const));

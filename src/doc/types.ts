@@ -485,6 +485,15 @@ export interface TitleBlock {
   size: [number, number];
   lines: [[number, number], [number, number]][];
   texts: SheetText[];
+  images: PageImage[];
+}
+
+/** A picture on a page (a title block's: from its bottom left): its bottom left corner and size (mm), the picture as a data URL (SVG, PNG or JPG). */
+export interface PageImage {
+  id: string;
+  at: [number, number];
+  size: [number, number];
+  src: string;
 }
 
 /**
@@ -569,7 +578,7 @@ export interface Joint {
 export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top: string; bottom: string; sky: number; photo: string | null; turn: number };
 
 export interface Doc {
-  schema: 34;
+  schema: 35;
   units: Unit;
   params: Record<string, Expr>;
   bodies: Body[];

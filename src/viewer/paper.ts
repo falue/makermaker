@@ -5,6 +5,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { arcOf } from '../doc/profiles';
 import type { Cut } from '../io/cutfile';
 import { PENS, type Page, type Pen } from '../io/drawings';
+import { rasterOf } from '../io/raster';
 
 type P2 = [number, number];
 
@@ -56,11 +57,32 @@ function textPlane(t: Page['texts'][number]) {
   return mesh;
 }
 
+/** Pictures' textures by data URL, made once (filled in once drawn: `redraw` then shows them). */
+const pictures = new Map<string, THREE.CanvasTexture>();
+
+/** A picture as a flat plane on the paper (its bottom left at `at`), under the lines. */
+function imagePlane(im: Page['images'][number], redraw: () => void) {
+  let texture = pictures.get(im.src);
+  if (!texture) {
+    const made = new THREE.CanvasTexture(document.createElement('canvas'));
+    made.colorSpace = THREE.SRGBColorSpace;
+    made.anisotropy = 4;
+    pictures.set(im.src, made);
+    void rasterOf(im.src).then((canvas) => ((made.image = canvas), (made.needsUpdate = true), redraw()));
+    texture = made;
+  }
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
+  material.userData.shared = true; // its texture stays for the next drawing of the paper
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(im.size[0], im.size[1]), material);
+  mesh.position.set(im.at[0] + im.size[0] / 2, im.at[1] + im.size[1] / 2, 0.005);
+  return mesh;
+}
+
 /**
- * A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its lines, its texts;
+ * A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its pictures, lines and texts;
  * each of `marks` (x0, y0, x1, y1) outlined orange a little outside, with grips at its `corners` (`mmPerPx`: their size).
  */
-export function paperGroup(page: Page, w: number, h: number, marks: [number, number, number, number][] = [], corners = false, mmPerPx = 0.2): THREE.Group {
+export function paperGroup(page: Page, w: number, h: number, marks: [number, number, number, number][] = [], corners = false, mmPerPx = 0.2, redraw = () => {}): THREE.Group {
   const group = new THREE.Group();
   const [pw, ph] = page.size;
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -68,7 +90,7 @@ export function paperGroup(page: Page, w: number, h: number, marks: [number, num
   // a soft edge around it, as paper lying on a desk
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(pw + 2, ph + 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 }));
   shade.position.set(pw / 2 + 0.8, ph / 2 - 0.8, -0.1);
-  group.add(shade, sheet);
+  group.add(shade, sheet, ...page.images.map((im) => imagePlane(im, redraw)));
   for (const pen of Object.keys(PENS) as Pen[]) {
     const segs = page.lines.filter((l) => l.pen === pen).flatMap((l) => {
       const pts = polyline(l.cut);
@@ -101,7 +123,7 @@ export function disposePaper(group: THREE.Group) {
     if (o instanceof THREE.Mesh || o instanceof LineSegments2) {
       o.geometry.dispose();
       const m = o.material as THREE.MeshBasicMaterial;
-      m.map?.dispose();
+      if (!m.userData.shared) m.map?.dispose();
       m.dispose();
     }
   });

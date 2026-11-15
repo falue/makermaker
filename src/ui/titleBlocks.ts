@@ -1,6 +1,7 @@
 import { newId } from '../doc/sample';
 import { PRESETS, titleBlockOf } from '../doc/sheets';
-import type { Doc, SheetText, TitleBlock } from '../doc/types';
+import type { Doc, PageImage, SheetText, TitleBlock } from '../doc/types';
+import { pictureSize } from '../io/raster';
 import { closeButton, deleteButton } from './icons';
 import { pressed } from './keys';
 
@@ -13,7 +14,11 @@ const LOOK = { step: 0.5, grid: 5, margin: 6, reach: 8 };
 export interface TitleBlockHost {
   doc(): Doc;
   commit(next: Doc, join?: boolean): void;
+  notify(text: string, bad?: boolean): void;
 }
+
+/** The pictures it takes. */
+const PICTURES = { types: ['image/svg+xml', 'image/png', 'image/jpeg'], accept: '.svg,.png,.jpg,.jpeg', height: 15 };
 
 const NS = 'http://www.w3.org/2000/svg';
 const svgEl = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>) => {
@@ -40,12 +45,13 @@ const textBox = (t: SheetText) => [t.at[0], t.at[1] - t.size * 0.25, t.at[0] + M
 /**
  * The title block editor (a dialog, like a small sketch): Line draws by dragging (its ends snap to 0.5 mm and to other
  * lines' ends; a click without a drag selects the line under it), Text places a text with a click; a text is selected by
- * a click and moved by a drag in either, a double click edits it in place; Del removes the selected line or text. Above: its name, width and height, the selected text's size;
- * a preset edited can go back to how it was. Each change is kept at once (undo takes it back); Esc or × closes it.
+ * a click and moved by a drag in either, a double click edits it in place. Pictures (SVG, PNG, JPG) come by Picture… or
+ * dropped onto it; one is moved by a drag, its width set above (it keeps its shape). Del removes the selected one. Above:
+ * its name, width and height, the selected text's size or picture's width; a preset edited can go back to how it was. Each change is kept at once (undo takes it back); Esc or × closes it.
  */
 export function titleBlockEditor(host: TitleBlockHost, id: string) {
   let mode: 'line' | 'text' = 'line';
-  let picked: { kind: 'line'; i: number } | { kind: 'text'; id: string } | null = null;
+  let picked: { kind: 'line'; i: number } | { kind: 'text' | 'image'; id: string } | null = null;
   /** A line being drawn: from, to (mm). */
   let drawing: [P2, P2] | null = null;
   let editing = false;
@@ -68,23 +74,32 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
   const textSize = html('input', { title: "The selected text's height (mm)" });
   const sizeLabel = html('label', { className: 'field' }, html('span', {}, 'Text'), textSize);
   textSize.onchange = () => picked?.kind === 'text' && +textSize.value > 0 && save({ ...block(), texts: block().texts.map((t) => (t.id === (picked as { id: string }).id ? { ...t, size: +textSize.value } : t)) });
+  const imageWidth = html('input', { title: "The selected picture's width (mm); it keeps its shape" });
+  const imageLabel = html('label', { className: 'field' }, html('span', {}, 'Picture W'), imageWidth);
+  imageWidth.onchange = () => {
+    const w = +imageWidth.value;
+    if (picked?.kind === 'image' && w > 0) save({ ...block(), images: block().images.map((im) => (im.id === (picked as { id: string }).id ? { ...im, size: [w, (w * im.size[1]) / im.size[0]] } : im)) });
+  };
+  const file = html('input', { type: 'file', accept: PICTURES.accept, multiple: true, onchange: () => (void addFiles([...(file.files ?? [])]), (file.value = '')) });
+  const addPicture = html('button', { textContent: 'Picture…', title: 'Click: Add a picture (SVG, PNG or JPG); dropping files onto the drawing does it too', onclick: () => file.click() });
   const modes = html('span', { className: 'segmented' });
-  const remove = deleteButton('Delete the selected line or text (Del)', () => removePicked());
+  const remove = deleteButton('Delete the selected line, text or picture (Del)', () => removePicked());
   const reset = html('button', { textContent: 'As built in', title: 'Click: This preset as it was built in (undo brings yours back)', onclick: () => {
     const doc = host.doc();
     host.commit({ ...doc, titleBlocks: (doc.titleBlocks ?? []).filter((b) => b.id !== id) });
     picked = null;
     draw();
   } });
-  const hint = html('p', { className: 'hint', textContent: "Line: drag to draw, click a line to select it · Text: click to place one · drag a text to move it, double-click to edit it · Del removes · in a text {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves; any other {variable} becomes a value in the page settings." });
+  const hint = html('p', { className: 'hint', textContent: "Line: drag to draw, click a line to select it · Text: click to place one · drag a text or picture to move it, double-click a text to edit it · drop SVG, PNG or JPG files to add pictures · Del removes · in a text {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves; any other {variable} becomes a value in the page settings." });
   const close = () => {
     dialog.remove();
     removeEventListener('keydown', keys, { capture: true });
   };
   const dialog = html(
     'div',
-    { className: 'settings title-block' },
-    html('div', { className: 'box' }, html('div', { className: 'head' }, html('h2', {}, 'Title block'), name, closeButton('Close (Esc)', close)), html('div', { className: 'row tools' }, modes, wLabel, hLabel, sizeLabel, remove, reset), svg, hint),
+    // files dropped beside the drawing: not opened by the app either
+    { className: 'settings title-block', ondrop: (e: DragEvent) => (e.preventDefault(), e.stopPropagation()) },
+    html('div', { className: 'box' }, html('div', { className: 'head' }, html('h2', {}, 'Title block'), name, closeButton('Close (Esc)', close)), html('div', { className: 'row tools' }, modes, addPicture, wLabel, hLabel, sizeLabel, imageLabel, remove, reset), svg, hint),
   );
 
   /** Pointer (client px) to block mm, y up; and px per mm. */
@@ -108,6 +123,8 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
       return p[0] >= x0 - reach && p[0] <= x1 + reach && p[1] >= y0 - reach && p[1] <= y1 + reach;
     });
     if (t) return { kind: 'text', id: t.id };
+    const im = [...block().images].reverse().find((x) => p[0] >= x.at[0] && p[0] <= x.at[0] + x.size[0] && p[1] >= x.at[1] && p[1] <= x.at[1] + x.size[1]);
+    if (im) return { kind: 'image', id: im.id };
     const i = block().lines.findIndex((l) => toSegment(p, l) < reach);
     return i >= 0 ? { kind: 'line', i } : null;
   };
@@ -121,6 +138,11 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     const parts: SVGElement[] = [svgEl('rect', { x: 0, y: 0, width: w, height: h, class: 'area' })];
     for (let x = 0; x <= w + 1e-9; x += LOOK.grid) parts.push(svgEl('line', { x1: x, y1: 0, x2: x, y2: h, class: 'grid' }));
     for (let y = 0; y <= h + 1e-9; y += LOOK.grid) parts.push(svgEl('line', { x1: 0, y1: Y(y), x2: w, y2: Y(y), class: 'grid' }));
+    for (const im of b.images) {
+      const box = { x: im.at[0], y: Y(im.at[1] + im.size[1]), width: im.size[0], height: im.size[1] };
+      parts.push(svgEl('image', { ...box, href: im.src, preserveAspectRatio: 'none' }));
+      if (picked?.kind === 'image' && picked.id === im.id) parts.push(svgEl('rect', { ...box, class: 'on' }));
+    }
     b.lines.forEach(([a, c], i) => parts.push(svgEl('line', { x1: a[0], y1: Y(a[1]), x2: c[0], y2: Y(c[1]), class: picked?.kind === 'line' && picked.i === i ? 'on' : '' })));
     for (const t of b.texts) {
       const el = svgEl('text', { x: t.at[0], y: Y(t.at[1]), 'font-size': t.size, class: picked?.kind === 'text' && picked.id === t.id ? 'on' : '' });
@@ -134,6 +156,9 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     const text = picked?.kind === 'text' ? b.texts.find((t) => t.id === (picked as { id: string }).id) : undefined;
     sizeLabel.style.display = text ? '' : 'none';
     if (text && document.activeElement !== textSize) textSize.value = String(text.size);
+    const image = picked?.kind === 'image' ? b.images.find((im) => im.id === (picked as { id: string }).id) : undefined;
+    imageLabel.style.display = image ? '' : 'none';
+    if (image && document.activeElement !== imageWidth) imageWidth.value = String(+image.size[0].toFixed(2));
     remove.disabled = !picked;
     reset.style.display = id in PRESETS && host.doc().titleBlocks?.some((x) => x.id === id) ? '' : 'none';
     modes.replaceChildren(...(['line', 'text'] as const).map((k) => html('button', { textContent: k === 'line' ? 'Line' : 'Text', className: mode === k ? 'on' : '', title: k === 'line' ? 'Line: drag to draw one' : 'Text: click to place one', onclick: () => ((mode = k), draw()) })));
@@ -143,7 +168,37 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
     const b = block();
     if (picked?.kind === 'line') save({ ...b, lines: b.lines.filter((_, i) => i !== (picked as { i: number }).i) });
     else if (picked?.kind === 'text') save({ ...b, texts: b.texts.filter((t) => t.id !== (picked as { id: string }).id) });
+    else if (picked?.kind === 'image') save({ ...b, images: b.images.filter((im) => im.id !== (picked as { id: string }).id) });
     picked = null;
+    draw();
+  }
+
+  /**
+   * Picture files added (SVG, PNG, JPG; others named and left out), each `PICTURES.height` mm high (at most the block's),
+   * its bottom left at `at` (else 1 mm in), the next ones beside it; the last one selected.
+   */
+  async function addFiles(files: File[], at: P2 = [1, 1]) {
+    const [ok, not] = [files.filter((f) => PICTURES.types.includes(f.type)), files.filter((f) => !PICTURES.types.includes(f.type))];
+    if (not.length) host.notify(`Only SVG, PNG and JPG pictures: ${not.map((f) => f.name).join(', ')} left out`, true);
+    let x = at[0];
+    for (const f of ok) {
+      const src = await new Promise<string>((done) => {
+        const reader = new FileReader();
+        reader.onload = () => done(reader.result as string);
+        reader.readAsDataURL(f);
+      });
+      const size = await pictureSize(src).catch(() => null);
+      if (!size) {
+        host.notify(`${f.name} could not be read as a picture`, true);
+        continue;
+      }
+      const [pw, ph] = size;
+      const h = Math.min(PICTURES.height, block().size[1] - 2 > 0 ? block().size[1] - 2 : PICTURES.height);
+      const im: PageImage = { id: newId(), at: [x, at[1]], size: [(h * pw) / ph, h], src };
+      x += im.size[0] + 1;
+      save({ ...block(), images: [...block().images, im] });
+      picked = { kind: 'image', id: im.id };
+    }
     draw();
   }
 
@@ -190,14 +245,15 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
       addEventListener('pointermove', onMove);
       addEventListener('pointerup', onUp);
     };
-    // a text: selected, dragged it moves (snapped), one undo step
-    if (hit?.kind === 'text') {
+    // a text or picture: selected, dragged it moves (snapped), one undo step
+    if (hit?.kind === 'text' || hit?.kind === 'image') {
       picked = hit;
       draw();
-      const from = block().texts.find((t) => t.id === hit.id)!.at;
+      const key = hit.kind === 'text' ? 'texts' : 'images';
+      const from = (block()[key] as { id: string; at: P2 }[]).find((t) => t.id === hit.id)!.at;
       return follow((q, join) => {
         const at: P2 = [Math.round((from[0] + q[0] - p[0]) / LOOK.step) * LOOK.step, Math.round((from[1] + q[1] - p[1]) / LOOK.step) * LOOK.step];
-        save({ ...block(), texts: block().texts.map((t) => (t.id === hit.id ? { ...t, at } : t)) }, join);
+        save({ ...block(), [key]: (block()[key] as { id: string }[]).map((t) => (t.id === hit.id ? { ...t, at } : t)) }, join);
       });
     }
     if (mode === 'text') {
@@ -224,12 +280,21 @@ export function titleBlockEditor(host: TitleBlockHost, id: string) {
       },
     );
   };
+  // files dropped onto it: pictures where they land
+  svg.ondragover = (e) => (e.preventDefault(), svg.classList.add('drop'));
+  svg.ondragleave = () => svg.classList.remove('drop');
+  svg.ondrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation(); // not the app's: it would open them
+    svg.classList.remove('drop');
+    void addFiles([...(e.dataTransfer?.files ?? [])], snap(mmAt(e)));
+  };
   svg.ondblclick = (e) => {
     const hit = under(mmAt(e));
     if (hit?.kind === 'text') editText(hit.id);
   };
 
-  /** Del removes the selected line or text, Esc closes (not while a field has the keys). */
+  /** Del removes the selected line, text or picture, Esc closes (not while a field has the keys). */
   function keys(e: KeyboardEvent) {
     if (editing || (e.target as HTMLElement).closest('input, textarea, select')) return;
     if (pressed(e, 'cancel')) return e.stopImmediatePropagation(), e.preventDefault(), close();

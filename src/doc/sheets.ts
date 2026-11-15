@@ -1,6 +1,6 @@
 import { parentOf } from './groups';
 import { newId } from './sample';
-import type { Doc, Paper, Sheet, SheetText, SheetView, TitleBlock, ViewCut, ViewDir } from './types';
+import type { Doc, PageImage, Paper, Sheet, SheetText, SheetView, TitleBlock, ViewCut, ViewDir } from './types';
 
 type V3 = [number, number, number];
 type P2 = [number, number];
@@ -53,7 +53,7 @@ function preset(id: string, name: string, size: P2, cells: Cell[], values: Recor
     { id: `${key} label`, at: [x + 1.5, y + h - 3] as P2, text: label, size: 2 },
     { id: key, at: [x + 1.5, y + 2] as P2, text: values[key] ?? `{${key}}`, size: 3.5 },
   ]);
-  return { id, name, size, lines, texts };
+  return { id, name, size, lines, texts, images: [] };
 }
 
 /** The built-in title blocks: ISO (180 × 30), small (one row), border only. */
@@ -103,16 +103,17 @@ export function withValue(s: Sheet, key: string, text: string): Sheet {
 export const fieldOf = (s: Sheet, key: string) => (key === 'title' ? s.name : (s.fields[key] ?? FIELDS[key] ?? ''));
 
 /**
- * A sheet's border and title block `block`: their lines (paper mm) and the block's texts (ids `hdr:` and the text's),
- * variables not filled in.
+ * A sheet's border and title block `block`: their lines (paper mm), the block's texts (ids `hdr:` and the text's),
+ * variables not filled in, and its pictures.
  */
-export function frame(s: Sheet, block: TitleBlock): { lines: P2[][]; texts: SheetText[] } {
+export function frame(s: Sheet, block: TitleBlock): { lines: P2[][]; texts: SheetText[]; images: PageImage[] } {
   const [w, h] = paperSize(s);
   const [x0, y0, x1, y1] = [FRAME.left, FRAME.margin, w - FRAME.margin, h - FRAME.margin];
   const at = ([x, y]: P2): P2 => [x1 - block.size[0] + x, y0 + y];
   return {
     lines: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], ...block.lines.map(([a, b]) => [at(a), at(b)])],
     texts: block.texts.map((t) => ({ ...t, id: `hdr:${t.id}`, at: at(t.at) })),
+    images: block.images.map((im) => ({ ...im, at: at(im.at) })),
   };
 }
 
