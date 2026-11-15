@@ -3,7 +3,7 @@ import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { newFinish } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, HEADERS, PAPERS, parseScale, scaledViews, scaleText, showsIn, VIEW_NAMES, withField, withShown } from '../doc/sheets';
+import { FIELDS, fieldOf, HEADERS, PAPERS, parseScale, scaledViews, scaleText, showsIn, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
@@ -1494,7 +1494,7 @@ function toggleRow(label: string, title: string, on: boolean | undefined, set: (
 function pagePanel(ctx: UIContext, s: Sheet, i: number): Node[] {
   const set = (key: keyof Sheet, value: unknown) => ctx.commit(setIn(ctx.doc, ['sheets', String(i), key], value));
   const fields = HEADERS[s.header].cells.map(({ key, label }) => {
-    const el = input(`sheets.${i}.fields.${key}`, fieldOf(s, key), (text) => set('fields', withField(s.fields, key, text)), undefined, true);
+    const el = input(`sheets.${i}.fields.${key}`, fieldOf(s, key), (text) => ctx.commit(setIn(ctx.doc, ['sheets', String(i)], withValue(s, key, text))), undefined, key !== 'title');
     el.placeholder = FIELDS[key] ?? '';
     return h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, label), el));
   });
@@ -1505,7 +1505,7 @@ function pagePanel(ctx: UIContext, s: Sheet, i: number): Node[] {
     h('div', { className: 'row' }, select(s.paper, papers, (v) => set('paper', v)), select(s.landscape ? 'landscape' : 'portrait', { portrait: 'Portrait', landscape: 'Landscape' }, (v) => set('landscape', v === 'landscape'))),
     h('div', { className: 'row' }, select(s.header, headers, (v) => set('header', v))),
     ...(fields.length ? [h('h3', {}, 'Title block'), ...fields] : []),
-    h('p', { className: 'hint' }, 'In a value {name}, {scale}, {sheet}, {sheets} and {date} are filled in; a double-click on the paper edits it there too. The eye in the Drawings tab leaves a page out of the PDF and the page count.'),
+    h('p', { className: 'hint' }, "The title is the page's name (also in the Drawings tab). In a value {name}, {scale}, {sheet}, {sheets} and {date} are filled in; a double-click on a value on the paper edits it there too. The eye in the Drawings tab leaves a page out of the PDF and the page count."),
   ];
 }
 

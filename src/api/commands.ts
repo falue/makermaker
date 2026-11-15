@@ -205,7 +205,10 @@ export const COMMANDS: Record<string, Command> = {
     ],
     run: (doc, a) => {
       const [lo, hi] = a.box as [number, number, number][];
-      const name = typeof a.name === 'string' ? a.name : `Drawing ${(doc.sheets?.length ?? 0) + 1}`;
+      const taken = new Set((doc.sheets ?? []).map((s) => s.name));
+      let n = 1;
+      while (taken.has(`Page ${n}`)) n++;
+      const name = typeof a.name === 'string' ? a.name : `Page ${n}`;
       const sheet = autoSheet(name, { show: a.of as string[], hide: (a.hide as string[] | undefined) ?? [], fresh: a.fresh === true }, lo, hi, (a.paper as Paper | undefined) ?? 'A3', a.landscape !== false);
       return { doc: { ...doc, sheets: [...(doc.sheets ?? []), sheet] }, result: sheet.id };
     },

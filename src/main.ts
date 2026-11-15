@@ -543,7 +543,7 @@ const drawings = drawingsUI({
     if (!boxes.length) return fail(nothingToExport()), null;
     const box = boxes.reduce((a, b) => a.union(b), new Box3());
     const objects = chosen.length ? { of: chosen } : { of: [], fresh: true, hide: [...doc.bodies, ...doc.groups].filter((o) => !o.visible).map((o) => o.id) };
-    const made = runCommand(doc, 'drawing', { ...objects, box: [box.min.toArray(), box.max.toArray()], name: chosen.length === 1 ? [...doc.bodies, ...doc.groups].find((o) => o.id === chosen[0])!.name : project() });
+    const made = runCommand(doc, 'drawing', { ...objects, box: [box.min.toArray(), box.max.toArray()] });
     commit(made.doc);
     return made.result as string;
   },

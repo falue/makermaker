@@ -69,17 +69,18 @@ export const HEADERS: Record<Header, { name: string; size: P2; cells: Cell[] }> 
   none: { name: 'Border only', size: [0, 0], cells: [] },
 };
 
-/** Title block fields' values when none is typed. */
-export const FIELDS: Record<string, string> = { title: '{name}', scale: '{scale}', sheet: '{sheet} / {sheets}', date: '{date}', projection: 'First angle' };
+/** Title block fields' values when none is typed (the title is the sheet's name). */
+export const FIELDS: Record<string, string> = { scale: '{scale}', sheet: '{sheet} / {sheets}', date: '{date}', projection: 'First angle' };
 
-/** Title block values with field `key` set to `text` (its default: left out). */
-export const withField = (fields: Record<string, string>, key: string, text: string) => {
-  const { [key]: _, ...rest } = fields;
-  return text === (FIELDS[key] ?? '') ? rest : { ...rest, [key]: text };
-};
+/** Sheet `s` with title block field `key` set to `text`: the title renames it (not to nothing), a default value is left out. */
+export function withValue(s: Sheet, key: string, text: string): Sheet {
+  if (key === 'title') return text.trim() ? { ...s, name: text } : s;
+  const { [key]: _, ...rest } = s.fields;
+  return { ...s, fields: text === (FIELDS[key] ?? '') ? rest : { ...rest, [key]: text } };
+}
 
-/** A field's value on sheet `s`: typed, else its default (placeholders not filled in). */
-export const fieldOf = (s: Sheet, key: string) => s.fields[key] ?? FIELDS[key] ?? '';
+/** A field's value on sheet `s`: the title its name, else typed or its default (placeholders not filled in). */
+export const fieldOf = (s: Sheet, key: string) => (key === 'title' ? s.name : (s.fields[key] ?? FIELDS[key] ?? ''));
 
 /**
  * A sheet's border and title block: their lines (paper mm) and the cells' texts, a label small at each cell's top left

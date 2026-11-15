@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { filled, frame, movedViews, newView, scaledViews, nearestScale, paperSize, shownBodies, withField } from '../doc/sheets';
+import { filled, frame, movedViews, newView, scaledViews, nearestScale, paperSize, shownBodies, withValue } from '../doc/sheets';
 import { newId } from '../doc/sample';
 import type { Doc, Sheet, SheetText, SheetView, ViewDir } from '../doc/types';
 import { boxOf, sketchCuts } from '../io/cutfile';
@@ -251,7 +251,7 @@ export function drawingsUI(host: DrawingsHost) {
   /** Title block field `key` edited on the paper (placeholders as typed). */
   function editField(key: string) {
     const t = frame(sheet()!).texts.find((x) => x.id === `field:${key}`)!;
-    editOnPaper(t, (text) => text !== t.text && change((s) => ({ ...s, fields: withField(s.fields, key, text) })));
+    editOnPaper(t, (text) => text !== t.text && change((s) => withValue(s, key, text)));
   }
 
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */

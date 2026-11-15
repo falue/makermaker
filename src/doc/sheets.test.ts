@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDoc } from './sample';
-import { autoLayout, autoSheet, boxSizes, filled, frame, movedViews, scaledViews, FRAME, nearestScale, newSheet, newView, paperSize, parseScale, scaleText, showsIn, withField, withShown, type Shown } from './sheets';
+import { autoLayout, autoSheet, boxSizes, filled, frame, movedViews, scaledViews, FRAME, nearestScale, newSheet, newView, paperSize, parseScale, scaleText, showsIn, withShown, withValue, type Shown } from './sheets';
 import type { Doc } from './types';
 
 describe('sheets', () => {
@@ -36,10 +36,13 @@ describe('sheets', () => {
     sheet.views.push({ id: 'v', dir: 'front', scale: 0.5, at: [0, 0], hiddenLines: false, show: [], hide: [], fresh: true, locked: null });
     const values = (s: typeof sheet) => frame(s).texts.filter((t) => t.id.startsWith('field:')).map((t) => filled(t.text, s, [other, s], new Date('2026-11-14T12:00:00Z')));
     expect(values(sheet)).toEqual(['Bracket', '1:2', '', '', '1 / 1', '', '2026-11-14', 'First angle']);
-    const typed = { ...sheet, fields: withField(withField(sheet.fields, 'material', 'Birch ply'), 'projection', '') };
+    const typed = withValue(withValue(sheet, 'material', 'Birch ply'), 'projection', '');
     expect(values(typed)).toContain('Birch ply');
     expect(values(typed).at(-1)).toBe('');
-    expect(withField(typed.fields, 'material', '')).toEqual({ projection: '' }); // back to its default
+    expect(withValue(typed, 'material', '').fields).toEqual({ projection: '' }); // back to its default
+    // the title is the sheet's name, never empty
+    expect(withValue(sheet, 'title', 'Bracket v2').name).toBe('Bracket v2');
+    expect(withValue(sheet, 'title', ' ').name).toBe('Bracket');
     // the border and a line around each cell; the small block has 4 cells, none only the border
     expect(frame(sheet).lines).toHaveLength(9);
     expect(frame({ ...sheet, header: 'small' }).lines).toHaveLength(5);
