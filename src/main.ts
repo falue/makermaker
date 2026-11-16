@@ -945,6 +945,7 @@ function update() {
   // while a sketch is open, the bodies it changes keep their steps (as built before): they change once it is left
   const held = sketching ? new Map([...builtFrom(doc, sketching)].flatMap((id) => (built.has(id) ? [[id, built.get(id)!] as const] : []))) : null;
   built.clear();
+  const owner = ownersOf(doc);
   const full = new Map<string, BuildFeature[] | string>();
   // `bare`: without its finger joints (what a finger joint with it takes: they would need each other)
   const fullOf = (id: string, path: string[] = [], bare = false): BuildFeature[] | string => {
@@ -975,16 +976,18 @@ function update() {
       if (resolvedOf.get(s.body)?.some((f) => f.type === 'mesh')) return 'a mesh body cannot be a tool body yet';
       const tool = fullOf(s.body, [...path, id]);
       if (typeof tool === 'string') return tool;
-      // as the tool sits by the body it belongs to (a linked copy: by its source, so the copy is cut the same)
-      const owner = doc.bodies.find((b) => b.id === id)?.link ?? id;
-      const relative = atRest(owner).invert().multiply(atRest(s.body));
+      // as the tool sits by the body that owns it (a linked copy: by its source, so the copy is cut the same; a piece
+      // sharing its original's tools: as the original is, wherever either goes); a linked boolean's: by this body
+      const self = doc.bodies.find((b) => b.id === id)?.link ?? id;
+      const by = s.linked ? self : (owner.get(s.body) ?? self);
+      const relative = atRest(by).invert().multiply(atRest(s.body));
       const grow = s.grow ? { grow: s.grow } : {};
       const joint = s.along ? doc.joints.find((j) => j.id === s.along) : undefined;
       const way = joint && jointWay(doc, joint);
       if (way) {
         // from the joint's start, in this body's coordinates; a body that moves itself sees the tool go the other way round
-        const home = way.from.get(owner) ?? new Matrix4();
-        const moves = !home.equals(way.half.get(owner) ?? home);
+        const home = way.from.get(by) ?? new Matrix4();
+        const moves = !home.equals(way.half.get(by) ?? home);
         const back = home.clone().invert();
         const dir = new Vector3(...way.sweep.dir).transformDirection(back).multiplyScalar(moves ? -1 : 1).toArray();
         const sweep = { ...way.sweep, at: new Vector3(...way.sweep.at).applyMatrix4(back).toArray(), dir };
@@ -1040,7 +1043,6 @@ function update() {
   if (isolated && !ids.has(isolated.body)) isolated = null;
   const shapes = doc.sketches.find((s) => s.id === activeSketch())?.shapes ?? [];
   shapeSel = shapeSel.filter((id) => shapes.some((q) => q.id === id));
-  const owner = ownersOf(doc);
   // sphere centres snap like corners; their outlines give guides
   viewer.setSpheres(
     doc.bodies.flatMap((b) =>
@@ -1448,8 +1450,8 @@ function applyBoolean(op: BooleanOp) {
 
 /**
  * Bodies `ids` that are in separate pieces as last built: each keeps its first piece, a copy of it each further one
- * (named " 2", " 3" …, listed after it); `made`: the copies. Bodies sharing steps by a link are left whole (a piece
- * step on them would go to every linked copy).
+ * (named " 2", " 3" …, listed after it), cutting with its tool bodies (shared, not copied); `made`: the copies. Bodies
+ * sharing steps by a link are left whole (a piece step on them would go to every linked copy).
  */
 function apart(doc: Doc, ids: string[]): { doc: Doc; made: string[] } {
   let next = doc;
@@ -1466,7 +1468,7 @@ function apart(doc: Doc, ids: string[]): { doc: Doc; made: string[] } {
     next = { ...next, bodies: [...next.bodies.map((x) => (x.id === id ? { ...x, features: [...x.features, piece(0)] } : x)), ...copies] };
     pairs.push(...copies.map((c): [string, string] => [id, c.id]));
   }
-  return { doc: listedAfter(withOwnTools(next, pairs.map(([, c]) => c)), pairs), made: pairs.map(([, c]) => c) };
+  return { doc: listedAfter(next, pairs), made: pairs.map(([, c]) => c) };
 }
 
 /** Shows only body `id` (its tool bodies stay as they are); for the isolated body: shows what was shown before. */
@@ -6645,6 +6647,9 @@ function remove() {
   // a linked copy staying takes over the owner's steps, and so its tool bodies: those stay
   const heir = (id: string) => doc.bodies.some((b) => b.link === id && !gone.has(b.id));
   for (const id of gone) if (!heir(id)) for (const [tool, o] of owner) if (o === id) gone.add(tool);
+  // bodies staying that cut with tools going along with their owner (its pieces) get copies of them, sitting as they did
+  const sharers = doc.bodies.filter((b) => !gone.has(b.id) && b.features.some((f) => f.type === 'boolean' && !f.linked && gone.has(f.body) && !selected.includes(f.body) && owner.get(f.body) !== b.id));
+  if (sharers.length) doc = withOwnTools(doc, sharers.map((b) => b.id));
   const kept = unlinkedFrom(doc, gone); // linked copies of what goes take over its steps
   // only bodies losing a step become new objects (unchanged ones stay the same, as `commit` tells changes by that)
   const stays = (f: Feature) => (f.type !== 'boolean' && f.type !== 'fingers') || !gone.has(f.body);
