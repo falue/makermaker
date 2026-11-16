@@ -4,7 +4,7 @@ import init from 'replicad-opencascadejs';
 import { basicFaceExtrusion, draw, drawRectangle, drawRoundedRectangle, makeBox, makePolygon, makeSphere, measureVolume, setOC, Vector, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STILL } from '../doc/frames';
-import { areasOf, buildBody, dropBase, FeatureError, offsetShape, hollowedByOffset, meshBody, type BaseCache, type BooleanBuild, type BuildFeature, type Finishing } from './build';
+import { areasOf, buildBody, FeatureError, forgetSteps, offsetShape, hollowedByOffset, meshBody, stepsReused, type BooleanBuild, type BuildFeature, type Finishing } from './build';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 
@@ -752,22 +752,39 @@ describe('buildBody', () => {
     ball.done();
   });
 
-  it('starts from the kept solid when only the last finishes changed, as a fresh build would', () => {
-    // a fillet before the shell runs with the steps (kept), the chamfer after runs last
+  it('starts from the furthest saved step: a change late in the steps builds as a fresh build would', () => {
+    // a fillet before the shell runs with the steps, the chamfer after runs last; then a hole changed after the shell
     const early = { ...corners, id: 'e', size: 3 } as BuildFeature;
-    const steps = (size: number) => [base(100, 20), early, { id: 'h', type: 'shell', thickness: 2, open: [[0, 0, 20]] } as BuildFeature, { id: 'c', type: 'finish', mode: 'chamfer', size, edges: 'top', enabled: true, baked: false, skip: [] } as BuildFeature];
-    const cache: BaseCache = {};
-    for (const size of [0.5, 0.8]) {
+    const shelled = [base(100, 20), early, { id: 'h', type: 'shell', thickness: 2, open: [[0, 0, 20]] } as BuildFeature];
+    const chamfer = (size: number) => ({ id: 'c', type: 'finish', mode: 'chamfer', size, edges: 'top', enabled: true, baked: false, skip: [] }) as BuildFeature;
+    const hole = (x: number): BuildFeature => ({ id: 'p', type: 'extrude', plane: ground, profiles: [{ id: 'c', kind: 'circle', x, y: 10, d: 5 }], depth: 0, mode: 'cut', through: true });
+    buildBody(shelled, { bases: [], edges: [] }).delete();
+    for (const steps of [[...shelled, chamfer(0.5)], [...shelled, chamfer(0.8)], [...shelled, hole(10), chamfer(0.8)], [...shelled, hole(20), chamfer(0.8)]]) {
+      const reused = stepsReused();
       const [kept, fresh]: Finishing[] = [{ bases: [], edges: [] }, { bases: [], edges: [] }];
-      const a = buildBody(steps(size), kept, cache);
-      const b = buildBody(steps(size), fresh);
+      const a = buildBody(steps, kept);
+      expect(stepsReused()).toBe(reused + 1); // the shell and what came before it were saved
+      forgetSteps();
+      const b = buildBody(steps, fresh);
       expect(measureVolume(a)).toBeCloseTo(measureVolume(b), 6);
       expect(a.faces.length).toBe(b.faces.length);
-      expect(kept.edges.length).toBe(fresh.edges.length);
+      expect([kept.edges.length, kept.bases.length, kept.broken]).toEqual([fresh.edges.length, fresh.bases.length, fresh.broken]);
       for (const s of [a, b, ...kept.bases, ...fresh.bases]) s.delete();
     }
-    expect(cache.key).toBeDefined();
-    dropBase(cache);
+  });
+
+  it('builds the same first steps once, also under other ids (a piece, a copy): told by its own ids', () => {
+    forgetSteps();
+    const reused = stepsReused();
+    const tool: BuildFeature = { id: 'b', type: 'boolean', op: 'subtract', features: [base(20, 40)], place: STILL } as BooleanBuild;
+    const steps = (k: string): BuildFeature[] => [{ ...base(100), id: `base${k}` }, { ...hole, id: `h${k}` }, { ...tool, id: `b${k}` }, { ...corners, id: `f${k}` }, { id: `p${k}`, type: 'piece', index: 0 } as BuildFeature];
+    const [one, two]: Finishing[] = [{ bases: [], edges: [] }, { bases: [], edges: [] }];
+    buildBody(steps('1'), one).delete();
+    buildBody(steps('2'), two).delete();
+    expect(stepsReused()).toBe(reused + 1);
+    expect(new Set(two.edges.map((e) => e.feature))).toEqual(new Set(['f2']));
+    expect(new Set(two.steps?.values())).toEqual(new Set(one.steps && [...one.steps.values()].map((id) => id.replace('1', '2'))));
+    for (const b of [...one.bases, ...two.bases]) b.delete();
   });
 
   it('reports a sketch plane whose feature is gone', () => {

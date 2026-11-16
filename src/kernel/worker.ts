@@ -12,7 +12,7 @@ import { faceOutline, laserPart, withKerf } from './laser';
 import { unwrap, type Side, type UnwrapPiece } from './unwrap';
 import { answer, Solid, type MeasureAnswer, type MeasureAsk } from './measure';
 import { exactSteps, faceLoops, type Exact, type ExactEdge } from './exact';
-import { areasOf, buildBody, cosmeticOf, dropBase, loadImports, meshBody, placeShape, FeatureError, type AreaMesh, type BaseCache, type BuildFeature, type BodyMesh, type Finishing } from './build';
+import { areasOf, buildBody, cosmeticOf, loadImports, meshBody, placeShape, FeatureError, type AreaMesh, type BuildFeature, type BodyMesh, type Finishing } from './build';
 import { solidChecks } from './exact';
 import { stepsKey } from './key';
 import type { SharedSolid } from './clashPool';
@@ -167,8 +167,6 @@ function keepSolid(id: string, solid?: Solid) {
   if (left) users.set(old, left);
   else users.delete(old), old.delete();
 }
-/** Each body's solid before its last steps (see `BaseCache`). */
-const bases = new Map<string, BaseCache>();
 
 /** Bodies whose solids are built only once asked for (`later`), by id. */
 const deferred = new Map<string, BuildFeature[]>();
@@ -181,8 +179,7 @@ async function solidOf(id: string): Promise<Solid | undefined> {
       deferred.delete(id);
       const finishing: Finishing = { bases: [], edges: [] };
       try {
-        if (!bases.has(id)) bases.set(id, {});
-        keepSolid(id, new Solid(buildBody(features, finishing, bases.get(id))));
+        keepSolid(id, new Solid(buildBody(features, finishing)));
       } catch {
         // as a failed build: no solid
       } finally {
@@ -214,9 +211,6 @@ async function handle(data: Request) {
     for (const id of data.bodies) {
       deferred.delete(id);
       keepSolid(id);
-      const base = bases.get(id);
-      if (base) dropBase(base);
-      bases.delete(id);
     }
     return;
   }
@@ -415,8 +409,7 @@ async function handle(data: Request) {
   const build = ({ id, features }: Extract<Request, { kind: 'build' }>['bodies'][number]): BodyResult => {
     const finishing: Finishing = { bases: [], edges: [] };
     try {
-      if (!bases.has(id)) bases.set(id, {});
-      const shape = buildBody(features, finishing, bases.get(id), (feature) => postMessage({ kind: 'slow', body: id, feature } satisfies Response));
+      const shape = buildBody(features, finishing, (feature) => postMessage({ kind: 'slow', body: id, feature } satisfies Response));
       try {
         const mesh = { ...meshBody(shape, finishing, tolerance, false), cosmetic: cosmeticOf(features) };
         getOC().BRepTools.Clean(shape.wrapped, true);

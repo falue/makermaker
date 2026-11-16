@@ -5,7 +5,7 @@ import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, in
 import type { TopoDS_Shape } from 'replicad-opencascadejs';
 import { lineUses } from '../doc/arrangement';
 import { byHash, exactOf, surfaceKey, type Exact } from './exact';
-import { stepsKey } from './key';
+import { stepTexts } from './key';
 import type { Resolved } from '../doc/resolve';
 import type { Area, BooleanOp, BuildIn, Curve, EdgeRule, Profile } from '../doc/types';
 
@@ -95,32 +95,56 @@ const STEPS_MOST = 2000;
 /** How near (mm) a point from the view's triangles lies to the face it was picked on (replicad's own 1e-6 misses it far from the origin). */
 const ON_FACE = 1e-3;
 
+/** A build's state after a step: the solid, the circles drawn so far, whether it is still sound, the finishes run early, what unbaked finishes did, and the steps' ids it was made with. */
+type Saved = { shape: Shape3D; circles: Circle[]; sound: boolean; early: string[]; finishing?: Finishing; ids: string[] };
+
 /**
- * A body's solid before its last steps (unbaked finishes, modeled threads, mirrors), kept between builds by its caller:
- * a change to those alone starts from it (a fillet dragged on a body of many cuts redoes only the fillets).
+ * States after each step by what made them (every step so far, its ids as places (see `stepTexts`), how unbaked finishes
+ * treat them, whether the build tracks finishes), in this worker: a build starts from the furthest one it finds, so a change redoes only the steps from
+ * it on, and bodies or tool bodies with the same first steps (pieces of one body, copies) build those once. Solids share
+ * their shapes with the build's (a clone is a handle), so a state costs little; the least used go past `MOST`.
  */
-export interface BaseCache {
-  key?: string;
-  shape?: Shape3D;
-  circles?: Circle[];
-  finishing?: Finishing;
+const steps = { saved: new Map<string, Saved>(), MOST: 600, reused: 0, oc: null as unknown };
+
+const finishingCopy = (f: Finishing): Finishing => ({ bases: f.bases.map((b) => b.clone()), edges: [...f.edges], broken: f.broken, lost: f.lost && { ...f.lost }, capped: f.capped && { ...f.capped }, steps: f.steps && new Map(f.steps) });
+const dropSaved = (s: Saved) => (s.shape.delete(), s.finishing?.bases.forEach((b) => b.delete()));
+
+/** Forgets every saved state (for tests; a worker keeps them). */
+export function forgetSteps() {
+  if (steps.oc === getOC()) steps.saved.forEach(dropSaved);
+  steps.saved.clear();
 }
 
-/** Lets go of what `cache` holds. */
-export function dropBase(cache: BaseCache) {
-  cache.shape?.delete();
-  for (const b of cache.finishing?.bases ?? []) b.delete();
-  for (const k of Object.keys(cache) as (keyof BaseCache)[]) delete cache[k];
+/** How many builds started from a saved state (for tests). */
+export const stepsReused = () => steps.reused;
+
+/** A text's hash, 106 bits as text (two seeds of cyrb53): states are found by it. */
+function hashOf(text: string) {
+  const one = (seed: number) => {
+    let [a, b] = [0xdeadbeef ^ seed, 0x41c6ce57 ^ seed];
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      a = Math.imul(a ^ c, 2654435761);
+      b = Math.imul(b ^ c, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (2097152 * (b >>> 0) + (a >>> 0)).toString(36);
+  };
+  return `${one(1)}.${one(2)}`;
 }
 
 /**
  * Features run in order, except unbaked finishes: one on picked edges waits for the pushes and drafts after it (it
  * follows the faces they move) and runs before the next other step; one by a rule (all, top, ...) runs last, so it also
  * finishes edges of later steps. A baked finish stays in place. A shell, coat, mirror or join takes the unbaked finishes
- * before it along (a mirror also the modeled threads). `finishing` gets what the unbaked ones did and is checked for broken solids; `cache`: see `BaseCache`.
+ * before it along (a mirror also the modeled threads). `finishing` gets what the unbaked ones did and is checked for
+ * broken solids. It starts from the furthest state saved for these steps (see `steps`).
  * `slow`: told when a shell or coat starts (its id) and ends (null): OpenCascade can work on one for minutes.
  */
-export function buildBody(features: BuildFeature[], finishing?: Finishing, cache?: BaseCache, slow?: (feature: string | null) => void): Shape3D {
+export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?: (feature: string | null) => void): Shape3D {
+  // states of another OpenCascade (a test starting a fresh one) are of no use
+  if (steps.oc !== getOC()) forgetSteps(), (steps.oc = getOC());
   const plan = frames(features.filter((f) => f.type !== 'boolean' && f.type !== 'fingers'));
   const circles: Circle[] = [];
   let shape: Shape3D | null = null;
@@ -128,7 +152,8 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
   // `steps`: how many other steps it holds
   let bare: { steps: number; shape: Shape3D } | undefined;
   // the first step to break a sound solid is told (a lone step, as a big STEP file, is not checked); finishes check themselves
-  let sound = !!finishing && features.length > 1;
+  const tracked = !!finishing && features.length > 1;
+  let sound = tracked;
   // which step made each surface: a surface keeps the step it came with (a mirror's faces: those they mirror)
   const track = (id: string, before: Shape3D | null, next: Shape3D, mirror: boolean) => {
     const was = finishing?.steps;
@@ -144,7 +169,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
     const from = (mirror && before && keysOf(before)) || keys;
     finishing!.steps = new Map(keys.map((k, i) => [k, was.get(from[i] ?? k) ?? id]));
   };
-  if (finishing && features.length > 1) finishing.steps ??= new Map();
+  if (tracked) finishing!.steps ??= new Map();
   const apply = (id: string, fn: (s: Shape3D | null) => Shape3D, check = true, mirror = false) => {
     const next = run(id, () => fn(shape));
     if (sound && check && !valid(next)) {
@@ -157,7 +182,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
   };
   // unbaked finishes wait (see above; their edges picked on the body before them), except those before a shell, coat
   // or mirror: they run before it, so it hollows or mirrors them too (a mirror: the modeled threads before it too)
-  const early = new Set<string>();
+  let early = new Set<string>();
   // a join keeps the finishes before it on what was there: the joined body's edges stay as they are
   const takesFinishes = (s: BuildFeature) => s.type === 'shell' || s.type === 'coat' || s.type === 'mirror' || (s.type === 'boolean' && s.op === 'union');
   const before = (is: (s: BuildFeature) => boolean) => new Set(features.flatMap((s, n) => (is(s) ? features.slice(0, n).map((f) => f.id) : [])));
@@ -167,16 +192,46 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
   // picked edges' finishes with another step to come: they run before it, one run (`queue`) at a time
   const inline = new Set(features.flatMap((s, n) => (unbaked(s) && typeof s.edges === 'object' && features.slice(n + 1).some((f) => !waits(f)) ? [s.id] : [])));
   const late = (s: BuildFeature) => (unbaked(s) && !inline.has(s.id)) || (s.type === 'thread' && s.modeled && !mirrored.has(s.id));
-  const kept = cache && finishing && features.some(late) ? cache : undefined;
-  const key = kept && stepsKey(features.filter((s) => !late(s)));
+  const tail = [...features.filter((s) => s.type === 'finish' && late(s)), ...features.filter((s) => s.type === 'thread' && late(s))];
+  // each state's key: the one before it and this step, as it is treated
+  const texts = stepTexts(features);
+  const keys: string[] = [];
+  let key = finishing ? (tracked ? 'tracked' : 'finishing') : 'plain';
+  for (const [n, s] of features.entries()) keys.push((key = hashOf(`${key}\n${texts[n]}${inline.has(s.id) ? ' inline' : late(s) ? ' late' : unbaked(s) ? ' unbaked' : ''}`)));
+  const endKey = (key = hashOf(`${key}\nend`));
+  const tailKeys = tail.map((s) => (key = hashOf(`${key}\n${texts[features.indexOf(s)]}`)));
+  const save = (k: string) => {
+    if (steps.saved.has(k) || !shape) return;
+    if (steps.saved.size >= steps.MOST) {
+      const [oldest, gone] = steps.saved.entries().next().value!;
+      dropSaved(gone);
+      steps.saved.delete(oldest);
+    }
+    steps.saved.set(k, { shape: shape.clone(), circles: [...circles], sound, early: [...early], finishing: finishing && finishingCopy(finishing), ids: features.map((f) => f.id) });
+  };
+  // the furthest state saved: its steps are done
+  const all = [...keys, endKey, ...tailKeys];
+  const from = all.findLastIndex((k) => steps.saved.has(k));
+  if (from >= 0) {
+    const k = all[from];
+    const s = steps.saved.get(k)!;
+    steps.saved.delete(k);
+    steps.saved.set(k, s); // used last
+    shape = s.shape.clone();
+    circles.push(...s.circles);
+    // made by steps alike with other ids (a piece, a copy): told by this body's ids
+    const ids = new Map(s.ids.map((id, i) => [id, features[i]?.id ?? id]));
+    const own = (id: string) => ids.get(id) ?? id;
+    const byOwn = <T>(r?: Record<string, T>) => r && Object.fromEntries(Object.entries(r).map(([id, v]) => [own(id), v]));
+    [sound, early] = [s.sound, new Set(s.early.map(own))];
+    if (finishing) {
+      const f = finishingCopy(s.finishing!);
+      Object.assign(finishing, { ...f, edges: f.edges.map((e) => ({ ...e, feature: own(e.feature) })), broken: f.broken && own(f.broken), lost: byOwn(f.lost), capped: byOwn(f.capped), steps: f.steps && new Map([...f.steps].map(([k, id]) => [k, own(id)])) });
+    }
+    steps.reused++;
+  }
   try {
-    const saved = kept?.key === key ? kept?.finishing : undefined;
-    if (kept?.shape && saved) {
-      shape = kept.shape.clone();
-      circles.push(...kept.circles!);
-      Object.assign(finishing!, { bases: saved.bases.map((b) => b.clone()), broken: saved.broken, lost: saved.lost && { ...saved.lost }, capped: saved.capped && { ...saved.capped }, steps: saved.steps && new Map(saved.steps) });
-      finishing!.edges.push(...saved.edges);
-    } else {
+    if (from < features.length) {
       // a run of unbaked finishes, from the solid as it is now
       const finishAll = (run: Of<'finish'>[]) => {
         if (run.length && finishing) finishing.bases.push(shape!.clone());
@@ -184,6 +239,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
       };
       let queue: Of<'finish'>[] = [];
       for (const [n, s] of features.entries()) {
+        if (n <= from) continue;
         if (inline.has(s.id)) {
           queue.push(s as Of<'finish'>);
           continue;
@@ -233,24 +289,25 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, cache
         }
         if (s.type === 'piece') apply(s.id, (cur) => piece(cur, s));
         if (s.type === 'finish' && s.enabled && s.baked) apply(s.id, (cur) => finish(cur, s, circles, undefined, finishing), false);
+        if (!queue.length) save(keys[n]); // finishes waiting for the next step: no state to start from
       }
       if (!shape) throw new FeatureError(features[0]?.id ?? '', 'a body needs an added extrusion');
-      if (finishing && features.some((s) => s.type === 'finish' && late(s))) finishing.bases.push((shape as Shape3D).clone());
-      if (kept) {
-        dropBase(kept);
-        const now = finishing!;
-        Object.assign(kept, { key, shape: (shape as Shape3D).clone(), circles: [...circles], finishing: { bases: now.bases.map((b) => b.clone()), broken: now.broken, edges: [...now.edges], lost: now.lost && { ...now.lost }, capped: now.capped && { ...now.capped }, steps: now.steps && new Map(now.steps) } });
-      }
+      if (finishing && tail.some((s) => s.type === 'finish')) finishing.bases.push((shape as Shape3D).clone());
+      save(endKey);
     }
-    for (const s of features) if (s.type === 'finish' && late(s)) apply(s.id, (cur) => finish(cur, s, circles, finishing), false);
     // threads after the finishes: an edge rule (vertical, top …) would take the groove's hundreds of edges; cosmetic ones are drawn only (`cosmeticOf`)
-    for (const s of features) if (s.type === 'thread' && late(s)) apply(s.id, (cur) => thread(cur, s), false);
+    for (const [j, s] of tail.entries()) {
+      if (features.length + 1 + j <= from) continue;
+      apply(s.id, (cur) => (s.type === 'finish' ? finish(cur, s, circles, finishing) : thread(cur, s as Of<'thread'>)), false);
+      save(tailKeys[j]);
+    }
   } catch (err) {
     (shape as Shape3D | null)?.delete();
     throw err;
   } finally {
     bare?.shape.delete();
   }
+  if (!shape) throw new FeatureError(features[0]?.id ?? '', 'a body needs an added extrusion');
   return shape;
 }
 
