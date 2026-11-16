@@ -297,7 +297,7 @@ function lever(): Body {
       { id: newId(), type: 'finish', mode: 'chamfer', size: ex(1.5), edges: 'top', enabled: true, baked: false, skip: [] },
       { id: newId(), type: 'thread', at: [0, 0, 0], dir: [0, 0, 1], r: 7, inside: true, size: 'M16', d: ex(16), pitch: ex(2), length: ex(24), modeled: false },
       // the small boss's top edge rounded R2 (picked: its points round it, as a click on it gives them)
-      { id: newId(), type: 'finish', mode: 'fillet', size: ex(2), edges: { pts: [Array.from({ length: 264 }, (_, k) => [240 + 14 * Math.cos((-2 * Math.PI * k) / 263), 14 * Math.sin((-2 * Math.PI * k) / 263), 16] as [number, number, number])], normals: [[[-1, 0, 0], [0, 0, 1]]] }, enabled: true, baked: false, skip: [] },
+      { id: newId(), type: 'finish', mode: 'fillet', size: ex(2), edges: { pts: [Array.from({ length: 264 }, (_, k) => [+(240 + 14 * Math.cos((-2 * Math.PI * k) / 263)).toFixed(6), +(14 * Math.sin((-2 * Math.PI * k) / 263)).toFixed(6), 16] as [number, number, number])], normals: [[[-1, 0, 0], [0, 0, 1]]] }, enabled: true, baked: false, skip: [] },
     ],
   };
 }
