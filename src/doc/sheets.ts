@@ -145,14 +145,14 @@ export const withBlock = (doc: Doc, b: TitleBlock): Doc => {
 /** Title block `id` of `doc` (gone: the ISO one). */
 export const titleBlockOf = (doc: Doc, id: string): TitleBlock => doc.titleBlocks?.find((b) => b.id === id) ?? PRESETS[id] ?? PRESETS.iso;
 
-/** Variables filled in by themselves (the title is the page's name, typed as a value). */
-export const AUTO = ['scale', 'sheet', 'sheets', 'date', 'name'];
+/** Variables filled in by themselves, in any case (the title is the page's name, typed as a value). */
+export const AUTO = ['scale', 'sheet', 'sheets', 'date', 'name', 'documentname', 'lastsaved'];
 
 /** A variable's value when a page types none. */
 export const FIELDS: Record<string, string> = {};
 
 /** The {variables} in `texts`, each once, in order (`AUTO` ones left out: they fill in by themselves; `{$…}` is a parameter's value). */
-export const variables = (texts: { text: string }[]) => [...new Set(texts.flatMap((t) => [...t.text.matchAll(/\{([^{}$]+)\}/g)].map((m) => m[1].trim())))].filter((k) => !AUTO.includes(k));
+export const variables = (texts: { text: string }[]) => [...new Set(texts.flatMap((t) => [...t.text.matchAll(/\{([^{}$]+)\}/g)].map((m) => m[1].trim())))].filter((k) => !AUTO.includes(k.toLowerCase()));
 
 /** Sheet `s` with variable `key` set to `text`: the title renames it (not to nothing), a default value is left out. */
 export function withValue(s: Sheet, key: string, text: string): Sheet {
@@ -210,15 +210,21 @@ export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2, block
 /** The views auto placement makes, in first-angle order. */
 export const AUTO_VIEWS: ViewDir[] = ['front', 'top', 'left', 'iso'];
 
+/** Where a design is: its file's name (no extension), when it was saved last (null: not yet). */
+export type DesignFile = { name: string; saved: Date | null };
+
 /**
- * `text` on sheet `sheet` with its variables filled in: {scale}, {sheet}, {sheets} (hidden sheets not counted), {date},
- * {name} and {title}, the others its values; then `params` fills in parameters (see `withParams`), also in those values.
+ * `text` on sheet `sheet` with its variables filled in (`AUTO`, in any case): {scale}, {sheet}, {sheets} (hidden
+ * sheets not counted), {date}, {name}, {documentName} and {lastSaved} (of `file`; "–" not yet), {title}, the others its
+ * values; then `params` fills in parameters (see `withParams`), also in those values.
  */
-export function filled(text: string, sheet: Sheet, sheets: Sheet[], params: (text: string) => string = (t) => t, date = new Date()): string {
+export function filled(text: string, sheet: Sheet, sheets: Sheet[], params: (text: string) => string = (t) => t, date = new Date(), file: DesignFile = { name: '', saved: null }): string {
   const main = sheet.views[0]?.scale;
   const shown = sheets.filter((s) => !s.hidden);
-  const values: Record<string, string> = { scale: main ? scaleText(main) : '', sheet: String(shown.indexOf(sheet) + 1 || '–'), sheets: String(shown.length), date: date.toISOString().slice(0, 10), name: sheet.name };
-  return params(text.replace(/\{([^{}$]+)\}/g, (_, k: string) => values[k.trim()] ?? fieldOf(sheet, k.trim())));
+  const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const time = (d: Date) => `${day(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const values: Record<string, string> = { scale: main ? scaleText(main) : '', sheet: String(shown.indexOf(sheet) + 1 || '–'), sheets: String(shown.length), date: date.toISOString().slice(0, 10), name: sheet.name, documentname: file.name, lastsaved: file.saved ? time(file.saved) : '–' };
+  return params(text.replace(/\{([^{}$]+)\}/g, (_, k: string) => values[k.trim().toLowerCase()] ?? fieldOf(sheet, k.trim())));
 }
 
 /** A page's paper and title block, and their values. */

@@ -77,6 +77,10 @@ describe('sheets', () => {
     expect(variables(own.texts)).toEqual(['title', 'new var']); // {$ply}: a parameter, no value of its own
     const sheet = withValue({ ...newSheet('P'), titleBlock: 'mine' }, 'new var', 'B');
     expect(filled('Rev {new var} of {sheets}', sheet, [sheet])).toBe('Rev B of 1');
+    // the file's name and last save, in any case
+    const file = { name: 'Lever', saved: new Date(2026, 10, 16, 9, 5) };
+    expect(filled('{documentName} · {LastSaved}', sheet, [sheet], undefined, undefined, file)).toBe('Lever · 2026-11-16 09:05');
+    expect(filled('{lastSaved}', sheet, [sheet])).toBe('–');
     expect(titleBlockOf(doc, 'gone').id).toBe('iso');
   });
   it('shows objects as listed, the nearest of a body and its groups deciding, new ones by `fresh`', () => {

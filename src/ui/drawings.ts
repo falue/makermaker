@@ -63,6 +63,8 @@ export interface DrawingsHost {
   leave(): void;
   download(blob: Blob, name: string): void;
   name(): string;
+  /** When the design was saved last (null: not yet). */
+  saved(): Date | null;
   notify(text: string, bad?: boolean): void;
 }
 
@@ -549,7 +551,7 @@ export function drawingsUI(host: DrawingsHost) {
     const frames: Frame[] = [];
     const texts = [...border.texts, ...own].flatMap((t) => {
       // a title block's own page: its {variables} as typed
-      const lines = layout(s.block ? t.text : filled(t.text, s, all, params), t.at, t, measureWidth).filter((l) => l.text);
+      const lines = layout(s.block ? t.text : filled(t.text, s, all, params, undefined, { name: host.name(), saved: host.saved() }), t.at, t, measureWidth).filter((l) => l.text);
       frames.push(...framesOf(lines, t));
       // framed: picked by its frame
       const g = t.border || t.background ? FRAME_GAP : 0;

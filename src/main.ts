@@ -230,7 +230,7 @@ function placeOn(face: PickedFace, flat: boolean): Omit<Target, 'sketch'> | null
   const plane = { o: face.point.toArray(), x: x.toArray(), y: n.clone().cross(x).toArray(), n: out };
   return { placement: { kind: 'plane', ...plane }, frame: plane, body: face.body ?? null, name: 'this face' };
 }
-let file: { name: string; handle?: FileSystemFileHandle; versions: Version[]; saved: Doc } = {
+let file: { name: string; handle?: FileSystemFileHandle; versions: Version[]; saved: Doc; savedAt?: Date } = {
   name: `untitled${EXTENSION}`,
   versions: [],
   saved: history.current,
@@ -704,6 +704,7 @@ const drawings = drawingsUI({
   },
   download: (blob, name) => download(blob, name),
   name: () => project(),
+  saved: () => file.savedAt ?? null,
   notify: (text, bad) => notify(text, bad),
 });
 
@@ -7819,7 +7820,8 @@ function scheduleAutosave(delay = 1500, every = 5 * 60_000) {
         const last = file.versions.at(-1);
         const versions = !last || Date.now() - versionDate(last).getTime() > every ? addVersion(file.versions, doc) : file.versions;
         await saveFile(pack(withViews(doc), versions, kernel.cached()), file.name, file.handle);
-        file = { ...file, saved: doc, versions };
+        file = { ...file, saved: doc, versions, savedAt: new Date() };
+        if (drawings.active) drawings.changed(); // {lastSaved}
         notify(`Autosaved ${new Date().toLocaleTimeString()}`);
       }),
     delay,
@@ -9516,7 +9518,7 @@ function load(opened: Doc, f: Omit<typeof file, 'saved'>) {
   shapeRefs.clear();
   for (const [id, r] of Object.entries(doc.shapeRefs ?? {})) shapeRefs.set(id, r);
   history.reset(doc);
-  file = { ...f, saved: doc };
+  file = { ...f, saved: doc, savedAt: f.versions.length ? versionDate(f.versions.at(-1)!) : undefined };
   void remember('lastDesign', f.handle); // opened again on the next start (`reopenLast`); a new design: none
   if (f.handle) void addRecent(f.handle);
   autosave = !!f.handle && localStorage.getItem('makermaker.autosave') === 'on';
@@ -9617,7 +9619,8 @@ async function save(as = false) {
     if (picked) await remember(renderKey(saved.name), picked);
     if (folder && saved.handle && (await folder.resolve(saved.handle).catch(() => null))?.length === 1) await remember(docFolderKey(saved.name), folder);
   }
-  file = { ...saved, versions, saved: doc };
+  file = { ...saved, versions, saved: doc, savedAt: new Date() };
+  if (drawings.active) drawings.changed(); // {lastSaved}, {documentName}
   if (saved.handle) {
     void remember('lastDesign', saved.handle);
     void addRecent(saved.handle);

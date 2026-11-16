@@ -1623,7 +1623,7 @@ function blockPanel(ctx: UIContext, b: TitleBlock): Node[] {
     h('div', { className: 'head' }, input(`blocks.${b.id}.name`, b.name, (name) => save({ ...b, name }))),
     h('div', { className: 'row' }, size(0), size(1)),
     ...(preset ? [h('div', { className: 'row' }, button('As built in', () => ctx.commit({ ...ctx.doc, titleBlocks: (ctx.doc.titleBlocks ?? []).filter((x) => x.id !== b.id), sketches: ctx.doc.sketches.filter((x) => !(x.plane.kind === 'sheet' && x.plane.sheet === b.id)) }), 'Click: This preset as built in again (your changes go; undo brings them back)'))] : []),
-    h('p', { className: 'hint' }, "Editing the title block: every page using it shows the changes. Draw its lines with the drawing tools, place texts with the Text tool, drop pictures onto it. In its texts {title}, {scale}, {sheet}, {sheets} and {date} fill in; any other {variable} is a value each page types. ✓ goes back to the page."),
+    h('p', { className: 'hint' }, "Editing the title block: every page using it shows the changes. Draw its lines with the drawing tools, place texts with the Text tool, drop pictures onto it. In its texts {title}, {scale}, {sheet}, {sheets}, {date}, {documentName} (the file's name) and {lastSaved} fill in; any other {variable} is a value each page types. ✓ goes back to the page."),
   ];
 }
 
@@ -1708,7 +1708,7 @@ function textPanel(ctx: UIContext, s: Sheet, i: number, texts: SheetText[]): Nod
     h('div', { className: 'head' }, h('span', { className: 'title' }, texts.length === 1 ? 'Text' : `${texts.length} texts`), deleteButton(`Delete ${texts.length === 1 ? 'this text' : 'these texts'} (undo brings ${texts.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     ...(texts.length === 1 ? [h('div', { className: 'row' }, words)] : []),
     textStyleBar(texts[0], (patch) => setTexts((t) => restyled(t, patch, measureWidth)), (patch) => ctx.drawings.previewTexts(ids, patch)),
-    h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}). Double-click it on the page to type there: selected letters bold, italic, underlined (⌘ / Ctrl B, I, U), coloured or highlighted by the bar over it; Shift + Enter breaks the line."),
+    h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date}, {documentName}, {lastSaved} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}). Double-click it on the page to type there: selected letters bold, italic, underlined (⌘ / Ctrl B, I, U), coloured or highlighted by the bar over it; Shift + Enter breaks the line."),
   ];
 }
 
