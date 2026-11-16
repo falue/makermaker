@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, textVariables, variables, VIEW_X, withBlock, withValueOnward } from '../doc/sheets';
+import { EYES, fieldOf, filled, SCALE_BAR, straightView as straight, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, textVariables, variables, VIEW_X, withBlock, withValueOnward } from '../doc/sheets';
 import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
 import type { Curve, Dimension, Doc, PageImage, SectionMark, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
@@ -110,7 +110,6 @@ type DimStep =
 /** A dimension's value as written (ISO 129: 3.5 mm). */
 const DIM_LOOK = { ...PLAIN_TEXT, size: DIM.text };
 /** Dimensions go on straight drawings: not turned, not in perspective, not the angled one. */
-const straight = (v: SheetView) => !v.perspective && !v.orbit[0] && !v.orbit[1] && v.dir !== 'iso';
 const dot2 = (a: P2, b: P2) => a[0] * b[0] + a[1] * b[1];
 const dist = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 /** How far `p` lies from segment a–b. */
@@ -534,6 +533,34 @@ export function drawingsUI(host: DrawingsHost) {
     const pts = [...lines.flatMap((l) => l.cut.pts), ...texts.flatMap((t) => [t.at, [t.at[0] + t.width, t.at[1] + t.size] as P2])];
     return { lines, texts, box: [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))] as Box };
   };
+  /**
+   * The linear scales of sheet `s` from `at` (bottom left, paper mm) up: per scale its straight drawings have (once,
+   * as {scale} lists them) a bar a round model length long (40–80 mm on paper), its first half in five blocks black and
+   * white, its second one white; 0, half and the whole above it, its scale beside it.
+   */
+  const scaleBars = (s: Sheet, at: P2) => {
+    const scales = [...new Set(s.views.filter((v) => !v.hidden && straight(v)).map((v) => v.scale))];
+    const lines: Page['lines'] = [];
+    const texts: TextLine[] = [];
+    const places = s.decimals ?? host.doc().decimals ?? host.defaults().decimals;
+    const look = { ...PLAIN_TEXT, size: 2.5 };
+    const rect = (x0: number, y0: number, x1: number, y1: number, fill: boolean): Page['lines'][number] => ({ cut: { hole: false, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], curves: [null, null, null, null], open: false }, pen: 'drawn', look: { width: 0.25, color: '#000000', dash: null }, ...(fill ? { fill } : {}) });
+    let right = at[0];
+    scales.forEach((k, n) => {
+      // the model length: 1, 2 or 5 times a power of ten, 40–80 mm on paper
+      const steps = [1, 2, 5].flatMap((m) => [-2, -1, 0, 1, 2, 3, 4].map((e) => m * 10 ** e)).sort((a, b) => a - b);
+      const model = steps.find((m) => m * k >= 40) ?? steps.at(-1)!;
+      const len = model * k;
+      const [x, y] = [at[0], at[1] + n * 9];
+      for (let i = 0; i < 5; i++) lines.push(rect(x + (i * len) / 10, y, x + ((i + 1) * len) / 10, y + 1.5, i % 2 === 0));
+      lines.push(rect(x + len / 2, y, x + len, y + 1.5, false));
+      for (const [f, align] of [[0, 'left'], [0.5, 'center'], [1, 'right']] as const) texts.push(...layout(f ? (model * f).toFixed(places) : '0', [x + len * f, y + 2.5], { ...look, align }, measureWidth));
+      texts.push(...layout(scaleText(k), [x + len + 3, y], look, measureWidth));
+      right = Math.max(right, x + len + 3 + measureWidth(scaleText(k), look));
+    });
+    if (!scales.length) return null;
+    return { lines, texts, box: [at[0], at[1], right, at[1] + (scales.length - 1) * 9 + 5.5] as Box };
+  };
   const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, { at: P2; turn: number }>; tips: Map<string, P2> } => {
     const out = new Map<string, Box>();
     const dimLines = new Map<string, P2[][]>();
@@ -652,6 +679,9 @@ export function drawingsUI(host: DrawingsHost) {
     });
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
     if (bw && bh && !s.block) out.set(BLOCK, [ox, oy, ox + bw, oy + bh]);
+    // the linear scale: a bar per scale, stacked
+    const bars = s.scaleBar && !s.block ? scaleBars(s, s.scaleBar.at) : null;
+    if (bars) out.set(SCALE_BAR, bars.box);
     // a label: the line it stands on, the leader from its nearer end to the tip (round past what lies between; not the
     // drawing it points at), an arrow there along it
     for (const { id, tip } of leaders) tips.set(id, tip);
@@ -680,7 +710,7 @@ export function drawingsUI(host: DrawingsHost) {
     // its own pictures, for picking too
     const images = s.images ?? [];
     for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines), ...markLines], texts: [...texts, ...dims.flatMap((d) => d.texts), ...markTexts], frames, images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues, tips };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines), ...markLines, ...(bars?.lines ?? [])], texts: [...texts, ...dims.flatMap((d) => d.texts), ...markTexts, ...(bars?.texts ?? [])], frames, images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues, tips };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
@@ -695,7 +725,7 @@ export function drawingsUI(host: DrawingsHost) {
     const edges = page.lines.filter((l) => l.pen === 'seen' && !l.cut.circle).flatMap(({ cut: c }) => c.curves.flatMap((q, i) => (q || (c.open && i === c.pts.length - 1) ? [] : [[c.pts[i], c.pts[(i + 1) % c.pts.length]]])));
     const snaps = [...borderOf(s).lines, ...page.lines.filter((l) => l.pen === 'dim' && l.cut.pts.length > 1).map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : [])), ...edges];
     [boxes, geometry] = [b, geo];
-    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (s.marks ?? []).some((m) => m.id === id) || (s.images ?? []).some((im) => im.id === id) || (id === BLOCK && b.has(BLOCK)));
+    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (s.marks ?? []).some((m) => m.id === id) || (id === SCALE_BAR && b.has(SCALE_BAR)) || (s.images ?? []).some((im) => im.id === id) || (id === BLOCK && b.has(BLOCK)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
     // one drawing selected: its blue point to turn it by, in its middle
     const box = one ? b.get(chosen[0]) : undefined;
@@ -1254,6 +1284,7 @@ export function drawingsUI(host: DrawingsHost) {
     if (image) return { kind: 'image', id: image.id };
     const view = [...s.views].reverse().find((v) => inBox(boxes.get(v.id)));
     if (view) return { kind: 'view', id: view.id };
+    if (inBox(boxes.get(SCALE_BAR))) return { kind: 'image', id: SCALE_BAR };
     const field = borderOf(s).texts.find((t) => variables([t]).length && inBox(boxes.get(t.id)));
     if (field) return { kind: 'field', id: field.id };
     return inBox(boxes.get(BLOCK)) ? { kind: 'block', id: BLOCK } : null;
@@ -1464,6 +1495,7 @@ export function drawingsUI(host: DrawingsHost) {
     return (x: Sheet): Sheet => ({
       ...x,
       ...(moving.includes(BLOCK) ? { blockAt: by(borderOf(s).origin) } : {}),
+      ...(moving.includes(SCALE_BAR) && s.scaleBar ? { scaleBar: { at: by(s.scaleBar.at) } } : {}),
       views: x.views.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.views, y.id)!.at) } : y)),
       texts: x.texts.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.texts, y.id)!.at) } : y)),
       ...(x.images ? { images: x.images.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.images, y.id)!.at) } : y)) } : {}),
@@ -1672,7 +1704,7 @@ export function drawingsUI(host: DrawingsHost) {
   /** Views and texts `ids` of the open sheet deleted. */
   function removeViews(ids: string[]) {
     chosen = chosen.filter((id) => !ids.includes(id));
-    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), ...(s.marks ? { marks: s.marks.filter((m) => ![m.id, m.of, m.on].some((id) => ids.includes(id))) } : {}), ...(s.groups ? { groups: s.groups.map((g) => g.filter((id) => !ids.includes(id))).filter((g) => g.length > 1) } : {}), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)), ...(s.images ? { images: s.images.filter((im) => !ids.includes(im.id)) } : {}) }));
+    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), ...(s.marks ? { marks: s.marks.filter((m) => ![m.id, m.of, m.on].some((id) => ids.includes(id))) } : {}), ...(s.groups ? { groups: s.groups.map((g) => g.filter((id) => !ids.includes(id))).filter((g) => g.length > 1) } : {}), ...(ids.includes(SCALE_BAR) ? { scaleBar: undefined } : {}), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)), ...(s.images ? { images: s.images.filter((im) => !ids.includes(im.id)) } : {}) }));
   }
 
   /** Every shown sheet, once all their views are worked out: one PDF, or an SVG or DXF each (several in a ZIP). */

@@ -242,6 +242,9 @@ export const dateText = (d: Date, format = DATE_FORMAT) => {
   return format.replace(/YYYY|MM|DD|HH|mm|ss/g, (k) => parts[k]);
 };
 
+/** The id of a page's linear scale, as one thing on it (see `Sheet.scaleBar`). */
+export const SCALE_BAR = 'scale-bar';
+
 /** Whether drawing `v` is seen straight (not turned, angled or in perspective): measured in it, its scale is the page's. */
 export const straightView = (v: SheetView) => !v.perspective && !v.orbit[0] && !v.orbit[1] && v.dir !== 'iso';
 

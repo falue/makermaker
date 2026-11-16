@@ -543,6 +543,8 @@ export interface Sheet {
   blockAt?: [number, number];
   /** Section lines (see `SectionMark`). */
   marks?: SectionMark[];
+  /** A linear scale shown (a bar per scale its straight drawings have, stacked), its bottom left there (paper mm). */
+  scaleBar?: { at: [number, number] };
   /** Groups of what lies on it (ids of drawings, texts, dimensions, pictures, section lines): selected and moved as one. */
   groups?: string[][];
   /** A title block's own page while it is edited (never kept): its paper is the block (`size`), its texts and pictures the block's. */
