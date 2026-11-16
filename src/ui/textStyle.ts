@@ -96,15 +96,29 @@ export function wordsField(value: string, done: (text: string) => void, classNam
 }
 
 /**
- * A field over a text for typing it in place (`left`, `top`: its first line's top left on screen, px; `px`: a size in
- * screen pixels; see `wordsField`); `done` gets what it says then (unchanged too), once.
+ * A field over a text for typing it in place, its letters exactly where the text's are (`x`, `y`: its first line's
+ * baseline start on screen, px; `px`: a size in screen pixels; `turn`: degrees counter-clockwise around that point; see
+ * `wordsField`), its box outlined; `done` gets what it says then (unchanged too), once.
  */
-export function editInPlace(left: number, top: number, px: number, look: TextStyle, value: string, done: (text: string) => void) {
+export function editInPlace(x: number, y: number, px: number, look: TextStyle, value: string, done: (text: string) => void, turn = 0) {
   let ended = false;
   const end = (text: string) => (ended ? undefined : ((ended = true), area.remove(), done(text)));
   const area = wordsField(value, end, 'paper-text');
   area.onblur = () => end(area.value);
-  Object.assign(area.style, { left: `${left}px`, top: `${top}px`, font: cssFont(look, px), lineHeight: '1.25', color: look.color, textAlign: look.align });
+  // where the first baseline lies in its line box (its line 1.25 sizes high), and the box's border and padding
+  ruler.font = cssFont(look, px);
+  const m = ruler.measureText('Hg');
+  const baseline = (1.25 * px - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
+  const [bx, by] = [1 + 2, 1];
+  Object.assign(area.style, {
+    left: `${x - bx}px`,
+    top: `${y - by - baseline}px`,
+    font: cssFont(look, px),
+    lineHeight: '1.25',
+    color: look.color,
+    textAlign: look.align,
+    ...(turn ? { transformOrigin: `${bx}px ${by + baseline}px`, transform: `rotate(${-turn}deg)` } : {}),
+  });
   document.body.append(area);
   area.focus();
   area.select();

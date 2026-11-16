@@ -424,10 +424,10 @@ export function drawingsUI(host: DrawingsHost) {
   };
 
   /** A sheet as it goes on paper, where its views and texts lie, and how many views are still being worked out (left out). */
-  const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, P2>; tips: Map<string, P2> } => {
+  const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, { at: P2; turn: number }>; tips: Map<string, P2> } => {
     const out = new Map<string, Box>();
     const dimLines = new Map<string, P2[][]>();
-    const dimValues = new Map<string, P2>();
+    const dimValues = new Map<string, { at: P2; turn: number }>();
     /** Each label's arrow tip on the paper. */
     const tips = new Map<string, P2>();
     const geo = new Map<string, Geometry>();
@@ -498,7 +498,7 @@ export function drawingsUI(host: DrawingsHost) {
       const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!), placesOf(s, d)));
       out.set(d.id, placed.box);
       dimLines.set(d.id, placed.lines.map((l) => l.cut.pts));
-      if (placed.texts[0]) dimValues.set(d.id, placed.texts[0].at);
+      if (placed.texts[0]) dimValues.set(d.id, { at: placed.texts[0].at, turn: placed.texts[0].turn ?? 0 });
       return [placed];
     });
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
@@ -1260,16 +1260,15 @@ export function drawingsUI(host: DrawingsHost) {
   }
 
   /** A field over text `t` on the paper (at its first line), typing `value`: Enter (or leaving it) hands `done` what was typed, Esc what it was. */
-  function editOnPaper(t: SheetText, value: string, done: (text: string) => void) {
+  function editOnPaper(t: SheetText, value: string, done: (text: string) => void, turn = 0) {
     const r = host.viewer.el.getBoundingClientRect();
-    const first = layout(value || ' ', t.at, t, measureWidth)[0].at;
+    const first = turn ? t.at : layout(value || ' ', t.at, t, measureWidth)[0].at;
     const [sx, sy] = host.viewer.toScreen(new Vector3(first[0], first[1], 0));
-    const px = t.size * pxPerMm();
-    editInPlace(r.left + sx, r.top + sy - px * 1.15, px, t, value, (text) => (done(text), show()));
+    editInPlace(r.left + sx, r.top + sy, t.size * pxPerMm(), t, value, (text) => (done(text), show()), turn);
   }
 
   /** Where each dimension's value starts on the open page (its first line's baseline), and each label's arrow tip, as last drawn. */
-  let values = new Map<string, P2>();
+  let values = new Map<string, { at: P2; turn: number }>();
   let labelTips = new Map<string, P2>();
   /** A label's tip at paper point `p`: on the drawing under it (picture mm, it moves with it), else on the paper. */
   const tipAt = (p: P2): Pick<SheetText, 'leader' | 'on'> => {
@@ -1288,16 +1287,16 @@ export function drawingsUI(host: DrawingsHost) {
    */
   function editDim(id: string) {
     const d = sheet()?.dims.find((x) => x.id === id);
-    const at = values.get(id);
-    if (!d || !at) return;
+    const value = values.get(id);
+    if (!d || !value) return;
     // as it shows now: a thread its size
     const g = geometry.get(d.view);
     const thread = g && threadOf(d, radiusNow(d, g), () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!));
     const plain = thread ? thread.size : d.kind === 'linear' ? '{value}' : d.kind === 'diameter' ? 'Ø{value}' : d.kind === 'radius' ? 'R{value}' : '{value}°';
-    editOnPaper({ ...DIM_LOOK, id: '', at, text: '' }, d.text ?? plain, (text) => {
+    editOnPaper({ ...DIM_LOOK, align: 'left', id: '', at: value.at, text: '' }, d.text ?? plain, (text) => {
       const own = text.trim() && text !== plain ? text : undefined;
       if (own !== d.text) change((s) => ({ ...s, dims: s.dims.map((x) => (x.id === id ? { ...x, text: own } : x)) }));
-    });
+    }, value.turn);
   }
 
   /** Text `id` edited on the paper; left empty it goes. */
