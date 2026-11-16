@@ -202,15 +202,16 @@ export function cornerLimits(p: P): { round: number; bevel: number }[] {
 
 /**
  * The corners of a shape as asked (`rs`: each corner its own, else R for all), in the order of `roundable`: above 0
- * a radius, below 0 a chamfer of that length; each at most what its corner takes (`cornerLimits`, kept a hair short
- * so neighbours never meet), so one too big leaves the others as asked and no corner fails.
+ * a radius, below 0 a chamfer of that length; each at most what its corner takes (`cornerLimits`; neighbours at
+ * their most meet: the side between them goes, a slot's ends are half circles), so one too big leaves the others as
+ * asked and no corner fails.
  */
-export function cornerRadii(p: P, keep = 0.999): number[] {
+export function cornerRadii(p: P): number[] {
   const all = 'r' in p ? (p.r ?? 0) : 0;
   const rs = 'rs' in p ? p.rs : undefined;
   return cornerLimits(p).map(({ round, bevel }, i) => {
     const asked = rs?.[i] ?? all;
-    return asked > 0 ? Math.min(asked, keep * round) : asked < 0 ? -Math.min(-asked, keep * bevel) : 0;
+    return asked > 0 ? Math.min(asked, round) : asked < 0 ? -Math.min(-asked, bevel) : 0;
   });
 }
 
@@ -333,6 +334,8 @@ function sidesNow(p: P): Seg[] {
     const c = q.curves?.[i];
     const cut = cuts[i];
     if (cut) out.push(cut.centre ? { a: cut.pts[0], b: from, c: { mid: cut.pts[Math.floor(cut.pts.length / 2)] } } : { a: cut.pts[0], b: from });
+    // a straight side used up by the corners at its ends: none
+    if (!c && Math.hypot(to[0] - from[0], to[1] - from[1]) < 1e-9) continue;
     out.push(c && (from !== a || to !== b) ? trimmed(a, c, b, from, to) : { a: from, b: to, c });
   }
   return out;

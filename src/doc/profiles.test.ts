@@ -43,13 +43,13 @@ describe('cornerRadii', () => {
   it('clamps a radius too big for its corner there only (half the shorter side beside it)', () => {
     const [a, b, c, d] = cornerRadii(rect(0, [0, 5, 50, 0]));
     expect([a, b, d]).toEqual([0, 5, 0]);
-    expect(c).toBeCloseTo(9.99, 6); // 10 (half of 20) kept a hair short
+    expect(c).toBeCloseTo(10, 9); // half of 20
   });
   it('a polygon corner of 90° and one of 45° take what their sides allow', () => {
     const tri = { kind: 'polygon' as const, pts: [[0, 0], [10, 0], [0, 10]] as [number, number][], r: 100, rot: 0 };
     const [right, , sharp] = cornerRadii(tri);
-    expect(right).toBeCloseTo(0.999 * 5, 6); // 90°: as far as it reaches
-    expect(sharp).toBeCloseTo(0.999 * 5 * Math.tan(Math.PI / 8), 6); // 45°: its turn of 135° halved
+    expect(right).toBeCloseTo(5, 6); // 90°: as far as it reaches
+    expect(sharp).toBeCloseTo(5 * Math.tan(Math.PI / 8), 6); // 45°: its turn of 135° halved
   });
 });
 
@@ -71,6 +71,13 @@ describe('segments', () => {
     expect(Math.hypot(near.at[0] - 3, near.at[1] - 3)).toBeCloseTo(2, 9);
     expect(segments(p)[nearestOnOutline(p, [0, 5.2]).i].c).toBeFalsy();
   });
+
+  it('a slot: R half its width makes its ends half circles, the short sides gone, the long ones exact', () => {
+    const segs = segments({ kind: 'rect', x: 0, y: 0, w: 46, h: 10, r: 5, rot: 0 });
+    expect(segs).toHaveLength(6); // four quarter arcs, two straight sides
+    const straight = segs.filter((g) => !g.c);
+    expect(straight.map((g) => Math.abs(g.b[0] - g.a[0]))).toEqual([36, 36]);
+  });
 });
 
 describe('chamfered corners', () => {
@@ -78,7 +85,7 @@ describe('chamfered corners', () => {
     const rect = { kind: 'rect' as const, x: 0, y: 0, w: 40, h: 20, r: 0, rot: 0, rs: [-3, -50, 2, 0] };
     const [a, b, c, d] = cornerRadii(rect);
     expect([a, c, d]).toEqual([-3, 2, 0]);
-    expect(b).toBeCloseTo(-9.99, 6);
+    expect(b).toBeCloseTo(-10, 9);
     expect(cornerLimits(rect)[0].round).toBeCloseTo(10, 9);
     expect(cornerLimits(rect)[0].bevel).toBeCloseTo(10, 9);
     // the chamfered corner (bottom left) cut straight across: 3 up its left side, 3 along its bottom
