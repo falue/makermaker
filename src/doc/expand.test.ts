@@ -23,6 +23,15 @@ describe('toBuild', () => {
     expect(typeof built === 'object' && built?.type === 'extrude' && built.profiles.map((p) => p.id)).toEqual(['c']);
   });
 
+  it('leaves out a shape deleted from the sketch: an area it cut out of grows, one made of it goes, none left: an error', () => {
+    const deleted: Resolved<Feature> = { ...linked, source: { kind: 'sketch', sketch: 's', shapes: ['r', 'c', 'gone'], areas: [{ in: ['r'], out: ['c', 'gone'] }, { in: ['gone'], out: ['r'] }] } };
+    const sk = new Map([['s', { ...sketch(false), shapes: [{ ...sketch(false).shapes[0], construction: false }, sketch(false).shapes[1]] }]]);
+    const built = toBuild(deleted, 'b', sk, () => undefined);
+    expect(typeof built === 'object' && built?.type === 'extrude' && [built.profiles.map((p) => p.id), built.areas]).toEqual([['r', 'c'], [{ in: ['r'], out: ['c'] }]]);
+    const all: Resolved<Feature> = { ...linked, source: { kind: 'sketch', sketch: 's', shapes: ['gone'] } };
+    expect(toBuild(all, 'b', sk, () => undefined)).toMatch('deleted');
+  });
+
   it('reports a sketch of construction lines only', () => {
     expect(toBuild(linked, 'b', new Map([['s', sketch(true)]]), () => undefined)).toMatch('construction or open lines');
   });

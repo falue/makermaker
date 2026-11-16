@@ -6657,8 +6657,8 @@ function remove() {
 }
 
 /**
- * Extrusions and revolves of `bodies` pulled from one of `sketches` (being deleted; with `shapes`: only those shapes of
- * them) take a copy of its shapes, as Unlink does: on its base plane, on the body's own end face, else on a fixed plane
+ * Extrusions and revolves of `bodies` pulled from one of `sketches` (being deleted; with `shapes`: those shapes of it,
+ * and only steps left with no shape or area of their own without them) take a copy of its shapes, as Unlink does: on its base plane, on the body's own end face, else on a fixed plane
  * where the sketch lies now (body coordinates). `users`: the bodies that did. A string: a step that cannot hold shapes
  * of its own (loft, sweep, bulge, a cut by a shape) needs one of them, or its plane cannot be found now: nothing goes.
  */
@@ -6677,7 +6677,9 @@ function shapesKept(bodies: Body[], sketches: Sketch[], shapes?: Set<string>): {
   const out = bodies.map((b) => {
     const features = b.features.map((f): Feature => {
       if ((f.type !== 'extrude' && f.type !== 'revolve') || f.source.kind !== 'sketch') return f;
-      if (!hit(f.source.sketch, [...f.source.shapes, ...(f.source.areas ?? []).flatMap((a) => [...a.in, ...a.out])])) return f;
+      const alive = (id: string) => !shapes?.has(id);
+      const lost = f.source.areas ? f.source.areas.every((a) => !a.in.every(alive)) : !f.source.shapes.some(alive);
+      if (!byId.has(f.source.sketch) || (shapes && !lost)) return f;
       const k = byId.get(f.source.sketch)!;
       const p = k.plane;
       const at = p.kind !== 'base' && !(p.kind === 'cap' && p.body === b.id) && frameOf(p as Resolved<SketchPlacement>);
