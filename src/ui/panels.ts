@@ -188,6 +188,8 @@ export interface UIContext {
   loftTool(): void;
   /** Bulge: a face or closed sketch shapes domed (see main's bulgeTool). */
   bulgeTool(): void;
+  /** Project (sketch mode): bodies' faces, edges and points clicked become shapes in the sketch. */
+  projectTool(): void;
   /** Draft: a flat face turned about its hinge (see main's draftTool). */
   draftTool(): void;
   /** Opens a step's floating panel (its tool's), `body` the one shown (a linked copy: not its source). */
@@ -829,6 +831,7 @@ function editbar(ctx: UIContext): Node[] {
       tool('bulge', 'Bulge: the selected shapes (or the one clicked next) become a dome of their own', ctx.bulgeTool),
       tool('mirror', 'Mirror: the selected shapes across a line or edge clicked next: mirrored copies', ctx.mirrorTool),
       tool('offset', 'Offset: the selected shapes get outlines a distance outside (negative: inside; a line moves to its left)', ctx.offsetTool),
+      tool('project', 'Project (P): click faces, edges and points of bodies: they become shapes in this sketch, seen square onto its plane (a face: its outline and holes, closed; a point: a small construction circle around it)', ctx.projectTool, on('project')),
       h('hr'),
       Object.assign(tool('leaveSketch', 'Leave the sketch (Esc)', ctx.exitSketch), { className: 'tool ok' }),
     ];

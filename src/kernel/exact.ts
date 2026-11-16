@@ -1,6 +1,6 @@
 import { EXACT_BOXED, EXACT_MOST } from './limits';
 import { nearestOnPath, type EdgePath } from './paths';
-import { cast, getOC, measureArea, measureLength, measureVolume, type Edge, type Face, type Shape3D, type Vector } from 'replicad';
+import { cast, FaceFinder, getOC, measureArea, measureLength, measureVolume, type Edge, type Face, type Shape3D, type Vector } from 'replicad';
 
 type V3 = [number, number, number];
 
@@ -257,6 +257,22 @@ function edgeOf(e: Edge | undefined): ExactEdge {
   } finally {
     curve.delete();
   }
+}
+
+/**
+ * The edges of `shape`'s face at `at` facing `n` (body coordinates; a point off a round face by its mesh still finds it),
+ * loop by loop, its outline first; none: no face there.
+ */
+export function faceLoops(shape: Shape3D, at: V3, n: V3): ExactEdge[][] {
+  for (const tol of [1e-3, 0.1, 0.5]) {
+    const near = new FaceFinder().near(at, tol).find(shape);
+    const face = near.find((f) => {
+      const m = v3(f.normalAt(at));
+      return m[0] * n[0] + m[1] * n[1] + m[2] * n[2] > 0.5 * Math.hypot(...m) * Math.hypot(...n);
+    }) ?? near[0];
+    if (face) return [face.clone().outerWire(), ...face.innerWires()].map((w) => w.edges.map(edgeOf));
+  }
+  return [];
 }
 
 /**

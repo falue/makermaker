@@ -11,7 +11,7 @@ import { drawingShape, project, type DrawCut, type ViewDrawing } from './drawing
 import { faceOutline, laserPart, withKerf } from './laser';
 import { unwrap, type Side, type UnwrapPiece } from './unwrap';
 import { answer, Solid, type MeasureAnswer, type MeasureAsk } from './measure';
-import { exactSteps, type Exact } from './exact';
+import { exactSteps, faceLoops, type Exact, type ExactEdge } from './exact';
 import { areasOf, buildBody, cosmeticOf, dropBase, loadImports, meshBody, placeShape, FeatureError, type AreaMesh, type BaseCache, type BuildFeature, type BodyMesh, type Finishing } from './build';
 import { solidChecks } from './exact';
 import { stepsKey } from './key';
@@ -43,6 +43,7 @@ export type Request =
   | { kind: 'project'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; eye: V3; right: V3; hidden: boolean; cut: DrawCut | null; perspective: boolean }
   | { kind: 'measure'; id: number; asks: MeasureAsk[] }
   | { kind: 'outline'; id: number; features: BuildFeature[]; at: V3; n: V3; frame: { o: V3; x: V3; y: V3 } }
+  | { kind: 'faceEdges'; id: number; features: BuildFeature[]; at: V3; n: V3 }
   | { kind: 'share'; id: number; bodies: string[] }
   | { kind: 'forget'; bodies: string[] };
 /** `crashed`: OpenCascade crashed (a WebAssembly trap): this worker's memory may be broken. */
@@ -62,6 +63,7 @@ export type Response =
   | { kind: 'project'; id: number; drawing: ViewDrawing }
   | { kind: 'measure'; id: number; answers: MeasureAnswer[] }
   | { kind: 'outline'; id: number; loops: Cut[] }
+  | { kind: 'faceEdges'; id: number; loops: ExactEdge[][] }
   | { kind: 'share'; id: number; solids: SharedSolid[] }
   | { kind: 'exact'; results: { id: string; exact: Exact | null }[] };
 
@@ -283,6 +285,21 @@ async function handle(data: Request) {
       // no flat face there: no outline
     }
     return postMessage({ kind: 'outline', id: data.id, loops } satisfies Response);
+  }
+  if (data.kind === 'faceEdges') {
+    await loadImports(data.features);
+    let loops: ExactEdge[][] = [];
+    try {
+      const shape = buildBody(data.features);
+      try {
+        loops = faceLoops(shape, data.at, data.n);
+      } finally {
+        shape.delete();
+      }
+    } catch {
+      // it cannot be built: no edges
+    }
+    return postMessage({ kind: 'faceEdges', id: data.id, loops } satisfies Response);
   }
   if (data.kind === 'laser') {
     for (const b of data.bodies) await loadImports(b.features);

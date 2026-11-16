@@ -4477,7 +4477,7 @@ export class Viewer implements ToolView {
   }
 
   /** Body edge `index` (its edge group) as the kernel has it, and how its body is placed (null: a mesh body, none). */
-  private exactEdge(body: string, index: number) {
+  exactEdge(body: string, index: number) {
     const g = this.bodies.get(body);
     const lines = g?.children.find((c) => c.userData.exact);
     const edge = (lines?.userData.exact as Exact | null | undefined)?.edges[index];

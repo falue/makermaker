@@ -72,6 +72,7 @@ import { BUILT_IN_PHOTOS } from './ui/photospheres';
 import { ANGLE_STEPS, SketchTool, uvOf, type Cap, type Drawn, type DrawnProfile, type SketchResult, type Target, type ToolHost, type ToolKind, type ViewSketch } from './viewer/sketch';
 import { anchorAt, moved as shifted, placed, rotated, sizedTo, sizeOf, turnedTo } from './viewer/shapes';
 import type { ExtrudeTool, FaceItem } from './viewer/extrude';
+import { edgeInWorld, projectedEdge, projectedLoops, type Projected } from './doc/project';
 import { alongEdge, Viewer, type FinishPick, type PartRef, type PickedFace, type PickedPart, type TurnAxis, type Vec3 } from './viewer/viewer';
 
 // over the 3D view, the pointer's note stays inside it
@@ -3286,6 +3287,89 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
  * bodies (or those clicked next, Enter) across a face clicked next (empty space: the base plane facing you): mirrored
  * copies as new bodies (a Mirror step ends each). One undo step; Esc leaves nothing.
  */
+/** Project is on (its button lit). */
+let projecting = false;
+
+/**
+ * Project (sketch mode): faces, edges and points of bodies clicked become shapes in the open sketch, seen square onto
+ * its plane, in the sub-group open (one undo step each): a face its outline and holes, closed; an edge a line, arc,
+ * circle or curve; a point a small construction circle around it. Faces and edges Alt-picked before go at once. It
+ * stays on until Esc.
+ */
+function projectTool() {
+  const sketch = sketching;
+  const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
+  if (!sketch || !frame) return fail('Project works in a sketch: open one, then click what to project into it');
+  const level = sketchPath.at(-1);
+  const into = level ? { group: level } : {};
+  const look = (construction: boolean) => ({ ...into, ...(construction ? { construction: true } : {}) });
+  const add = (made: Projected[], construction = false) => {
+    const doc = history.current;
+    const k = doc.sketches.findIndex((s) => s.id === sketch);
+    if (k < 0 || !made.length) return;
+    const shapes = made.map((p): Profile => {
+      if (p.kind === 'circle') return { id: newId(), kind: 'circle', x: len(p.c[0]), y: len(p.c[1]), d: len(2 * p.r), ...look(construction) };
+      const curves = p.curves.some(Boolean) ? { curves: roundCurves(p.curves) } : {};
+      return p.kind === 'polygon' ? { id: newId(), kind: 'polygon', pts: roundPts(p.pts), ...curves, r: len(0), rot: ex('0'), ...look(construction) } : { id: newId(), kind: 'line', pts: roundPts(p.pts), ...curves, ...look(construction) };
+    });
+    shapeSel = shapes.map((q) => q.id);
+    commit(setIn(doc, ['sketches', String(k), 'shapes'], [...doc.sketches[k].shapes, ...shapes]));
+  };
+  const edge = (body: string, index: number): Projected | null | undefined => {
+    const x = viewer.exactEdge(body, index);
+    return x && projectedEdge(edgeInWorld(x.edge, x.place.elements), frame);
+  };
+  const face = async (f: FaceItem) => {
+    const steps = built.get(f.body);
+    const place = bodyPlaces.get(f.body);
+    if (!steps || !place) return [];
+    const pl = toPlace(place);
+    const loops = await kernel.faceEdges(f.body, steps, unplaced(pl, f.point.toArray()), unplaced(pl, f.n.toArray(), true));
+    return projectedLoops(loops.map((l) => l.map((e) => edgeInWorld(e, place.elements))), frame);
+  };
+  const mesh = 'A mesh body has no exact edges to project';
+  // Alt-picked first: at once
+  const refs = viewer.pickedEdgeParts().flatMap((p) => p.refs.flatMap((r) => (r.edge === undefined ? [] : [{ body: r.body, edge: r.edge }])));
+  const faces = viewer.pickedFaceItems();
+  if (refs.length || faces.length) {
+    viewer.dropPicked();
+    void Promise.all(faces.map(face)).then((fs) => {
+      const lines = refs.map((r) => edge(r.body, r.edge));
+      if (lines.includes(undefined)) fail(mesh);
+      add([...fs.flat(), ...lines.filter((p): p is Projected => !!p)]);
+    });
+  }
+  projecting = true;
+  toolHint = 'Project: click faces, edges and points of bodies: they become shapes in the sketch, seen square onto its plane · [Esc] Done';
+  viewer.aiming = (a) => tips.cursorTip(a ? `${a.what}\nClick: Project into the sketch` : null);
+  const end = () => {
+    projecting = false;
+    viewer.aiming = null;
+    viewer.aimAt(null);
+    tips.cursorTip(null);
+    toolHint = null;
+    render();
+  };
+  const next = () =>
+    viewer.pickFace(async (p) => {
+      if (!p || sketching !== sketch) return end();
+      if (p.what && alongEdge(p.what) && p.edge?.ref?.edge !== undefined) {
+        const made = edge(p.edge.ref.body, p.edge.ref.edge);
+        if (made === undefined) fail(mesh);
+        else if (!made) fail('That edge stands square to the sketch: seen onto it, it is a point');
+        else add([made]);
+      } else if (p.what === 'on face' && p.item) {
+        const made = await face(p.item);
+        if (made.length) add(made);
+        else fail('No edges found on that face');
+      } else if (p.snap) add([{ kind: 'circle', c: uvOf(frame, p.snap), r: 0.5 }], true);
+      if (sketching === sketch) next();
+      else end();
+    }, true, false, 'lit');
+  render();
+  next();
+}
+
 function mirrorTool() {
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
@@ -7133,6 +7217,7 @@ function rememberedBlock(doc: Doc): { doc: Doc; id: string } | null {
 let detailing = false;
 
 function stopTool() {
+  if (projecting) viewer.cancelFacePick(); // Project ends
   if (detailing) (detailing = false), drawings.detailOff();
   [sketchGroup, viewer.drawFrame] = [null, null]; // a new sketch's group, if it was not made
   viewer.stopTool();
@@ -7241,6 +7326,7 @@ function addSphere({ center, d, typed }: NonNullable<SketchResult['sphere']>) {
 /** Starts drawing tool `kind`; `button`: its toolbar button, which, pressed again, steps to its next drawing mode (its key keeps the mode). */
 function startTool(kind: ToolKind, button = false) {
   if (viewer.activeTool === kind && (!button || viewer.nextDrawMode())) return;
+  if (projecting) viewer.cancelFacePick(); // Project ends
   if (kind === 'sphere' && sketching) exitSketch();
   const s = viewer.sketches.find((v) => v.id === sketching);
   if (s) viewer.startTool(kind, toolHost, { kind: 'draw', target: { ...targetOf(s), body: null } });
@@ -8197,7 +8283,7 @@ function render() {
     busy: [...new Set([...reading].filter(([id]) => doc.bodies.some((b) => b.id === id)).map(([, r]) => `Reading ${r.name}`)), ...busy],
     shapes: shapeSel,
     count: selectionCount(),
-    active: pending?.tool ?? (toolMode === 'pull' && !viewer.activeTool ? 'extrude' : toolMode === 'plane' ? 'sketch' : viewer.activeTool),
+    active: projecting ? 'project' : pending?.tool ?? (toolMode === 'pull' && !viewer.activeTool ? 'extrude' : toolMode === 'plane' ? 'sketch' : viewer.activeTool),
     // the tool's own notes show in the top bar (see showNote); the footer has the hints for what is selected
     hint:
       (stepSel
@@ -8299,6 +8385,7 @@ function render() {
     sectionAxis,
     showSectionAxis,
     mirrorTool,
+    projectTool,
     patternTool: () => patternTool(),
     threadTool,
     rotateTool: () => rotateTool(),
@@ -9746,6 +9833,7 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'rotate')) rotateTool();
   else if (pressed(e, 'joint')) jointTool();
   else if (pressed(e, 'loft')) loftTool();
+  else if (pressed(e, 'project')) projectTool();
   else if (pressed(e, 'sketch')) startNewSketch();
   else if (sketching && pressed(e, 'deselect')) sketchPath.length ? ((sketchPath = sketchPath.slice(0, -1)), (shapeSel = []), showSelection()) : exitSketch(); // up one sub-group, else out
   else if (pressed(e, 'cycle')) viewer.cycle(1);

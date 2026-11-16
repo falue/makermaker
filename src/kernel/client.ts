@@ -2,7 +2,7 @@ import type { Resolved } from '../doc/resolve';
 import type { Profile } from '../doc/types';
 import type { AreaMesh, BuildFeature } from './build';
 import type { ClashAsk, ClashResult } from './clash';
-import type { Exact } from './exact';
+import type { Exact, ExactEdge } from './exact';
 import type { MeasureAnswer, MeasureAsk } from './measure';
 import type { Anchor } from './legend';
 import type { DrawCut, ViewDrawing } from './drawing';
@@ -201,6 +201,12 @@ export class Kernel {
   async outline(body: string, features: BuildFeature[], at: V3, n: V3, frame: { o: V3; x: V3; y: V3 }): Promise<Cut[]> {
     const answer = await this.ask(this.home([body]), { kind: 'outline', id: this.nextAsk++, features, at, n, frame });
     return answer.kind === 'outline' ? answer.loops : [];
+  }
+
+  /** The edges of a body's face at `at` facing `n` (body-local), loop by loop, its outline first; none: no face there. */
+  async faceEdges(body: string, features: BuildFeature[], at: V3, n: V3): Promise<ExactEdge[][]> {
+    const answer = await this.ask(this.home([body]), { kind: 'faceEdges', id: this.nextAsk++, features, at, n });
+    return answer.kind === 'faceEdges' ? answer.loops : [];
   }
 
   /** The worker that built most of the bodies `ids` (the first: none of them): STEP files it read, it need not read again. */

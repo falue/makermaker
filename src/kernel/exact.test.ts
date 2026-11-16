@@ -4,7 +4,7 @@ import init from 'replicad-opencascadejs';
 import { makeBox, makeCylinder, makeSphere, setOC } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { meshBody } from './build';
-import { solidChecks } from './exact';
+import { faceLoops, solidChecks } from './exact';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 beforeAll(async () => setOC(await init({ wasmBinary: wasm })), 60_000);
@@ -84,5 +84,17 @@ describe('free edges', () => {
       for (let i = 0; i + 1 < e.path.pts.length; i++) for (const t of [0.25, 0.5, 0.75]) expect(toDense(hermite(e.path.pts[i], e.path.dirs[i], e.path.pts[i + 1], e.path.dirs[i + 1], t))).toBeLessThan(1e-6);
     expect(e.path.pts.length).toBeLessThan(1024);
     shape.delete();
+  });
+});
+
+describe('faceLoops', () => {
+  it("a face's edges loop by loop, its outline first: a holed top, a round side found from a point a little off it", () => {
+    const shape = makeBox([0, 0, 0], [20, 10, 5]).cut(makeCylinder(2, 10, [10, 5, -1]));
+    const [outline, hole] = faceLoops(shape, [3, 3, 5], [0, 0, 1]);
+    expect(outline.map((e) => e.kind)).toEqual(['line', 'line', 'line', 'line']);
+    expect(hole.every((e) => e.kind === 'circle')).toBe(true);
+    const round = faceLoops(makeCylinder(5, 10), [4.98, 0, 5], [1, 0, 0]);
+    expect(round.flat().filter((e) => e.kind === 'circle').length).toBeGreaterThanOrEqual(2);
+    expect(faceLoops(shape, [50, 50, 50], [0, 0, 1])).toEqual([]);
   });
 });
