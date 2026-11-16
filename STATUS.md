@@ -18,7 +18,7 @@ Chromium-based browsers only.
 ## Layout
 
 - `src/doc` – document model (plain immutable data), expressions with units, undo history
-- `src/kernel` – Replicad/OpenCascade build of bodies, runs in several Web Workers (`Kernel` in client.ts)
+- `src/kernel` – Replicad/OpenCascade build of bodies, runs in several Web Workers (`Kernel` in client.ts); a worker OpenCascade crashes in (a WebAssembly trap such as "null function": its memory may be broken, so every later build there would fail) is replaced and its bodies built again, a body crashing a fresh one too keeps its error (`replace`, 2026-11-16)
 - `src/viewer` – three.js viewport
 - `src/ui` – panels
 - `src/io` – `.mmk` design file (ZIP: `document.json`, `history/`, `blobs/`: long texts such as imported files and pictures, each stored once, and `meshes/`: STEP bodies' meshes with their exact numbers, see Geometry workers), file access
