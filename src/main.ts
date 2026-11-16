@@ -1046,12 +1046,15 @@ function update() {
     ),
   );
   viewer.setPhotos([...BUILT_IN_PHOTOS, ...allPhotos()]);
-  // what a body takes along when dragged: a joint's parts (an attach: each one all the others)
+  // what goes along when dragged: an attach's parts each take all the others; a joint's moving parts go only with its
+  // whole parent (a body inside a parent group moves alone, as the move itself does)
   viewer.carried = new Map();
+  viewer.jointed = [];
   viewer.entangled = new Set(doc.joints.flatMap((j) => (j.kind === 'attach' ? contents(doc, [j.parent, ...j.children]) : [])));
   for (const j of doc.joints) {
     const [p, c] = [contents(doc, [j.parent]), contents(doc, j.children)];
-    for (const [from, to] of j.kind === 'attach' ? [[[...p, ...c], [...p, ...c]]] : [[p, c]]) for (const id of from) viewer.carried.set(id, [...(viewer.carried.get(id) ?? []), ...to.filter((x) => x !== id)]);
+    if (j.kind !== 'attach') viewer.jointed.push({ from: p, to: c });
+    else for (const id of [...p, ...c]) viewer.carried.set(id, [...(viewer.carried.get(id) ?? []), ...[...p, ...c].filter((x) => x !== id)]);
   }
   viewer.setLooks(doc.bodies.map((b) => ({ ...b, look: lookOf(doc, b), visible: b.visible && !hideAll.objects && shownIn(b.group) && !drawings.active, owner: owner.get(b.id), cutter: owner.has(b.id), outlined: !b.folded && b.visible && !hideAll.objects && shownIn(b.group) && doc.bodies.some((o) => o.features.some((f) => f.type === 'boolean' && f.body === b.id && f.free)) })));
   selectInView(doc);

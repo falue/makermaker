@@ -2792,8 +2792,10 @@ export class Viewer implements ToolView {
     this.dressAll();
   }
 
-  /** Bodies a body takes along when it moves: a joint's parts, an attach's others (set by the host). */
+  /** Bodies a body takes along when it moves: an attach's others (set by the host). */
   carried = new Map<string, string[]>();
+  /** Bodies that go along when all of `from` moves: a joint's moving parts with its whole parent, as the move does (set by the host). */
+  jointed: { from: string[]; to: string[] }[] = [];
   /** Bodies in an attach (set by the host): while one moves, the others going along carry the entangle icon. */
   entangled = new Set<string>();
   /** While moving or turning: the entangle icon on each body that goes along by an attach. */
@@ -2825,6 +2827,7 @@ export class Viewer implements ToolView {
     for (let i = 0; i < out.length; i++) {
       for (const [owned, owner] of this.owners) if (owner === out[i] && !out.includes(owned)) out.push(owned);
       for (const c of this.carried.get(out[i]) ?? []) if (!out.includes(c)) out.push(c);
+      if (i === out.length - 1) for (const j of this.jointed) if (j.from.length && j.from.every((id) => out.includes(id))) for (const c of j.to) if (!out.includes(c)) out.push(c);
     }
     return out;
   }
