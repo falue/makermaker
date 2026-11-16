@@ -1818,14 +1818,17 @@ export function drawingsUI(host: DrawingsHost) {
       return bs.length ? [Math.min(...bs.map((b) => b[0])), Math.min(...bs.map((b) => b[1])), Math.max(...bs.map((b) => b[2])), Math.max(...bs.map((b) => b[3]))] : null;
     },
     /** Whether the selection can be sized: one drawing, text or picture. */
-    get sizable() {
+    /** Which sizes of the selection can be set: one drawing's or picture's both, one text's width (it wraps), else none. */
+    get sizable(): ('w' | 'h')[] {
       const s = sheet();
-      return chosen.length === 1 && !!s && [...s.views, ...s.texts, ...(s.images ?? [])].some((x) => x.id === chosen[0]);
+      if (chosen.length !== 1 || !s) return [];
+      if (s.texts.some((t) => t.id === chosen[0])) return ['w'];
+      return [...s.views, ...(s.images ?? [])].some((x) => x.id === chosen[0]) ? ['w', 'h'] : [];
     },
     /**
-     * The selection placed so its reference point lies at `value` (X / Y), or (one drawing, text or picture) sized to
-     * that width or height, its shape kept (a drawing's scale, a text's size), the reference point staying. `live`: a
-     * field scrubbed, its steps one undo step.
+     * The selection placed so its reference point lies at `value` (X / Y), or (see `sizable`) sized to that width or
+     * height: a drawing or picture its shape kept (a drawing by its scale), a text wrapped at that width (its letters
+     * as they are); the reference point staying. `live`: a field scrubbed, its steps one undo step.
      */
     setBox(field: 'x' | 'y' | 'w' | 'h', value: number, live: boolean) {
       const s = sheet();
@@ -1836,18 +1839,25 @@ export function drawingsUI(host: DrawingsHost) {
       const point = (x: Box): P2 => [x[0] + ((x[2] - x[0]) * (paperRef[0] + 1)) / 2, x[1] + ((x[3] - x[1]) * (paperRef[1] + 1)) / 2];
       const p = point(b);
       if (field === 'x' || field === 'y') return change(shifted(s, chosen, field === 'x' ? value - p[0] : 0, field === 'y' ? value - p[1] : 0), join);
-      const k = value / (field === 'w' ? b[2] - b[0] : b[3] - b[1]);
+      if (!this.sizable.includes(field) || !(value > 0)) return;
       const id = chosen[0];
-      const o = [...s.views, ...s.texts, ...(s.images ?? [])].find((x) => x.id === id)?.at;
-      if (!(k > 0) || !o || !this.sizable) return;
-      // each scales round its own point (`at`), then moves so the reference point stays
+      const moved = (a: P2, q: P2): P2 => [+(a[0] + p[0] - q[0]).toFixed(2), +(a[1] + p[1] - q[1]).toFixed(2)];
+      const t = s.texts.find((x) => x.id === id);
+      if (t) {
+        // its words wrapped at the width its letters may take (a frame round them left out); its box as it changes
+        const wrap = +Math.max(1, value - (t.border || t.background ? 2 * FRAME_GAP : 0)).toFixed(2);
+        const [a, c] = [linesBox(layout(t.text, t.at, t, measureWidth)), linesBox(layout(t.text, t.at, { ...t, wrap }, measureWidth))];
+        const q = point([b[0] + c[0] - a[0], b[1] + c[1] - a[1], b[2] + c[2] - a[2], b[3] + c[3] - a[3]]);
+        return changeText(id, (x) => ({ ...x, wrap, at: moved(x.at, q) }), join);
+      }
+      const k = value / (field === 'w' ? b[2] - b[0] : b[3] - b[1]);
+      const o = [...s.views, ...(s.images ?? [])].find((x) => x.id === id)!.at;
+      // scaled round its own point (`at`), then moved so the reference point stays
       const q = point([o[0] + (b[0] - o[0]) * k, o[1] + (b[1] - o[1]) * k, o[0] + (b[2] - o[0]) * k, o[1] + (b[3] - o[1]) * k]);
-      const at = (a: P2): P2 => [+(a[0] + p[0] - q[0]).toFixed(2), +(a[1] + p[1] - q[1]).toFixed(2)];
       change((x) => ({
         ...x,
-        views: x.views.map((y) => (y.id === id ? { ...y, scale: +(y.scale * k).toPrecision(4), at: at(y.at) } : y)),
-        texts: x.texts.map((y) => (y.id === id ? { ...y, size: +(y.size * k).toFixed(2), wrap: y.wrap && +(y.wrap * k).toFixed(2), at: at(y.at) } : y)),
-        ...(x.images ? { images: x.images.map((y) => (y.id === id ? { ...y, size: [+(y.size[0] * k).toFixed(2), +(y.size[1] * k).toFixed(2)] as [number, number], at: at(y.at) } : y)) } : {}),
+        views: x.views.map((y) => (y.id === id ? { ...y, scale: +(y.scale * k).toPrecision(4), at: moved(y.at, q) } : y)),
+        ...(x.images ? { images: x.images.map((y) => (y.id === id ? { ...y, size: [+(y.size[0] * k).toFixed(2), +(y.size[1] * k).toFixed(2)] as [number, number], at: moved(y.at, q) } : y)) } : {}),
       }), join);
     },
     /** Dimensions `ids` of the open page changed by `fn`. */

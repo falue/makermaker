@@ -242,8 +242,8 @@ export interface UIContext {
     paperRef: [number, number];
     /** The box round what is selected on the page (paper mm: x0, y0, x1, y1); null: nothing. */
     selectionBox(): [number, number, number, number] | null;
-    /** One drawing, text or picture selected: it can be sized. */
-    sizable: boolean;
+    /** Which sizes the selection can be set to: one drawing's or picture's both, one text's width (it wraps). */
+    sizable: ('w' | 'h')[];
     /** The selection placed (X / Y of the reference point) or sized (width / height, its shape kept). */
     setBox(field: 'x' | 'y' | 'w' | 'h', value: number, live: boolean): void;
     /** Drawing mode on (a page open, or none yet). */
@@ -2317,7 +2317,8 @@ function refGrid(ctx: UIContext, shape: string) {
 
 /**
  * What is selected on a page placed and sized as a sketch's shapes: the reference diamond, X / Y of its point (paper
- * mm, from the bottom left), L / W of its box (one drawing, text or picture; else shown only).
+ * mm, from the bottom left), L / W of its box (one drawing or picture: both, scaled; one text: L, where it wraps; else
+ * shown only).
  */
 function paperFields(ctx: UIContext): HTMLElement[] {
   const d = ctx.drawings;
@@ -2335,8 +2336,8 @@ function paperFields(ctx: UIContext): HTMLElement[] {
   };
   const cells = [1, 0, -1].flatMap((sy) => [-1, 0, 1].map((sx) => h('button', { className: `cell${rx === sx && ry === sy ? ' on' : ''}`, onclick: () => (d.paperRef = [sx, sy]) })));
   const grid = h('div', { className: 'ref-grid', title: 'Reference diamond: X / Y give this point of its box; changing L / W keeps it in place' }, ...cells);
-  const fixed = !d.sizable;
-  return [h('div', { className: 'shape-fields' }, grid, h('div', {}, h('div', { className: 'trio' }, field('x', 'X', b[0] + ((b[2] - b[0]) * (rx + 1)) / 2), field('y', 'Y', b[1] + ((b[3] - b[1]) * (ry + 1)) / 2)), h('div', { className: 'trio' }, field('w', 'L', b[2] - b[0], !fixed), field('h', 'W', b[3] - b[1], !fixed))))];
+
+  return [h('div', { className: 'shape-fields' }, grid, h('div', {}, h('div', { className: 'trio' }, field('x', 'X', b[0] + ((b[2] - b[0]) * (rx + 1)) / 2), field('y', 'Y', b[1] + ((b[3] - b[1]) * (ry + 1)) / 2)), h('div', { className: 'trio' }, field('w', 'L', b[2] - b[0], d.sizable.includes('w')), field('h', 'W', b[3] - b[1], d.sizable.includes('h')))))];
 }
 
 /** `el`, a size field: hovering it draws its size (see `showSize`) on what `path` leads to. */
