@@ -2048,6 +2048,12 @@ export function drawingsUI(host: DrawingsHost) {
       else chosen = [view];
       picked();
     },
+    /** Sheet `id` opened (if it was not) with `ids` selected on it. */
+    choose(id: string, ids: string[]) {
+      if (id !== open) go(id);
+      [pages, chosen] = [[id], ids];
+      picked();
+    },
     /** Views `ids` of the open sheet locked (their lines kept as they are now) or following the model again. */
     async lock(ids: string[], on: boolean) {
       const s = sheet();

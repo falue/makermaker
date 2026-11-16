@@ -252,6 +252,8 @@ export interface UIContext {
     toggle(): void;
     add(): void;
     pick(sheet: string, view: string | null, how?: Pick): void;
+    /** Page `sheet` opened (if it was not) with `ids` selected on it. */
+    choose(sheet: string, ids: string[]): void;
     lock(ids: string[], on: boolean): void;
     removeViews(ids: string[]): void;
     remove(sheet: string): void;
@@ -1306,7 +1308,28 @@ function left(ctx: UIContext): Node[] {
       takesDrawings(el, s.id);
       return el;
     };
-    return [page, ...(unfolded ? views.map(drawn) : [])];
+    // its groups as groups (folding; a click selects all in it), their drawings in them; the other drawings after
+    const groups = s.groups ?? [];
+    const grouped = (g: string[], k: number) => {
+      const key = `pagegroup:${s.id}:${g[0]}`;
+      const open = !ctx.folded.has(key) || !!filter;
+      const inside = views.filter((v) => g.includes(v.id));
+      const others = g.length - inside.length;
+      const on = ctx.drawings.open === s.id && g.every((id) => ctx.drawings.chosen.includes(id));
+      const chevron = h('span', { className: `fold${open ? ' open' : ''}`, innerHTML: icon('chevron'), title: open ? 'Fold' : 'Unfold', onclick: (e) => (e.stopPropagation(), ctx.toggleFold(key)) });
+      const label = `Group ${k + 1} (${[inside.length && `${inside.length} drawing${inside.length > 1 ? 's' : ''}`, others && `${others} more`].filter(Boolean).join(', ')})`;
+      const item = listItem(key, `item group${on ? ' selected' : ''}`, () => ctx.drawings.choose(s.id, g), chevron, h('span', { className: 'name', textContent: label }));
+      item.title = 'Click: Select the whole group on the page (⇧⌘G ungroups it)';
+      const row = h('div', { className: 'listed' }, item);
+      row.style.paddingLeft = '16px';
+      return [row, ...(open ? inside.map((v) => {
+        const el = drawn(v);
+        el.style.paddingLeft = '32px';
+        return el;
+      }) : [])];
+    };
+    const loose = views.filter((v) => !groups.some((g) => g.includes(v.id)));
+    return [page, ...(unfolded ? [...groups.flatMap(grouped), ...loose.map(drawn)] : [])];
   });
   const noPages = doc.sheets?.length ? [] : [h('p', { className: 'hint' }, 'No pages yet: + makes one of the selected objects (else all shown), its drawings placed by themselves.')];
 
