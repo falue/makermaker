@@ -6629,9 +6629,14 @@ function remove() {
   }
   const sketch = activeSketch();
   if (sketch && shapeSel.length) {
-    const gone = shapeSel;
+    const gone = new Set(shapeSel);
+    // bodies pulled from a shape that goes keep their shapes, so they still build
+    const kept = shapesKept(doc.bodies, doc.sketches.filter((s) => s.id === sketch), gone);
+    if (typeof kept === 'string') return fail(kept);
     shapeSel = [];
-    return commit({ ...doc, sketches: doc.sketches.map((s) => (s.id === sketch ? { ...s, shapes: s.shapes.filter((q) => !gone.includes(q.id)) } : s)) });
+    commit({ ...doc, bodies: kept.bodies, sketches: doc.sketches.map((s) => (s.id === sketch ? { ...s, shapes: s.shapes.filter((q) => !gone.has(q.id)) } : s)) });
+    if (kept.users.length) notify(`${kept.users.join(', ')} kept ${gone.size === 1 ? 'the deleted shape' : 'the deleted shapes'} as ${kept.users.length === 1 ? 'its' : 'their'} own (no longer following the sketch)`);
+    return;
   }
   // a group goes with its contents, owned tool bodies with their owner; a deleted tool body takes its boolean along
   const owner = ownersOf(doc);
@@ -6652,25 +6657,27 @@ function remove() {
 }
 
 /**
- * Extrusions and revolves of `bodies` pulled from one of `sketches` (being deleted) take a copy of its shapes, as Unlink
- * does: on its base plane, on the body's own end face, else on a fixed plane where the sketch lies now (body
- * coordinates). `users`: the bodies that did. A string: a step that cannot hold shapes of its own (loft, sweep, bulge, a
- * cut by a shape) needs one of them, or its plane cannot be found now: nothing goes.
+ * Extrusions and revolves of `bodies` pulled from one of `sketches` (being deleted; with `shapes`: only those shapes of
+ * them) take a copy of its shapes, as Unlink does: on its base plane, on the body's own end face, else on a fixed plane
+ * where the sketch lies now (body coordinates). `users`: the bodies that did. A string: a step that cannot hold shapes
+ * of its own (loft, sweep, bulge, a cut by a shape) needs one of them, or its plane cannot be found now: nothing goes.
  */
-function shapesKept(bodies: Body[], sketches: Sketch[]): { bodies: Body[]; users: string[] } | string {
+function shapesKept(bodies: Body[], sketches: Sketch[], shapes?: Set<string>): { bodies: Body[]; users: string[] } | string {
   const byId = new Map(sketches.map((k) => [k.id, k]));
-  const needs = (f: Feature) =>
-    f.type === 'loft' ? f.sections.map((x) => x.sketch) : f.type === 'sweep' ? [f.profile.sketch, f.path.sketch] : f.type === 'bulge' && f.on.kind === 'sketch' ? [f.on.sketch] : f.type === 'split' && f.cutter.kind === 'shape' ? [f.cutter.sketch] : [];
+  const hit = (sketch: string, ids: string[]) => byId.has(sketch) && (!shapes || ids.some((q) => shapes.has(q)));
+  const needs = (f: Feature): [string, string[]][] =>
+    f.type === 'loft' ? f.sections.map((x) => [x.sketch, [x.shape]]) : f.type === 'sweep' ? [f.profile, f.path].map((x) => [x.sketch, [x.shape]]) : f.type === 'bulge' && f.on.kind === 'sketch' ? [[f.on.sketch, f.on.shapes]] : f.type === 'split' && f.cutter.kind === 'shape' ? [[f.cutter.sketch, [f.cutter.shape]]] : [];
   for (const b of bodies)
     for (const f of b.features) {
-      const k = needs(f).find((id) => byId.has(id));
-      if (k) return `${byId.get(k)!.name} stays: ${b.name} needs it (a loft, sweep, bulge or cut by its shape)`;
+      const k = needs(f).find(([id, ids]) => hit(id, ids));
+      if (k) return `${shapes ? 'The shape' : byId.get(k[0])!.name} stays: ${b.name} needs it (a loft, sweep, bulge or cut by its shape)`;
     }
   const users = new Set<string>();
   let missing = '';
   const out = bodies.map((b) => {
     const features = b.features.map((f): Feature => {
-      if ((f.type !== 'extrude' && f.type !== 'revolve') || f.source.kind !== 'sketch' || !byId.has(f.source.sketch)) return f;
+      if ((f.type !== 'extrude' && f.type !== 'revolve') || f.source.kind !== 'sketch') return f;
+      if (!hit(f.source.sketch, [...f.source.shapes, ...(f.source.areas ?? []).flatMap((a) => [...a.in, ...a.out])])) return f;
       const k = byId.get(f.source.sketch)!;
       const p = k.plane;
       const at = p.kind !== 'base' && !(p.kind === 'cap' && p.body === b.id) && frameOf(p as Resolved<SketchPlacement>);
