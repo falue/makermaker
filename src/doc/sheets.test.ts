@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDoc } from './sample';
 import { PLAIN_TEXT } from './text';
-import { autoLayout, autoSheet, boxSizes, filled, frame, FRAME, nearestScale, newSheet, newView, NO_CUT, paperSize, PRESETS, titleBlockOf, titleBlocks, variables, parseScale, scaleText, showsIn, withShown, withValue, type Shown } from './sheets';
-import type { Doc } from './types';
+import { autoLayout, autoSheet, boxSizes, filled, frame, FRAME, nearestScale, newSheet, newView, NO_CUT, paperSize, PRESETS, titleBlockOf, titleBlocks, variables, parseScale, scaleText, showsIn, withShown, withValue, withValueOnward, fieldOf, type Shown } from './sheets';
+import type { Doc, Sheet } from './types';
 
 describe('sheets', () => {
   it('writes and reads scales', () => {
@@ -77,6 +77,11 @@ describe('sheets', () => {
     expect(variables(own.texts)).toEqual(['title', 'new var']); // {$ply}: a parameter, no value of its own
     const sheet = withValue({ ...newSheet('P'), titleBlock: 'mine' }, 'new var', 'B');
     expect(filled('Rev {new var} of {sheets}', sheet, [sheet])).toBe('Rev B of 1');
+    // a value set on a page goes on to the pages after it that had the same, a page's own stays; the title only there
+    const pages: Sheet[] = ['a', 'b', 'c', 'd'].map((id) => ({ ...sheet, id, name: id, fields: (id === 'c' ? { owner: 'Own' } : {}) as Record<string, string> }));
+    const next = withValueOnward(pages, ['b'], 'owner', 'ACME');
+    expect(next.map((p) => fieldOf(p, 'owner'))).toEqual(['', 'ACME', 'Own', 'ACME']);
+    expect(withValueOnward(pages, ['b'], 'title', 'New').map((p) => p.name)).toEqual(['a', 'New', 'c', 'd']);
     // the file's name and last save, in any case
     const file = { name: 'Lever', saved: new Date(2026, 10, 16, 9, 5) };
     expect(filled('{documentName} · {LastSaved}', sheet, [sheet], undefined, undefined, file)).toBe('Lever · 2026-11-16 09:05');

@@ -3,7 +3,7 @@ import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { newFinish, newId } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValue } from '../doc/sheets';
+import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
@@ -1766,7 +1766,8 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
   const fields = keys.map((key) => {
     const now = same((s) => fieldOf(s, key));
     // the title is the page's name: one line; the others as typed, Shift + Enter breaks a line ($parameters complete)
-    const apply = (text: string) => setAll((s) => withValue(s, key, text));
+    // on the pages after them too, where they had the same value
+    const apply = (text: string) => ctx.commit({ ...doc, sheets: withValueOnward(doc.sheets ?? [], ids, key, text) });
     const el = key === 'title' ? input(`pages.fields.${key}`, now ?? '', apply) : wordsField(now ?? '', apply);
     Object.assign(el.dataset, { complete: '', path: `pages.fields.${key}` }); // the focus found again after a rebuild (Tab from field to field)
     el.placeholder = now === undefined ? 'mixed' : (FIELDS[key] ?? '');
@@ -1781,7 +1782,7 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
     toggleRow('Border', 'The border around the paper (ISO 5457: 20 mm left, 10 mm elsewhere)', same((s) => s.border ?? titleBlockOf(doc, s.titleBlock).border), (border) => setAll((s) => ({ ...s, border }))),
     h('div', { className: 'row' }, decimalsField(ctx, 'pages.decimals', list.every((s) => s.decimals === list[0].decimals) ? list[0].decimals : null, doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => setAll((s) => ({ ...s, decimals })), "Decimal places its dimensions show (empty: the document's, set in Settings)"), styleField(list.every((s) => s.dimStyle === list[0].dimStyle) ? list[0].dimStyle : null, doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'the document', (dimStyle) => setAll((s) => ({ ...s, dimStyle })))),
     ...(fields.length ? [h('h3', {}, 'Title block'), ...fields] : []),
-    h('p', { className: 'hint' }, `${one ? '' : 'Each change goes to all selected pages. '}A value per {variable} in the title block's texts; {title} is the page's name, {scale}, {sheet}, {sheets}, {date}, {documentName} and {lastSaved} fill in by themselves. A new page takes the last page's values. A double-click on a value on the paper edits it there too; Shift or ⌘ / Ctrl click in the Drawings tab selects more pages.`),
+    h('p', { className: 'hint' }, `${one ? '' : 'Each change goes to all selected pages. '}A value per {variable} in the title block's texts; {title} is the page's name, {scale}, {sheet}, {sheets}, {date}, {documentName} and {lastSaved} fill in by themselves. A value typed goes on to the pages after it that had the same (a page's own value stays); a new page takes the last page's values. A double-click on a value on the paper edits it there too; Shift or ⌘ / Ctrl click in the Drawings tab selects more pages.`),
   ];
 }
 

@@ -161,6 +161,21 @@ export function withValue(s: Sheet, key: string, text: string): Sheet {
   return { ...s, fields: text === (FIELDS[key] ?? '') ? rest : { ...rest, [key]: text } };
 }
 
+/**
+ * `sheets` with variable `key` set to `text` on sheets `ids`, and on from each to the sheets after it that had the same
+ * value (a page's own value stays); the title only on those.
+ */
+export function withValueOnward(sheets: Sheet[], ids: string[], key: string, text: string): Sheet[] {
+  const set = new Set(ids);
+  if (key !== 'title')
+    for (const id of ids) {
+      const k = sheets.findIndex((s) => s.id === id);
+      const was = fieldOf(sheets[k], key);
+      for (const s of sheets.slice(k + 1)) if (fieldOf(s, key) === was) set.add(s.id);
+    }
+  return sheets.map((s) => (set.has(s.id) ? withValue(s, key, text) : s));
+}
+
 /** Variable `key`'s value on sheet `s`: the title its name, else typed or its default. */
 export const fieldOf = (s: Sheet, key: string) => (key === 'title' ? s.name : (s.fields[key] ?? FIELDS[key] ?? ''));
 

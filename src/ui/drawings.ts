@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValue } from '../doc/sheets';
+import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValueOnward } from '../doc/sheets';
 import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
 import type { Curve, Dimension, Doc, SectionMark, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
@@ -1511,7 +1511,8 @@ export function drawingsUI(host: DrawingsHost) {
     const s = sheet()!;
     const t = borderOf(s).texts.find((x) => x.id === id)!;
     const key = variables([t])[0];
-    editOnPaper(t, fieldOf(s, key), (text) => text !== fieldOf(s, key) && change((x) => withValue(x, key, text)));
+    // on the pages after it too, where they had the same value
+    editOnPaper(t, fieldOf(s, key), (text) => text !== fieldOf(s, key) && host.commit({ ...host.doc(), sheets: withValueOnward(sheets(), [s.id], key, text) }));
   }
 
   /** Shift pressed or let go with the Dimension tool: its preview slanted or not at once. */
