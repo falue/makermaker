@@ -40,9 +40,10 @@ export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) 
   font.append(...fonts.map((f) => make('option', { value: f.id, selected: f.id === shown }, f.name)), make('optgroup', { label: 'Web-safe fonts' }, ...web.map((f) => make('option', { value: `web:${f}` }, f))), make('option', { value: '+' }, 'Add font…'));
   /** A number field (typed; Enter keeps it), dragged sideways it scrubs by `step` a pixel (`show` shows it at once), kept when let go. */
   const number = (value: number, title: string, apply: (v: number) => void, className: string, step: number, show: (v: number | null) => void) => {
-    const el = make('input', { className, value: String(+value.toFixed(2)), title: `${title} · drag sideways: change it`, spellcheck: false, onchange: () => (+el.value > 0 ? apply(+el.value) : (el.value = String(value))) });
+    const el = make('input', { className, value: String(+value.toFixed(2)), title: `${title} · drag it or its label sideways: change it`, spellcheck: false, onchange: () => (+el.value > 0 ? apply(+el.value) : (el.value = String(value))) });
+    // dragged (it, or its label: see `label`), it scrubs
     el.onpointerdown = (e) => {
-      if (document.activeElement === el) return; // typing in it: its text is selected as usual
+      if (document.activeElement === el && e.currentTarget === el) return; // typing in it: its text is selected as usual
       e.preventDefault();
       const x0 = e.clientX;
       let now = value;
@@ -66,7 +67,12 @@ export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) 
   // the size of the letters selected in its words, if any, else the whole text's
   const size = number(style.size, 'Font size (mm; letters selected: theirs)', (v) => styleSelected('fontSize', String(v)) || set({ size: v }), 'size', 0.1, (v) => lettersPicked() || preview(v === null ? null : { size: v }));
   const lead = number(style.lineHeight ?? LEADING, 'Line height: its lines this many sizes apart', (v) => set({ lineHeight: v === LEADING ? undefined : v }), 'size', 0.05, (v) => preview(v === null ? null : { lineHeight: v }));
-  const label = (text: string, ...els: HTMLElement[]) => make('label', { className: 'field' }, make('span', {}, text), ...els);
+  // a field's label: dragged, it scrubs the field as the field itself does
+  const label = (text: string, field: HTMLInputElement) => {
+    const name = make('span', { className: 'scrub' }, text);
+    name.onpointerdown = (e) => field.onpointerdown?.call(field, e);
+    return make('label', { className: 'field' }, name, field);
+  };
   // a colour as a swatch: a click opens the picker, shown at once while picking, kept when it closes
   const swatchOf = (value: string, title: string, key: 'color' | 'border' | 'background') => {
     // the text's colour: of the letters selected in its words, if any
@@ -345,7 +351,8 @@ export function editInPlace(x: number, y: number, px: number, look: TextStyle, v
   const area: HTMLElement = rich ? richField(value, look, () => {}, 'paper-text', complete) : wordsField(value, end, 'paper-text');
   if (rich) {
     typing = area;
-    area.onblur = (e) => !keeps(e.relatedTarget) && end(richOf(area));
+    // the focus gone to the floating panel, or out of the window (a colour picker): still typing
+    area.onblur = (e) => !keeps(e.relatedTarget) && document.hasFocus() && end(richOf(area));
     addEventListener('pointerdown', outside, true);
   } else area.onblur = () => end((area as HTMLTextAreaElement).value);
   const place = (x: number, y: number, px: number, look: TextStyle) => {

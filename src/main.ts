@@ -2979,7 +2979,7 @@ function atTop(box: HTMLElement, cube = 120, least = 360) {
 }
 
 // the top-left column (a mode note, a switch) or the view changes size: the panels at the top placed again
-const topPanels = new ResizeObserver(() => document.querySelectorAll<HTMLElement>('.axis-move:not(.measure)').forEach((box) => atTop(box)));
+const topPanels = new ResizeObserver(() => (document.querySelectorAll<HTMLElement>('.axis-move:not(.measure)').forEach((box) => atTop(box)), belowHint()));
 topPanels.observe(viewer.corner);
 topPanels.observe(viewer.el);
 
@@ -8374,7 +8374,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    placeTop: (el) => atTop(el), drawings: { open: drawings.open, typing: drawings.typing, get paperRef() { return drawings.paperRef; }, set paperRef(r) { drawings.paperRef = r; }, selectionBox: () => drawings.selectionBox(), get sizable() { return drawings.sizable; }, setBox: (f, v, live) => drawings.setBox(f, v, live), active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), addEmpty: () => drawings.addEmpty(), pick: drawings.pick, choose: (id, ids) => drawings.choose(id, ids), keepFrame: (id) => drawings.keepFrame(id), hideViews: (ids, hide) => drawings.hideViews(ids, hide), lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, get breaking() { return drawings.breaking; }, breakTool: () => (stopTool(), drawings.dimOff(), drawings.breakTool(), render()), detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock, defaults: { dimStyle: settings.dimStyle, decimals: settings.decimals } },
+    placeTop: (el) => (atTop(el), belowHint()), drawings: { open: drawings.open, typing: drawings.typing, get paperRef() { return drawings.paperRef; }, set paperRef(r) { drawings.paperRef = r; }, selectionBox: () => drawings.selectionBox(), get sizable() { return drawings.sizable; }, setBox: (f, v, live) => drawings.setBox(f, v, live), active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), addEmpty: () => drawings.addEmpty(), pick: drawings.pick, choose: (id, ids) => drawings.choose(id, ids), keepFrame: (id) => drawings.keepFrame(id), hideViews: (ids, hide) => drawings.hideViews(ids, hide), lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, get breaking() { return drawings.breaking; }, breakTool: () => (stopTool(), drawings.dimOff(), drawings.breakTool(), render()), detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock, defaults: { dimStyle: settings.dimStyle, decimals: settings.decimals } },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;
@@ -9489,7 +9489,7 @@ function showHint(text: string) {
   const [head, ...rest] = text ? text.split(' · ') : [];
   const foot = document.getElementById('hint-text')!;
   foot.innerHTML = text ? noteHtml(rest.join(' · ')) : (foot.dataset.base ?? '');
-  if (!text) return hintRow.remove(), hintPanel.remove();
+  if (!text) return hintRow.remove(), hintPanel.remove(), belowHint();
   const changed = text !== hintShown;
   if (changed) {
     noteActivity('tool', text);
@@ -9501,10 +9501,19 @@ function showHint(text: string) {
     host.append(hintRow);
     if (panel && !panel.classList.contains('measure')) atTop(panel); // wider with it (its min-width): centred again
   }
-  if (panel) return hintPanel.remove();
+  if (panel) return hintPanel.remove(), belowHint();
   if (hintPanel.isConnected && !changed) return;
   document.body.append(hintPanel);
   atTop(hintPanel);
+  belowHint();
+}
+
+/** A page's floating panel (see `drawingsPanel`) below a tool's hint at the top of the view, not over it. */
+function belowHint() {
+  const float = document.querySelector<HTMLElement>('.page-float');
+  if (!float) return;
+  atTop(float);
+  if (hintPanel.isConnected) float.style.top = `${hintPanel.getBoundingClientRect().bottom + 6}px`;
 }
 
 // a floating panel added or removed later (after the hint was placed): the hint goes into it, or back to its own

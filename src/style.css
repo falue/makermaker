@@ -4043,3 +4043,7 @@ body.nav-held.nav-orbit canvas {
 .page-float .text-style {
   margin: 0;
 }
+
+.text-style .field > .scrub {
+  cursor: ew-resize;
+}

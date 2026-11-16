@@ -1345,7 +1345,10 @@ function left(ctx: UIContext): Node[] {
       const label = `Group ${k + 1} (${[inside.length && `${inside.length} drawing${inside.length > 1 ? 's' : ''}`, others && `${others} more`].filter(Boolean).join(', ')})`;
       const item = listItem(key, `item group${on ? ' selected' : ''}`, () => ctx.drawings.choose(s.id, g), chevron, h('span', { className: 'name', textContent: label }));
       item.title = 'Click: Select the whole group on the page (⇧⌘G ungroups it)';
-      const row = h('div', { className: 'listed' }, item);
+      // its eye: all its drawings on the page or none
+      const hidden = inside.length > 0 && inside.every((v) => v.hidden);
+      const eye = inside.length ? [h('button', { className: 'icon', innerHTML: icon(hidden ? 'eyeOff' : 'eye'), title: hidden ? 'Click: Show its drawings on the page again' : 'Click: Hide its drawings on the page and in the PDF', onclick: (e: MouseEvent) => (e.stopPropagation(), ctx.drawings.hideViews(inside.map((v) => v.id), !hidden)) })] : [];
+      const row = h('div', { className: `listed${hidden ? ' dimmed' : ''}` }, item, ...eye);
       row.style.paddingLeft = '16px';
       return [row, ...(open ? inside.map((v) => {
         const el = drawn(v);
@@ -1704,8 +1707,15 @@ function linePanel(ctx: UIContext, k: number, part: 'side' | 'float'): Node[] {
       ...(shapes.length === 1 ? shapeFields(ctx, `sketches.${k}.shapes.${sketch.shapes.indexOf(shapes[0])}`, shapes[0], true, false) : []),
       h('p', { className: 'hint' }, 'Its look in the panel over the page (width in mm; empty: thin, 0.35)'),
     ];
+  // the width scrubbed by dragging it or its label (one undo step)
+  const widthName = h('span', {}, 'Width');
+  const pens = (w: number) => sketch.shapes.map((q) => (ctx.shapes.includes(q.id) ? { ...q, pen: { ...q.pen, width: +w.toFixed(3) } } : q));
+  scrub(widthName, widthField, () => widthField.value || String(PENS.drawn.width), 'mm', ctx.minStep, (text, live) => {
+    const w = parseFloat(text);
+    if (w > 0) ctx.setValue(['sketches', String(k), 'shapes'], pens(w), live);
+  }, () => (widthField.focus(), widthField.select()));
   return [
-    h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'Width'), widthField), swatch),
+    h('div', { className: 'row' }, h('label', { className: 'field' }, widthName, widthField), swatch),
     h('div', { className: 'row' }, dashes),
     ...(open.length ? [toggleRow('Arrow at the start', 'An arrowhead at its first point', open.every((q) => q.pen?.start) || (open.some((q) => q.pen?.start) ? undefined : false), (on) => set({ start: on || undefined })), toggleRow('Arrow at the end', 'An arrowhead at its last point', open.every((q) => q.pen?.end) || (open.some((q) => q.pen?.end) ? undefined : false), (on) => set({ end: on || undefined }))] : []),
   ];
