@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Extrusions and revolves leave out a shape deleted from their sketch instead of failing (faada22) · check: hasi, Body 345 to 351 build again; delete a hole circle in a sketch: the hole goes, the body still follows the sketch
 - [ ] Sketch mode: deleting shapes that bodies pull from leaves those bodies their own copy instead of breaking them (3b17a25) · check: delete a pulled rectangle in its sketch, the body stays; Undo brings the link back
 - [ ] Sketch mode: Project (P): faces, edges and points of bodies clicked become shapes in the sketch (ca38e2e) · check: a straight edge, a round edge facing the sketch and a tilted one, a face with a hole, a corner, Alt-picked edges then P
 - [ ] Joints: moving one builds nothing new, tool bodies count as with every joint at 0 (90f2dac) · check: hasi.mmk, Hinge 1 from 0 to 180: shell right keeps its cut and fillet, no rebuild wait
