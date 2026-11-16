@@ -9,7 +9,7 @@ import type { DrawCut, ViewDrawing } from './drawing';
 import type { Cut } from '../io/cutfile';
 import type { Side } from './unwrap';
 import type { BodyResult, ExportBody, ExportFile, ExportFormat, Piece, PrintCheck, Request, Response, Unwrapped } from './worker';
-import { stepsKey } from './key';
+import { sharedSteps, stepsKey } from './key';
 import { cacheKey, type Cached } from './meshCache';
 import { ClashPool } from './clashPool';
 
@@ -363,7 +363,8 @@ export class Kernel {
   /**
    * Hands waiting bodies to free workers, never one still being built: a worker takes what it keeps (it read their
    * STEP files already), then new bodies, the biggest first, in lots of about a quarter of each one's share. Bodies
-   * with the same steps (linked copies) go together: the worker builds them once (one kept elsewhere moves along).
+   * with the same steps (linked copies) go together: the worker builds them once (one kept elsewhere moves along). A new
+   * body sharing first steps with bodies a worker keeps (a piece, a copy) waits for that worker: it has their states.
    */
   private pump() {
     const units = new Map<string, BuildPart[]>();
@@ -377,9 +378,19 @@ export class Kernel {
     // the size of its steps (without STEP text) and of its STEP files: roughly what it takes to build
     const queue = [...units].map(([key, parts]) => ({ parts, cost: key.length + stepSize(parts[0].features) })).sort((a, b) => b.cost - a.cost);
     const lot = queue.reduce((n, u) => n + u.cost, 0) / (this.shards.length * 4);
+    // the worker keeping the body that shares the most first steps with this one
+    const home = (u: (typeof queue)[number]) => {
+      let [best, most] = [undefined as Shard | undefined, 0];
+      for (const [id, s] of this.owner) {
+        const p = this.parts.get(id);
+        const n = p && !u.parts.includes(p) ? sharedSteps(u.parts[0].features, p.features) : 0;
+        if (n > most) [best, most] = [s, n];
+      }
+      return best;
+    };
     for (const shard of this.shards.filter((s) => !s.building.size)) {
       const kept = (u: (typeof queue)[number]) => u.parts.some((p) => this.owner.get(p.id) === shard);
-      const take = [...queue.filter(kept), ...queue.filter((u) => u.parts.every((p) => !this.owner.has(p.id)))];
+      const take = [...queue.filter(kept), ...queue.filter((u) => u.parts.every((p) => !this.owner.has(p.id)) && (home(u) ?? shard) === shard)];
       const parts: BuildPart[] = [];
       let cost = 0;
       for (const u of take) {

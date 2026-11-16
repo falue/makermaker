@@ -52,6 +52,23 @@ describe('Kernel', () => {
     for (const id of lot.filter((id) => id !== 'a')) expect(FakeWorker.all.some((w) => !w.terminated && w.sent.some((m) => m.kind === 'build' && m.bodies!.some((b) => b.id === id)))).toBe(true);
   });
 
+  it('sends a new body sharing first steps with one a worker keeps (a piece) to that worker, waiting while it is busy', async () => {
+    const { Kernel } = await import('./client');
+    const kernel = new Kernel(() => {}, () => {});
+    const box = { kind: 'base', axis: 'xy', offset: 0 };
+    const step = (id: string, depth: number) => ({ id, type: 'extrude', plane: box, profiles: [], depth, mode: 'add', through: false });
+    const piece = (id: string, index: number) => ({ id, features: [step(`e${id}`, 5), { id: `p${id}`, type: 'piece', index }] as never });
+    kernel.build([piece('a', 0)]);
+    const holder = FakeWorker.all.find((w) => w.sent.some((m) => m.kind === 'build'))!;
+    holder.say({ kind: 'build', results: [{ id: 'a', error: 'x', featureId: '' }], done: true });
+    // its worker busy again with a change to it, the piece waits for it though the others are free
+    kernel.build([{ id: 'a', features: [step('ea', 5), step('ea2', 1)] as never }, piece('b', 1)]);
+    const lots = () => FakeWorker.all.flatMap((w) => w.sent.filter((m) => m.kind === 'build').map((m) => [w, m.bodies!.map((b) => b.id)] as const));
+    expect(lots().filter(([, ids]) => ids.includes('b'))).toEqual([]);
+    holder.say({ kind: 'build', results: [{ id: 'a', error: 'x', featureId: '' }], done: true });
+    expect(lots().filter(([, ids]) => ids.includes('b')).map(([w]) => w)).toEqual([holder]);
+  });
+
   it('replaces a worker OpenCascade crashed in: the body builds again in a fresh one, crashing there too it fails', async () => {
     const { Kernel } = await import('./client');
     const results: BodyResult[] = [];
