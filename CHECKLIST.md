@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Kernel: a worker OpenCascade crashed in ("null function") is replaced and its bodies built again (6c8fd91) · check: hasi, shell left builds without the old fillets
 - [ ] Materials: Air is now called Ghost (1852342)
 - [ ] See-through goes all the way to clear in the 3D view: Air shows only its edges (60f4b00) · check: Glass and Glass frosted still look right
 - [ ] Materials: Air, a standard transparent material as clear as one gets (27e8218)
