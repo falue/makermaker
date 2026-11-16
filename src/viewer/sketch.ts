@@ -379,7 +379,7 @@ export const sideKey = (a: THREE.Vector3, b: THREE.Vector3) => [a, b].map((v) =>
 /** The key of a body edge for A / Shift A: straight as a side, a curved one by its start and middle (a closed one starts and ends alike). */
 export const edgeKey = (segs: Segment[]) => (segs.length === 1 ? sideKey(segs[0][0], segs[0][1]) : `curve:edge:${sideKey(segs[0][0], segs[segs.length >> 1][0])}`);
 /** Pixel distance from (`mx`, `my`) to the screen segment from (ax, ay) to (bx, by), and where along it (0..1) it is nearest. */
-function pixelDist(mx: number, my: number, ax: number, ay: number, bx: number, by: number) {
+export function pixelDist(mx: number, my: number, ax: number, ay: number, bx: number, by: number) {
   const len2 = (bx - ax) ** 2 + (by - ay) ** 2;
   const k = len2 ? Math.max(0, Math.min(1, ((mx - ax) * (bx - ax) + (my - ay) * (by - ay)) / len2)) : 0;
   return { d: Math.hypot(mx - ax - k * (bx - ax), my - ay - k * (by - ay)), k };

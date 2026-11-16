@@ -38,7 +38,7 @@ import { backdropCss, drawSky, groundShift, SKIES, twoColours } from './sky';
 import { axisHtml, sizeHtml } from '../ui/axes';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
 import type { Settings } from '../ui/settings';
-import { divideMore, edgeKey, FRONT, linePoints, outline, pageSnaps, pictureSnap, pictureSnaps, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
+import { divideMore, edgeKey, FRONT, linePoints, outline, pageSnaps, pictureSnap, pictureSnaps, pixelDist, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
 import { picksFace, pressed, role, send, toggles, type ModEvent } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 
@@ -1742,16 +1742,24 @@ export class Viewer implements ToolView {
     return s && p ? { sketch: s, shape: { ...p, ...this.overrides.get(p.id) } as DrawnProfile & { id: string } } : null;
   }
 
-  /** Follows the pointer: stays on a shape while over its outline or one of its handles. */
+  /** The thin lines (world point pairs) from the hovered shape's curve handles to the points they pull at; an arc's middle: its two radii. */
+  private stems(controls: { handle: Handle; world: THREE.Vector3 }[]) {
+    const h = this.helped();
+    if (!h) return [];
+    const q = bakeTurn(h.shape as Extract<DrawnProfile, { pts: [number, number][] }>);
+    const on = (k: number) => new THREE.Vector3(...toWorld(h.sketch.frame, ...q.pts[k % q.pts.length]));
+    return controls.flatMap(({ handle: c, world }) => (c.kind === 'centre' ? [world, on(c.i), world, on(c.i + 1)] : c.kind !== 'control' || c.which === 'mid' ? [] : [world, on(c.which === 'c1' ? c.i : c.i + 1)]));
+  }
+
+  /** Follows the pointer: stays on a shape while over its outline, one of its handles or a handle's line (the way out to it). */
   private hoverHelp(e: MouseEvent) {
     if (this.tool || this.edit || !this.activeSketch) return;
     if (this.hoverBox(e)) this.renderSketches();
     const r = this.el.getBoundingClientRect();
-    const onHandle = this.handles().some((h) => {
-      if (h.handle.kind === 'resize' || h.handle.kind === 'rotate') return false;
-      const [x, y] = this.toScreen(h.world);
-      return Math.hypot(e.clientX - r.left - x, e.clientY - r.top - y) < 10;
-    });
+    const [mx, my] = [e.clientX - r.left, e.clientY - r.top];
+    const own = this.handles().filter((h) => h.handle.kind !== 'resize' && h.handle.kind !== 'rotate');
+    const stems = this.stems(own).map((v) => this.toScreen(v));
+    const onHandle = own.some((h) => Math.hypot(mx - this.toScreen(h.world)[0], my - this.toScreen(h.world)[1]) < 10) || stems.some((a, i) => i % 2 === 0 && pixelDist(mx, my, ...a, ...stems[i + 1]).d < 8);
     if (onHandle) return;
     const at = this.shapeAt(this.ray(e), this.focus ? undefined : this.frontHit(e)?.distance);
     const s = this.sketches.find((v) => v.id === this.activeSketch);
@@ -1793,12 +1801,8 @@ export class Viewer implements ToolView {
     const controls = handles.filter((h) => h.handle.kind === 'control' || h.handle.kind === 'centre');
     if (points.length) this.sketchView.add(marks(points, HELP_COLOR));
     if (controls.length) {
-      // each handle on a thin line from the point it pulls at; an arc's middle on its two radii (the handle on the arc: none)
-      const h = this.helped()!;
-      const q = bakeTurn(h.shape as Extract<DrawnProfile, { pts: [number, number][] }>);
-      const on = (k: number) => new THREE.Vector3(...toWorld(h.sketch.frame, ...q.pts[k % q.pts.length]));
-      const stems = controls.flatMap(({ handle: c, world }) => (c.kind === 'centre' ? [world, on(c.i), world, on(c.i + 1)] : c.kind !== 'control' || c.which === 'mid' ? [] : [world, on(c.which === 'c1' ? c.i : c.i + 1)]));
-      this.sketchView.add(marks(controls.map((c) => c.world), HELP_COLOR, 7), new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(stems), new THREE.LineBasicMaterial({ color: HELP_COLOR, depthTest: false })));
+      // each handle on a thin line from the point it pulls at (the handle on the arc: none)
+      this.sketchView.add(marks(controls.map((c) => c.world), HELP_COLOR, 7), new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(this.stems(controls)), new THREE.LineBasicMaterial({ color: HELP_COLOR, depthTest: false })));
     }
     if (turn.length) {
       // the line reaches in to the point the shape turns around (its centre), marked with a ring
