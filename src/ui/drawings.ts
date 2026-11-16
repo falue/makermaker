@@ -1426,6 +1426,26 @@ export function drawingsUI(host: DrawingsHost) {
       show();
       return true;
     },
+    /** Pasted onto the open page, where the pointer was (else its middle): pictures as dropped ones, else text as a new text. */
+    paste(files: File[], text: string) {
+      const s = sheet();
+      if (!s) return;
+      const [w, h] = paperSize(s);
+      const p = (lastMove && paperAt(lastMove)) || [w / 2, h / 2];
+      if (files.length) {
+        void picturesFrom(files, s.block ? Math.min(15, h - 2) : 40, [+p[0].toFixed(1), +p[1].toFixed(1)], host.notify).then((added) => {
+          if (!added.length) return;
+          changeSheet(s.id, (x) => ({ ...x, images: [...(x.images ?? []), ...added] }));
+          chosen = added.map((im) => im.id);
+          picked();
+        });
+        return;
+      }
+      const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: text.trim() };
+      change((x) => ({ ...x, texts: [...x.texts, t] }));
+      chosen = [t.id];
+      picked();
+    },
     /** The Detail tool waiting for its second circle. */
     get detailPending() {
       return !!detailFrom;

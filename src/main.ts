@@ -7821,7 +7821,8 @@ function scheduleAutosave(delay = 1500, every = 5 * 60_000) {
 
 // closing or reloading with unsaved changes: the browser asks first, in its own words
 addEventListener('beforeunload', (e) => {
-  if (history.current !== file.saved) e.preventDefault();
+  // both ways: browsers still differ in which one they take
+  if (history.current !== file.saved) e.preventDefault(), (e.returnValue = '');
 });
 
 /**
@@ -9801,6 +9802,12 @@ for (const type of ['copy', 'cut'] as const)
 // ⌘V with objects copied in another tab: pasted where they were; a file in the clipboard (a picture copied elsewhere): imported where the pointer is
 addEventListener('paste', (e) => {
   if ((e.target as HTMLElement).closest?.('input, textarea')) return;
+  // on a page: pictures onto it, text as a text there
+  if (drawings.open) {
+    const files = [...(e.clipboardData?.files ?? [])];
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    if (files.length || text.trim()) return e.preventDefault(), drawings.paste(files, text);
+  }
   const data = e.clipboardData?.getData(CLIP);
   if (data) {
     clearTimeout(pasteSoon);
