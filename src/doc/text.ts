@@ -16,8 +16,18 @@ export const FONTS = {
 export type Font = string;
 /** Whether `font` is built in (else added to the design). */
 export const builtIn = (font: Font): font is keyof typeof FONTS => font in FONTS;
-/** A font's CSS family: a built-in one's look-alikes, an added one's own (`FontFace` named after its id), Helvetica while it loads. */
-export const cssFamily = (font: Font) => (builtIn(font) ? FONTS[font].css : `"mm-${font}", Helvetica, Arial, sans-serif`);
+/** osifont (ISO 3098 lettering), shipped with the app: drawn and embedded as a font added to the design is. */
+export const OSIFONT = 'osifont';
+/** A text's font "default": the one this computer chose for pages (Settings; osifont unless changed), set by the app. */
+export const DEFAULT_FONT = 'default';
+export const defaultFont = { font: OSIFONT as Font };
+/** The font `font` stands for (the default one: this computer's choice). */
+export const fontOf = (font: Font): Font => (font === DEFAULT_FONT ? defaultFont.font : font);
+/** A font's CSS family: a built-in one's look-alikes, another's own (`FontFace` named after its id), Helvetica while it loads. */
+export const cssFamily = (font: Font) => {
+  const f = fontOf(font);
+  return builtIn(f) ? FONTS[f].css : `"mm-${f}", Helvetica, Arial, sans-serif`;
+};
 
 /**
  * How a text looks (pages and title blocks now, sketches later): its font, size (mm, the font's size), colour, bold,
@@ -40,7 +50,7 @@ export interface TextStyle {
 }
 
 /** A text's look when nothing is set. */
-export const PLAIN_TEXT: TextStyle = { font: 'sans', size: 3.5, color: '#000000', bold: false, italic: false, align: 'left', wrap: null };
+export const PLAIN_TEXT: TextStyle = { font: DEFAULT_FONT, size: 3.5, color: '#000000', bold: false, italic: false, align: 'left', wrap: null };
 
 /** What sets a text's letters and so its width. */
 export type Letters = Pick<TextStyle, 'font' | 'size' | 'bold' | 'italic'>;
@@ -116,7 +126,7 @@ export const plain = (text: string) => runs(text).map((r) => r.text).join('');
  */
 export function layout(text: string, at: P2, style: TextStyle, measure: Measure): TextLine[] {
   type Bit = { text: string; look: RunLook };
-  const letters = (l: RunLook): Letters => ({ font: style.font, size: style.size, bold: l.bold ?? style.bold, italic: l.italic ?? style.italic });
+  const letters = (l: RunLook): Letters => ({ font: fontOf(style.font), size: style.size, bold: l.bold ?? style.bold, italic: l.italic ?? style.italic });
   const width = (bits: Bit[]) => bits.reduce((w, b) => w + measure(b.text, letters(b.look)), 0);
   // the lines typed, each as its parts
   const typed: Bit[][] = [[]];

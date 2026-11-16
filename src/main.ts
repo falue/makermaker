@@ -35,7 +35,8 @@ import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature, TitleBlock, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
 import { drawingsUI } from './ui/drawings';
-import { pickFont, systemFont, useFonts } from './ui/fonts';
+import { pickFont, systemFont, useFonts, useShipped } from './ui/fonts';
+import { defaultFont } from './doc/text';
 import { fontSource } from './ui/textStyle';
 import { autoSheet, NO_CUT, shownBodies, titleBlockOf, viewAxes } from './doc/sheets';
 import { stepsKey } from './kernel/key';
@@ -507,6 +508,7 @@ function applySettings() {
   viewer.setLight(effectiveLight(settings.light), !settings.light.standard);
   viewer.setUnlit(settings.noLight);
   viewer.liveChanged();
+  defaultFont.font = settings.paperFont;
 }
 
 /** The design's background in the view (a design without one: the background last chosen), set again only when it changed. */
@@ -707,6 +709,8 @@ const drawings = drawingsUI({
   saved: () => file.savedAt ?? null,
   notify: (text, bad) => notify(text, bad),
 });
+// osifont, the page font unless Settings say otherwise: pages drawn again once it has come in
+void useShipped(() => drawings.changed());
 
 /** Whether a mouse button or finger is down (a drag may be under way), and what waits for it to come up. */
 let pressing = false;
@@ -7744,8 +7748,10 @@ function settingsDialog(start?: 'light-render') {
         const from = library.find((p) => p.id === bg.photo); // a photo sphere of this browser goes into the file with it
         commit({ ...doc, background: bg, photos: from && !doc.photos.some((p) => p.id === from.id) ? [...doc.photos, from] : doc.photos });
       }
+      const font = next.paperFont !== settings.paperFont;
       settings = next;
       applySettings();
+      if (font) drawings.changed(); // pages in the new font
       if (remesh) {
         kernel.setTolerance(next.meshDetail);
         update();

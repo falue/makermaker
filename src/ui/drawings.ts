@@ -15,7 +15,7 @@ import { modeNote } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
 import { dimLabel, FRAME_GAP, framesOf, layout, linesBox, plain, PLAIN_TEXT, restyled, withParams, type Frame, type TextLine } from '../doc/text';
-import { fallbackFont, fromBase64 } from './fonts';
+import { fallbackFont, fromBase64, shippedFont } from './fonts';
 import { editInPlace, measureWidth } from './textStyle';
 import type { ViewDrawing } from '../kernel/drawing';
 import { pressed, role } from './keys';
@@ -1556,7 +1556,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (laid.every((l) => !l.waiting)) {
         const count = `${of.length} page${of.length === 1 ? '' : 's'}`;
         // the design's fonts the texts use
-        const used = (host.doc().fonts ?? []).filter((font) => pages.some((p) => p.texts.some((t) => t.font === font.id)));
+        const used = [...(host.doc().fonts ?? []), ...(shippedFont() ? [shippedFont()!] : [])].filter((font) => pages.some((p) => p.texts.some((t) => t.font === font.id)));
         if (format === 'pdf') {
           // the pictures' pixels, each once; the fonts' files
           const srcs = [...new Set(pages.flatMap((p) => p.images.map((im) => im.src)))];

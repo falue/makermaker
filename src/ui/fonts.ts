@@ -1,5 +1,7 @@
 import { fontMetrics } from '../io/sfnt';
 import type { FontFile } from '../doc/types';
+import { OSIFONT } from '../doc/text';
+import osifontUrl from '../assets/fonts/osifont-lgpl3fe.ttf?url';
 import { closeButton } from './icons';
 import { pressed } from './keys';
 
@@ -26,6 +28,16 @@ export function useFonts(fonts: FontFile[], loaded: () => void) {
     document.fonts.add(face);
     void face.load().then(loaded, () => {});
   }
+}
+
+/** osifont, shipped with the app (see `OSIFONT`), once fetched: its file, for exports. */
+let shipped: FontFile | null = null;
+export const shippedFont = () => shipped;
+/** osifont fetched and made usable for texts; `loaded`: once it has come in. */
+export async function useShipped(loaded: () => void) {
+  const bytes = new Uint8Array(await (await fetch(osifontUrl)).arrayBuffer());
+  shipped = { id: OSIFONT, name: 'osifont', data: toBase64(bytes), format: 'truetype' };
+  useFonts([shipped], loaded);
 }
 
 /** Font file `bytes`: a collection's (TTC) face named `postscript` taken out as a font of its own; its kind. */

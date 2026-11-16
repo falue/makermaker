@@ -1,4 +1,4 @@
-import { cssFont, FONTS, LEADING, richText, runs, type Font, type Measure, type RunLook, type TextStyle } from '../doc/text';
+import { builtIn, cssFont, DEFAULT_FONT, defaultFont, FONTS, LEADING, OSIFONT, richText, runs, type Font, type Measure, type RunLook, type TextStyle } from '../doc/text';
 
 /** The fonts a design has besides the built-in ones, and adding one (`family`: that one from this computer, else picked; its id; null: none added); set by the app. */
 export const fontSource: { list(): { id: string; name: string }[]; add(family?: string): Promise<string | null> } = { list: () => [], add: async () => null };
@@ -25,14 +25,16 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTML
  */
 export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) => void, preview: (patch: Partial<TextStyle> | null) => void = () => {}): HTMLElement {
   // the built-in fonts, the design's, the web-safe ones (taken from this computer into the design when chosen), and adding any
-  const font = make('select', { title: "Font: Sans, Serif and Mono are PDF's own; the others are kept in the design and embedded", onchange: async () => {
+  const font = make('select', { title: "Font: Default is this computer's page font (Settings); Sans, Serif and Mono are PDF's own; the others are embedded (osifont comes with makermaker, added ones are kept in the design)", onchange: async () => {
     if (!['+', ...WEB_SAFE.map((f) => `web:${f}`)].includes(font.value)) return set({ font: font.value as Font });
     const id = await fontSource.add(font.value.startsWith('web:') ? font.value.slice(4) : undefined);
     if (id) set({ font: id });
     else font.value = style.font;
   } });
   const own = fontSource.list();
-  const fonts = [...Object.entries(FONTS).map(([id, f]) => ({ id, name: f.name })), ...own];
+  // the default first (this computer's page font, Settings), then osifont, the built-in ones, the design's
+  const now = defaultFont.font;
+  const fonts = [{ id: DEFAULT_FONT, name: `Default (${now === OSIFONT ? 'osifont' : builtIn(now) ? FONTS[now].name : now})` }, { id: OSIFONT, name: 'osifont (ISO 3098)' }, ...Object.entries(FONTS).map(([id, f]) => ({ id, name: f.name })), ...own];
   const web = WEB_SAFE.filter((f) => !own.some((o) => o.name === f));
   font.append(...fonts.map((f) => make('option', { value: f.id, selected: f.id === style.font }, f.name)), make('optgroup', { label: 'Web-safe fonts' }, ...web.map((f) => make('option', { value: `web:${f}` }, f))), make('option', { value: '+' }, 'Add font…'));
   /** A number field (typed; Enter keeps it), dragged sideways it scrubs by `step` a pixel (`show` shows it at once), kept when let go. */

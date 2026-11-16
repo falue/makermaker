@@ -1,6 +1,7 @@
 import { closeButton, deleteButton, icon } from './icons';
 import { UNITS } from '../doc/expr';
 import { DIM_STYLES, type DimStyle } from '../doc/dims';
+import { FONTS, OSIFONT } from '../doc/text';
 import { DEFAULT_LIGHT, effectiveLight, STANDARD_MATERIALS, toLook } from '../doc/materials';
 import { MaterialPreview } from '../viewer/preview';
 import type { Light, PhotoSphere, RenderLight, Unit, ViewBackground } from '../doc/types';
@@ -40,12 +41,14 @@ export interface Settings {
   /** Dimensions' style and decimal places where a document sets none (this computer's). */
   dimStyle: DimStyle;
   decimals: number;
+  /** The font of page texts and dimensions set to the default one (see `DEFAULT_FONT`). */
+  paperFont: string;
 }
 
 export type Surroundings = 'xray' | 'dim' | 'none';
 
 const KEY = 'makermaker.settings';
-const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false, dimStyle: 'iso129', decimals: 2 };
+const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false, dimStyle: 'iso129', decimals: 2, paperFont: OSIFONT };
 
 export function loadSettings(): Settings {
   const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
@@ -192,6 +195,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
           pair('Dimension decimals', "Of this document (saved in its file): the decimal places dimensions on its pages show; a page, drawing or dimension may have its own. Empty: this computer's.", Object.assign(input({ type: 'number', min: '0', max: '6', step: '1', value: doc.decimals() === undefined ? '' : String(doc.decimals()), placeholder: String(s.decimals), className: 'number' }), { onchange(this: HTMLInputElement) { const n = +this.value; if (!this.value) doc.setDecimals(undefined); else if (Number.isInteger(n) && n >= 0 && n <= 6) doc.setDecimals(n); } })),
           pair("This computer's dimension style", 'For documents that set none (new ones too).', Object.assign(make('select', {}, ...(Object.entries(DIM_STYLES) as [DimStyle, string][]).map(([k, name]) => make('option', { value: k, textContent: name, selected: s.dimStyle === k }))), { onchange(this: HTMLSelectElement) { set({ ...s, dimStyle: this.value as DimStyle }, false); } })),
           pair("This computer's dimension decimals", 'For documents that set none (new ones too).', Object.assign(input({ type: 'number', min: '0', max: '6', step: '1', value: String(s.decimals), className: 'number' }), { onchange(this: HTMLInputElement) { const n = +this.value; if (Number.isInteger(n) && n >= 0 && n <= 6) set({ ...s, decimals: n }, false); } })),
+          pair("This computer's page font", 'Texts and dimensions on pages set to the default font are drawn in it, and embedded in PDF and SVG. osifont follows ISO 3098, as technical drawings are lettered.', Object.assign(make('select', {}, ...Object.entries({ [OSIFONT]: 'osifont (ISO 3098)', ...Object.fromEntries(Object.entries(FONTS).map(([k, f]) => [k, f.name])) }).map(([k, name]) => make('option', { value: k, textContent: name, selected: s.paperFont === k }))), { onchange(this: HTMLSelectElement) { set({ ...s, paperFont: this.value }, false); } })),
           number('minStep', 'Minimum step', 'The smallest step a drag moves in while Ctrl is held (precise), in mm. Without Ctrl the step follows the zoom.'),
           number('minAngle', 'Minimum angle', 'The smallest step a drawn line turns in while Ctrl is held, in degrees. Without a key it turns in 1° steps.'),
           number('guideMs', 'Guide delay', 'How long the pointer rests on a line or a point while drawing before guide lines show, in milliseconds.'),
