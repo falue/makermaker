@@ -79,7 +79,7 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
     [
       standard('glass', 'Glass', '#f4f8f8', { bump: 0, translucency: 0.95 }),
       standard('frosted', 'Glass frosted', '#eef3f4', { bump: 0.35, translucency: 0.85 }),
-      standard('air', 'Air', '#ffffff', { bump: 0, translucency: 1 }), // as clear as a material gets: 20% in the view, clear in renders
+      standard('air', 'Air', '#ffffff', { bump: 0, translucency: 1 }), // only its edges in the view, clear in renders
       standard('wax', 'Wax', '#f3e6c8', { bump: 0.15, translucency: 0.35 }), // cream, a little see-through and shiny
     ],
   ],

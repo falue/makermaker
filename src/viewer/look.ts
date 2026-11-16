@@ -237,7 +237,7 @@ export function applyLook(m: THREE.MeshStandardMaterial, l: Look, around: THREE.
   m.envMap = around;
   m.normalScale.setScalar(strength(l.bump));
   m.transparent = transparent;
-  m.opacity = 1 - 0.8 * l.translucency;
+  m.opacity = 1 - l.translucency;
 }
 
 /** A geometry's bounding sphere, worked out when first asked for. */
