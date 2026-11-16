@@ -88,6 +88,8 @@ export interface ViewerHost {
   facePicking(): void;
   /** A drag of the selected bodies began: the move fields open (all three at 0); returns their close. */
   dragMove(): () => void;
+  /** Shapes drawn on a page dragged freely: shown moved by `by` (world mm), kept when `done` (null: put back). */
+  dragOnPaper(by: THREE.Vector3 | null, done: boolean): void;
   /** An image was corner-dragged to a new middle (world, mm) and width. */
   placeImage(id: string, o: Vec3, width?: number): void;
   /** A selected work plane's side was dragged: its new rectangle (its own coordinates). */
@@ -4056,7 +4058,7 @@ export class Viewer implements ToolView {
 
   /** The axis wheel: while a move runs at its press point (spokes it may take), else at the move fields' gizmo; spokes `wheelPx` long on screen, the dead zone ring facing the camera. */
   private placeWheel() {
-    const d = this.drag?.moved ? this.drag : null;
+    const d = this.drag?.moved && !this.sheet ? this.drag : null; // on a page shapes move freely: no wheel
     const at = d?.start ?? this.gizmo?.at;
     this.wheel.visible = !!at;
     if (!at) return;
@@ -6273,8 +6275,9 @@ export class Viewer implements ToolView {
       axes: [strongest(fx), strongest(fy)],
       plane: new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...f.n), start),
       only,
-      apply: (by) => this.dragIntoFields(by, new THREE.Vector3(...f.n)), // in its plane: a slanted one's axes leave it
-      end: () => {},
+      // on a page: free, no move fields; else in its plane (a slanted one's axes leave it)
+      apply: this.sheet ? (by) => this.host.dragOnPaper(by, false) : (by) => this.dragIntoFields(by, new THREE.Vector3(...f.n)),
+      end: this.sheet ? (by) => this.host.dragOnPaper(by, true) : () => {},
     });
   }
 
@@ -6331,6 +6334,15 @@ export class Viewer implements ToolView {
     const typed = d.typed === undefined ? null : this.host.length(d.typed);
     let delta: THREE.Vector3 | null = new THREE.Vector3();
     let text: string;
+    // on a page: free in the paper, on the zoom's step
+    if (this.sheet && d.plane) {
+      const p = ray.intersectPlane(d.plane, new THREE.Vector3());
+      if (!p) return;
+      const step = this.step(d.start, e);
+      const by = p.sub(d.start);
+      d.by = new THREE.Vector3(round(by.x, step), round(by.y, step), 0);
+      return d.apply(d.by);
+    }
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) < this.deadPx) {
       d.axis = null;
       text = 'pick a direction';

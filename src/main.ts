@@ -355,6 +355,10 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
   facePicking: () => showNote(),
   sketchMenu: (id, x, y) => sketchMenu(id, x, y),
   dragMove: () => moveAlong(0, true) ?? (() => {}),
+  dragOnPaper(by, done) {
+    viewer.previewMove(done ? null : by ?? new Vector3(), done ? [] : (by && sketchMove(by)?.updates) ?? [], null);
+    if (done && by?.lengthSq()) moveBy(by);
+  },
   pickShape(sketch, shape, how) {
     pickShape(sketch, shape, how);
     if (selected.includes(sketch)) revealInList(sketch);
