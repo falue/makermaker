@@ -14,6 +14,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 
+- [ ] ZOO: a lever and its drawing page showing sections, breaks, detail, hidden lines, every dimension kind, a label, notes and a filled title block (1a01ae0)
+- [ ] Placing on a page: reference diamond with X / Y and L / W for drawings, texts, pictures, dimensions and the title block (its size fixed); a line drawn on a page gets its shape fields (cf479a3)
 - [ ] Break views: a band dragged across a long drawing is cut out, Z break lines mark it, dimensions keep the true length (0324840)
 - [ ] Dimension styles: ISO 129-1 (filled arrows; the default) and SIA 400, set per computer, document, page, drawing and dimension; decimals get a per-computer default too (9de2887)
 - [ ] Editing a text, title block value or dimension in place: the field lies exactly over it (font, size, face, turn), outlined (3abdff5)
