@@ -252,6 +252,8 @@ export interface UIContext {
     toggle(): void;
     add(): void;
     pick(sheet: string, view: string | null, how?: Pick): void;
+    /** Drawing `id` held where and as big as it is (see `keepFrame` in drawings.ts). */
+    keepFrame(id: string): { mid?: SheetView['mid']; crop?: SheetView['crop'] };
     /** Page `sheet` opened (if it was not) with `ids` selected on it. */
     choose(sheet: string, ids: string[]): void;
     lock(ids: string[], on: boolean): void;
@@ -1836,7 +1838,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
   const names = new Map([...doc.bodies, ...doc.groups].map((o) => [o.id, o.name]));
   const objects = tree(doc, ctx.folded).filter((r) => !tools.has(r.id)).map((r) => {
     const on = same((v) => showsIn(doc, v, r.id));
-    const eye = h('button', { className: 'icon', disabled: locked, innerHTML: icon(on === undefined ? 'eyeFaded' : on ? 'eye' : 'eyeOff'), title: on ? 'Click: Hide it in this drawing' : 'Click: Show it in this drawing', onclick: () => setViews((v) => withShown(doc, v, r.id, !on)) });
+    const eye = h('button', { className: 'icon', disabled: locked, innerHTML: icon(on === undefined ? 'eyeFaded' : on ? 'eye' : 'eyeOff'), title: on ? 'Click: Hide it in this drawing' : 'Click: Show it in this drawing', onclick: () => setViews((v) => ({ ...withShown(doc, v, r.id, !on), ...ctx.drawings.keepFrame(v.id) })) });
     const el = h('div', { className: 'listed' }, h('span', { className: `name${r.kind === 'group' ? ' group' : ''}` }, names.get(r.id) ?? ''), eye);
     el.style.paddingLeft = `${r.depth * 16}px`;
     return el;

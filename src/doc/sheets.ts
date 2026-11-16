@@ -49,7 +49,7 @@ export const FRAME = { left: 20, margin: 10, gap: 15 };
  * A preset's cell: its box ([x, y, w, h] mm from the block's bottom left), its label small at the top left (none: no
  * label), its variable's value (`value`: its text, else `{key}`) below it, or `at` (from the cell's bottom left) in `look`.
  */
-type Cell = { box: [number, number, number, number]; key?: string; label?: string; value?: string; at?: P2; look?: Partial<TextStyle> };
+type Cell = { box: [number, number, number, number]; key?: string; label?: string; value?: string; at?: P2; look?: Partial<TextStyle>; labelRight?: boolean };
 
 /** Segments of `lines` on one line merged where they touch or overlap (level and upright ones; slanted ones as they are). */
 function merged(lines: [P2, P2][]): [P2, P2][] {
@@ -79,8 +79,9 @@ function merged(lines: [P2, P2][]): [P2, P2][] {
 /** A preset title block from its cells (their lines merged), its texts in the look of ISO 7200: labels 1.8 mm, values 3.5 mm. */
 function preset(id: string, name: string, size: P2, cells: Cell[]): TitleBlock {
   const lines = merged(cells.flatMap(({ box: [x, y, w, h] }) => [[[x, y], [x + w, y]], [[x + w, y], [x + w, y + h]], [[x, y + h], [x + w, y + h]], [[x, y], [x, y + h]]] as [P2, P2][]));
-  const texts = cells.flatMap(({ key, label, value, at, look, box: [x, y, , h] }): SheetText[] => [
-    ...(label ? [{ ...PLAIN_TEXT, id: `${key ?? label} label`, at: [x + 1.2, y + h - 2.4] as P2, text: label, size: 1.8 }] : []),
+  // a label top left of its cell (`labelRight`: top right)
+  const texts = cells.flatMap(({ key, label, value, at, look, labelRight, box: [x, y, w, h] }): SheetText[] => [
+    ...(label ? [{ ...PLAIN_TEXT, id: `${key ?? label} label`, at: [labelRight ? x + w - 1.2 : x + 1.2, y + h - 2.4] as P2, text: label, size: 1.8, ...(labelRight ? { align: 'right' as const } : {}) }] : []),
     ...(key ? [{ ...PLAIN_TEXT, ...look, id: key, at: [x + (at?.[0] ?? 1.2), y + (at?.[1] ?? 1.8)] as P2, text: value ?? `{${key}}` }] : []),
   ]);
   return { id, name, size, lines, texts, images: [], border: true };
@@ -126,6 +127,7 @@ export const PRESETS: Record<string, TitleBlock> = {
   ]),
   small: preset('small', 'Small title block (130 × 10)', [130, 10], [
     { box: [0, 0, 60, 10], key: 'title', label: 'Title' },
+    { box: [0, 0, 60, 10], key: 'customer', label: 'Customer', labelRight: true, at: [58.8, 1.8], look: { align: 'right' } },
     { box: [60, 0, 25, 10], key: 'scale', label: 'Scale', value: '{scale}' },
     { box: [85, 0, 20, 10], key: 'sheet', label: 'Sheet', value: '{sheet}/{sheets}' },
     { box: [105, 0, 25, 10], key: 'date', label: 'Date', value: '{date}' },
@@ -228,20 +230,32 @@ export function autoLayout(sizes: Partial<Record<ViewDir, P2>>, paper: P2, block
 /** The views auto placement makes, in first-angle order. */
 export const AUTO_VIEWS: ViewDir[] = ['front', 'top', 'left', 'iso'];
 
-/** Where a design is: its file's name (no extension), when it was saved last (null: not yet). */
-export type DesignFile = { name: string; saved: Date | null };
+/** Where a design is: its file's name (no extension), when it was saved last (null: not yet); how dates are written (see `dateText`). */
+export type DesignFile = { name: string; saved: Date | null; dateFormat?: string };
+
+/** How {date} is written unless this computer says otherwise (Settings). */
+export const DATE_FORMAT = 'YYYY MM. DD.';
+/** Date `d` written in `format`: YYYY, MM, DD, HH, mm, ss its parts (local time), the rest as it stands. */
+export const dateText = (d: Date, format = DATE_FORMAT) => {
+  const two = (n: number) => String(n).padStart(2, '0');
+  const parts: Record<string, string> = { YYYY: String(d.getFullYear()), MM: two(d.getMonth() + 1), DD: two(d.getDate()), HH: two(d.getHours()), mm: two(d.getMinutes()), ss: two(d.getSeconds()) };
+  return format.replace(/YYYY|MM|DD|HH|mm|ss/g, (k) => parts[k]);
+};
+
+/** Whether drawing `v` is seen straight (not turned, angled or in perspective): measured in it, its scale is the page's. */
+export const straightView = (v: SheetView) => !v.perspective && !v.orbit[0] && !v.orbit[1] && v.dir !== 'iso';
 
 /**
- * `text` on sheet `sheet` with its variables filled in (`AUTO`, in any case): {scale}, {sheet}, {sheets} (hidden
- * sheets not counted), {date}, {name}, {documentName} and {lastSaved} (of `file`; "–" not yet), {title}, the others its
- * values; then `params` fills in parameters (see `withParams`), also in those values.
+ * `text` on sheet `sheet` with its variables filled in (`AUTO`, in any case): {scale} (each straight drawing's, once,
+ * in order), {sheet}, {sheets} (hidden sheets not counted), {date} (in `file`'s format), {name}, {documentName} and
+ * {lastSaved} (of `file`; "–" not yet), {title}, the others its values; then `params` fills in parameters (see
+ * `withParams`), also in those values.
  */
 export function filled(text: string, sheet: Sheet, sheets: Sheet[], params: (text: string) => string = (t) => t, date = new Date(), file: DesignFile = { name: '', saved: null }): string {
-  const main = sheet.views[0]?.scale;
+  const scales = [...new Set(sheet.views.filter(straightView).map((v) => scaleText(v.scale)))];
   const shown = sheets.filter((s) => !s.hidden);
-  const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const time = (d: Date) => `${day(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  const values: Record<string, string> = { scale: main ? scaleText(main) : '', sheet: String(shown.indexOf(sheet) + 1 || '–'), sheets: String(shown.length), date: date.toISOString().slice(0, 10), name: sheet.name, documentname: file.name, lastsaved: file.saved ? time(file.saved) : '–' };
+  const format = file.dateFormat ?? DATE_FORMAT;
+  const values: Record<string, string> = { scale: scales.join(', '), sheet: String(shown.indexOf(sheet) + 1 || '–'), sheets: String(shown.length), date: dateText(date, format), name: sheet.name, documentname: file.name, lastsaved: file.saved ? dateText(file.saved, `${format} HH:mm`) : '–' };
   return params(text.replace(/\{([^{}$]+)\}/g, (_, k: string) => values[k.trim().toLowerCase()] ?? fieldOf(sheet, k.trim())));
 }
 

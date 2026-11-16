@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDoc } from './sample';
 import { PLAIN_TEXT } from './text';
-import { autoLayout, autoSheet, boxSizes, filled, frame, FRAME, nearestScale, newSheet, newView, NO_CUT, paperSize, PRESETS, titleBlockOf, titleBlocks, variables, parseScale, scaleText, showsIn, withShown, withValue, withValueOnward, fieldOf, type Shown } from './sheets';
+import { autoLayout, autoSheet, boxSizes, filled, frame, FRAME, nearestScale, newSheet, newView, NO_CUT, paperSize, PRESETS, titleBlockOf, titleBlocks, variables, parseScale, scaleText, showsIn, withShown, withValue, withValueOnward, fieldOf, dateText, type Shown } from './sheets';
 import type { Doc, Sheet } from './types';
 
 describe('sheets', () => {
@@ -39,7 +39,7 @@ describe('sheets', () => {
     // the ISO block's value texts (each label's text is followed by its value's)
     const values = (s: typeof sheet) => frame(s, titleBlockOf(doc, s.titleBlock)).texts.filter((t) => !t.id.endsWith(' label')).map((t) => filled(t.text, s, [other, s], undefined, new Date('2026-11-14T12:00:00Z')));
     // ISO 7200: the variables in reading order, the date and sheet filled in
-    expect(values(sheet)).toEqual(['', '', '', '', '', '', '', 'Bracket', '', '', '2026-11-14', '', '1/1']);
+    expect(values(sheet)).toEqual(['', '', '', '', '', '', '', 'Bracket', '', '', '2026 11. 14.', '', '1/1']);
     expect(variables(PRESETS.iso.texts)).toEqual(['responsible dept', 'technical reference', 'document type', 'document status', 'legal owner', 'created by', 'approved by', 'title', 'identification number', 'rev', 'lang']);
     const typed = withValue(withValue(sheet, 'document status', 'Released'), 'lang', 'en');
     expect(values(typed)).toContain('Released');
@@ -74,7 +74,7 @@ describe('sheets', () => {
     const edited = { ...PRESETS.iso, name: 'ISO, ours' };
     const doc: Doc = { ...emptyDoc(), titleBlocks: [edited, own] };
     expect(titleBlocks(doc).map((b) => b.name)).toEqual(['ISO, ours', 'ISO 7200 with names (180 × 36)', 'Small title block (130 × 10)', 'No title block', 'Mine']);
-    expect(variables(own.texts)).toEqual(['title', 'new var']); // {$ply}: a parameter, no value of its own
+    expect(variables(own.texts)).toEqual(['title', 'customer', 'new var']); // {$ply}: a parameter, no value of its own
     const sheet = withValue({ ...newSheet('P'), titleBlock: 'mine' }, 'new var', 'B');
     expect(filled('Rev {new var} of {sheets}', sheet, [sheet])).toBe('Rev B of 1');
     // a value set on a page goes on to the pages after it that had the same, a page's own stays; the title only there
@@ -82,9 +82,14 @@ describe('sheets', () => {
     const next = withValueOnward(pages, ['b'], 'owner', 'ACME');
     expect(next.map((p) => fieldOf(p, 'owner'))).toEqual(['', 'ACME', 'Own', 'ACME']);
     expect(withValueOnward(pages, ['b'], 'title', 'New').map((p) => p.name)).toEqual(['a', 'New', 'c', 'd']);
+    // {date} in a format; {scale}: each straight drawing's once
+    expect(dateText(new Date(2026, 10, 16, 9, 5, 7), 'DD.MM.YYYY HH:mm:ss')).toBe('16.11.2026 09:05:07');
+    const v = { id: 'v', dir: 'front' as const, scale: 0.5, at: [0, 0] as [number, number], hiddenLines: false, show: [], hide: [], fresh: true, locked: null, cut: NO_CUT, joints: {}, group: null, orbit: [0, 0] as [number, number], perspective: false };
+    const two = { ...sheet, views: [v, { ...v, id: 'w', scale: 2 }, { ...v, id: 'i', scale: 5, dir: 'iso' as const }, { ...v, id: 'x' }] };
+    expect(filled('{scale}', two, [two])).toBe('1:2, 2:1');
     // the file's name and last save, in any case
     const file = { name: 'Lever', saved: new Date(2026, 10, 16, 9, 5) };
-    expect(filled('{documentName} · {LastSaved}', sheet, [sheet], undefined, undefined, file)).toBe('Lever · 2026-11-16 09:05');
+    expect(filled('{documentName} · {LastSaved}', sheet, [sheet], undefined, undefined, file)).toBe('Lever · 2026 11. 16. 09:05');
     expect(filled('{lastSaved}', sheet, [sheet])).toBe('–');
     expect(titleBlockOf(doc, 'gone').id).toBe('iso');
   });

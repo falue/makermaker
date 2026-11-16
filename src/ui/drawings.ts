@@ -43,7 +43,7 @@ export interface DrawingsHost {
   /** Title block `id` kept as the one new pages and designs get (this browser). */
   rememberBlock(id: string): void;
   /** This computer's dimension style and decimal places (Settings), where a document sets none. */
-  defaults(): { dimStyle: DimStyle; decimals: number };
+  defaults(): { dimStyle: DimStyle; decimals: number; dateFormat: string };
   /** Front, top, side and angled views of objects `ids` for sheet `s`, laid out on its paper (see `autoSheet`); null: nothing to draw. */
   viewsFor(ids: string[], s: Sheet): SheetView[] | null;
   viewer: {
@@ -480,7 +480,7 @@ export function drawingsUI(host: DrawingsHost) {
   /** The picture point view `v` puts at its `at`: a detail's circle's middle, else its drawing's middle moved by its pan. */
   const middleOf = (v: SheetView, l: ViewDrawing): P2 => {
     if (v.detail) return v.detail.c;
-    const m = viewMiddle(l.lines);
+    const m = v.mid ?? viewMiddle(l.lines);
     return v.pan ? [m[0] + v.pan[0], m[1] + v.pan[1]] : m;
   };
   /** A view's drawing to show (`fresh`: the one for what it shows now; else its last one stands in). */
@@ -609,7 +609,8 @@ export function drawingsUI(host: DrawingsHost) {
         return insideBox(placedView(v, l, 2, mid), f);
       }
       const placed = placedView(v, l, 2, mid);
-      if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
+      // while turned by its point: its box as it was until let go
+      if (placed.length) out.set(v.id, live?.id === v.id && boxes.has(v.id) ? boxes.get(v.id)! : (boxOf(placed.map((p) => p.cut)) as Box));
       return placed;
     });
     // each text laid out with its variables and parameters filled in; where it lies, for picking
@@ -620,7 +621,7 @@ export function drawingsUI(host: DrawingsHost) {
     const frames: Frame[] = [];
     const texts = [...border.texts, ...own].flatMap((t) => {
       // a title block's own page: its {variables} as typed
-      const lines = layout(s.block ? t.text : filled(t.text, s, all, params, undefined, { name: host.name(), saved: host.saved() }), t.at, t, measureWidth).filter((l) => l.text);
+      const lines = layout(s.block ? t.text : filled(t.text, s, all, params, undefined, { name: host.name(), saved: host.saved(), dateFormat: host.defaults().dateFormat }), t.at, t, measureWidth).filter((l) => l.text);
       frames.push(...framesOf(lines, t));
       if (lines.length) out.set(t.id, textBox(t, lines));
       // a title block value left empty: where it would be, to find and double-click
@@ -935,8 +936,14 @@ export function drawingsUI(host: DrawingsHost) {
       return;
     }
     if (host.viewer.activeTool) return;
-    // no tool: a title block value under the pointer lit (an empty one is found so)
+    // no tool: the pointer as what a press does there (crop an edge, scale by a corner, turn by the point); a title
+    // block value under it lit (an empty one is found so)
     if (!dimMode) {
+      const edge = edgeAt(p);
+      const b = cornerAt(p) && boxes.get(chosen[0]);
+      const corner = b && (p[0] - (b[0] + b[2]) / 2) * (p[1] - (b[1] + b[3]) / 2) > 0 ? 'nesw-resize' : 'nwse-resize';
+      const onDot = dot && dist(p, dot) < DOT_PX / pxPerMm();
+      if (!e.buttons) canvas().style.cursor = b ? corner : edge >= 0 ? (edge % 2 ? 'ns-resize' : 'ew-resize') : onDot ? 'grab' : ''; // a drag keeps its own
       const hit = under(p);
       const field = hit?.kind === 'field' ? hit.id : null;
       if (field !== hovered) (hovered = field), (trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show())));
@@ -1158,9 +1165,12 @@ export function drawingsUI(host: DrawingsHost) {
     if (!start) return at;
     const [dx, dy] = [at[0] - from[0], at[1] - from[1]];
     const mine = [start[0] + dx, start[1] + dy, start[2] + dx, start[3] + dy];
-    const others = [...boxes].filter(([k]) => k !== id && sheet()!.views.some((v) => v.id === k)).map(([, b]) => b);
+    // the other drawings, the paper's edges, the border
+    const s = sheet()!;
+    const [w, h] = paperSize(s);
+    const framed = !s.block && (s.border ?? titleBlockOf(host.doc(), s.titleBlock).border);
+    const others = [...[...boxes].filter(([k]) => k !== id && s.views.some((v) => v.id === k)).map(([, b]) => b), [0, 0, w, h], ...(framed ? [[FRAME.left, FRAME.margin, w - FRAME.margin, h - FRAME.margin]] : [])];
     const reach = PICK.snap / pxPerMm();
-    const [w, h] = paperSize(sheet()!);
     const out: P2 = [...at];
     for (const k of [0, 1] as const) {
       const lines = (b: number[]) => [b[k], (b[k] + b[k + 2]) / 2, b[k + 2]];
@@ -1176,6 +1186,7 @@ export function drawingsUI(host: DrawingsHost) {
   /** The selected drawing turned by dragging its blue point (`PICK.orbit` degrees a pixel, in `PICK.orbitStep` steps; Alt: any); kept when let go. */
   function orbit(e: PointerEvent, v: SheetView) {
     const [x0, y0] = [e.clientX, e.clientY];
+    document.body.style.cursor = canvas().style.cursor = 'grabbing';
     const label = Object.assign(document.createElement('div'), { className: 'orbit-label' });
     document.body.append(label);
     let turn = v.orbit;
@@ -1194,6 +1205,7 @@ export function drawingsUI(host: DrawingsHost) {
       removeEventListener('pointermove', move, { capture: true });
       removeEventListener('pointerup', up, { capture: true });
       label.remove();
+      document.body.style.cursor = canvas().style.cursor = '';
       live = null;
       if (turn !== v.orbit) change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, orbit: turn } : x)) }));
     };
@@ -1214,6 +1226,8 @@ export function drawingsUI(host: DrawingsHost) {
     return p && [p.x, p.y];
   };
   const pxPerMm = () => host.viewer.pixelsPerMm(new Vector3());
+  /** The view's canvas (its pointer shows what a press does). */
+  const canvas = () => host.viewer.el.querySelector('canvas') ?? host.viewer.el;
   /** What lies under paper point `p`: texts first (they are small), then views, then the title block (its values first). */
   const under = (p: P2): Hit | null => {
     const s = sheet()!;
@@ -1313,6 +1327,7 @@ export function drawingsUI(host: DrawingsHost) {
     if (edge >= 0) {
       e.stopPropagation();
       e.preventDefault();
+      document.body.style.cursor = edge % 2 ? 'ns-resize' : 'ew-resize';
       const v = sheet()!.views.find((x) => x.id === chosen[0])!;
       const b = boxes.get(v.id)!;
       const start = v.crop ?? ([b[0] - v.at[0], b[1] - v.at[1], b[2] - v.at[0], b[3] - v.at[1]].map((k) => k / v.scale) as Box);
@@ -1326,7 +1341,7 @@ export function drawingsUI(host: DrawingsHost) {
         change((x) => ({ ...x, views: x.views.map((y) => (y.id === v.id ? { ...y, crop } : y)) }), !first);
         first = false;
       };
-      const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+      const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }), (document.body.style.cursor = ''));
       addEventListener('pointermove', move, { capture: true });
       addEventListener('pointerup', up, { capture: true });
       return;
@@ -1388,32 +1403,36 @@ export function drawingsUI(host: DrawingsHost) {
     const moving = many ? chosen : group;
     const from: P2 = (v ?? t ?? im)?.at ?? p;
     const start = boxes.get(hit.id);
-    const reach = Math.hypot(p[0] - from[0], p[1] - from[1]) || 1;
     let first = true;
     const move = (m: PointerEvent) => {
       const q = paperAt(m);
       if (!q) return;
       const join = !first;
       first = false;
-      if (resizing && v) {
-        const k = (v.scale * Math.hypot(q[0] - from[0], q[1] - from[1])) / reach;
-        // almost any scale; Shift: the standard ones
-        const scale = m.shiftKey ? nearestScale(k) : +k.toPrecision(3);
+      if (resizing && v && start) {
+        // as a rectangle: the corner across stays (Alt: the middle); almost any scale, Shift: the standard ones
+        const anchor: P2 = m.altKey ? v.at : [p[0] < (start[0] + start[2]) / 2 ? start[2] : start[0], p[1] < (start[1] + start[3]) / 2 ? start[3] : start[1]];
+        const k0 = dist(q, anchor) / (dist(p, anchor) || 1);
+        const scale = m.shiftKey ? nearestScale(v.scale * k0) : +(v.scale * k0).toPrecision(3);
+        const k = scale / v.scale;
+        const at: P2 = [+(anchor[0] + (v.at[0] - anchor[0]) * k).toFixed(2), +(anchor[1] + (v.at[1] - anchor[1]) * k).toFixed(2)];
         showScale(m, scale);
-        if (scale !== sheet()!.views.find((x) => x.id === v.id)!.scale) change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, scale } : x)) }), join);
+        change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, scale, at } : x)) }), join);
         return;
       }
-      // everything selected moves along (a single view snaps in line with the others)
+      // everything selected moves along (one alone snaps in line with the drawings, the paper's edges, the border)
       let [dx, dy] = [q[0] - p[0], q[1] - p[1]];
-      if (v && moving.length === 1) {
-        const at = snapped(v.id, start, from, [from[0] + dx, from[1] + dy]);
+      if (moving.length === 1) {
+        const at = snapped(hit.id, start, from, [from[0] + dx, from[1] + dy]);
         [dx, dy] = [at[0] - from[0], at[1] - from[1]];
       }
       change(shifted(s, moving, dx, dy), join);
     };
     // the view's own handling never sees this press: its letting go and click go nowhere else
     const swallow = (x: Event) => x.stopPropagation();
+    if (resizing) document.body.style.cursor = canvas().style.cursor; // the corner's, while dragged
     const up = () => {
+      document.body.style.cursor = '';
       removeEventListener('pointermove', move, { capture: true });
       removeEventListener('pointerup', up, { capture: true });
       setTimeout(() => ['pointerup', 'click'].forEach((k) => host.viewer.el.removeEventListener(k, swallow, { capture: true })));
@@ -1953,6 +1972,14 @@ export function drawingsUI(host: DrawingsHost) {
         views: x.views.map((y) => (y.id === id ? { ...y, scale: +(y.scale * k).toPrecision(4), at: moved(y.at, q) } : y)),
         ...(x.images ? { images: x.images.map((y) => (y.id === id ? { ...y, size: [+(y.size[0] * k).toFixed(2), +(y.size[1] * k).toFixed(2)] as [number, number], at: moved(y.at, q) } : y)) } : {}),
       }), join);
+    },
+    /** Drawing `id` held where and as big as it is now (its middle and frame kept), for showing or hiding objects in it. */
+    keepFrame(id: string): Pick<SheetView, 'mid' | 'crop'> {
+      const v = sheet()?.views.find((x) => x.id === id);
+      const l = lastShown.get(id);
+      const b = boxes.get(id);
+      if (!v || !l || !b || v.detail) return {};
+      return { mid: v.mid ?? viewMiddle(l.lines), crop: v.crop ?? ([b[0] - v.at[0], b[1] - v.at[1], b[2] - v.at[0], b[3] - v.at[1]].map((k) => +(k / v.scale).toFixed(3)) as Box) };
     },
     /** The selection on the page is exactly one group (the Group button then ungroups). */
     get groupChosen() {

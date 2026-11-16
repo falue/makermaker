@@ -2,6 +2,7 @@ import { closeButton, deleteButton, icon } from './icons';
 import { UNITS } from '../doc/expr';
 import { DIM_STYLES, type DimStyle } from '../doc/dims';
 import { FONTS, OSIFONT } from '../doc/text';
+import { DATE_FORMAT, dateText } from '../doc/sheets';
 import { DEFAULT_LIGHT, effectiveLight, STANDARD_MATERIALS, toLook } from '../doc/materials';
 import { MaterialPreview } from '../viewer/preview';
 import type { Light, PhotoSphere, RenderLight, Unit, ViewBackground } from '../doc/types';
@@ -43,12 +44,14 @@ export interface Settings {
   decimals: number;
   /** The font of page texts and dimensions set to the default one (see `DEFAULT_FONT`). */
   paperFont: string;
+  /** How {date} is written on pages (see `dateText`). */
+  dateFormat: string;
 }
 
 export type Surroundings = 'xray' | 'dim' | 'none';
 
 const KEY = 'makermaker.settings';
-const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false, dimStyle: 'iso129', decimals: 2, paperFont: OSIFONT };
+const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false, dimStyle: 'iso129', decimals: 2, paperFont: OSIFONT, dateFormat: DATE_FORMAT };
 
 export function loadSettings(): Settings {
   const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
@@ -196,6 +199,12 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
           pair("This computer's dimension style", 'For documents that set none (new ones too).', Object.assign(make('select', {}, ...(Object.entries(DIM_STYLES) as [DimStyle, string][]).map(([k, name]) => make('option', { value: k, textContent: name, selected: s.dimStyle === k }))), { onchange(this: HTMLSelectElement) { set({ ...s, dimStyle: this.value as DimStyle }, false); } })),
           pair("This computer's dimension decimals", 'For documents that set none (new ones too).', Object.assign(input({ type: 'number', min: '0', max: '6', step: '1', value: String(s.decimals), className: 'number' }), { onchange(this: HTMLInputElement) { const n = +this.value; if (Number.isInteger(n) && n >= 0 && n <= 6) set({ ...s, decimals: n }, false); } })),
           pair("This computer's page font", 'Texts and dimensions on pages set to the default font are drawn in it, and embedded in PDF and SVG. osifont follows ISO 3098, as technical drawings are lettered.', Object.assign(make('select', {}, ...Object.entries({ [OSIFONT]: 'osifont (ISO 3098)', ...Object.fromEntries(Object.entries(FONTS).map(([k, f]) => [k, f.name])) }).map(([k, name]) => make('option', { value: k, textContent: name, selected: s.paperFont === k }))), { onchange(this: HTMLSelectElement) { set({ ...s, paperFont: this.value }, false); } })),
+          pair('Date format', `How {date} is written on pages: YYYY, MM, DD, HH, mm, ss its parts (now: ${dateText(new Date(), s.dateFormat)}). Pick one or type your own.`, (() => {
+            const list = make('datalist', { id: 'date-formats' }, ...[DATE_FORMAT, 'YYYY-MM-DD', 'YYYY-MM-DD HH:mm:ss', 'DD.MM.YYYY', 'MM/DD/YYYY'].map((f) => make('option', { value: f })));
+            const field = Object.assign(input({ value: s.dateFormat, className: 'number' }), { onchange(this: HTMLInputElement) { set({ ...s, dateFormat: this.value.trim() || DATE_FORMAT }, false); } });
+            field.setAttribute('list', 'date-formats');
+            return make('span', {}, field, list);
+          })()),
           number('minStep', 'Minimum step', 'The smallest step a drag moves in while Ctrl is held (precise), in mm. Without Ctrl the step follows the zoom.'),
           number('minAngle', 'Minimum angle', 'The smallest step a drawn line turns in while Ctrl is held, in degrees. Without a key it turns in 1° steps.'),
           number('guideMs', 'Guide delay', 'How long the pointer rests on a line or a point while drawing before guide lines show, in milliseconds.'),

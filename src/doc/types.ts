@@ -613,6 +613,8 @@ export interface SheetView {
   /** What it shows moved within it (picture mm; Space + drag); `crop`: its frame (x0, y0, x1, y1 from `at`, in picture mm at its scale; its box's edges dragged), only what lies inside drawn. */
   pan?: [number, number];
   crop?: [number, number, number, number];
+  /** The picture point its middle stays on (set when objects are shown or hidden in it, so it stays where it is; left out: the middle of what it shows). */
+  mid?: [number, number];
   /** Bands cut out of it (a long part's middle): picture mm `from`–`to` across its x (`h`) or y (`v`); what lies beyond moves up to a gap, break lines mark it, dimensions keep the true length. */
   breaks?: { dir: 'h' | 'v'; from: number; to: number }[];
 }
