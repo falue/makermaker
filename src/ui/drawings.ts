@@ -565,6 +565,11 @@ export function drawingsUI(host: DrawingsHost) {
   };
 /** Drawing `v`'s frame on paper when cropped (see `SheetView.crop`), else null. */
   const cropOf = (v: SheetView): Box | null => (v.crop ? [v.at[0] + v.crop[0] * v.scale, v.at[1] + v.crop[1] * v.scale, v.at[0] + v.crop[2] * v.scale, v.at[1] + v.crop[3] * v.scale] : null);
+/** Sheet `s`'s border (ISO 5457) as a box, drawn or not (paper mm). */
+  const borderBox = (s: Sheet): Box => {
+    const [w, h] = paperSize(s);
+    return [FRAME.left, FRAME.margin, w - FRAME.margin, h - FRAME.margin];
+  };
   const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, { at: P2; turn: number }>; tips: Map<string, P2> } => {
     const out = new Map<string, Box>();
     const dimLines = new Map<string, P2[][]>();
@@ -732,7 +737,8 @@ export function drawingsUI(host: DrawingsHost) {
     const around = ([x0, y0, x1, y1]: Box): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
     // drawings' seen straight edges too: guides from a drawing's corners across to the next
     const edges = page.lines.filter((l) => l.pen === 'seen' && !l.cut.circle).flatMap(({ cut: c }) => c.curves.flatMap((q, i) => (q || (c.open && i === c.pts.length - 1) ? [] : [[c.pts[i], c.pts[(i + 1) % c.pts.length]]])));
-    const snaps = [...borderOf(s).lines, ...page.lines.filter((l) => l.pen === 'dim' && l.cut.pts.length > 1).map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : [])), ...edges];
+    const unframed = !s.block && !(s.border ?? titleBlockOf(host.doc(), s.titleBlock).border);
+    const snaps = [...borderOf(s).lines, ...(unframed ? [around(borderBox(s))] : []), ...page.lines.filter((l) => l.pen === 'dim' && l.cut.pts.length > 1).map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : [])), ...edges];
     // the selection's box changed (its drawing came in, or moved): the panels show it anew
     const seen = JSON.stringify(chosen.map((id) => b.get(id)));
     if (seen !== chosenBoxes) (chosenBoxes = seen), queueMicrotask(() => host.refresh());
@@ -1218,8 +1224,8 @@ export function drawingsUI(host: DrawingsHost) {
     // the other drawings, the paper's edges, the border
     const s = sheet()!;
     const [w, h] = paperSize(s);
-    const framed = !s.block && (s.border ?? titleBlockOf(host.doc(), s.titleBlock).border);
-    const others = [...[...boxes].filter(([k]) => k !== id && s.views.some((v) => v.id === k)).map(([, b]) => b), [0, 0, w, h], ...(framed ? [[FRAME.left, FRAME.margin, w - FRAME.margin, h - FRAME.margin]] : [])];
+    // the border also where it is not drawn (switched off): an invisible line to snap to
+    const others = [...[...boxes].filter(([k]) => k !== id && s.views.some((v) => v.id === k)).map(([, b]) => b), [0, 0, w, h], ...(s.block ? [] : [borderBox(s)])];
     const reach = PICK.snap / pxPerMm();
     const out: P2 = [...at];
     for (const k of [0, 1] as const) {
@@ -1427,12 +1433,17 @@ export function drawingsUI(host: DrawingsHost) {
       chosen = [BLOCK];
       picked();
       const s0 = sheet()!;
+      const [from, start] = [borderOf(s0).origin, boxes.get(BLOCK)];
       let first = true;
+      // snapping to the drawings, the paper's edges and the border as a drawing does
       const move = (m: PointerEvent) => {
         const q = paperAt(m);
-        if (q) change(shifted(s0, [BLOCK], q[0] - p[0], q[1] - p[1]), !first), (first = false);
+        if (!q) return;
+        const at = snapped(BLOCK, start, from, [from[0] + q[0] - p[0], from[1] + q[1] - p[1]]);
+        change(shifted(s0, [BLOCK], at[0] - from[0], at[1] - from[1]), !first);
+        first = false;
       };
-      const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+      const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }), (guides = []), show());
       addEventListener('pointermove', move, { capture: true });
       addEventListener('pointerup', up, { capture: true });
       return;
