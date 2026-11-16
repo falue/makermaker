@@ -148,6 +148,9 @@ export const titleBlockOf = (doc: Doc, id: string): TitleBlock => doc.titleBlock
 /** Variables filled in by themselves, in any case (the title is the page's name, typed as a value). */
 export const AUTO = ['scale', 'sheet', 'sheets', 'date', 'name', 'documentname', 'lastsaved'];
 
+/** The {variables} a text on page `s` can hold: those filled in by themselves, then its title block's values. */
+export const textVariables = (doc: Doc, s: Sheet) => [...new Set(['title', 'scale', 'sheet', 'sheets', 'date', 'documentName', 'lastSaved', ...variables(titleBlockOf(doc, s.titleBlock).texts)])];
+
 /** A variable's value when a page types none. */
 export const FIELDS: Record<string, string> = {};
 

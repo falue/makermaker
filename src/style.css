@@ -3862,6 +3862,29 @@ body.nav-held.nav-orbit canvas {
 .rich.words:focus {
   border-color: var(--accent);
 }
+/* {variables} and $parameters offered while typing a text (src/ui/textStyle.ts `completing`) */
+.rich-complete {
+  position: fixed;
+  z-index: 32;
+  min-width: 120px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  font: 13px system-ui, sans-serif;
+}
+.rich-complete > div {
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.rich-complete > div.on {
+  background: var(--accent);
+  color: #fff;
+}
 /* the bar over a text typed on the paper: bold, italic, underlined, colour and highlight of the selected letters */
 .rich-bar {
   position: fixed;

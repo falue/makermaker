@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValueOnward } from '../doc/sheets';
+import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, textVariables, variables, VIEW_X, withBlock, withValueOnward } from '../doc/sheets';
 import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
 import type { Curve, Dimension, Doc, SectionMark, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
@@ -1473,7 +1473,8 @@ export function drawingsUI(host: DrawingsHost) {
     const r = host.viewer.el.getBoundingClientRect();
     const first = turn ? t.at : layout(value || ' ', t.at, t, measureWidth)[0].at;
     const [sx, sy] = host.viewer.toScreen(new Vector3(first[0], first[1], 0));
-    editInPlace(r.left + sx, r.top + sy, t.size * pxPerMm(), t, value, (text) => (done(text), show()), turn, rich);
+    const doc = host.doc();
+    editInPlace(r.left + sx, r.top + sy, t.size * pxPerMm(), t, value, (text) => (done(text), show()), turn, rich, { variables: () => textVariables(doc, sheet()!), params: () => Object.keys(doc.params) });
   }
 
   /** Where each dimension's value starts on the open page (its first line's baseline), and each label's arrow tip, as last drawn. */

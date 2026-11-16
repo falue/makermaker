@@ -168,6 +168,67 @@ function richOf(root: HTMLElement, base: TextStyle): string {
   return root.lastChild?.nodeName === 'BR' ? text.replace(/\n$/, '') : text;
 }
 
+/** What a rich field offers as typed: the {variables} its text can hold, the $parameters (with their $). */
+export type Completions = { variables: () => string[]; params: () => string[] };
+
+/**
+ * Completing in rich field `el`: { writes {} and lists the variables, $ the parameters, those starting as typed after
+ * it; ↑ ↓ choose, Enter or Tab writes the rest (a variable: past its }), Esc closes; } before a } steps over it.
+ * `key`: a key pressed in it, true when used up here.
+ */
+function completing(el: HTMLElement, from: Completions) {
+  const list = make('div', { className: 'rich-complete' });
+  let names: string[] = [];
+  let at = 0;
+  let typed = '';
+  const close = () => ((names = []), list.remove());
+  /** The text of the caret's line part before it. */
+  const before = () => {
+    const sel = getSelection();
+    const n = sel?.anchorNode;
+    return n && n.nodeType === Node.TEXT_NODE && el.contains(n) && sel!.isCollapsed ? (n.textContent ?? '').slice(0, sel!.anchorOffset) : '';
+  };
+  const after = () => {
+    const sel = getSelection();
+    const n = sel?.anchorNode;
+    return n && n.nodeType === Node.TEXT_NODE && el.contains(n) ? (n.textContent ?? '').slice(sel!.anchorOffset) : '';
+  };
+  const show = () => {
+    const text = before();
+    const v = /\{([^{}$]*)$/.exec(text);
+    const p = /(\$\w*)$/.exec(text);
+    typed = v ? v[1] : p ? p[1] : '';
+    const all = v ? from.variables() : p ? from.params() : [];
+    names = all.filter((n) => n.toLowerCase().startsWith(typed.toLowerCase()) && n !== typed);
+    if (!names.length) return close();
+    at = Math.min(at, names.length - 1);
+    list.replaceChildren(...names.map((n, k) => make('div', { className: k === at ? 'on' : '', onpointerdown: (e: PointerEvent) => (e.preventDefault(), (at = k), pick()) }, n)));
+    const r = getSelection()!.getRangeAt(0).getBoundingClientRect();
+    Object.assign(list.style, { left: `${r.left}px`, top: `${r.bottom + 4}px` });
+    document.body.append(list);
+  };
+  const pick = () => {
+    const name = names[at];
+    document.execCommand('insertText', false, name.slice(typed.length));
+    if (name.startsWith('$') === false && after().startsWith('}')) getSelection()?.modify('move', 'forward', 'character');
+    close();
+  };
+  el.addEventListener('input', () => ((at = 0), show()));
+  el.addEventListener('blur', close);
+  return {
+    key(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return false;
+      if (e.key === '{') return e.preventDefault(), document.execCommand('insertText', false, '{}'), getSelection()?.modify('move', 'backward', 'character'), (at = 0), show(), true;
+      if (e.key === '}' && after().startsWith('}')) return e.preventDefault(), getSelection()?.modify('move', 'forward', 'character'), close(), true;
+      if (!names.length) return false;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') return e.preventDefault(), (at = (at + (e.key === 'ArrowDown' ? 1 : names.length - 1)) % names.length), show(), true;
+      if (e.key === 'Enter' || e.key === 'Tab') return e.preventDefault(), pick(), true;
+      if (e.key === 'Escape') return e.preventDefault(), close(), true;
+      return false;
+    },
+  };
+}
+
 /** Each rich field's way to hand on what it says now (see `richField`). */
 const commits = new WeakMap<HTMLElement, () => void>();
 /** The rich field whose letters were selected last, and them (none: nothing selected in one). */
@@ -212,10 +273,12 @@ export function styleSelected(command: 'bold' | 'italic' | 'underline' | 'foreCo
 /**
  * An editable field for a text's words with parts in looks of their own, as a word processor (⌘ / Ctrl B, I, U):
  * Enter or leaving it hands `done` what it says, Shift + Enter breaks the line, Esc puts back `value` (and leaves
- * it); pasted: as plain text. Its letters look as `base` says.
+ * it); pasted: as plain text. Its letters look as `base` says. `complete`: {variables} and $parameters offered as
+ * typed (see `completing`).
  */
-export function richField(value: string, base: TextStyle, done: (text: string) => void, className = '') {
+export function richField(value: string, base: TextStyle, done: (text: string) => void, className = '', complete?: Completions) {
   const el = make('div', { className: `rich ${className}`, contentEditable: 'true', spellcheck: false, innerHTML: richHtml(value) });
+  const offer = complete ? completing(el, complete) : null;
   // handed on once per change: by the style bar (see `styleSelected`), or when left
   let now = value;
   commits.set(el, () => {
@@ -225,6 +288,7 @@ export function richField(value: string, base: TextStyle, done: (text: string) =
   Object.assign(el.style, { fontFamily: cssFamily(base.font), fontWeight: base.bold ? 'bold' : 'normal', fontStyle: base.italic ? 'italic' : 'normal', textDecoration: base.underline ? 'underline' : 'none', color: base.color });
   el.onkeydown = (e) => {
     e.stopPropagation();
+    if (offer?.key(e)) return;
     if (e.key === 'Enter') e.preventDefault(), e.shiftKey ? document.execCommand('insertLineBreak') : el.blur();
     if (e.key === 'Escape') (el.innerHTML = richHtml(value)), el.blur();
     const k = (e.metaKey || e.ctrlKey) && !e.altKey && { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()];
@@ -278,13 +342,13 @@ function richBar(field: HTMLElement) {
  * A field over a text for typing it in place, its letters exactly where the text's are (`x`, `y`: its first line's
  * baseline start on screen, px; `px`: a size in screen pixels; `turn`: degrees counter-clockwise around that point; see
  * `wordsField`), its box outlined; `done` gets what it says then (unchanged too), once. `rich`: parts of it can look
- * otherwise (see `richField`), a bar for that over it.
+ * otherwise (see `richField`), a bar for that over it; `complete`: what it offers as typed.
  */
-export function editInPlace(x: number, y: number, px: number, look: TextStyle, value: string, done: (text: string) => void, turn = 0, rich = false) {
+export function editInPlace(x: number, y: number, px: number, look: TextStyle, value: string, done: (text: string) => void, turn = 0, rich = false, complete?: Completions) {
   let ended = false;
   let tools: ReturnType<typeof richBar> | null = null;
   const end = (text: string) => (ended ? undefined : ((ended = true), area.remove(), tools?.off(), done(text)));
-  const area: HTMLElement = rich ? richField(value, look, () => {}, 'paper-text') : wordsField(value, end, 'paper-text');
+  const area: HTMLElement = rich ? richField(value, look, () => {}, 'paper-text', complete) : wordsField(value, end, 'paper-text');
   if (rich) {
     tools = richBar(area);
     // leaving it for its bar keeps it open

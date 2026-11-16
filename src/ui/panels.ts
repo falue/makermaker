@@ -3,7 +3,7 @@ import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { newFinish, newId } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward } from '../doc/sheets';
+import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, textVariables } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
@@ -1718,13 +1718,13 @@ function textPanel(ctx: UIContext, s: Sheet, i: number, texts: SheetText[]): Nod
     const k = doc.sheets!.findIndex((x) => x.id === s.id);
     ctx.commit(setIn(doc, ['sheets', String(k), 'texts'], doc.sheets![k].texts.map((t) => (ids.includes(t.id) ? fn(t) : t))));
   };
-  const words = richField(texts[0].text, texts[0], (text) => setTexts((t) => ({ ...t, text })), 'words');
+  const words = richField(texts[0].text, texts[0], (text) => setTexts((t) => ({ ...t, text })), 'words', { variables: () => textVariables(ctx.doc, s), params: () => Object.keys(ctx.doc.params) });
   words.dataset.path = `sheets.${i}.text`; // the focus stays across a rebuild
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, texts.length === 1 ? 'Text' : `${texts.length} texts`), deleteButton(`Delete ${texts.length === 1 ? 'this text' : 'these texts'} (undo brings ${texts.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     ...(texts.length === 1 ? [h('div', { className: 'row' }, words)] : []),
     textStyleBar(texts[0], (patch) => setTexts((t) => restyled(t, patch, measureWidth)), (patch) => ctx.drawings.previewTexts(ids, patch)),
-    h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date}, {documentName}, {lastSaved} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}). Double-click it on the page to type there: selected letters bold, italic, underlined (⌘ / Ctrl B, I, U), coloured or highlighted by the bar over it; Shift + Enter breaks the line."),
+    h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date}, {documentName}, {lastSaved} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}); typing { or $ offers them. Double-click it on the page to type there: selected letters bold, italic, underlined (⌘ / Ctrl B, I, U), coloured or highlighted by the bar over it; Shift + Enter breaks the line."),
   ];
 }
 
