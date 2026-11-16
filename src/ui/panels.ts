@@ -271,6 +271,8 @@ export interface UIContext {
     editBlock(id: string): void;
     /** The title block edited on its own page (its id), else null. */
     editingBlock: string | null;
+    /** Title block `id` kept as the one new pages and designs get (this browser). */
+    rememberBlock(id: string): void;
   };
   /** Snapshot: downloads the view as a PNG (and keeps it in the renders). */
   renderImage(): void;
@@ -1708,7 +1710,7 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
   const blocks = titleBlocks(doc);
   const block = same((s) => s.titleBlock);
   const choose = mixed(block, { ...Object.fromEntries(blocks.map((b) => [b.id, b.name])), '+': 'New title block…' }, (v) => {
-    if (v !== '+') return setAll((s) => ({ ...s, titleBlock: v }));
+    if (v !== '+') return setAll((s) => ({ ...s, titleBlock: v })), ctx.drawings.rememberBlock(v);
     // a copy of the one they have (else ISO), theirs at once, opened to edit
     const from = titleBlockOf(doc, block ?? 'iso');
     const made = { ...from, id: newId(), name: `Title block ${blocks.length + 1}` };

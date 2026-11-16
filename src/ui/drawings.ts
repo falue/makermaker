@@ -40,6 +40,8 @@ export interface DrawingsHost {
   selection(): string[];
   /** A new sheet of the selection (`all`: of all shown objects; the `drawing` command); its id, or null (said why). */
   newSheet(all?: boolean): string | null;
+  /** Title block `id` kept as the one new pages and designs get (this browser). */
+  rememberBlock(id: string): void;
   /** Front, top, side and angled views of objects `ids` for sheet `s`, laid out on its paper (see `autoSheet`); null: nothing to draw. */
   viewsFor(ids: string[], s: Sheet): SheetView[] | null;
   viewer: {
@@ -431,8 +433,7 @@ export function drawingsUI(host: DrawingsHost) {
       return [placed];
     });
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
-    const right = paperSize(s)[0] - FRAME.margin;
-    if (bw && bh && !s.block) out.set(BLOCK, [right - bw, FRAME.margin, right, FRAME.margin + bh]);
+    if (bw && bh && !s.block) out.set(BLOCK, [ox, oy, ox + bw, oy + bh]);
     // a label: the line it stands on, the leader from its nearer end to the tip (round past what lies between; not the
     // drawing it points at), an arrow there along it
     for (const { id, tip } of leaders) tips.set(id, tip);
@@ -1020,8 +1021,22 @@ export function drawingsUI(host: DrawingsHost) {
     if (!hit) return chosen.length && ((chosen = []), picked());
     e.stopPropagation();
     e.preventDefault();
-    // the title block: selected (the page's settings show), its values edited by a double click
-    if (hit.kind === 'field' || hit.kind === 'block') return (chosen = [BLOCK]), picked();
+    // the title block: selected (the page's settings show), dragged anywhere; its values edited by a double click
+    if (hit.kind === 'field' || hit.kind === 'block') {
+      chosen = [BLOCK];
+      picked();
+      const s0 = sheet()!;
+      const from = borderOf(s0).origin;
+      let first = true;
+      const move = (m: PointerEvent) => {
+        const q = paperAt(m);
+        if (q) change((x) => ({ ...x, blockAt: [+(from[0] + q[0] - p[0]).toFixed(1), +(from[1] + q[1] - p[1]).toFixed(1)] }), !first), (first = false);
+      };
+      const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+      addEventListener('pointermove', move, { capture: true });
+      addEventListener('pointerup', up, { capture: true });
+      return;
+    }
     // a dimension of a series: the whole series (with the Faces and edges key: that one)
     const of = sheet()!.dims.find((x) => x.id === hit.id);
     const group = of?.chain && !role(e, 'parts') ? sheet()!.dims.filter((x) => x.chain === of.chain).map((x) => x.id) : [hit.id];
@@ -1340,6 +1355,8 @@ export function drawingsUI(host: DrawingsHost) {
   }
   /** Back from a title block's own page to the page it was opened from. */
   function leaveBlock() {
+    // the block edited: the one new pages get from now on
+    if (editing) host.rememberBlock(editing.block);
     const from = editing?.from;
     editing = null;
     open = null;

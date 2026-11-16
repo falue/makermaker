@@ -171,7 +171,8 @@ export const fieldOf = (s: Sheet, key: string) => (key === 'title' ? s.name : (s
 export function frame(s: Sheet, block: TitleBlock): { lines: P2[][]; texts: SheetText[]; images: PageImage[]; origin: P2 } {
   const [w, h] = paperSize(s);
   const [x0, y0, x1, y1] = [FRAME.left, FRAME.margin, w - FRAME.margin, h - FRAME.margin];
-  const at = ([x, y]: P2): P2 => [x1 - block.size[0] + x, y0 + y];
+  const [ox, oy] = s.blockAt ?? [x1 - block.size[0], y0];
+  const at = ([x, y]: P2): P2 => [ox + x, oy + y];
   return {
     origin: at([0, 0]),
     lines: [...((s.border ?? block.border) ? [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]] as P2[]] : []), ...block.lines.map(([a, b]) => [at(a), at(b)])],

@@ -203,6 +203,7 @@ export const COMMANDS: Record<string, Command> = {
       { name: 'box', type: 'points3', doc: 'their world box: [lowest corner, highest corner] mm' },
       { name: 'paper', type: 'enum', values: Object.keys(PAPERS), doc: 'paper size (the last page\'s if left out, else A3)', optional: true },
       { name: 'landscape', type: 'boolean', doc: 'lying (the last page\'s if left out, else true)', optional: true },
+      { name: 'titleBlock', type: 'string', doc: "its title block's id (the last page's if left out)", optional: true },
       named,
     ],
     run: (doc, a) => {
@@ -213,7 +214,7 @@ export const COMMANDS: Record<string, Command> = {
       const name = typeof a.name === 'string' ? a.name : `Page ${n}`;
       // looking like the last page: paper, title block and its values
       const last = doc.sheets?.at(-1) ?? FIRST_PAGE;
-      const look = { paper: (a.paper as Paper | undefined) ?? last.paper, landscape: typeof a.landscape === 'boolean' ? a.landscape : last.landscape, titleBlock: last.titleBlock, fields: last.fields };
+      const look = { paper: (a.paper as Paper | undefined) ?? last.paper, landscape: typeof a.landscape === 'boolean' ? a.landscape : last.landscape, titleBlock: typeof a.titleBlock === 'string' ? a.titleBlock : last.titleBlock, fields: last.fields };
       const sheet = autoSheet(name, { show: a.of as string[], hide: (a.hide as string[] | undefined) ?? [], fresh: a.fresh === true }, lo, hi, look, titleBlockOf(doc, look.titleBlock).size[1], typeof a.frame === 'string' ? a.frame : null);
       return { doc: { ...doc, sheets: [...(doc.sheets ?? []), sheet] }, result: sheet.id };
     },

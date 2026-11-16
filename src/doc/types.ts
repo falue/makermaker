@@ -537,6 +537,8 @@ export interface Sheet {
   images?: PageImage[];
   /** Its border (ISO 5457) drawn (left out: as its title block has it). */
   border?: boolean;
+  /** Where its title block's bottom left lies (paper mm; left out: in the border's bottom right corner). */
+  blockAt?: [number, number];
   /** A title block's own page while it is edited (never kept): its paper is the block (`size`), its texts and pictures the block's. */
   block?: boolean;
   size?: [number, number];

@@ -32,7 +32,7 @@ import { faceAt, pushed, sideFrame } from './doc/pull';
 import { alignedFrames, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, toPlace, turnOf } from './doc/origins';
 import { carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, within } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
-import type { CoatFeature, ViewCut } from './doc/types';
+import type { CoatFeature, TitleBlock, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
 import { drawingsUI } from './ui/drawings';
 import { pickFont, systemFont, useFonts } from './ui/fonts';
@@ -658,10 +658,14 @@ const drawings = drawingsUI({
   sheetShapes: (id) => [...viewer.sketches, ...viewer.hiddenSketches].filter((s) => s.placement.kind === 'sheet' && s.placement.sheet === id).flatMap((s) => s.shapes),
   selection: () => selected.filter((id) => history.current.bodies.some((b) => b.id === id) || history.current.groups.some((g) => g.id === id)),
   newSheet(all = false) {
-    const doc = history.current;
+    // with the title block chosen last (in this browser), added to the design if it lacks it
+    const known = rememberedBlock(history.current);
+    const doc = known?.doc ?? history.current;
     const of = drawingOf(doc, all ? [] : selected);
     if (!of) return fail(nothingToExport()), null;
-    const made = runCommand(doc, 'drawing', { ...of.objects, box: [of.box.min.toArray(), of.box.max.toArray()], ...(of.frame ? { frame: of.frame } : {}) });
+    // of one object or group: named after it
+    const one = of.objects.of.length === 1 ? [...doc.bodies, ...doc.groups].find((o) => o.id === of.objects.of[0])?.name : undefined;
+    const made = runCommand(doc, 'drawing', { ...of.objects, box: [of.box.min.toArray(), of.box.max.toArray()], ...(of.frame ? { frame: of.frame } : {}), ...(one ? { name: one } : {}), ...(known ? { titleBlock: known.id } : {}) });
     commit(made.doc);
     return made.result as string;
   },
@@ -672,6 +676,7 @@ const drawings = drawingsUI({
     const objects = { show: of.objects.of, hide: of.objects.hide ?? [], fresh: of.objects.fresh ?? false };
     return autoSheet('', objects, of.box.min.toArray(), of.box.max.toArray(), s, titleBlockOf(doc, s.titleBlock).size[1], of.frame).views;
   },
+  rememberBlock,
   viewer,
   enter([w, h]) {
     if (sketching) exitSketch();
@@ -7043,6 +7048,33 @@ function shapeOf({ profile: p, typed: t, sides }: Drawn): Profile {
   return p.kind === 'line' ? { id, kind: 'line', ...path, ...(lifted(p) ? { z: p.z!.map((z) => +z.toFixed(6)) } : {}) } : { id, kind: 'polygon', ...path, r: len(p.r), rot: ex(fmt(p.rot)) };
 }
 
+/** Title block `id` as the one new pages and designs get (this browser): a copy of it with its sketches (its lines). */
+function rememberBlock(id: string) {
+  const doc = history.current;
+  const own = doc.titleBlocks?.some((b) => b.id === id);
+  const sketches = doc.sketches.filter((s) => s.plane.kind === 'sheet' && s.plane.sheet === id);
+  try {
+    localStorage.setItem('makermaker.titleBlock', JSON.stringify(own ? { block: titleBlockOf(doc, id), sketches } : { id }));
+  } catch {
+    // no storage: new pages take the last page's
+  }
+}
+
+/** The title block chosen last (see `rememberBlock`): `doc` with it and its sketches if it lacks them, its id; null: none kept. */
+function rememberedBlock(doc: Doc): { doc: Doc; id: string } | null {
+  let kept: { id?: string; block?: TitleBlock; sketches?: Sketch[] } | null = null;
+  try {
+    kept = JSON.parse(localStorage.getItem('makermaker.titleBlock') ?? 'null');
+  } catch {
+    return null;
+  }
+  if (!kept) return null;
+  if (!kept.block) return kept.id ? { doc, id: kept.id } : null;
+  const block = kept.block;
+  if (doc.titleBlocks?.some((b) => b.id === block.id)) return { doc, id: block.id };
+  return { doc: { ...doc, titleBlocks: [...(doc.titleBlocks ?? []), block], sketches: [...doc.sketches, ...(kept.sketches ?? []).filter((s) => !doc.sketches.some((x) => x.id === s.id))] }, id: block.id };
+}
+
 /** The Detail tool on a page: the circle tool's circles go to it (see `detailCircle`), not into a sketch. */
 let detailing = false;
 
@@ -8315,7 +8347,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; } },
+    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;
