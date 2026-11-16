@@ -7,6 +7,7 @@ import { DEFAULT_LIGHT, effectiveLight, STANDARD_MATERIALS, toLook } from '../do
 import { MaterialPreview } from '../viewer/preview';
 import type { Light, PhotoSphere, RenderLight, Unit, ViewBackground } from '../doc/types';
 import { lightRows } from './light';
+import { REPORTS } from './bugReport';
 import { BUILT_IN_PHOTOS } from './photospheres';
 import { backdropCss, SKIES } from '../viewer/sky';
 import { CHAPTERS, comboOf, comboText, KEYS, keysOf, MAC, MODIFIER_NAMES, MODS, pressed, resetKeys, roleKey, sameCombo, setKeys, setRole, type Action, type Binding, type Combo, type Modifier, type Role } from './keys';
@@ -332,7 +333,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
       'Hotkeys',
       () => {
         // every key the app reacts to (the key table), by chapter: a click on a key records a new one, × drops it, + adds one
-        const keys = (Object.entries(KEYS) as [Action, Binding][]).sort((a, b) => a[1].order - b[1].order);
+        const keys = (Object.entries(KEYS) as [Action, Binding][]).filter(([a]) => REPORTS || a !== 'reportBug').sort((a, b) => a[1].order - b[1].order);
         const clash = (action: Action, c: Combo) =>
           keys.filter(([other, k]) => other !== action && (k.chapter === KEYS[action].chapter || k.chapter !== 'While a tool runs') && keysOf(other).some((o) => sameCombo(o, c))).map(([, k]) => k.name);
         /** A field that takes the next key press (with its modifiers) as `action`'s key number `n` (past the end: a new one); Esc alone stops. */

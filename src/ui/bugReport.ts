@@ -25,6 +25,8 @@ export function resumeBugReport(): boolean {
 
 /** Where the dev server (vite.config.ts) writes reports: bug-reports/ in the project, not in git. */
 const ENDPOINT = '__bug-report';
+/** Reports only on the dev server: online the button, key and command are hidden. */
+export const REPORTS = import.meta.env.DEV;
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);

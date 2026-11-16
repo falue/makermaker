@@ -14,7 +14,7 @@ import { EXACT_BOXED, EXACT_MOST } from './kernel/limits';
 import { closeButton, deleteButton, icon } from './ui/icons';
 import { contextMenu, type MenuItem } from './ui/menu';
 import { noteActivity, watchActivity } from './ui/activity';
-import { bugReport, resumeBugReport } from './ui/bugReport';
+import { bugReport, REPORTS, resumeBugReport } from './ui/bugReport';
 import { axisHtml, sizeHtml } from './ui/axes';
 import { jointed, jointsWithout, turning } from './doc/joints';
 import { workFrame } from './doc/workplane';
@@ -9668,7 +9668,7 @@ addEventListener('keydown', (e) => {
   if (pressed(e, 'save')) run(save);
   else if (pressed(e, 'saveAs')) run(() => save(true));
   else if (pressed(e, 'open')) run(openDesign);
-  else if (pressed(e, 'reportBug')) e.preventDefault(), void reportBug();
+  else if (REPORTS && pressed(e, 'reportBug')) e.preventDefault(), void reportBug();
   else if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
   else if (pressed(e, 'commandBox')) e.repeat || viewer.holdNav(true); // opens when let go (`keyup` below)
   else if (pressed(e, 'newDoc')) run(newDesign);
