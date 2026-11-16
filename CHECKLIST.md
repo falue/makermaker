@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Joints: moving one builds nothing new, tool bodies count as with every joint at 0 (90f2dac) · check: hasi.mmk, Hinge 1 from 0 to 180: shell right keeps its cut and fillet, no rebuild wait
 - [ ] Move preview: a joint's moving parts go along only with its whole parent (33b8b8e) · check: hasi.mmk, move the Raspberry Pi group (the other shell stays), then the whole shell group (it goes along)
 - [ ] Kernel: an OpenCascade crash on a step is said plainly, its own words ("null function") in brackets (282c29f)
 - [ ] Sketch mode: the bodies a sketch changes keep their shape while it is open and build once it is left (a7896f4) · check: also Undo inside the sketch, and an outline left open while editing
