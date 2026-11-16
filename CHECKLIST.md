@@ -14,6 +14,10 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 
+- [ ] ZOO lever page: its section line made as section lines are, the detail's line back and clear of the drawings, a framed note in several looks (a0d1cc6)
+- [ ] Section lines: a drawing given a section marks it on the other drawings seeing it edge on (dash-dot, thick ends, arrows, letters), following the section, deleted on their own; dash-dot lines on pages; Del works while a slider keeps the focus (7343506)
+- [ ] Texts: {documentName} (the file's name without .mmk) and {lastSaved} fill in, in any case (fff629e)
+- [ ] Angled drawings: an arc (a rounded edge) stays an arc, so its dimension starts as R and snaps only along it; circles in pieces still count as whole (491f8e7)
 - [ ] Rich texts: parts of a text bold, italic, underlined, coloured or highlighted as in a word processor; texts get a line height, a border and a background (off, 3 mm out); the style bar in three rows (5087637)
 - [ ] ZOO: a lever and its drawing page showing sections, breaks, detail, hidden lines, every dimension kind, a label, notes and a filled title block (1a01ae0)
 - [ ] Placing on a page: reference diamond with X / Y and L / W for drawings, texts, pictures, dimensions and the title block (its size fixed); a line drawn on a page gets its shape fields (cf479a3)
