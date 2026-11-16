@@ -5,7 +5,10 @@ import { setOC } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { BuildFeature } from './build';
 import { area, bounds } from '../doc/profiles';
-import { dxfOf } from '../io/cutfile';
+import { dxfOf as dxfFile } from '../io/cutfile';
+
+/** A DXF as written (R12: CR LF, group codes right-aligned in 3), one item a line, for matching. */
+const dxfOf = (...a: Parameters<typeof dxfFile>) => dxfFile(...a).replace(/\r\n/g, '\n').replace(/^ +/gm, '');
 import { laserCuts, laserSvg, withKerf } from './laser';
 
 beforeAll(async () => setOC(await init({ wasmBinary: readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm')) })), 60_000);
