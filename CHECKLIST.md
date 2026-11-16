@@ -14,6 +14,13 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 
+- [ ] Drawings tab: a page's groups listed as groups, folding, a click selects all in it (e4f18bc)
+- [ ] Pages: Cmd C, X and V copy, cut and paste what is selected (drawings with their dimensions and section lines, texts, pictures, groups); Cmd V on a page no longer also runs the model's paste (b50db2c)
+- [ ] Texts: typing { writes {} and offers the page's variables, $ the parameters (arrows, Enter or Tab, Esc), in the panel and typing on the paper (89d7659)
+- [ ] Pages: Backspace in a text's field types instead of deleting the text; a wrapped text's box is as wide as it wraps (L grows it too); Objects displayed n/N in a drawing's settings (4627fa2)
+- [ ] ZOO lever: the small boss's top edge rounded R2 with its dimension, the slot's 36 between its ends (6dd5b48)
+- [ ] Dimension tool: a point taken at circles' middle or on a circle's line lights those circles orange too (109fc29)
+- [ ] Corner radii reach their full size: R half a slot's width makes exact half circles (no 5 um short straight), so the slot measures 36, not 36.01 (0b92270)
 - [ ] Text style bar: font, colour, bold, italic and underline go to the letters selected in the text (a part can have its own font), else the whole text; the font list shows the page font once (ef8dc7e)
 - [ ] Groups on pages: Cmd G groups what is selected on a page, a click selects the whole group, Shift Cmd G ungroups (9e5764e)
 - [ ] Texts on pages: L sets the width they wrap at, not their size; W follows their lines (29e7fce)
