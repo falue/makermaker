@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Kernel: an OpenCascade crash on a step is said plainly, its own words ("null function") in brackets (282c29f)
 - [ ] Sketch mode: the bodies a sketch changes keep their shape while it is open and build once it is left (a7896f4) · check: also Undo inside the sketch, and an outline left open while editing
 - [ ] Object list: a file without saved folds, a new design and the start design open with all groups folded (671be9f)
 - [ ] Object list folds kept in the file and back on opening or reloading; with autosave on a fold is saved quietly (bbd8707) · check: fold groups in hasi.mmk, reload the page
