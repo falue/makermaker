@@ -128,6 +128,19 @@ export function paperGroup(page: Page, w: number, h: number, redraw = () => {}):
     if (dash) lines.computeLineDistances();
     group.add(lines);
   }
+  // what is drawn with the texts: backgrounds over the lines, highlights over them, borders and underlines over those
+  for (const fr of page.frames ?? []) {
+    if (fr.fill && fr.pts.length > 2) {
+      const mesh = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(fr.pts.map(([x, y]) => new THREE.Vector2(x, y)))), new THREE.MeshBasicMaterial({ color: new THREE.Color(fr.fill) }));
+      mesh.position.z = fr.mark ? 0.014 : 0.012;
+      group.add(mesh);
+    }
+    if (!fr.stroke) continue;
+    const pts = fr.closed ? [...fr.pts, fr.pts[0]] : fr.pts;
+    const material = new LineMaterial({ color: new THREE.Color(fr.stroke), linewidth: Math.max(0.8, (fr.width ?? 0.35) * LOOK.pxPerMm) });
+    material.resolution.set(w, h);
+    group.add(new LineSegments2(new LineSegmentsGeometry().setPositions(pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.016, b[0], b[1], 0.016])), material));
+  }
   for (const t of page.texts) if (t.text) group.add(textPlane(t));
   return group;
 }

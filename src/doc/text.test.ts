@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { paramLookup } from './resolve';
-import { dimLabel, layout, linesBox, PLAIN_TEXT, restyled, roughWidth, withParams } from './text';
+import { dimLabel, FRAME_GAP, framesOf, layout, linesBox, plain, PLAIN_TEXT, restyled, richText, roughWidth, runs, withParams } from './text';
 
 // a letter 1 mm wide at size 2: easy widths
 const width = (text: string) => text.length;
@@ -54,5 +54,36 @@ describe('texts', () => {
     const lengths = paramLookup({ $ply: { e: '6mm', u: 'mm' } });
     expect(withParams('{$ply}', lengths, 'cm')).toBe('0.6');
     expect(withParams('$n', lookup, 'cm')).toBe('3');
+  });
+  it('reads and writes parts in looks of their own, "<" kept', () => {
+    const text = 'a <s b=1 c=#ff0000>bold red</s> word <s m=#ffff00 u=1>x<y</s>';
+    expect(runs('a <s b=1 c=#ff0000>bold</s> <s m=#ffff00 u=1>x&lt;y</s>')).toEqual([
+      { text: 'a ', look: {} },
+      { text: 'bold', look: { bold: true, color: '#ff0000' } },
+      { text: ' ', look: {} },
+      { text: 'x<y', look: { underline: true, mark: '#ffff00' } },
+    ]);
+    expect(richText(runs(richText(runs(text))))).toBe(richText(runs(text)));
+    expect(plain('a <s b=1>b</s> c')).toBe('a b c');
+    expect(richText([{ text: 'a', look: { bold: true } }, { text: 'b', look: { bold: true } }, { text: 'c', look: {} }])).toBe('<s b=1>ab</s>c');
+  });
+  it('lays out a part in its own look as a piece of its line, after the one before', () => {
+    const lines = layout('ab <s b=1>cd</s> e', [0, 0], style, width);
+    expect(lines.map((l) => [l.text, l.at[0], l.bold])).toEqual([['ab ', 0, false], ['cd', 3, true], [' e', 5, false]]);
+    // wrapped: a word in two looks stays whole
+    expect(layout('ab c<s i=1>de</s> f', [0, 0], { ...style, wrap: 4 }, width).map((l) => [l.text, l.at[1]])).toEqual([['ab', 0], ['c', -2.5], ['de', -2.5], ['f', -5]]);
+    expect(layout('a\nb', [0, 0], { ...style, lineHeight: 2 }, width).map((l) => l.at[1])).toEqual([0, -4]);
+  });
+  it('frames a text: border and background 3 mm out, highlights behind their pieces, underlines', () => {
+    const lines = layout('ab <s m=#ffff00 u=1>cd</s>', [0, 0], style, width);
+    const frames = framesOf(lines, { border: '#000000', background: '#ffffff' });
+    const [x0, y0, x1, y1] = linesBox(lines);
+    expect(frames[0]).toMatchObject({ closed: true, fill: '#ffffff', stroke: '#000000' });
+    expect(frames[0].pts[0]).toEqual([x0 - FRAME_GAP, y0 - FRAME_GAP]);
+    expect(frames[0].pts[2]).toEqual([x1 + FRAME_GAP, y1 + FRAME_GAP]);
+    expect(frames[1]).toMatchObject({ fill: '#ffff00', mark: true });
+    expect(frames[2]).toMatchObject({ closed: false, stroke: '#000000' });
+    expect(frames[2].pts.map((p) => p[0])).toEqual([3, 5]);
+    expect(framesOf(lines, {})).toHaveLength(2);
   });
 });

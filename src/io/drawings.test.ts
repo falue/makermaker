@@ -128,6 +128,16 @@ describe('drawing files', () => {
     expect(text.match(/ cm \/Im\d+ Do Q/g)).toHaveLength(4);
     expect(pageSvg(withLogo)).toContain(`<image x="10" y="277" width="20" height="10" preserveAspectRatio="none" href="${logo}"/>`);
   });
+  it('draws what goes with texts over the lines, under the texts: a framed background, an underline', () => {
+    const framed: Page = { ...page, frames: [{ pts: [[0, 0], [10, 0], [10, 5], [0, 5]], closed: true, fill: '#fff3b0', stroke: '#000000', width: 0.35 }, { pts: [[1, 1], [4, 1]], closed: false, stroke: '#ff0000', width: 0.2 }] };
+    const svg = pageSvg(framed);
+    expect(svg).toContain('<polygon points="0,297 10,297 10,292 0,292" fill="#fff3b0" stroke="#000000" stroke-width="0.35"/>');
+    expect(svg).toContain('<polyline points="1,296 4,296" fill="none" stroke="#ff0000" stroke-width="0.2"/>');
+    expect(svg.indexOf('<polygon')).toBeLessThan(svg.indexOf('<text'));
+    const pdf = String.fromCharCode(...pagesPdf([framed]));
+    expect(pdf).toContain('1 0.9529 0.6902 rg 0 0 0 RG 0.35 w [] 0 d 0 0 m 10 0 l 10 5 l 0 5 l h B');
+    expect(pdf).toContain('1 0 0 RG 0.2 w [] 0 d 1 1 m 4 1 l S');
+  });
   it('writes a PDF whose cross reference points at its objects', () => {
     const bytes = pagesPdf([page, page]);
     const text = String.fromCharCode(...bytes);

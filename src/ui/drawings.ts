@@ -14,7 +14,7 @@ import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { modeNote } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
-import { dimLabel, layout, linesBox, PLAIN_TEXT, restyled, withParams } from '../doc/text';
+import { dimLabel, FRAME_GAP, framesOf, layout, linesBox, plain, PLAIN_TEXT, restyled, withParams, type Frame } from '../doc/text';
 import { fallbackFont, fromBase64 } from './fonts';
 import { editInPlace, measureWidth } from './textStyle';
 import type { ViewDrawing } from '../kernel/drawing';
@@ -545,10 +545,14 @@ export function drawingsUI(host: DrawingsHost) {
     const params = (text: string) => withParams(text, paramLookup(doc.params), doc.units);
     const own = textLook ? s.texts.map((t) => (textLook!.ids.includes(t.id) ? restyled(t, textLook!.patch, measureWidth) : t)) : s.texts;
     const leaders: { id: string; tip: P2; box: Box }[] = [];
+    const frames: Frame[] = [];
     const texts = [...border.texts, ...own].flatMap((t) => {
       // a title block's own page: its {variables} as typed
       const lines = layout(s.block ? t.text : filled(t.text, s, all, params), t.at, t, measureWidth).filter((l) => l.text);
-      if (lines.length) out.set(t.id, linesBox(lines));
+      frames.push(...framesOf(lines, t));
+      // framed: picked by its frame
+      const g = t.border || t.background ? FRAME_GAP : 0;
+      if (lines.length) out.set(t.id, linesBox(lines).map((k, i) => (i < 2 ? k - g : k + g)) as Box);
       // a title block value left empty: where it would be, to find and double-click
       else if (variables([t]).length) out.set(t.id, linesBox(layout(t.text, t.at, t, measureWidth)));
       if (t.leader && lines.length) leaders.push({ id: t.id, tip: (t.on && toPaper.get(t.on)?.(t.leader)) || t.leader, box: linesBox(lines) });
@@ -594,7 +598,7 @@ export function drawingsUI(host: DrawingsHost) {
     // its own pictures, for picking too
     const images = s.images ?? [];
     for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues, tips };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], frames, images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues, tips };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
@@ -1376,12 +1380,12 @@ export function drawingsUI(host: DrawingsHost) {
     editText(t.id);
   }
 
-  /** A field over text `t` on the paper (at its first line), typing `value`: Enter (or leaving it) hands `done` what was typed, Esc what it was. */
-  function editOnPaper(t: SheetText, value: string, done: (text: string) => void, turn = 0) {
+  /** A field over text `t` on the paper (at its first line), typing `value`: Enter (or leaving it) hands `done` what was typed, Esc what it was; `rich`: parts of it in looks of their own. */
+  function editOnPaper(t: SheetText, value: string, done: (text: string) => void, turn = 0, rich = false) {
     const r = host.viewer.el.getBoundingClientRect();
     const first = turn ? t.at : layout(value || ' ', t.at, t, measureWidth)[0].at;
     const [sx, sy] = host.viewer.toScreen(new Vector3(first[0], first[1], 0));
-    editInPlace(r.left + sx, r.top + sy, t.size * pxPerMm(), t, value, (text) => (done(text), show()), turn);
+    editInPlace(r.left + sx, r.top + sy, t.size * pxPerMm(), t, value, (text) => (done(text), show()), turn, rich);
   }
 
   /** Where each dimension's value starts on the open page (its first line's baseline), and each label's arrow tip, as last drawn. */
@@ -1421,9 +1425,9 @@ export function drawingsUI(host: DrawingsHost) {
     const t = sheet()?.texts.find((x) => x.id === id);
     if (!t) return;
     editOnPaper(t, t.text, (text) => {
-      if (!text.trim()) change((s) => ({ ...s, texts: s.texts.filter((x) => x.id !== id) }), !t.text);
+      if (!plain(text).trim()) change((s) => ({ ...s, texts: s.texts.filter((x) => x.id !== id) }), !t.text);
       else if (text !== t.text) changeText(id, (x) => ({ ...x, text }));
-    });
+    }, 0, true);
   }
 
   /** The value of title block text `id`'s (first) variable edited on the paper. */

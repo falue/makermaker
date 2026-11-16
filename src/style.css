@@ -3845,11 +3845,54 @@ body.nav-held.nav-orbit canvas {
   overflow: hidden;
   field-sizing: content; /* as wide and high as what is typed */
 }
-/* a text's words in the right column: lines as typed */
-textarea.words {
+.paper-text.rich {
+  white-space: pre;
+}
+/* a text's words in the right column: lines as typed, parts in their looks (on white, as on paper) */
+.rich.words {
   width: 100%;
-  resize: vertical;
-  font: inherit;
+  min-height: 1.6em;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  white-space: pre-wrap;
+  outline: none;
+}
+.rich.words:focus {
+  border-color: var(--accent);
+}
+/* the bar over a text typed on the paper: bold, italic, underlined, colour and highlight of the selected letters */
+.rich-bar {
+  position: fixed;
+  z-index: 31;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--panel, #fff);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+.rich-bar > * {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 14px;
+}
+.rich-bar .swatch {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--color);
+  cursor: pointer;
+}
+.rich-bar .swatch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
 }
 /* on a drawing sheet the view only pans and zooms */
 .on-paper .viewcube,
@@ -3860,31 +3903,48 @@ textarea.words {
 /* a text's look (src/ui/textStyle.ts): one toolbar line as in a text editor: font, size, colour, then joined buttons */
 .text-style {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.text-style .line {
+  display: flex;
   align-items: center;
-  gap: 3px;
-  margin-bottom: 6px;
-  flex-wrap: nowrap;
+  gap: 8px;
 }
-.text-style > * {
+.text-style .line > * {
   flex: none;
-  height: 22px;
+  height: 26px;
 }
-.text-style select {
+.text-style .line > .hint {
+  height: auto;
+}
+.text-style .field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.text-style .field > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.text-style .line > select {
   flex: 1 1 0;
-  min-width: 46px;
-  max-width: 160px;
+  min-width: 60px;
+  max-width: none;
   width: auto;
   padding: 0 2px;
 }
 .text-style input.size,
 .text-style input.width {
   cursor: ew-resize;
-  width: 30px;
+  width: 38px;
+  height: 26px;
   padding: 0 3px;
   text-align: right;
 }
 .text-style .swatch {
-  width: 22px;
+  width: 26px;
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--color);
@@ -3900,7 +3960,7 @@ textarea.words {
   align-items: stretch;
 }
 .text-style .group > * {
-  height: 22px;
+  height: 26px;
   border-radius: 0;
   margin-left: -1px;
 }
@@ -3915,7 +3975,7 @@ textarea.words {
   border-radius: 4px;
 }
 .text-style .group button {
-  width: 22px;
+  width: 28px;
   padding: 0;
   display: grid;
   place-items: center;

@@ -18,7 +18,7 @@ import { closeButton, deleteButton, icon, tool, type IconName } from './icons';
 import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
 import type { Command } from './commandBox';
 import { rocket } from './rocket';
-import { measureWidth, textStyleBar, wordsField } from './textStyle';
+import { measureWidth, richField, textStyleBar, wordsField } from './textStyle';
 import { restyled, type TextStyle } from '../doc/text';
 
 /** On error notes (a click copies them: see main). */
@@ -1702,13 +1702,13 @@ function textPanel(ctx: UIContext, s: Sheet, i: number, texts: SheetText[]): Nod
     const k = doc.sheets!.findIndex((x) => x.id === s.id);
     ctx.commit(setIn(doc, ['sheets', String(k), 'texts'], doc.sheets![k].texts.map((t) => (ids.includes(t.id) ? fn(t) : t))));
   };
-  const words = wordsField(texts[0].text, (text) => setTexts((t) => ({ ...t, text })), 'words');
+  const words = richField(texts[0].text, texts[0], (text) => setTexts((t) => ({ ...t, text })), 'words');
   words.dataset.path = `sheets.${i}.text`; // the focus stays across a rebuild
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, texts.length === 1 ? 'Text' : `${texts.length} texts`), deleteButton(`Delete ${texts.length === 1 ? 'this text' : 'these texts'} (undo brings ${texts.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     ...(texts.length === 1 ? [h('div', { className: 'row' }, words)] : []),
     textStyleBar(texts[0], (patch) => setTexts((t) => restyled(t, patch, measureWidth)), (patch) => ctx.drawings.previewTexts(ids, patch)),
-    h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}). Double-click it on the page to type there; Shift + Enter breaks the line."),
+    h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}). Double-click it on the page to type there: selected letters bold, italic, underlined (⌘ / Ctrl B, I, U), coloured or highlighted by the bar over it; Shift + Enter breaks the line."),
   ];
 }
 

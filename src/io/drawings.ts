@@ -1,7 +1,7 @@
 import { strToU8, zlibSync } from 'fflate';
 import { arcOf } from '../doc/profiles';
 import type { SheetView } from '../doc/types';
-import { builtIn, cssFamily, FONTS, type TextLine } from '../doc/text';
+import { builtIn, cssFamily, FONTS, type Frame, type TextLine } from '../doc/text';
 import type { DrawLine, ViewDrawing } from '../kernel/drawing';
 import { boxOf, dxfOf, svgShape, xml, type Cut } from './cutfile';
 import type { Pixels } from './raster';
@@ -18,9 +18,10 @@ export type LineLook = { width: number; color: string; dash: 'dashed' | 'dotted'
 
 /**
  * A sheet as it goes on paper (mm, y up from its bottom left): its lines with their pens (or their own look), its
- * texts' lines as laid out (see `layout`), its pictures (bottom left, size mm, data URL).
+ * texts' lines as laid out (see `layout`) and what is drawn with them (`framesOf`: over the lines, under the texts),
+ * its pictures (bottom left, size mm, data URL).
  */
-export type Page = { size: P2; lines: { cut: Cut; pen: Pen; look?: LineLook; fill?: boolean }[]; texts: TextLine[]; images: { at: P2; size: P2; src: string }[] };
+export type Page = { size: P2; lines: { cut: Cut; pen: Pen; look?: LineLook; fill?: boolean }[]; texts: TextLine[]; frames?: Frame[]; images: { at: P2; size: P2; src: string }[] };
 
 /**
  * A page's lines by how they are drawn: each pen's (black), then each own look's; `dash`: mm on and off (dotted: a
@@ -202,12 +203,13 @@ export function pageSvg(page: Page, fonts = new Map<string, { data: string; form
   const down = ([x, y]: P2): P2 => [x, h - y];
   const groups = strokes(page).map(({ width, color, dash, fill, cuts }) => `\n  <g fill="${fill ? color : 'none'}" stroke="${color}" stroke-width="${f(width)}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash.map(f).join(' ')}"` : ''}>\n    ${cuts.map((c) => svgShape(mapCut(c, down))).join('\n    ')}\n  </g>`);
   const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(cssFamily(t.font))}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}"${t.turn ? ` transform="rotate(${f(-t.turn)} ${f(t.at[0])} ${f(h - t.at[1])})"` : ''}>${xml(t.text)}</text>`);
+  const frames = (page.frames ?? []).map((fr) => `\n  <${fr.closed ? 'polygon' : 'polyline'} points="${fr.pts.map((p) => down(p).map(f).join(',')).join(' ')}" fill="${fr.fill ?? 'none'}"${fr.stroke ? ` stroke="${fr.stroke}" stroke-width="${f(fr.width ?? 0.35)}"` : ''}/>`);
   const images = page.images.map((im) => `\n  <image x="${f(im.at[0])}" y="${f(h - im.at[1] - im.size[1])}" width="${f(im.size[0])}" height="${f(im.size[1])}" preserveAspectRatio="none" href="${xml(im.src)}"/>`);
   const used = [...new Set(page.texts.map((t) => t.font))].filter((id) => fonts.has(id));
   const faces = used.length ? `\n  <style>${used.map((id) => `@font-face { font-family: "mm-${id}"; src: url(data:font/${fonts.get(id)!.format === 'truetype' ? 'ttf' : 'otf'};base64,${fonts.get(id)!.data}); }`).join(' ')}</style>` : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">${faces}
-  <rect width="${f(w)}" height="${f(h)}" fill="#ffffff"/>${images.join('')}${groups.join('')}${texts.join('')}
+  <rect width="${f(w)}" height="${f(h)}" fill="#ffffff"/>${images.join('')}${groups.join('')}${frames.join('')}${texts.join('')}
 </svg>
 `;
 }
@@ -354,6 +356,11 @@ export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), adde
     const shown = page.images.filter((im) => pictures.has(im.src));
     for (const im of shown) ops.push(`q ${f(im.size[0])} 0 0 ${f(im.size[1])} ${f(im.at[0])} ${f(im.at[1])} cm /Im${pictures.get(im.src)} Do Q`);
     for (const { width, color, dash, fill, cuts } of strokes(page)) ops.push(`${rgb(color)} RG ${fill ? `${rgb(color)} rg ` : ''}${f(width)} w`, dash ? `[${dash.map(f).join(' ')}] 0 d` : '[] 0 d', ...cuts.map((c) => (fill ? pdfPath(c).replace(/h S$/, 'b') : pdfPath(c))).filter(Boolean));
+    for (const fr of page.frames ?? []) {
+      const path = `${fr.pts.map((p, k) => `${f(p[0])} ${f(p[1])} ${k ? 'l' : 'm'}`).join(' ')}${fr.closed ? ' h' : ''}`;
+      const paint = fr.fill && fr.stroke ? 'B' : fr.fill ? 'f' : 'S';
+      ops.push(`${fr.fill ? `${rgb(fr.fill)} rg ` : ''}${fr.stroke ? `${rgb(fr.stroke)} RG ${f(fr.width ?? 0.35)} w [] 0 d ` : ''}${path} ${paint}`);
+    }
     for (const t of page.texts) if (t.text) ops.push(textOps(t));
     const stream = ops.join('\n');
     add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);

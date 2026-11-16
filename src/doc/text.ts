@@ -21,7 +21,9 @@ export const cssFamily = (font: Font) => (builtIn(font) ? FONTS[font].css : `"mm
 
 /**
  * How a text looks (pages and title blocks now, sketches later): its font, size (mm, the font's size), colour, bold,
- * italic, how its lines align to where it stands, and the width (mm) its words wrap at (null: one line).
+ * italic, underlined, how its lines align to where it stands, the width (mm) its words wrap at (null: one line), its
+ * lines' distance (sizes apart; left out: `LEADING`), a border's and a background's colour round it (left out: none;
+ * `FRAME_GAP` out from its letters). Parts of its words can look otherwise (see `runs`).
  */
 export interface TextStyle {
   font: Font;
@@ -29,8 +31,12 @@ export interface TextStyle {
   color: string;
   bold: boolean;
   italic: boolean;
+  underline?: boolean;
   align: 'left' | 'center' | 'right';
   wrap: number | null;
+  lineHeight?: number;
+  border?: string;
+  background?: string;
 }
 
 /** A text's look when nothing is set. */
@@ -46,42 +52,148 @@ export const roughWidth: Measure = (text, look) => text.length * look.size * (lo
 /** A look's CSS font at `px` pixels a size. */
 export const cssFont = (look: Letters, px: number) => `${look.italic ? 'italic ' : ''}${look.bold ? 'bold ' : ''}${px}px ${cssFamily(look.font)}`;
 
-/** One line of a text as laid out: its letters, its baseline's left end (mm, y up), its width, its look; `turn`: degrees counter-clockwise around that end (90: reading upwards). */
-export type TextLine = Letters & { text: string; at: P2; width: number; color: string; turn?: number };
+/**
+ * One piece of a text as laid out (a line, or a part of one in a look of its own): its letters, its baseline's left end
+ * (mm, y up), its width, its look (`mark`: a highlight's colour behind it); `turn`: degrees counter-clockwise around
+ * that end (90: reading upwards).
+ */
+export type TextLine = Letters & { text: string; at: P2; width: number; color: string; turn?: number; underline?: boolean; mark?: string };
 
-/** Lines lie this many sizes apart. */
-const LEADING = 1.25;
+/** Lines lie this many sizes apart (unless a text says otherwise). */
+export const LEADING = 1.25;
+/** A text's border and background lie this far (paper mm) out from its letters. */
+export const FRAME_GAP = 3;
+
+/** What a part of a text has of its own (see `runs`). */
+export type RunLook = { bold?: boolean; italic?: boolean; underline?: boolean; color?: string; mark?: string };
+const RUN = /<s((?: [biucm]=[^ >]+)*)>([\s\S]*?)<\/s>/g;
+const unescaped = (t: string) => t.replace(/&lt;/g, '<');
+
+/**
+ * A text's parts: plain ones, and those in `<s …>…</s>` with a look of their own (b, i, u: 1 or 0, c: colour, m: a
+ * highlight's colour); "&lt;" stands for "<".
+ */
+export function runs(text: string): { text: string; look: RunLook }[] {
+  const out: { text: string; look: RunLook }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(RUN)) {
+    if (m.index > at) out.push({ text: unescaped(text.slice(at, m.index)), look: {} });
+    const look: RunLook = {};
+    for (const [, k, v] of m[1].matchAll(/ ([biucm])=([^ >]+)/g)) {
+      if (k === 'b') look.bold = v === '1';
+      else if (k === 'i') look.italic = v === '1';
+      else if (k === 'u') look.underline = v === '1';
+      else if (k === 'c') look.color = v;
+      else look.mark = v;
+    }
+    out.push({ text: unescaped(m[2]), look });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length || !out.length) out.push({ text: unescaped(text.slice(at)), look: {} });
+  return out;
+}
+
+/** Parts (see `runs`) written as a text again, neighbours alike joined. */
+export function richText(parts: { text: string; look: RunLook }[]): string {
+  const key = (l: RunLook) => [l.bold === undefined ? '' : ` b=${+l.bold}`, l.italic === undefined ? '' : ` i=${+l.italic}`, l.underline === undefined ? '' : ` u=${+l.underline}`, l.color ? ` c=${l.color}` : '', l.mark ? ` m=${l.mark}` : ''].join('');
+  const joined = parts.filter((p) => p.text).reduce<{ text: string; key: string }[]>((all, p) => {
+    const k = key(p.look);
+    const last = all.at(-1);
+    if (last && last.key === k) last.text += p.text;
+    else all.push({ text: p.text, key: k });
+    return all;
+  }, []);
+  return joined.map(({ text, key }) => (key ? `<s${key}>${text.replace(/</g, '&lt;')}</s>` : text.replace(/</g, '&lt;'))).join('');
+}
+
+/** A text's letters alone, its parts' looks left out. */
+export const plain = (text: string) => runs(text).map((r) => r.text).join('');
 
 /**
  * `text` laid out from `at` (its first line's baseline; the others below it): a line per line typed, its words wrapped
  * at `style.wrap` (a word longer than that alone on its line), each line aligned to `at` (wrapped: within the wrap
- * width from it).
+ * width from it); a piece per part in a look of its own (see `runs`).
  */
 export function layout(text: string, at: P2, style: TextStyle, measure: Measure): TextLine[] {
-  const wrapped = (typed: string) =>
-    typed.split(/\s+/).filter(Boolean).reduce<string[]>((rows, word) => {
+  type Bit = { text: string; look: RunLook };
+  const letters = (l: RunLook): Letters => ({ font: style.font, size: style.size, bold: l.bold ?? style.bold, italic: l.italic ?? style.italic });
+  const width = (bits: Bit[]) => bits.reduce((w, b) => w + measure(b.text, letters(b.look)), 0);
+  // the lines typed, each as its parts
+  const typed: Bit[][] = [[]];
+  for (const r of runs(text)) r.text.split('\n').forEach((t, k) => (k && typed.push([]), t && typed.at(-1)!.push({ text: t, look: r.look })));
+  // wrapped: by words (a word may have parts in several looks), a space between them as the one typed
+  const wrapped = (line: Bit[]): Bit[][] => {
+    const words: { bits: Bit[]; space: Bit | null }[] = [];
+    let space: Bit | null = null;
+    let open = false;
+    for (const b of line)
+      for (const t of b.text.split(/(\s+)/).filter(Boolean)) {
+        if (/^\s/.test(t)) (space = { text: ' ', look: b.look }), (open = false);
+        else if (open) words.at(-1)!.bits.push({ text: t, look: b.look });
+        else words.push({ bits: [{ text: t, look: b.look }], space }), (open = true), (space = null);
+      }
+    const rows: Bit[][] = [];
+    for (const w of words) {
       const last = rows.at(-1);
-      const joined = last ? `${last} ${word}` : word;
-      return last && measure(joined, style) > style.wrap! ? [...rows, word] : [...rows.slice(0, -1), joined];
-    }, []);
-  const rows = text.split('\n').flatMap((typed) => (style.wrap ? wrapped(typed) : [typed]).concat(style.wrap && !typed.trim() ? [''] : []));
+      const joined = last ? [...last, ...(w.space ? [w.space] : [{ text: ' ', look: {} }]), ...w.bits] : w.bits;
+      if (last && width(joined) > style.wrap!) rows.push([...w.bits]);
+      else rows.splice(rows.length - (last ? 1 : 0), 1, joined);
+    }
+    return rows.length ? rows : [[]];
+  };
+  const rows = style.wrap ? typed.flatMap(wrapped) : typed;
   const room = style.wrap ?? 0;
-  return rows.map((row, k) => {
-    const width = measure(row, style);
-    const dx = style.align === 'left' ? 0 : style.align === 'center' ? (room - width) / 2 : room - width;
-    const { font, size, bold, italic, color } = style;
-    return { text: row, at: [at[0] + dx, at[1] - k * style.size * LEADING], width, font, size, bold, italic, color };
+  const lead = style.size * (style.lineHeight ?? LEADING);
+  return rows.flatMap((row, k) => {
+    const w = width(row);
+    let x = at[0] + (style.align === 'left' ? 0 : style.align === 'center' ? (room - w) / 2 : room - w);
+    const y = at[1] - k * lead;
+    if (!row.length) return [{ text: '', at: [x, y] as P2, width: 0, ...letters({}), color: style.color }];
+    // neighbours alike as one piece
+    const same = (a: RunLook, b: RunLook) => JSON.stringify(a) === JSON.stringify(b);
+    const pieces = row.reduce<Bit[]>((all, b) => (all.length && same(all.at(-1)!.look, b.look) ? (all.at(-1)!.text += b.text, all) : [...all, { ...b }]), []);
+    return pieces.map((b) => {
+      const l = letters(b.look);
+      const piece: TextLine = { text: b.text, at: [x, y], width: measure(b.text, l), ...l, color: b.look.color ?? style.color };
+      if (b.look.underline ?? style.underline) piece.underline = true;
+      if (b.look.mark) piece.mark = b.look.mark;
+      x += piece.width;
+      return piece;
+    });
   });
+}
+
+/** A piece's corners from `y0` to `y1` sizes over its baseline, turned with it. */
+const cornersOf = (l: TextLine, y0: number, y1: number): P2[] => {
+  const [c, s] = [Math.cos(((l.turn ?? 0) * Math.PI) / 180), Math.sin(((l.turn ?? 0) * Math.PI) / 180)];
+  return [[0, y0 * l.size], [l.width, y0 * l.size], [l.width, y1 * l.size], [0, y1 * l.size]].map(([x, y]) => [l.at[0] + x * c - y * s, l.at[1] + x * s + y * c]);
+};
+
+/** Something drawn with a text, behind its letters: an outline (`closed`) or line, filled and / or stroked (`width` mm); `mark`: a highlight, over a background. */
+export type Frame = { pts: P2[]; closed: boolean; fill?: string; stroke?: string; width?: number; mark?: boolean };
+
+/**
+ * What a text laid out as `lines` has drawn with it: its background and border (round its letters, `FRAME_GAP` out),
+ * its highlights behind their pieces, its underlines.
+ */
+export function framesOf(lines: TextLine[], style: Pick<TextStyle, 'border' | 'background'>): Frame[] {
+  const shown = lines.filter((l) => l.text);
+  if (!shown.length) return [];
+  const out: Frame[] = [];
+  if (style.border || style.background) {
+    const [x0, y0, x1, y1] = linesBox(shown);
+    const g = FRAME_GAP;
+    out.push({ pts: [[x0 - g, y0 - g], [x1 + g, y0 - g], [x1 + g, y1 + g], [x0 - g, y1 + g]], closed: true, ...(style.background ? { fill: style.background } : {}), ...(style.border ? { stroke: style.border, width: 0.35 } : {}) });
+  }
+  for (const l of shown) if (l.mark) out.push({ pts: cornersOf(l, -0.25, 0.9), closed: true, fill: l.mark, mark: true });
+  for (const l of shown) if (l.underline) out.push({ pts: cornersOf(l, -0.12, -0.12).slice(0, 2), closed: false, stroke: l.color, width: l.size * 0.06 });
+  return out;
 }
 
 /** Lines' box (x0, y0, x1, y1; mm): from below the last baseline to the top of the first line's letters. */
 export function linesBox(lines: TextLine[]): [number, number, number, number] {
   if (!lines.length) return [0, 0, 0, 0];
-  // each line's corners, turned around its baseline's left end
-  const pts = lines.flatMap((l) => {
-    const [c, s] = [Math.cos(((l.turn ?? 0) * Math.PI) / 180), Math.sin(((l.turn ?? 0) * Math.PI) / 180)];
-    return [[0, -l.size * 0.25], [l.width, -l.size * 0.25], [0, l.size * 0.8], [l.width, l.size * 0.8]].map(([x, y]) => [l.at[0] + x * c - y * s, l.at[1] + x * s + y * c]);
-  });
+  const pts = lines.flatMap((l) => cornersOf(l, -0.25, 0.8));
   const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
