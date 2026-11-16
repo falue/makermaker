@@ -14,6 +14,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 
+- [ ] Title block values: one typed goes on to the pages after it that had the same; a page's own value stays (5bc66fb)
 - [ ] Bold without a bold face (osifont, added fonts): its letters stroked twice as wide as before, alike on screen, in PDF and SVG (b8b7656)
 - [ ] Page font: texts and dimensions on pages default to osifont (ISO 3098, shipped, embedded in PDF and SVG); this computer's page font in Settings (20160c2)
 - [ ] ZOO lever page: its section line made as section lines are, the detail's line back and clear of the drawings, a framed note in several looks (a0d1cc6)
