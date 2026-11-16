@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Joints: a body a joint moves goes along with it also when pulled from a sketch fixed in the world (dc73f68) · check: hasi, Hinge 1 slider: both shells and their electronics move together
 
 - [ ] Floating panel: scrubbing a label or picking a colour keeps the text typed in place; a line's width scrubs; the panel sits below a tool's hint; a group in the Drawings tab has an eye (25cd9ec)
 - [ ] Page lines on screen as thick as on paper (mm, zooming with the page, as dashes and dots); dash-dot: the dashed line's dash, the dotted line's dot and spacing, its dots shown on screen too (10c72eb)
