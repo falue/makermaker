@@ -1,4 +1,4 @@
-import { builtIn, cssFont, DEFAULT_FONT, defaultFont, FONTS, LEADING, OSIFONT, richText, runs, type Font, type Measure, type RunLook, type TextStyle } from '../doc/text';
+import { cssFamily, cssFont, DEFAULT_FONT, defaultFont, fontOf, FONTS, LEADING, OSIFONT, richText, runs, type Measure, type RunLook, type TextStyle } from '../doc/text';
 
 /** The fonts a design has besides the built-in ones, and adding one (`family`: that one from this computer, else picked; its id; null: none added); set by the app. */
 export const fontSource: { list(): { id: string; name: string }[]; add(family?: string): Promise<string | null> } = { list: () => [], add: async () => null };
@@ -21,22 +21,23 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTML
 
 /**
  * A text's look as a row of controls (any text: pages, title blocks, sketches later): font, size (mm), colour, bold,
- * italic, alignment, wrapping and its width (mm). `set` gets what changed.
+ * italic, alignment, wrapping and its width (mm). `set` gets what changed; font, colour, bold, italic and underlined go
+ * to the letters selected in its words instead, if any (see `styleSelected`).
  */
 export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) => void, preview: (patch: Partial<TextStyle> | null) => void = () => {}): HTMLElement {
-  // the built-in fonts, the design's, the web-safe ones (taken from this computer into the design when chosen), and adding any
-  const font = make('select', { title: "Font: Default is this computer's page font (Settings); Sans, Serif and Mono are PDF's own; the others are embedded (osifont comes with makermaker, added ones are kept in the design)", onchange: async () => {
-    if (!['+', ...WEB_SAFE.map((f) => `web:${f}`)].includes(font.value)) return set({ font: font.value as Font });
-    const id = await fontSource.add(font.value.startsWith('web:') ? font.value.slice(4) : undefined);
-    if (id) set({ font: id });
-    else font.value = style.font;
-  } });
+  // the fonts: this computer's page font standing for the default (osifont unless Settings say otherwise), the others,
+  // the design's, the web-safe ones (taken from this computer into the design when chosen), and adding any; letters
+  // selected in its words: just theirs
   const own = fontSource.list();
-  // the default first (this computer's page font, Settings), then osifont, the built-in ones, the design's
-  const now = defaultFont.font;
-  const fonts = [{ id: DEFAULT_FONT, name: `Default (${now === OSIFONT ? 'osifont' : builtIn(now) ? FONTS[now].name : now})` }, { id: OSIFONT, name: 'osifont (ISO 3098)' }, ...Object.entries(FONTS).map(([id, f]) => ({ id, name: f.name })), ...own];
   const web = WEB_SAFE.filter((f) => !own.some((o) => o.name === f));
-  font.append(...fonts.map((f) => make('option', { value: f.id, selected: f.id === style.font }, f.name)), make('optgroup', { label: 'Web-safe fonts' }, ...web.map((f) => make('option', { value: `web:${f}` }, f))), make('option', { value: '+' }, 'Add font…'));
+  const fonts = [{ id: OSIFONT, name: 'osifont (ISO 3098)' }, ...Object.entries(FONTS).map(([id, f]) => ({ id, name: f.name })), ...own].map((f) => (f.id === defaultFont.font ? { ...f, id: DEFAULT_FONT } : f));
+  const shown = fontOf(style.font) === defaultFont.font ? DEFAULT_FONT : style.font;
+  const font = make('select', { title: "Font (selected letters in its words: theirs): the first is this computer's page font (Settings), the default; Sans, Serif and Mono are PDF's own; the others are embedded (osifont comes with makermaker, added ones are kept in the design)", onchange: async () => {
+    const id = ['+', ...web.map((f) => `web:${f}`)].includes(font.value) ? await fontSource.add(font.value.startsWith('web:') ? font.value.slice(4) : undefined) : font.value;
+    if (!id) return (font.value = shown);
+    if (!styleSelected('fontName', id)) set({ font: id });
+  } });
+  font.append(...fonts.map((f) => make('option', { value: f.id, selected: f.id === shown }, f.name)), make('optgroup', { label: 'Web-safe fonts' }, ...web.map((f) => make('option', { value: `web:${f}` }, f))), make('option', { value: '+' }, 'Add font…'));
   /** A number field (typed; Enter keeps it), dragged sideways it scrubs by `step` a pixel (`show` shows it at once), kept when let go. */
   const number = (value: number, title: string, apply: (v: number) => void, className: string, step: number, show: (v: number | null) => void) => {
     const el = make('input', { className, value: String(+value.toFixed(2)), title: `${title} · drag sideways: change it`, spellcheck: false, onchange: () => (+el.value > 0 ? apply(+el.value) : (el.value = String(value))) });
@@ -67,15 +68,22 @@ export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) 
   const label = (text: string, ...els: HTMLElement[]) => make('label', { className: 'field' }, make('span', {}, text), ...els);
   // a colour as a swatch: a click opens the picker, shown at once while picking, kept when it closes
   const swatchOf = (value: string, title: string, key: 'color' | 'border' | 'background') => {
-    const input = make('input', { type: 'color', value, title, oninput: () => (el.style.setProperty('--color', input.value), preview({ [key]: input.value })), onchange: () => (preview(null), set({ [key]: input.value })) });
+    // the text's colour: of the letters selected in its words, if any
+    const own = () => key === 'color' && lettersPicked();
+    const input = make('input', { type: 'color', value, title, oninput: () => (el.style.setProperty('--color', input.value), own() || preview({ [key]: input.value })), onchange: () => (preview(null), (key === 'color' && styleSelected('foreColor', input.value)) || set({ [key]: input.value })) });
     const el = make('label', { className: 'swatch', title }, input);
     el.style.setProperty('--color', value);
     return el;
   };
-  const button = (html: string, on: boolean, title: string, apply: () => void) => make('button', { innerHTML: html, title, className: on ? 'on' : '', onclick: apply });
+  // pressed, letters selected in its words stay selected
+  const button = (html: string, on: boolean, title: string, apply: () => void) => make('button', { innerHTML: html, title, className: on ? 'on' : '', onpointerdown: (e: PointerEvent) => e.preventDefault(), onclick: apply });
   const group = (...buttons: HTMLElement[]) => make('span', { className: 'group' }, ...buttons);
   const lines = (rows: [number, number][]) => `<svg viewBox="0 0 16 16">${rows.map(([x, w], k) => `<rect x="${x}" y="${3 + 3 * k}" width="${w}" height="1.5" rx=".5"/>`).join('')}</svg>`;
-  const faces = group(button('<b>B</b>', style.bold, 'Bold', () => set({ bold: !style.bold })), button('<i>I</i>', style.italic, 'Italic', () => set({ italic: !style.italic })), button('<u>U</u>', !!style.underline, 'Underlined', () => set({ underline: !style.underline || undefined })));
+  const faces = group(
+    button('<b>B</b>', style.bold, 'Bold (letters selected in its words: they)', () => styleSelected('bold') || set({ bold: !style.bold })),
+    button('<i>I</i>', style.italic, 'Italic (letters selected in its words: they)', () => styleSelected('italic') || set({ italic: !style.italic })),
+    button('<u>U</u>', !!style.underline, 'Underlined (letters selected in its words: they)', () => styleSelected('underline') || set({ underline: !style.underline || undefined })),
+  );
   const ALIGN = { left: lines([[2, 12], [2, 8], [2, 12], [2, 6]]), center: lines([[2, 12], [4, 8], [2, 12], [5, 6]]), right: lines([[2, 12], [6, 8], [2, 12], [8, 6]]) };
   const align = group(...(['left', 'center', 'right'] as const).map((a) => button(ALIGN[a], style.align === a, `Align ${a === 'center' ? 'to the middle' : a}`, () => set({ align: a }))));
   // wrapping: on, its width beside it
@@ -118,8 +126,8 @@ const hex = (css: string) => {
 function richHtml(text: string) {
   const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>');
   const html = runs(text).map(({ text, look }) => {
-    const css = [look.bold !== undefined && `font-weight:${look.bold ? 'bold' : 'normal'}`, look.italic !== undefined && `font-style:${look.italic ? 'italic' : 'normal'}`, look.underline && 'text-decoration:underline', look.color && `color:${look.color}`, look.mark && `background-color:${look.mark}`].filter(Boolean).join(';');
-    return css ? `<span style="${css}">${esc(text)}</span>` : esc(text);
+    const css = [look.font && `font-family:${cssFamily(look.font).replace(/"/g, "'")}`, look.bold !== undefined && `font-weight:${look.bold ? 'bold' : 'normal'}`, look.italic !== undefined && `font-style:${look.italic ? 'italic' : 'normal'}`, look.underline && 'text-decoration:underline', look.color && `color:${look.color}`, look.mark && `background-color:${look.mark}`].filter(Boolean).join(';');
+    return css ? `<span${look.font ? ` data-font="${look.font}"` : ''} style="${css}">${esc(text)}</span>` : esc(text);
   });
   // an ending line break shows its empty line only with another after it
   return html.join('') + (text.endsWith('\n') ? '<br>' : '');
@@ -142,6 +150,9 @@ function richOf(root: HTMLElement, base: TextStyle): string {
     if (underline !== !!base.underline) look.underline = underline;
     if (color && color !== base.color.toLowerCase()) look.color = color;
     if (mark) look.mark = mark;
+    // its own font: marked on the part that has it (see `styleSelected`)
+    const font = el.closest<HTMLElement>('[data-font]');
+    if (font && root.contains(font) && font !== root && fontOf(font.dataset.font!) !== fontOf(base.font)) look.font = font.dataset.font;
     return look;
   };
   const parts: { text: string; look: RunLook }[] = [];
@@ -157,6 +168,47 @@ function richOf(root: HTMLElement, base: TextStyle): string {
   return root.lastChild?.nodeName === 'BR' ? text.replace(/\n$/, '') : text;
 }
 
+/** Each rich field's way to hand on what it says now (see `richField`). */
+const commits = new WeakMap<HTMLElement, () => void>();
+/** The rich field whose letters were selected last, and them (none: nothing selected in one). */
+let picked: { el: HTMLElement; range: Range } | null = null;
+document.addEventListener('selectionchange', () => {
+  const sel = getSelection();
+  const at = sel?.anchorNode;
+  const el = at && (at instanceof Element ? at : at.parentElement)?.closest<HTMLElement>('.rich');
+  if (!el) return; // the focus in a list or on a button keeps them
+  picked = sel!.rangeCount && !sel!.isCollapsed ? { el, range: sel!.getRangeAt(0).cloneRange() } : null;
+});
+
+/** Whether letters are selected in a rich field (see `styleSelected`). */
+export const lettersPicked = () => !!picked?.el.isConnected && !picked.range.collapsed;
+
+/**
+ * The letters selected last in a rich field (still there) styled by editing command `command` (`arg`; fontName: a font
+ * id, marked on its part), what the field says then handed on; false: none selected (the whole text is then meant).
+ */
+export function styleSelected(command: 'bold' | 'italic' | 'underline' | 'foreColor' | 'fontName', arg?: string): boolean {
+  if (!picked?.el.isConnected || picked.range.collapsed) return false;
+  const { el, range } = picked;
+  el.focus();
+  getSelection()?.removeAllRanges();
+  getSelection()?.addRange(range);
+  document.execCommand('styleWithCSS', false, 'true');
+  if (command !== 'fontName') document.execCommand(command, false, arg);
+  else {
+    // a family no font has, found again and given the font's own
+    const mark = `mm-pick-${arg}`;
+    document.execCommand('fontName', false, mark);
+    for (const part of el.querySelectorAll<HTMLElement>('[style*="mm-pick-"], font[face^="mm-pick-"]')) {
+      part.removeAttribute('face');
+      Object.assign(part.style, { fontFamily: cssFamily(arg!) });
+      part.dataset.font = arg;
+    }
+  }
+  commits.get(el)?.();
+  return true;
+}
+
 /**
  * An editable field for a text's words with parts in looks of their own, as a word processor (⌘ / Ctrl B, I, U):
  * Enter or leaving it hands `done` what it says, Shift + Enter breaks the line, Esc puts back `value` (and leaves
@@ -164,7 +216,13 @@ function richOf(root: HTMLElement, base: TextStyle): string {
  */
 export function richField(value: string, base: TextStyle, done: (text: string) => void, className = '') {
   const el = make('div', { className: `rich ${className}`, contentEditable: 'true', spellcheck: false, innerHTML: richHtml(value) });
-  Object.assign(el.style, { fontWeight: base.bold ? 'bold' : 'normal', fontStyle: base.italic ? 'italic' : 'normal', textDecoration: base.underline ? 'underline' : 'none', color: base.color });
+  // handed on once per change: by the style bar (see `styleSelected`), or when left
+  let now = value;
+  commits.set(el, () => {
+    const text = richOf(el, base);
+    if (text !== now) (now = text), done(text);
+  });
+  Object.assign(el.style, { fontFamily: cssFamily(base.font), fontWeight: base.bold ? 'bold' : 'normal', fontStyle: base.italic ? 'italic' : 'normal', textDecoration: base.underline ? 'underline' : 'none', color: base.color });
   el.onkeydown = (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') e.preventDefault(), e.shiftKey ? document.execCommand('insertLineBreak') : el.blur();
@@ -175,7 +233,7 @@ export function richField(value: string, base: TextStyle, done: (text: string) =
   el.onpaste = (e) => (e.preventDefault(), document.execCommand('insertText', false, e.clipboardData?.getData('text/plain') ?? ''));
   el.onblur = () => {
     const text = richOf(el, base);
-    if (text !== value) setTimeout(() => done(text));
+    if (text !== now) (now = text), setTimeout(() => done(text));
   };
   return el;
 }

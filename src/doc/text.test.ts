@@ -65,6 +65,10 @@ describe('texts', () => {
     ]);
     expect(richText(runs(richText(runs(text))))).toBe(richText(runs(text)));
     expect(plain('a <s b=1>b</s> c')).toBe('a b c');
+    // a part in a font of its own: laid out in it
+    expect(runs('<s f=serif i=1>x</s>')[0].look).toEqual({ font: 'serif', italic: true });
+    expect(richText([{ text: 'x', look: { font: 'mono' } }])).toBe('<s f=mono>x</s>');
+    expect(layout('a<s f=mono>b</s>', [0, 0], style, width).map((l) => l.font)).toEqual(['osifont', 'mono']);
     expect(richText([{ text: 'a', look: { bold: true } }, { text: 'b', look: { bold: true } }, { text: 'c', look: {} }])).toBe('<s b=1>ab</s>c');
   });
   it('lays out a part in its own look as a piece of its line, after the one before', () => {
