@@ -23,6 +23,10 @@ export const DEFAULT_FONT = 'default';
 export const defaultFont = { font: OSIFONT as Font };
 /** The font `font` stands for (the default one: this computer's choice). */
 export const fontOf = (font: Font): Font => (font === DEFAULT_FONT ? defaultFont.font : font);
+/** A font without a bold face (any but the built-in ones) drawn bold: its letters stroked this wide too (sizes). */
+export const BOLD_STROKE = 0.06;
+/** Whether text in `look` is bold by stroking (see `BOLD_STROKE`). */
+export const strokedBold = (look: Pick<Letters, 'font' | 'bold'>) => look.bold && !builtIn(fontOf(look.font));
 /** A font's CSS family: a built-in one's look-alikes, another's own (`FontFace` named after its id), Helvetica while it loads. */
 export const cssFamily = (font: Font) => {
   const f = fontOf(font);

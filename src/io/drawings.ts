@@ -1,7 +1,7 @@
 import { strToU8, zlibSync } from 'fflate';
 import { arcOf } from '../doc/profiles';
 import type { SheetView } from '../doc/types';
-import { builtIn, cssFamily, FONTS, type Frame, type TextLine } from '../doc/text';
+import { BOLD_STROKE, builtIn, cssFamily, FONTS, strokedBold, type Frame, type TextLine } from '../doc/text';
 import type { DrawLine, ViewDrawing } from '../kernel/drawing';
 import { boxOf, dxfOf, svgShape, xml, type Cut } from './cutfile';
 import type { Pixels } from './raster';
@@ -202,7 +202,7 @@ export function pageSvg(page: Page, fonts = new Map<string, { data: string; form
   const [w, h] = page.size;
   const down = ([x, y]: P2): P2 => [x, h - y];
   const groups = strokes(page).map(({ width, color, dash, fill, cuts }) => `\n  <g fill="${fill ? color : 'none'}" stroke="${color}" stroke-width="${f(width)}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash.map(f).join(' ')}"` : ''}>\n    ${cuts.map((c) => svgShape(mapCut(c, down))).join('\n    ')}\n  </g>`);
-  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(cssFamily(t.font))}"${t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}"${t.turn ? ` transform="rotate(${f(-t.turn)} ${f(t.at[0])} ${f(h - t.at[1])})"` : ''}>${xml(t.text)}</text>`);
+  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(cssFamily(t.font))}"${strokedBold(t) ? ` stroke="${t.color}" stroke-width="${f(t.size * BOLD_STROKE)}" stroke-linejoin="round"` : t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}"${t.turn ? ` transform="rotate(${f(-t.turn)} ${f(t.at[0])} ${f(h - t.at[1])})"` : ''}>${xml(t.text)}</text>`);
   const frames = (page.frames ?? []).map((fr) => `\n  <${fr.closed ? 'polygon' : 'polyline'} points="${fr.pts.map((p) => down(p).map(f).join(',')).join(' ')}" fill="${fr.fill ?? 'none'}"${fr.stroke ? ` stroke="${fr.stroke}" stroke-width="${f(fr.width ?? 0.35)}"` : ''}/>`);
   const images = page.images.map((im) => `\n  <image x="${f(im.at[0])}" y="${f(h - im.at[1] - im.size[1])}" width="${f(im.size[0])}" height="${f(im.size[1])}" preserveAspectRatio="none" href="${xml(im.src)}"/>`);
   const used = [...new Set(page.texts.map((t) => t.font))].filter((id) => fonts.has(id));
@@ -332,7 +332,7 @@ export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), adde
   const textOps = (t: TextLine) => {
     const key = fontKey(t);
     const own = embedded.has(key);
-    const bold = own && t.bold ? `${rgb(t.color)} RG 2 Tr ${f(t.size * 0.03)} w ` : '';
+    const bold = own && t.bold ? `${rgb(t.color)} RG 2 Tr ${f(t.size * BOLD_STROKE)} w ` : '';
     // slanted (an embedded font's italic), then turned
     const [k, c, s] = [own && t.italic ? 0.21 : 0, Math.cos(((t.turn ?? 0) * Math.PI) / 180), Math.sin(((t.turn ?? 0) * Math.PI) / 180)];
     const at = k || t.turn ? `${[c, s, k * c - s, k * s + c, ...t.at].map(f).join(' ')} Tm` : `${f(t.at[0])} ${f(t.at[1])} Td`;

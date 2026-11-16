@@ -4,7 +4,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { polylineOf, strokes, type Page } from '../io/drawings';
 import { rasterOf } from '../io/raster';
-import { cssFont } from '../doc/text';
+import { BOLD_STROKE, cssFont, strokedBold } from '../doc/text';
 import { marks as squircles } from './marks';
 import { icon } from '../ui/icons';
 
@@ -19,19 +19,24 @@ export const DOT_PX = 11;
 function textPlane(t: Page['texts'][number]) {
   const canvas = document.createElement('canvas');
   const g = canvas.getContext('2d')!;
+  // bold without a bold face: its regular letters stroked (see `BOLD_STROKE`), room for that round them
+  const stroked = strokedBold(t);
+  const look = stroked ? { ...t, bold: false } : t;
   // a long line in fewer pixels a mm: a canvas is 4096 px wide at most
-  g.font = cssFont(t, t.size * LOOK.textPx);
+  g.font = cssFont(look, t.size * LOOK.textPx);
   const k = LOOK.textPx * Math.min(1, 4000 / (g.measureText(t.text).width + 4));
   const px = t.size * k;
-  const font = cssFont(t, px);
+  const font = cssFont(look, px);
+  const pad = stroked ? Math.ceil(BOLD_STROKE * px) : 0;
   g.font = font;
-  const w = Math.min(4096, Math.ceil(g.measureText(t.text).width) + 4);
-  const h = Math.ceil(px * 1.3);
+  const w = Math.min(4096, Math.ceil(g.measureText(t.text).width) + 4 + 2 * pad);
+  const h = Math.ceil(px * 1.3) + 2 * pad;
   Object.assign(canvas, { width: w, height: h });
   g.font = font;
   g.fillStyle = t.color;
   g.textBaseline = 'alphabetic';
-  g.fillText(t.text, 0, px);
+  g.fillText(t.text, pad, px + pad);
+  if (stroked) Object.assign(g, { strokeStyle: t.color, lineWidth: BOLD_STROKE * px, lineJoin: 'round' }).strokeText(t.text, pad, px + pad);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
@@ -39,7 +44,7 @@ function textPlane(t: Page['texts'][number]) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
   // the canvas' baseline lies `px` down from its top; turned around its left end
   const turn = ((t.turn ?? 0) * Math.PI) / 180;
-  const [dx, dy] = [mw / 2, t.size - mh / 2];
+  const [dx, dy] = [mw / 2 - pad / k, t.size + pad / k - mh / 2];
   mesh.position.set(t.at[0] + dx * Math.cos(turn) - dy * Math.sin(turn), t.at[1] + dx * Math.sin(turn) + dy * Math.cos(turn), 0.02);
   mesh.rotation.z = turn;
   return mesh;
