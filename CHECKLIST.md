@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Sketch mode: deleting shapes that bodies pull from leaves those bodies their own copy instead of breaking them (3b17a25) · check: delete a pulled rectangle in its sketch, the body stays; Undo brings the link back
 - [ ] Sketch mode: Project (P): faces, edges and points of bodies clicked become shapes in the sketch (ca38e2e) · check: a straight edge, a round edge facing the sketch and a tilted one, a face with a hole, a corner, Alt-picked edges then P
 - [ ] Joints: moving one builds nothing new, tool bodies count as with every joint at 0 (90f2dac) · check: hasi.mmk, Hinge 1 from 0 to 180: shell right keeps its cut and fillet, no rebuild wait
 - [ ] Move preview: a joint's moving parts go along only with its whole parent (33b8b8e) · check: hasi.mmk, move the Raspberry Pi group (the other shell stays), then the whole shell group (it goes along)
