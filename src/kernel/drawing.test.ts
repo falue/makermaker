@@ -86,6 +86,15 @@ describe('drawing views', () => {
     expect(ends).toContain(top.p.map((v) => +v.toFixed(6) + 0).join());
     box.delete();
   });
+  it('gives a rounded edge as an arc (its points along it), a whole circle without', () => {
+    const block = makeBox([0, 0, 0], [20, 20, 10]).fillet(4, (e) => e.inDirection('Z')).cut(makeCylinder(3, 10, [10, 10, 0]));
+    const { circles } = cornersOf(block, [1, -1, 1]);
+    const arcs = circles.filter((c) => c.pts);
+    expect(arcs.length).toBe(8); // four corners, top and bottom
+    expect(arcs.every((a) => Math.abs(a.r - 4) < 1e-6 && a.pts!.every((p) => Math.abs(Math.hypot(p[0] - a.c[0], p[1] - a.c[1]) - 4) < 1e-6))).toBe(true);
+    expect(circles.filter((c) => !c.pts).map((c) => +c.r.toFixed(6))).toEqual([3, 3]);
+    block.delete();
+  });
   it('finds holes seen end on, not bosses or holes seen from the side', () => {
     // a plate with a Ø10 hole and a Ø20 boss on it with a Ø8 bore
     const part = makeBox([0, 0, 0], [60, 40, 10]).cut(makeCylinder(5, 10, [15, 20, 0])).fuse(makeCylinder(10, 15, [40, 20, 10])).cut(makeCylinder(4, 25, [40, 20, 0]));

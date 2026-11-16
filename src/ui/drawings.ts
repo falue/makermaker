@@ -80,7 +80,7 @@ const DIM_NAMES: Record<DimMode, string> = { linear: 'Dimension: one at a time',
 /** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc; `seen`: all round as seen lines; `at`: a model circle's centre (world mm; seen slanted, an ellipse in an angled drawing). */
 type Round = { c: P2; r: number; full: boolean; seen: boolean; at?: V3 };
 /** A model circle as an angled drawing shows it: its centre (picture and world mm), radius, the ellipse it makes (picture points). */
-type Ellipse = { c: P2; at: V3; r: number; pts: P2[] };
+type Ellipse = { c: P2; at: V3; r: number; pts: P2[]; full: boolean };
 /**
  * What a drawing offers dimensions (picture mm): the points to snap to, its circles and arcs, its model corners (their
  * picture point, world point); its picture to paper; `straight`: measured in the picture (else between corners in 3D).
@@ -195,9 +195,10 @@ function breakLine(x: number, lo: number, hi: number, k: number, scale: number):
   return k ? pts.map(([a, b]) => [b, a]) : pts;
 }
 
-/** Model circle `o` (world mm) in a picture with axes `ax`: its centre there and its ellipse (48 points). */
-function ellipseOf(o: { c: V3; r: number; n: V3 }, [x, y]: [V3, V3]): Ellipse {
+/** Model circle `o` (world mm) in a picture with axes `ax`: its centre there and its ellipse (48 points; an arc: its own points). */
+function ellipseOf(o: { c: V3; r: number; n: V3; pts?: V3[] }, [x, y]: [V3, V3]): Ellipse {
   const pic = (p: V3): P2 => [p[0] * x[0] + p[1] * x[1] + p[2] * x[2], p[0] * y[0] + p[1] * y[1] + p[2] * y[2]];
+  if (o.pts) return { c: pic(o.c), at: o.c, r: o.r, pts: o.pts.map(pic), full: false };
   // two directions in its plane
   const a: V3 = Math.abs(o.n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
   const cr = (p: V3, q: V3): V3 => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
@@ -209,7 +210,7 @@ function ellipseOf(o: { c: V3; r: number; n: V3 }, [x, y]: [V3, V3]): Ellipse {
     const t = (i / 48) * 2 * Math.PI;
     return pic([0, 1, 2].map((k) => o.c[k] + o.r * (Math.cos(t) * e1[k] + Math.sin(t) * e2[k])) as V3);
   });
-  return { c: pic(o.c), at: o.c, r: o.r, pts };
+  return { c: pic(o.c), at: o.c, r: o.r, pts, full: true };
 }
 
 /** Whether segment p–q passes through box `b` (x0, y0, x1, y1). */
@@ -777,7 +778,7 @@ export function drawingsUI(host: DrawingsHost) {
       // an angled drawing's ellipses: by their nearest point
       for (const e of g.ellipses) {
         const d = Math.min(...e.pts.map((q) => dist(g.map(q), p)));
-        if (d < near) [near, best] = [d, { view, round: { c: e.c, r: e.r, full: true, seen: true, at: e.at } }];
+        if (d < near) [near, best] = [d, { view, round: { c: e.c, r: e.r, full: e.full, seen: true, at: e.at } }];
       }
     }
     return best;
