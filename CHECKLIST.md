@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Split into pieces: the pieces cut with the original's tool bodies instead of copies of all of them (377c6a5) · check: split a body with cuts, move a piece: its cuts go along; delete the original: the pieces keep theirs
+- [ ] A push through a thin floor no longer leaves a face missing (b56b6a8) · check: hasi, shell left 2 is closed again
 - [ ] Extrusions and revolves leave out a shape deleted from their sketch instead of failing (faada22) · check: hasi, Body 345 to 351 build again; delete a hole circle in a sketch: the hole goes, the body still follows the sketch
 - [ ] Sketch mode: deleting shapes that bodies pull from leaves those bodies their own copy instead of breaking them (3b17a25) · check: delete a pulled rectangle in its sketch, the body stays; Undo brings the link back
 - [ ] Sketch mode: Project (P): faces, edges and points of bodies clicked become shapes in the sketch (ca38e2e) · check: a straight edge, a round edge facing the sketch and a tilted one, a face with a hole, a corner, Alt-picked edges then P
