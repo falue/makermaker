@@ -34,7 +34,7 @@ import { carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, r
 import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature, TitleBlock, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
-import { drawingsUI } from './ui/drawings';
+import { drawingsUI, PAGE_CLIP, type PageClip } from './ui/drawings';
 import { pickFont, systemFont, useFonts, useShipped } from './ui/fonts';
 import { defaultFont } from './doc/text';
 import { fontSource } from './ui/textStyle';
@@ -9822,6 +9822,10 @@ addEventListener('paste', (e) => {
   if ((e.target as HTMLElement).closest?.('input, textarea')) return;
   // on a page: pictures onto it, text as a text there
   if (drawings.open) {
+    // items copied on a page; else pictures onto it, text as a text there (not the model's ⌘V meanwhile)
+    clearTimeout(pasteSoon);
+    const items = e.clipboardData?.getData(PAGE_CLIP);
+    if (items) return e.preventDefault(), drawings.pasteItems(JSON.parse(items) as PageClip);
     const files = [...(e.clipboardData?.files ?? [])];
     const text = e.clipboardData?.getData('text/plain') ?? '';
     if (files.length || text.trim()) return e.preventDefault(), drawings.paste(files, text);

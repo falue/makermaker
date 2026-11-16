@@ -4,7 +4,7 @@ import type { DrawnProfile } from '../doc/profiles';
 import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, textVariables, variables, VIEW_X, withBlock, withValueOnward } from '../doc/sheets';
 import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
-import type { Curve, Dimension, Doc, SectionMark, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
+import type { Curve, Dimension, Doc, PageImage, SectionMark, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
 import { angular, arrowFill, arrowHead, DIM, dimText, linear, type DimStyle, linearSize, round, type DimDrawn } from '../doc/dims';
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
@@ -67,6 +67,11 @@ export interface DrawingsHost {
   saved(): Date | null;
   notify(text: string, bad?: boolean): void;
 }
+
+/** The clipboard type of items copied on a page (see `PageClip`). */
+export const PAGE_CLIP = 'application/x-makermaker-page';
+/** Items copied on a page (from page `from`): drawings, texts, dimensions, pictures, section lines, their groups. */
+export type PageClip = { from: string; views: SheetView[]; texts: SheetText[]; dims: Dimension[]; images: PageImage[]; marks: SectionMark[]; groups: string[][] };
 
 /** The look of selection on the paper: its handles' reach, how near a dragged view snaps (px); degrees a turning point's pixel turns, and its steps. */
 const PICK = { px: 8, snap: 6, orbit: 0.5, orbitStep: 5 };
@@ -1551,10 +1556,62 @@ export function drawingsUI(host: DrawingsHost) {
     if (!open || !chosen.length || (e.target as HTMLElement).closest('input:not([type=range], [type=checkbox]), textarea, select, [contenteditable]')) return;
     if (pressed(e, 'deselect')) return e.stopPropagation(), (chosen = []), picked();
     if (pressed(e, 'ungroup') || pressed(e, 'group')) return e.stopPropagation(), e.preventDefault(), group(pressed(e, 'ungroup'));
+    // ⌘C / ⌘X: into the clipboard by the copy event that follows (see `takeCopy`)
+    if (pressed(e, 'copy') || pressed(e, 'cut')) return e.stopPropagation(), takeCopy(pressed(e, 'cut'));
     if (!pressed(e, 'delete')) return;
     e.stopPropagation();
     e.preventDefault();
     removeViews(chosen);
+  }
+
+  /** What ⌘C or ⌘X took on a page, for the copy event (see `PAGE_CLIP`); '' none waiting. */
+  let pageClip = '';
+  /**
+   * What is selected on the page taken for the clipboard (a drawing with its dimensions and the section lines on it;
+   * the groups among them); `cut`: deleted too.
+   */
+  function takeCopy(cut: boolean) {
+    const s = sheet();
+    if (!s) return;
+    const ids = new Set(chosen);
+    const pick = <T extends { id: string }>(list: T[] | undefined, also: (x: T) => boolean = () => false) => (list ?? []).filter((x) => ids.has(x.id) || also(x));
+    const views = pick(s.views);
+    const has = (id: string) => views.some((v) => v.id === id);
+    const items: PageClip = { from: s.id, views, texts: pick(s.texts), dims: pick(s.dims, (d) => has(d.view)), images: pick(s.images), marks: pick(s.marks, (m) => has(m.on)), groups: (s.groups ?? []).filter((g) => g.every((id) => ids.has(id))) };
+    pageClip = JSON.stringify(items);
+    if (cut) removeViews([...chosen]);
+  }
+  /** The copy event: what ⌘C / ⌘X took on the page into the clipboard (as `PAGE_CLIP`; its texts' words as plain text). */
+  function clipboard(e: ClipboardEvent) {
+    if (!pageClip) return;
+    e.clipboardData?.setData(PAGE_CLIP, pageClip);
+    e.clipboardData?.setData('text/plain', (JSON.parse(pageClip) as PageClip).texts.map((t) => plain(t.text)).join('\n'));
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    pageClip = '';
+  }
+  /**
+   * Items copied on a page (`PAGE_CLIP`) pasted onto the open one as new ones, selected: 10 mm aside while what they
+   * were copied from is still there (after ⌘X: where they were); what they point at among them pointing at the copies.
+   */
+  function pasteItems(c: PageClip) {
+    const s = sheet();
+    if (!s) return;
+    const ids = new Map<string, string>([...c.views, ...c.texts, ...c.dims, ...c.images, ...c.marks].map((x) => [x.id, newId()]));
+    const still = [...s.views, ...s.texts, ...s.dims, ...(s.images ?? [])].some((x) => ids.has(x.id));
+    const by = (a: P2): P2 => (still ? [+(a[0] + 10).toFixed(2), +(a[1] - 10).toFixed(2)] : a);
+    const to = (id: string) => ids.get(id) ?? id;
+    const there = new Set([...s.views.map((v) => v.id), ...c.views.map((v) => v.id)]);
+    const chains = new Map<string, string>();
+    const views = c.views.map((v) => ({ ...v, id: to(v.id), at: by(v.at), ...(v.detail ? { detail: { ...v.detail, of: to(v.detail.of) } } : {}) }));
+    const texts = c.texts.map((t) => ({ ...t, id: to(t.id), at: by(t.at), ...(t.on ? { on: to(t.on) } : {}), ...(t.leader && !t.on ? { leader: by(t.leader) } : {}) }));
+    const dims = c.dims.filter((d) => there.has(d.view)).map((d) => ({ ...d, id: to(d.id), view: to(d.view), ...(d.chain ? { chain: chains.get(d.chain) ?? (chains.set(d.chain, newId()), chains.get(d.chain)!) } : {}) }));
+    const images = c.images.map((im) => ({ ...im, id: to(im.id), at: by(im.at) }));
+    const marks = c.marks.filter((m) => there.has(m.on) && there.has(m.of)).map((m) => ({ ...m, id: to(m.id), on: to(m.on), of: to(m.of) }));
+    const groups = c.groups.map((g) => g.map(to));
+    change((x) => ({ ...x, views: [...x.views, ...views], texts: [...x.texts, ...texts], dims: [...x.dims, ...dims], ...(images.length ? { images: [...(x.images ?? []), ...images] } : {}), ...(marks.length ? { marks: [...(x.marks ?? []), ...marks] } : {}), ...(groups.length ? { groups: [...(x.groups ?? []), ...groups] } : {}) }));
+    chosen = [...views, ...texts, ...dims, ...images, ...marks].map((x) => x.id);
+    picked();
   }
 
   /** What is selected on the page grouped (the groups it holds part of joined in), or (`apart`) its groups undone. */
@@ -1632,6 +1689,7 @@ export function drawingsUI(host: DrawingsHost) {
       host.viewer.el.addEventListener('dragover', over);
       host.viewer.el.addEventListener('drop', drop);
       addEventListener('keydown', keys, { capture: true });
+      for (const k of ['copy', 'cut'] as const) addEventListener(k, clipboard, { capture: true });
       for (const k of ['keydown', 'keyup'] as const) addEventListener(k, shift);
     }
     if (first) host.enter(paperSize(s));
@@ -1744,6 +1802,7 @@ export function drawingsUI(host: DrawingsHost) {
     host.viewer.el.removeEventListener('dragover', over);
     host.viewer.el.removeEventListener('drop', drop);
     removeEventListener('keydown', keys, { capture: true });
+    for (const k of ['copy', 'cut'] as const) removeEventListener(k, clipboard, { capture: true });
     for (const k of ['keydown', 'keyup'] as const) removeEventListener(k, shift);
     host.viewer.setPaper(null, null);
     host.leave();
@@ -1810,6 +1869,7 @@ export function drawingsUI(host: DrawingsHost) {
       chosen = [t.id];
       picked();
     },
+    pasteItems,
     /** The Break tool (see `breakDrag`): on, and switching it. */
     get breaking() {
       return breaking;
