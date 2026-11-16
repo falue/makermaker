@@ -90,21 +90,29 @@ export class Kernel {
    */
   private stop(shard: Shard) {
     const { body, feature } = shard.slow!;
+    // the body and its linked copies (the same steps) fail
+    const key = this.sent.get(body);
+    const error = `stopped after ${this.stuckAfter / 1000} s: OpenCascade found no way through; try another thickness, Round or Sharp`;
+    this.replace(shard, [...this.owner].flatMap(([id, owner]) => (owner === shard && this.sent.get(id) === key ? [{ id, error, featureId: feature }] : [])));
+  }
+
+  /** Bodies that crashed OpenCascade, built again once in a fresh worker. */
+  private crashed = new Set<string>();
+
+  /** Ends worker `shard` and starts another: bodies `failed` get their error, the others it held are built again (their solids were in it). */
+  private replace(shard: Shard, failed: BodyResult[]) {
     shard.worker.terminate();
     this.shards.splice(this.shards.indexOf(shard), 1);
     // what was asked of it gets no answer of its kind: the askers fall back to nothing
     for (const [id, ask] of this.asked) if (ask.shard === shard) ask.done({ kind: 'build', results: [], done: false }), this.asked.delete(id);
     this.spawn();
-    // the body and its linked copies (the same steps) fail, the rest are built again
-    const key = this.sent.get(body);
-    const failed: BodyResult[] = [];
+    const ids = new Set(failed.map((f) => f.id));
     for (const [id, owner] of this.owner) {
       if (owner !== shard) continue;
       this.owner.delete(id);
       this.keySent.delete(id);
       const part = this.parts.get(id);
-      if (this.sent.get(id) === key) failed.push({ id, error: `stopped after ${this.stuckAfter / 1000} s: OpenCascade found no way through; try another thickness, Round or Sharp`, featureId: feature });
-      else if (part) this.waiting.set(id, part);
+      if (!ids.has(id) && part) this.waiting.set(id, part);
     }
     this.pump();
     const done = !this.busy();
@@ -121,10 +129,20 @@ export class Kernel {
         this.asked.get(data.id)?.done(data);
         return this.asked.delete(data.id);
       }
+      // OpenCascade crashed: the worker's memory may be broken (every build there would fail), so it goes and its
+      // bodies are built again; one that crashed a fresh worker too keeps its error
+      const crashes = data.results.filter((r): r is Extract<BodyResult, { error: string }> => 'crashed' in r);
+      if (crashes.length) {
+        const failed = crashes.filter((r) => this.crashed.has(r.id));
+        for (const r of crashes) this.crashed.add(r.id);
+        for (const r of failed) this.crashed.delete(r.id);
+        return this.replace(shard, failed);
+      }
       // a linked copy's result is its source's, the same mesh (the view shares it)
       const results = data.results.map((r) => {
         const full = 'twin' in r ? { ...shard.built.get(r.twin)!, id: r.id } : r;
         shard.built.set(r.id, full);
+        if ('mesh' in full) this.crashed.delete(r.id);
         const key = this.keySent.get(r.id);
         this.keySent.delete(r.id);
         if (key && 'mesh' in full && this.keyNow.get(r.id) === key) {

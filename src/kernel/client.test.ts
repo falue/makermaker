@@ -52,6 +52,24 @@ describe('Kernel', () => {
     for (const id of lot.filter((id) => id !== 'a')) expect(FakeWorker.all.some((w) => !w.terminated && w.sent.some((m) => m.kind === 'build' && m.bodies!.some((b) => b.id === id)))).toBe(true);
   });
 
+  it('replaces a worker OpenCascade crashed in: the body builds again in a fresh one, crashing there too it fails', async () => {
+    const { Kernel } = await import('./client');
+    const results: BodyResult[] = [];
+    const kernel = new Kernel((r) => results.push(...r), () => {});
+    kernel.build([{ id: 'a', features: [] }]);
+    const holder = () => FakeWorker.all.find((w) => !w.terminated && w.sent.some((m) => m.kind === 'build' && m.bodies!.some((b) => b.id === 'a')))!;
+    const crash = { kind: 'build', results: [{ id: 'a', error: 'null function', featureId: 'e', crashed: true }], done: true };
+    const first = holder();
+    first.say(crash);
+    expect(first.terminated).toBe(true);
+    expect(results).toEqual([]);
+    const second = holder();
+    expect(second).not.toBe(first);
+    second.say(crash);
+    expect(second.terminated).toBe(true);
+    expect(results).toEqual([expect.objectContaining({ id: 'a', error: 'null function', featureId: 'e' })]);
+  });
+
   it('leaves a worker alone once its coat is done', async () => {
     const { Kernel } = await import('./client');
     const kernel = new Kernel(() => {}, () => {});

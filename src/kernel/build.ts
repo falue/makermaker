@@ -388,7 +388,8 @@ function run<T>(featureId: string, fn: () => T): T {
   try {
     return fn();
   } catch (err) {
-    throw err instanceof FeatureError ? err : new FeatureError(featureId, err instanceof Error ? err.message : 'geometry operation failed');
+    if (err instanceof FeatureError) throw err;
+    throw Object.assign(new FeatureError(featureId, err instanceof Error ? err.message : 'geometry operation failed'), { cause: err });
   }
 }
 

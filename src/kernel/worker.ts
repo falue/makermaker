@@ -45,7 +45,8 @@ export type Request =
   | { kind: 'outline'; id: number; features: BuildFeature[]; at: V3; n: V3; frame: { o: V3; x: V3; y: V3 } }
   | { kind: 'share'; id: number; bodies: string[] }
   | { kind: 'forget'; bodies: string[] };
-export type BodyResult = { id: string; mesh: BodyMesh } | { id: string; error: string; featureId: string; max?: number };
+/** `crashed`: OpenCascade crashed (a WebAssembly trap): this worker's memory may be broken. */
+export type BodyResult = { id: string; mesh: BodyMesh } | { id: string; error: string; featureId: string; max?: number; crashed?: true };
 /** `twin`: built as body `twin` of the same build (a linked copy), mesh and all: the client copies its result. */
 export type Built = BodyResult | { id: string; twin: string };
 export type Response =
@@ -409,7 +410,8 @@ async function handle(data: Request) {
         throw err;
       }
     } catch (err) {
-      return err instanceof FeatureError ? { id, error: err.message, featureId: err.featureId, max: err.max } : { id, error: String(err), featureId: '' };
+      const crashed = err instanceof WebAssembly.RuntimeError || (err as Error).cause instanceof WebAssembly.RuntimeError ? { crashed: true as const } : {};
+      return err instanceof FeatureError ? { id, error: err.message, featureId: err.featureId, max: err.max, ...crashed } : { id, error: String(err), featureId: '', ...crashed };
     } finally {
       for (const b of finishing.bases) b.delete();
     }
