@@ -1818,6 +1818,9 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
     el.style.paddingLeft = `${r.depth * 16}px`;
     return el;
   });
+  // the objects (no tool bodies) and those shown in all of them
+  const bodies = doc.bodies.filter((b) => !tools.has(b.id));
+  const displayed = bodies.filter((b) => views.every((v) => showsIn(doc, v, b.id))).length;
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${viewName(doc, views[0])} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale, scales)),
@@ -1850,7 +1853,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
     h('p', { className: 'hint' }, `${views.some((v) => JSON.stringify(v.cut) !== JSON.stringify(NO_CUT)) ? 'Cut by its own section. ' : ''}${views.some((v) => Object.keys(v.joints).length) ? 'Its own joint positions. ' : ''}The Section view and Joint animation drawers at the bottom of the view set ${views.length > 1 ? 'these drawings' : 'this drawing'} (nothing selected: all on the page); cut faces are hatched.`),
     h('div', { className: 'row' }, Object.assign(button('As the model', () => setViews((v) => ({ ...v, cut: NO_CUT, joints: {} })), 'Click: No section of its own, the joints where the model has them'), { disabled: locked })),
     // the objects folded away at first (a long list)
-    h('h3', { className: 'fold-head', title: objectsOpen ? 'Click: Fold the objects away' : 'Click: Show the objects, each with an eye', onclick: () => ((objectsOpen = !objectsOpen), renderUI(latest!)) }, h('span', { className: `fold${objectsOpen ? ' open' : ''}`, innerHTML: icon('chevron') }), `Objects (${objects.length})`),
+    h('h3', { className: 'fold-head', title: objectsOpen ? 'Click: Fold the objects away' : 'Click: Show the objects, each with an eye', onclick: () => ((objectsOpen = !objectsOpen), renderUI(latest!)) }, h('span', { className: `fold${objectsOpen ? ' open' : ''}`, innerHTML: icon('chevron') }), `Objects displayed ${displayed}/${bodies.length}`),
     ...(objectsOpen ? objects : []),
     h('p', { className: 'hint' }, `${views.length > 1 ? 'Each change goes to all selected drawings. ' : ''}The eye shows or hides an object in ${views.length > 1 ? 'them' : 'it'} (a group: all inside it). Shift or ⌘ / Ctrl click in the Drawings tab or on the page selects more.`),
   ];

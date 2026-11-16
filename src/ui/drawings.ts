@@ -523,6 +523,12 @@ export function drawingsUI(host: DrawingsHost) {
     const pts = [...lines.flatMap((l) => l.cut.pts), ...texts.flatMap((t) => [t.at, [t.at[0] + t.width, t.at[1] + t.size] as P2])];
     return { lines, texts, box: [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))] as Box };
   };
+  /** Text `t` laid out as `lines`: its box (a frame round it included; wrapped: as wide as it wraps, from where it stands). */
+  const textBox = (t: SheetText, lines: TextLine[]): Box => {
+    const g = t.border || t.background ? FRAME_GAP : 0;
+    const [x0, y0, x1, y1] = linesBox(lines);
+    return t.wrap ? [t.at[0] - g, y0 - g, t.at[0] + t.wrap + g, y1 + g] : [x0 - g, y0 - g, x1 + g, y1 + g];
+  };
   const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, { at: P2; turn: number }>; tips: Map<string, P2> } => {
     const out = new Map<string, Box>();
     const dimLines = new Map<string, P2[][]>();
@@ -611,9 +617,7 @@ export function drawingsUI(host: DrawingsHost) {
       // a title block's own page: its {variables} as typed
       const lines = layout(s.block ? t.text : filled(t.text, s, all, params, undefined, { name: host.name(), saved: host.saved() }), t.at, t, measureWidth).filter((l) => l.text);
       frames.push(...framesOf(lines, t));
-      // framed: picked by its frame
-      const g = t.border || t.background ? FRAME_GAP : 0;
-      if (lines.length) out.set(t.id, linesBox(lines).map((k, i) => (i < 2 ? k - g : k + g)) as Box);
+      if (lines.length) out.set(t.id, textBox(t, lines));
       // a title block value left empty: where it would be, to find and double-click
       else if (variables([t]).length) out.set(t.id, linesBox(layout(t.text, t.at, t, measureWidth)));
       if (t.leader && lines.length) leaders.push({ id: t.id, tip: (t.on && toPaper.get(t.on)?.(t.leader)) || t.leader, box: linesBox(lines) });
@@ -1534,15 +1538,16 @@ export function drawingsUI(host: DrawingsHost) {
   function keys(e: KeyboardEvent) {
     if (breaking && pressed(e, 'cancel')) return e.stopPropagation(), (breaking = false), (preview = []), picked();
     if (detailFrom && pressed(e, 'cancel')) return e.stopPropagation(), (detailFrom = null), (preview = []), picked();
-    if (dimMode && !(e.target as HTMLElement).closest('input, textarea, select')) {
+    if (dimMode && !(e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) {
       // Alt: the next mode, Shift + Alt the one before (as the drawing tools)
       if (e.key === 'Alt' && !e.repeat) return e.preventDefault(), dimSwitch(e.shiftKey ? -1 : 1);
       // Esc: the picks go, else the tool; Tab: Ø ↔ R, or along the points ↔ level
       if (pressed(e, 'cancel')) return e.stopPropagation(), dimReset(!dimStep), picked();
       if (pressed(e, 'otherSide') && dimStep?.kind === 'round') return e.stopPropagation(), e.preventDefault(), (flip = !flip), host.refresh();
     }
-    // a slider or switch left focused (a section dragged) types nothing: the keys still go to the page
-    if (!open || !chosen.length || (e.target as HTMLElement).closest('input:not([type=range], [type=checkbox]), textarea, select')) return;
+    // a slider or switch left focused (a section dragged) types nothing: the keys still go to the page; a field with
+    // rich text (contenteditable) types
+    if (!open || !chosen.length || (e.target as HTMLElement).closest('input:not([type=range], [type=checkbox]), textarea, select, [contenteditable]')) return;
     if (pressed(e, 'deselect')) return e.stopPropagation(), (chosen = []), picked();
     if (pressed(e, 'ungroup') || pressed(e, 'group')) return e.stopPropagation(), e.preventDefault(), group(pressed(e, 'ungroup'));
     if (!pressed(e, 'delete')) return;
@@ -1872,7 +1877,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (t) {
         // its words wrapped at the width its letters may take (a frame round them left out); its box as it changes
         const wrap = +Math.max(1, value - (t.border || t.background ? 2 * FRAME_GAP : 0)).toFixed(2);
-        const [a, c] = [linesBox(layout(t.text, t.at, t, measureWidth)), linesBox(layout(t.text, t.at, { ...t, wrap }, measureWidth))];
+        const [a, c] = [textBox(t, layout(t.text, t.at, t, measureWidth)), textBox({ ...t, wrap }, layout(t.text, t.at, { ...t, wrap }, measureWidth))];
         const q = point([b[0] + c[0] - a[0], b[1] + c[1] - a[1], b[2] + c[2] - a[2], b[3] + c[3] - a[3]]);
         return changeText(id, (x) => ({ ...x, wrap, at: moved(x.at, q) }), join);
       }
