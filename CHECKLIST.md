@@ -14,6 +14,13 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 
+- [ ] Pages: a drawing's place fields show once its lines come in; a broken drawing can be cropped (and keeps its frame when objects are shown or hidden) (0e15115)
+- [ ] Floating panels on pages: a text is styled only while typed in place (its whole look in a panel over the page: font, size, line height, colour, B I U, highlight, align, wrap; frame and padding their own row; selected letters: theirs, font and size too); dimensions, lines and section lines show their options there; the right column keeps place and size (0e2fd10)
+- [ ] Pages: a linear scale (page setting): a bar per scale of its straight drawings, stacked above the title block, moved as one, Del removes it (a203094)
+- [ ] Pages: each drawing an eye in the Drawings tab (V on the page too); + New page beside the filter makes an empty page; a text's H at least what its lines take, its frame padding its own; L / H instead of L / W; one box round a selected group; Tab between model corners on an angled drawing: another plane; { typed with Alt completes too (9fa0fe2)
+- [ ] Pages: a drawing resized by a corner keeps the corner across (Alt: its middle); one item moved snaps to the paper's edges and border too; the pointer shows crop, scale and turn; a turned drawing's box stays until let go; showing or hiding objects keeps a drawing's place and frame; {scale} lists every straight drawing's scale; {date} in a format set in Settings (YYYY MM. DD.); Customer on the small title block (66ad7f3)
+- [ ] Dimensions picked by the line nearest (one under a selected one can be picked), within 12 px; an arc's middle taken by the Dimension tool lights its circle too (1728704)
+- [ ] SVG export well-formed: quotes in attributes escaped (a font family broke it, Illustrator: STEX); embedded fonts named by their own name too; pictures by xlink:href (6b83ce3)
 - [ ] Drawings tab: a page's groups listed as groups, folding, a click selects all in it (e4f18bc)
 - [ ] Pages: Cmd C, X and V copy, cut and paste what is selected (drawings with their dimensions and section lines, texts, pictures, groups); Cmd V on a page no longer also runs the model's paste (b50db2c)
 - [ ] Texts: typing { writes {} and offers the page's variables, $ the parameters (arrows, Enter or Tab, Esc), in the panel and typing on the paper (89d7659)
