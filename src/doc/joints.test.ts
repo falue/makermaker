@@ -20,6 +20,16 @@ describe('jointed', () => {
     expect(new Vector3().setFromMatrixPosition(placed.get(pin.id)!).x).toBeCloseTo(35); // slid 5 along x
     expect(problems).toHaveLength(1);
   });
+  it('tells what a joint moves: a group it moves and what is in it, not its parent nor what an attach holds', () => {
+    const doc = sampleDoc();
+    const [plate, disc, pin] = doc.bodies;
+    const lid = { id: 'g', name: 'Lid', parent: null, visible: true, origin: { kind: 'parent' as const }, order: 0 };
+    const bodies = doc.bodies.map((b) => (b.id === disc.id ? { ...b, group: lid.id } : b));
+    const hinge: Joint = { ...attach(doc, 'j', plate.id, [lid.id], [0, 0, 0]), kind: 'hinge' };
+    const held = attach(doc, 'a', plate.id, [pin.id], [0, 0, 0]);
+    const { moving } = jointed({ ...doc, bodies, groups: [...doc.groups, lid], joints: [hinge, held] }, new Map(), () => 0);
+    expect([...moving].sort()).toEqual([disc.id, lid.id].sort());
+  });
   it('turns the children of a revolve clockwise seen from its axis tip', () => {
     const doc = sampleDoc();
     const [plate, disc] = doc.bodies;

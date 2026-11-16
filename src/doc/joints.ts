@@ -7,9 +7,11 @@ import type { Doc, Joint } from './types';
  * placement in its group (`local`: groups' origins, bodies' position and turn) under its group's, and a joint's
  * children moved on top, around or along the axis as their parent is placed (so joints on moved parents chain).
  * `problems`: what was left unmoved (a child in two joints, joints or groups that place each other in a circle).
+ * `moving`: what a joint moves (its children and what is in them).
  */
 export function jointed(doc: Doc, local: Map<string, Matrix4>, value: (j: Joint) => number) {
   const placed = new Map<string, Matrix4>();
+  const moving = new Set<string>();
   const problems: string[] = [];
   const jointOf = new Map<string, Joint>();
   for (const j of doc.joints)
@@ -33,15 +35,17 @@ export function jointed(doc: Doc, local: Map<string, Matrix4>, value: (j: Joint)
       return new Matrix4();
     }
     busy.add(id);
-    const m = at(parentOf(id)).clone().multiply(local.get(id) ?? new Matrix4());
+    const parent = parentOf(id);
+    const m = at(parent).clone().multiply(local.get(id) ?? new Matrix4());
     const j = jointOf.get(id);
     if (j) m.premultiply(motion(j, at(j.parent), value(j)));
+    if ((parent && moving.has(parent)) || (j && j.kind !== 'attach')) moving.add(id);
     busy.delete(id);
     placed.set(id, m);
     return m;
   };
   for (const o of [...doc.groups, ...doc.bodies]) at(o.id);
-  return { placed, problems };
+  return { placed, problems, moving };
 }
 
 /** How a joint at `v` moves its children in the world, its parent placed at `parent`. */

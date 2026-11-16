@@ -803,8 +803,10 @@ function update() {
   ownPlaces.clear();
   local.own.forEach((m, id) => ownPlaces.set(id, m));
   const { still } = local;
-  const { placed, problems } = jointed(doc, ownPlaces, (j) => jointValue(j, lookup));
+  const { placed, problems, moving } = jointed(doc, ownPlaces, (j) => jointValue(j, lookup));
   jointProblems = problems;
+  // with the joints at 0: where a body a joint moves takes its sketches from
+  const rest = moving.size ? jointed(doc, ownPlaces, () => 0).placed : placed;
   groupPlaces.clear();
   for (const g of doc.groups) groupPlaces.set(g.id, placed.get(g.id)!);
   const shownIn = (id: string | null) => {
@@ -873,6 +875,19 @@ function update() {
     return f && placeFrame(bodyPlace(p.body), f);
   };
   frameOf = worldFrame;
+  /** The group or body that moves a placement's frame (none: fixed in the world). */
+  const moverOf = (p: Resolved<SketchPlacement>) => (p.kind === 'plane' ? (p.group ?? null) : p.kind === 'cap' || p.kind === 'side' ? p.body : null);
+  /**
+   * World frame `w` (moved by `mover`) in body `id`'s coordinates (`self`) or its group's. A body a joint moves counts
+   * it as everything sits with the joints at 0, so it goes along with its joint (a sketch fixed in the world would else
+   * hold it still); any other rides along with what `w` lies on.
+   */
+  const toLocal = (id: string, w: Frame, mover: string | null, self: boolean) => {
+    if (!moving.has(id)) return placeFrame(toPlace(self ? (bodyPlaces.get(id) ?? new Matrix4()) : parentPlace(id)), w, true);
+    const at0 = (k: string) => (rest.get(k) ?? new Matrix4()).clone();
+    const w0 = mover ? placeFrame(toPlace(at0(mover).multiply(placed.get(mover)!.clone().invert())), w) : w;
+    return placeFrame(toPlace(self ? at0(id) : at0(id).multiply((ownPlaces.get(id) ?? new Matrix4()).clone().invert())), w0, true);
+  };
   for (let progress = true; pending.length && progress; ) {
     progress = false;
     pending = pending.filter(({ id, resolved, at }) => {
@@ -880,14 +895,15 @@ function update() {
       // planes do): the body moves away from it freely, and its sketch is shown moved along
       // a cutting sketch where it is in the world (a base-plane one placed by its group), in this body's coordinates
       const sketchFrame = (sk: Resolved<Sketch>) => (sk.plane.kind === 'base' ? placeFrame(toPlace(groupPlace(sk.group)), worldFrame(sk.plane)!) : worldFrame(sk.plane));
+      const sketchMover = (sk: Resolved<Sketch>) => (sk.plane.kind === 'base' ? sk.group : moverOf(sk.plane));
       const cutterFrame = (sk: Resolved<Sketch>) => {
         const w = sketchFrame(sk);
-        return w && placeFrame(at, w, true);
+        return w && toLocal(id, w, sketchMover(sk), true);
       };
       // a loft's or sweep's sketch in its group's coordinates: the body's own position and turn move its solid from there
       const sectionFrame = (sk: Resolved<Sketch>) => {
         const w = sketchFrame(sk);
-        return w && placeFrame(toPlace(parentPlace(id)), w, true);
+        return w && toLocal(id, w, sketchMover(sk), false);
       };
       // a face of this body: in its coordinates; any other face or plane: in those of its group (moved by its joint),
       // so the body still moves away from it freely by its own position and turn
@@ -896,7 +912,7 @@ function update() {
         // a side of this body's own earlier step (a step drawn on it): from those built so far, in its coordinates
         if (p.kind === 'side' && p.body === id) return sideFrame([...built.values()], p.feature, p.shape, p.edge, p.flip);
         const f = worldFrame(p);
-        return f && placeFrame(p.kind === 'cap' && p.body === id ? at : toPlace(parentPlace(id)), f, true);
+        return f && toLocal(id, f, moverOf(p), p.kind === 'cap' && p.body === id);
       };
       for (const s of resolved) {
         if (s.type === 'boolean' || s.type === 'fingers' || s.type === 'mesh') continue; // meshes are shown as they are; booleans and finger joints take other bodies (below)
@@ -994,7 +1010,7 @@ function update() {
     const carrier = carrierOf(doc, s.id);
     const world = worldFrame(p);
     // (a carried sketch off a base plane lies in its carrier's group's coordinates, as the carrier's extrusion does)
-    const carried = (c: string, f: Frame) => placeFrame(bodyPlace(c), p.kind === 'base' ? f : placeFrame(toPlace(parentPlace(c)), f, true));
+    const carried = (c: string, f: Frame) => placeFrame(bodyPlace(c), p.kind === 'base' ? f : toLocal(c, f, moverOf(p), false));
     const frame = world && (carrier && bodyPlaces.has(carrier) ? carried(carrier, world) : p.kind === 'base' ? placeFrame(toPlace(groupPlace(s.group)), world) : world);
     return frame ? [{ visible, sketch: { id: s.id, color: palette[i % palette.length], frame, placement: p, shapes: r.shapes, groups: s.groups } satisfies ViewSketch }] : [];
   });
@@ -1204,6 +1220,11 @@ function select(id: string | null, how: Pick = false) {
   const list = doc.sketches.some((s) => s.id === id) ? doc.sketches.map((s) => s.id) : tree(doc, folded).map((r) => r.id);
   if (id === null) selected = how ? selected : [];
   else selected = picked(selected, list, id, how);
+  // a plain pick shows what it holds: a group unfolds; a body's sketches, tool bodies and linked copies fold out
+  if (id && !how) {
+    if (doc.groups.some((g) => g.id === id)) folded.delete(id);
+    else for (const k of [id, `sketches:${id}`, `copies:${id}`]) folded.add(k);
+  }
   shapeSel = [];
   showSelection();
 }
