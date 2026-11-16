@@ -1,4 +1,5 @@
-import type { Doc, Expr, Body, Group, Joint, Profile, Sketch, Feature, Unit, Material, WorkPlane } from './types';
+import type { Doc, Expr, Body, Group, Joint, Profile, Sketch, Feature, Unit, Material, WorkPlane, Sheet, SheetView, SheetText, Dimension } from './types';
+import { PLAIN_TEXT } from './text';
 
 export const ex = (e: string | number, u: Unit = 'mm'): Expr => ({ e: String(e), u });
 
@@ -274,6 +275,100 @@ export const emptyDoc = (units: Unit = 'mm'): Doc => ({ schema: 39, units, param
  * test pieces for newer features (finishes, booleans, cuts, loft and revolve, joints, a slanted work plane, linked
  * copies, laser export).
  */
+/**
+ * The drawing showcase's part: a tapered lever arm, 10 thick, a tall boss with an M16 thread at one end, a lower one
+ * with a Ø10 hole 240 away, a slot between, the top edges chamfered, the bosses rounded into the arm.
+ */
+function lever(): Body {
+  const own = (profiles: Profile[]) => ({ kind: 'own' as const, plane: ground, profiles });
+  const pull = (profiles: Profile[], depth: number, mode: 'add' | 'cut' = 'add') => ({ id: newId(), type: 'extrude' as const, source: own(profiles), depth: ex(depth), mode, through: mode === 'cut' });
+  const arm: Profile = { id: newId(), kind: 'polygon', pts: [[0, -20], [240, -11], [240, 11], [0, 20]], r: ex(0), rot: ex(0) };
+  const slot: Profile = { ...(rect(46, 10) as Extract<Profile, { kind: 'rect' }>), x: ex(95), r: ex(5) };
+  const body = solid('Lever', '#b9c3cc', [-40, 600, 0], [], 0);
+  return {
+    ...body,
+    features: [
+      pull([arm], 10),
+      pull([circle(0, 0, 44)], 24),
+      pull([circle(240, 0, 28)], 16),
+      pull([circle(0, 0, 14)], 24, 'cut'),
+      pull([circle(240, 0, 10)], 16, 'cut'),
+      pull([slot], 10, 'cut'),
+      { id: newId(), type: 'finish', mode: 'chamfer', size: ex(1.5), edges: 'top', enabled: true, baked: false, skip: [] },
+      { id: newId(), type: 'thread', at: [0, 0, 0], dir: [0, 0, 1], r: 7, inside: true, size: 'M16', d: ex(16), pitch: ex(2), length: ex(24), modeled: false },
+    ],
+  };
+}
+
+/**
+ * A page showing what drawings do, of the lever (`id`, at y 600): section A–A with breaks, the top view broken alike,
+ * the view from the left, an angled one at 1:2, a 4:1 detail of the boss's chamfers, dimensions of every kind, a
+ * label, notes, the section line drawn on the page (a sketch on it), the title block filled in.
+ */
+function leverPage(id: string): { sheet: Sheet; sketch: Sketch } {
+  const open = { sections: { x: [null, null], y: [null, null], z: [null, null] }, inverted: { x: false, y: false, z: false }, custom: [] } as SheetView['cut'];
+  const view = (dir: SheetView['dir'], at: [number, number], more: Partial<SheetView> = {}): SheetView => ({ id: newId(), show: [id], hide: [], fresh: false, dir, scale: 1, at, hiddenLines: false, locked: null, cut: open, joints: {}, group: null, orbit: [0, 0], perspective: false, ...more });
+  const breaks = [{ dir: 'h' as const, from: 95, to: 170 }];
+  const front = view('front', [180, 240], { cut: { ...open, sections: { ...open.sections, y: [600, null] } }, breaks });
+  const top = view('top', [180, 165], { breaks });
+  const left = view('left', [335, 240], { hiddenLines: true });
+  const angled = view('iso', [105, 78], { scale: 0.5 });
+  const detail = view('front', [355, 150], { scale: 4, cut: front.cut, detail: { of: front.id, c: [-55, 21], r: 8.5, link: false } });
+  const dim = (v: SheetView, d: Partial<Dimension> & Pick<Dimension, 'kind' | 'pts'>): Dimension => ({ id: newId(), view: v.id, dir: 'h', offset: 0, r: 0, at: [0, 0], ...d });
+  const dims: Dimension[] = [
+    // section: the heights, the bore
+    dim(front, { kind: 'linear', pts: [[214, 0], [214, 16]], dir: 'v', offset: 16 }),
+    dim(front, { kind: 'linear', pts: [[-62, 0], [-62, 24]], dir: 'v', offset: -10 }),
+    dim(front, { kind: 'linear', pts: [[214, 0], [186, 10]], dir: 'v', offset: 8 }),
+    // top: centre distance, bosses, hole, slot
+    dim(top, { kind: 'linear', pts: [[-40, 600], [200, 600]], dir: 'h', offset: -38 }),
+    dim(top, { kind: 'linear', pts: [[-40, 600], [55, 600]], dir: 'h', offset: -28 }),
+    dim(top, { kind: 'diameter', pts: [[-40, 600]], r: 22, at: [-22, -24] }),
+    dim(top, { kind: 'radius', pts: [[200, 600]], r: 14, at: [14, 16] }),
+    dim(top, { kind: 'diameter', pts: [[200, 600]], r: 5, at: [12, -14] }),
+    dim(top, { kind: 'linear', pts: [[32, 605], [78, 605]], dir: 'h', offset: 10 }),
+    dim(top, { kind: 'linear', pts: [[78, 595], [78, 605]], dir: 'v', offset: 8 }),
+    // from the left: width, height
+    dim(left, { kind: 'linear', pts: [[-622, 0], [-578, 0]], dir: 'h', offset: -10 }),
+    dim(left, { kind: 'linear', pts: [[-578, 0], [-578, 24]], dir: 'v', offset: 10 }),
+    // detail: the chamfer's size and angle
+    dim(detail, { kind: 'linear', pts: [[-62, 22.5], [-62, 24]], dir: 'v', offset: -6 }),
+    dim(detail, { kind: 'angle', pts: [[-62, 22.5], [-60.5, 24], [-60.5, 24], [-50, 24]], at: [13, 6] }),
+  ];
+  const text = (at: [number, number], words: string, more: Partial<SheetText> = {}): SheetText => ({ ...PLAIN_TEXT, id: newId(), at, text: words, ...more });
+  const sheet: Sheet = {
+    id: newId(),
+    name: 'Lever',
+    paper: 'A3',
+    landscape: true,
+    titleBlock: 'iso',
+    fields: { 'responsible dept': 'Workshop', 'document type': 'Part drawing', 'document status': 'Released', 'created by': 'makermaker', 'approved by': 'ZOO', 'identification number': 'MM-0042', rev: 'A', lang: 'en', 'legal owner': 'makermaker ZOO', 'technical reference': 'EN AW-6082 T6' },
+    hidden: false,
+    views: [front, top, left, angled, detail],
+    texts: [
+      text([180, 262], 'A–A', { size: 5, bold: true, align: 'center' }),
+      text([355, 112], 'B (4:1)', { size: 5, bold: true, align: 'center' }),
+      text([232, 82], 'General tolerances ISO 2768-m\nMaterial: EN AW-6082 T6\nTop edges chamfered 1.5 × 45°\nBreak all sharp edges', { size: 3.5 }),
+      text([22, 196], 'Thread M16 – 6H', { leader: [-45, 605], on: top.id }),
+      text([37, 257], 'B', { size: 5, bold: true }),
+    ],
+    dims,
+  };
+  // the section line through the top view: dashed along it, an arrow at each end looking in, A beside each
+  const line = (pts: [number, number][], pen: Profile['pen']): Profile => ({ id: newId(), kind: 'line', pts, pen });
+  const sketch: Sketch = {
+    id: newId(),
+    name: 'Section line',
+    group: null,
+    groups: [],
+    plane: { kind: 'sheet', sheet: sheet.id },
+    shapes: [line([[28, 165], [272, 165]], { dash: 'dashed' }), line([[28, 165], [28, 175]], { width: 0.7, end: true }), line([[272, 165], [272, 175]], { width: 0.7, end: true })],
+    visible: true,
+  };
+  sheet.texts.push(text([31, 172], 'A', { size: 5, bold: true }), text([269, 172], 'A', { size: 5, bold: true, align: 'right' }));
+  return { sheet, sketch };
+}
+
 export function sampleDoc(): Doc {
   const split = splitTest();
   const hinged = jointTests();
@@ -345,12 +440,14 @@ export function sampleDoc(): Doc {
   const turned = turnedGroup();
   const hex = solid('Hex nut', '#e3d48f', [110, 0, 4], [{ id: newId(), kind: 'ngon', x: ex(0), y: ex(0), d: ex(30), sides: ex(6), rot: ex(0) }, circle(0, 0, 14)], 10);
   // its hole an M16 thread (shown, not modelled): a drawing's Ø dimension on it reads M16
+  const arm = lever();
+  const page = leverPage(arm.id);
   const nut: Body = { ...hex, features: [...hex.features, { id: newId(), type: 'thread', at: [0, 0, 0], dir: [0, 0, 1], r: 7, inside: true, size: 'M16', d: ex(16), pitch: ex(2), length: ex(10), modeled: false }] };
   return {
     schema: 39,
     units: 'mm',
     params: { $ply: ex('4mm') },
-    bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...shellCoatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest()],
+    bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...shellCoatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest(), arm],
     sketches: [
       outline,
       {
@@ -366,7 +463,9 @@ export function sampleDoc(): Doc {
       ...shapeTests(),
       // a sketch on a body's face (Plate's top): goes along with Plate in an extra view's explode
       { id: newId(), name: 'On the plate’s top', group: null, groups: [], plane: { kind: 'cap', body: plate.id, feature: plate.features[0].id }, shapes: [circle(30, 15, 12)], visible: true },
+      page.sketch,
     ],
+    sheets: [page.sheet],
     groups: [corner, ...hinged.groups, turned.group],
     sections: [],
     joints: [...hinged.joints, clash.joint, attached.joint],
