@@ -511,6 +511,14 @@ export const COMMANDS: Record<string, Command> = {
       return { doc: { ...doc, joints: doc.joints.filter((j) => j.id !== a.id) } };
     },
   },
+  deleteJoint: {
+    doc: 'Deletes a joint or an attach: what it moved goes back to where it is without it.',
+    params: [{ name: 'id', type: 'id', doc: 'the joint' }],
+    run: (doc, a) => {
+      if (!doc.joints.some((j) => j.id === a.id)) throw new Error(`no joint "${String(a.id)}"`);
+      return { doc: { ...doc, joints: doc.joints.filter((j) => j.id !== a.id) } };
+    },
+  },
   delete: {
     doc: 'Deletes bodies, sketches, work planes and images (a deleted tool body takes its boolean along).',
     params: [{ name: 'ids', type: 'ids', doc: 'what goes' }],

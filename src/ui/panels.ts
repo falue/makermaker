@@ -181,6 +181,8 @@ export interface UIContext {
   alignOrigins(group: string): void;
   /** An attach ends: its objects move on their own. */
   breakAttach(joint: string): void;
+  /** Asks, then deletes joint `joint`. */
+  deleteJoint(joint: string): void;
   /** A joint's range in words: `0–110°`, `0–35 mm`. */
   jointRange(joint: Joint): string;
   loftTool(): void;
@@ -1147,7 +1149,7 @@ function left(ctx: UIContext): Node[] {
     if (!j) return [];
     const parent = j.parent === id;
     // an attach's icon breaks it, as a linked copy's unlinks
-    const title = j.kind === 'attach' ? `${j.name}: moves as one with the others · hover: what goes along · click: undo the entanglement (Undo brings it back) · drag onto another object: it takes this one's place` : `${j.name}: ${parent ? 'stays, the others move' : 'moves'} (${j.kind}) · hover: what moves · click: edit it · drag onto another object: it takes this one's place`;
+    const title = j.kind === 'attach' ? `${j.name}: moves as one with the others · hover: what goes along · click: undo the entanglement (Undo brings it back) · drag onto another object: it takes this one's place · right-click: Delete` : `${j.name}: ${parent ? 'stays, the others move' : 'moves'} (${j.kind}) · hover: what moves · click: edit it · drag onto another object: it takes this one's place · right-click: Delete`;
     const el = h('button', { className: `icon joint${parent ? ' parent' : ''}`, innerHTML: icon(j.kind === 'attach' ? 'entangle' : 'joint'), title, onclick: () => (j.kind === 'attach' ? ctx.breakAttach(j.id) : ctx.editJoint(j.id)) });
     // hovered: what stays and what moves light in the list (in two colours) and in the view
     const light = (on: boolean) => {
@@ -1156,6 +1158,7 @@ function left(ctx: UIContext): Node[] {
     };
     el.onmouseenter = () => light(true);
     el.onmouseleave = () => light(false);
+    el.oncontextmenu = (e) => (e.preventDefault(), ctx.deleteJoint(j.id)); // not the row's menu
     // dragged onto another row: that object takes this one's place in the joint
     el.draggable = true;
     el.ondragstart = (e) => {

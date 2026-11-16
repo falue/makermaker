@@ -8294,6 +8294,11 @@ function render() {
       commit(runCommand(history.current, 'detach', { id }).doc);
       notify(`${j?.name ?? 'The entanglement'} undone: its objects move on their own (Undo brings it back)`);
     },
+    deleteJoint: async (id) => {
+      const j = history.current.joints.find((x) => x.id === id);
+      if (!j || (await ask(`Delete "${j.name}"?`, 'What it moved goes back to where it is without it (Undo brings it back).', ['Cancel', 'Delete'])) !== 1) return;
+      commit(runCommand(history.current, 'deleteJoint', { id }).doc);
+    },
     moveOrigin,
     pickOrigin,
     alignOrigins: (id) => alignOriginsPanel([id]),
