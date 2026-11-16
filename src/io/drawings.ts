@@ -91,30 +91,57 @@ export function polylineOf(c: Cut, steps = 48): P2[] {
   return out;
 }
 
-/** Lines kept inside the circle around `c`, `r` (a detail view's): each as pieces of straight lines, its pen kept. */
-export function insideCircle(lines: { cut: Cut; pen: Pen }[], c: P2, r: number): { cut: Cut; pen: Pen }[] {
+/** Lines kept where `inside` says each piece of them lies (its parameter range on p–q, null: none): pieces of straight lines, pens kept. */
+function clipped(lines: { cut: Cut; pen: Pen }[], inside: (p: P2, q: P2) => [number, number] | null): { cut: Cut; pen: Pen }[] {
   const out: { cut: Cut; pen: Pen }[] = [];
   for (const { cut, pen } of lines) {
     const pts = polylineOf(cut);
     let run: P2[] = [];
     const flush = () => (run.length > 1 && out.push({ cut: { hole: false, pts: run, curves: run.slice(1).map(() => null), open: true }, pen }), (run = []));
     pts.slice(1).forEach((q, i) => {
-      // the part of p–q inside: where |p + t (q − p) − c| = r
       const p = pts[i];
-      const [dx, dy, fx, fy] = [q[0] - p[0], q[1] - p[1], p[0] - c[0], p[1] - c[1]];
-      const [A, B, C] = [dx * dx + dy * dy, 2 * (fx * dx + fy * dy), fx * fx + fy * fy - r * r];
-      const disc = B * B - 4 * A * C;
-      if (A < 1e-18 || disc <= 0) return flush();
-      const [t0, t1] = [Math.max(0, (-B - Math.sqrt(disc)) / (2 * A)), Math.min(1, (-B + Math.sqrt(disc)) / (2 * A))];
-      if (t0 >= t1) return flush();
-      const [a, b]: P2[] = [[p[0] + t0 * dx, p[1] + t0 * dy], [p[0] + t1 * dx, p[1] + t1 * dy]];
-      if (!run.length || t0 > 0) flush(), run.push(a);
-      run.push(b);
+      const span = inside(p, q);
+      if (!span || span[0] >= span[1]) return flush();
+      const [t0, t1] = span;
+      const at = (t: number): P2 => [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+      if (!run.length || t0 > 0) flush(), run.push(at(t0));
+      run.push(at(t1));
       if (t1 < 1) flush();
     });
     flush();
   }
   return out;
+}
+
+/** Lines kept inside the circle around `c`, `r` (a detail view's). */
+export function insideCircle(lines: { cut: Cut; pen: Pen }[], c: P2, r: number): { cut: Cut; pen: Pen }[] {
+  return clipped(lines, (p, q) => {
+    // where |p + t (q − p) − c| = r
+    const [dx, dy, fx, fy] = [q[0] - p[0], q[1] - p[1], p[0] - c[0], p[1] - c[1]];
+    const [A, B, C] = [dx * dx + dy * dy, 2 * (fx * dx + fy * dy), fx * fx + fy * fy - r * r];
+    const disc = B * B - 4 * A * C;
+    if (A < 1e-18 || disc <= 0) return null;
+    return [Math.max(0, (-B - Math.sqrt(disc)) / (2 * A)), Math.min(1, (-B + Math.sqrt(disc)) / (2 * A))];
+  });
+}
+
+/** Lines kept inside box `b` (x0, y0, x1, y1; a cropped view's). */
+export function insideBox(lines: { cut: Cut; pen: Pen }[], [x0, y0, x1, y1]: [number, number, number, number]): { cut: Cut; pen: Pen }[] {
+  return clipped(lines, (p, q) => {
+    // Liang–Barsky: the parameter range inside each side's half
+    let [t0, t1] = [0, 1];
+    const d = [q[0] - p[0], q[1] - p[1]];
+    for (const [num, den] of [[p[0] - x0, -d[0]], [x1 - p[0], d[0]], [p[1] - y0, -d[1]], [y1 - p[1], d[1]]]) {
+      if (Math.abs(den) < 1e-12) {
+        if (num < 0) return null;
+        continue;
+      }
+      const t = num / den;
+      if (den < 0) t0 = Math.max(t0, t);
+      else t1 = Math.min(t1, t);
+    }
+    return t0 < t1 ? [t0, t1] : null;
+  });
 }
 
 /**

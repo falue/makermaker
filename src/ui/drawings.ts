@@ -9,7 +9,7 @@ import { angular, arrowHead, DIM, dimText, linear, linearSize, round, type DimDr
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
-import { insideCircle, mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedView, viewMiddle, winAnsi, type Page } from '../io/drawings';
+import { insideBox, insideCircle, mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedView, viewMiddle, winAnsi, type Page } from '../io/drawings';
 import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { modeNote } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
@@ -52,6 +52,8 @@ export interface DrawingsHost {
     toggles: HTMLElement;
     pointOnPlane(e: MouseEvent, at: Vector3, n: Vector3): Vector3 | null;
     pixelsPerMm(at: Vector3): number;
+    /** The command box's key (Space) is held. */
+    navHeld: boolean;
     toScreen(p: Vector3): [number, number];
   };
   /** Opening and closing the workspace: the camera onto the paper, or back (and the model shown again). */
@@ -408,6 +410,12 @@ export function drawingsUI(host: DrawingsHost) {
     void p.then((l) => (lines.set(asked.key, l), busy.delete(v.id), show()));
     return p;
   };
+  /** The picture point view `v` puts at its `at`: a detail's circle's middle, else its drawing's middle moved by its pan. */
+  const middleOf = (v: SheetView, l: ViewDrawing): P2 => {
+    if (v.detail) return v.detail.c;
+    const m = viewMiddle(l.lines);
+    return v.pan ? [m[0] + v.pan[0], m[1] + v.pan[1]] : m;
+  };
   /** A view's drawing to show (`fresh`: the one for what it shows now; else its last one stands in). */
   const viewLines = (v: SheetView): { drawing: ViewDrawing | null; fresh: boolean } => {
     const l = linesOf(v);
@@ -436,7 +444,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (!fresh) waiting++;
       if (!l) return [];
       // a straight drawing's lines, circles and corners; a turned or angled one's corners (none in perspective)
-      const mid = v.detail?.c ?? viewMiddle(l.lines);
+      const mid = middleOf(v, l);
       toPaper.set(v.id, (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale]);
       if (!v.perspective && l.lines.length) {
         const flat = straight(v);
@@ -459,7 +467,13 @@ export function drawingsUI(host: DrawingsHost) {
         out.set(v.id, [v.at[0] - R, v.at[1] - R, v.at[0] + R, v.at[1] + R]);
         return [...insideCircle(placedView(v, l, 2, mid), v.at, R), ...(v.detail.ring === false ? [] : [ring])];
       }
-      const placed = placedView(v, l);
+      // cropped: only what lies in its frame
+      if (v.crop) {
+        const f: Box = [v.at[0] + v.crop[0] * v.scale, v.at[1] + v.crop[1] * v.scale, v.at[0] + v.crop[2] * v.scale, v.at[1] + v.crop[3] * v.scale];
+        out.set(v.id, f);
+        return insideBox(placedView(v, l, 2, mid), f);
+      }
+      const placed = placedView(v, l, 2, mid);
       if (placed.length) out.set(v.id, boxOf(placed.map((p) => p.cut)) as Box);
       return placed;
     });
@@ -1026,6 +1040,15 @@ export function drawingsUI(host: DrawingsHost) {
     return inBox(boxes.get(BLOCK)) ? { kind: 'block', id: BLOCK } : null;
   };
   /** The only selected view's corner under `p`, if any. */
+  /** The edge of the selected view's box at paper point `p` (0 left, 1 bottom, 2 right, 3 top; its corners not), else -1. */
+  const edgeAt = (p: P2) => {
+    const b = chosen.length === 1 && sheet()!.views.some((v) => v.id === chosen[0]) && boxes.get(chosen[0]);
+    if (!b || cornerAt(p)) return -1;
+    const reach = PICK.px / pxPerMm();
+    const inX = p[0] > b[0] && p[0] < b[2];
+    const inY = p[1] > b[1] && p[1] < b[3];
+    return inY && Math.abs(p[0] - b[0]) < reach ? 0 : inX && Math.abs(p[1] - b[1]) < reach ? 1 : inY && Math.abs(p[0] - b[2]) < reach ? 2 : inX && Math.abs(p[1] - b[3]) < reach ? 3 : -1;
+  };
   const cornerAt = (p: P2) => {
     const b = chosen.length === 1 && sheet()!.views.some((v) => v.id === chosen[0]) && boxes.get(chosen[0]);
     if (!b) return false;
@@ -1078,6 +1101,49 @@ export function drawingsUI(host: DrawingsHost) {
       e.stopPropagation();
       e.preventDefault();
       return orbit(e, turning);
+    }
+    // an edge of the selected drawing's box: dragged, it crops it
+    const edge = edgeAt(p);
+    if (edge >= 0) {
+      e.stopPropagation();
+      e.preventDefault();
+      const v = sheet()!.views.find((x) => x.id === chosen[0])!;
+      const b = boxes.get(v.id)!;
+      const start = v.crop ?? ([b[0] - v.at[0], b[1] - v.at[1], b[2] - v.at[0], b[3] - v.at[1]].map((k) => k / v.scale) as Box);
+      let first = true;
+      const move = (m: PointerEvent) => {
+        const q = paperAt(m);
+        if (!q) return;
+        const crop = [...start] as Box;
+        crop[edge as 0 | 1 | 2 | 3] = +((q[edge % 2] - v.at[edge % 2]) / v.scale).toFixed(3);
+        if (crop[2] - crop[0] < 1 || crop[3] - crop[1] < 1) return;
+        change((x) => ({ ...x, views: x.views.map((y) => (y.id === v.id ? { ...y, crop } : y)) }), !first);
+        first = false;
+      };
+      const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+      addEventListener('pointermove', move, { capture: true });
+      addEventListener('pointerup', up, { capture: true });
+      return;
+    }
+    // Space held: a drawing dragged shows what lies beside (its frame stays; a detail's circle too)
+    const panned = host.viewer.navHeld && under(p);
+    if (panned && panned.kind === 'view') {
+      e.stopPropagation();
+      e.preventDefault();
+      const v = sheet()!.views.find((x) => x.id === panned.id)!;
+      let first = true;
+      const move = (m: PointerEvent) => {
+        const q = paperAt(m);
+        if (!q) return;
+        const [dx, dy] = [(q[0] - p[0]) / v.scale, (q[1] - p[1]) / v.scale];
+        const moved = (y: SheetView): SheetView => (y.detail ? { ...y, detail: { ...y.detail, c: [+(v.detail!.c[0] - dx).toFixed(3), +(v.detail!.c[1] - dy).toFixed(3)] } } : { ...y, pan: [+((v.pan?.[0] ?? 0) - dx).toFixed(3), +((v.pan?.[1] ?? 0) - dy).toFixed(3)] });
+        change((x) => ({ ...x, views: x.views.map((y) => (y.id === v.id ? moved(y) : y)) }), !first);
+        first = false;
+      };
+      const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+      addEventListener('pointermove', move, { capture: true });
+      addEventListener('pointerup', up, { capture: true });
+      return;
     }
     const resizing = cornerAt(p);
     const hit = resizing ? { kind: 'view' as const, id: chosen[0] } : under(p);
@@ -1213,7 +1279,7 @@ export function drawingsUI(host: DrawingsHost) {
       return b && lastShown.has(x.id) && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
     });
     if (!v) return { leader: [+p[0].toFixed(2), +p[1].toFixed(2)], on: undefined };
-    const mid = v.detail?.c ?? viewMiddle(lastShown.get(v.id)!.lines);
+    const mid = middleOf(v, lastShown.get(v.id)!);
     return { leader: [+(mid[0] + (p[0] - v.at[0]) / v.scale).toFixed(3), +(mid[1] + (p[1] - v.at[1]) / v.scale).toFixed(3)], on: v.id };
   };
   /**
@@ -1488,7 +1554,7 @@ export function drawingsUI(host: DrawingsHost) {
       const inBox = (b: Box | undefined) => b && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
       const v = s && [...s.views].reverse().find((x) => !x.detail && lastShown.has(x.id) && inBox(boxes.get(x.id)));
       if (!v) return host.notify('Detail: draw the first circle over a drawing', true), false;
-      const mid = viewMiddle(lastShown.get(v.id)!.lines);
+      const mid = middleOf(v, lastShown.get(v.id)!);
       detailFrom = { view: v.id, c: [+(mid[0] + (p[0] - v.at[0]) / v.scale).toFixed(3), +(mid[1] + (p[1] - v.at[1]) / v.scale).toFixed(3)], r: +(r / v.scale).toFixed(3), at: p, R: r };
       show();
       return true;

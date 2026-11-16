@@ -602,6 +602,9 @@ export interface SheetView {
    * that point at `at`; `link`: a line from the circle on `of` to it; `ring: false`: no circle drawn round it.
    */
   detail?: { of: string; c: [number, number]; r: number; link: boolean; ring?: boolean };
+  /** What it shows moved within it (picture mm; Space + drag); `crop`: its frame (x0, y0, x1, y1 from `at`, in picture mm at its scale; its box's edges dragged), only what lies inside drawn. */
+  pan?: [number, number];
+  crop?: [number, number, number, number];
 }
 
 /** A drawing's section, as the Section view drawer sets it: per axis the range kept (world mm, null: open), inverted (what lies outside kept), and the custom sections switched on (`Doc.sections` ids). */
