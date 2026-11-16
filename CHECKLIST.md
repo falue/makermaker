@@ -14,6 +14,19 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 
+- [ ] Break views: a band dragged across a long drawing is cut out, Z break lines mark it, dimensions keep the true length (0324840)
+- [ ] Dimension styles: ISO 129-1 (filled arrows; the default) and SIA 400, set per computer, document, page, drawing and dimension; decimals get a per-computer default too (9de2887)
+- [ ] Editing a text, title block value or dimension in place: the field lies exactly over it (font, size, face, turn), outlined (3abdff5)
+- [ ] Drawings: crop by dragging a selected box's edge; Space + drag pans what a drawing (or detail) shows within its frame (6cb6927)
+- [ ] Angled drawings: dimensions snap to edge middles too, their extension lines along a model axis (in the plane measured); circles there take a true Ø or R (a22299b)
+- [ ] Pages: drawn shapes drag freely (no move fields or axis wheel) (2474e76)
+- [ ] Pages: pasted pictures and text land on the page; the unload warning set both ways (b652686)
+- [ ] Drawings: the title block drags anywhere; the title block chosen last is the one new pages and designs get; a page of one object is named after it (fcee750)
+- [ ] Labels: the leader follows the pointer while placed; a selected label's tip drags; a tip on a drawing moves with it (9cee36c)
+- [ ] Round dimensions: inside a circle a leader to its rim (no line across); a thread's text edit starts from its size (a254957)
+- [ ] Detail tool: the second circle sized on the page with its scale shown (Shift: standard ones), the line from the first circle's edge; its own circle can be hidden (49f89f6)
+- [ ] Drawings: everything selected moves together; Shift held makes dimensions slanted (Tab only Ø / R); the Dimension tool lets a dimension be selected where nothing snaps (43025fa)
+- [ ] Drawings: a page of all objects laid out by all of them (not the selection); automatic dimensions only from points on the drawing's lines (no far arc centres: the 1492 bug); an ended drawing tool draws nothing more; angle values clear of their arc (99ceaf7)
 - [ ] Detail lines and label leaders bow round what lies between (round arcs) (5886d71)
 - [ ] Detail tool: a circle over a drawing, a second where it shows again bigger, joined by a line; drawing tools on a page draw only on the paper (433f78b)
 - [ ] Dimension tool: Angle mode (two lines, then where the arc goes) (dbeaae9)
