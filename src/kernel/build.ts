@@ -2269,7 +2269,7 @@ function push(shape: Shape3D | null, s: Of<'push'>): Shape3D {
   if (!face) throw new Error('its face is gone, or no longer flat');
   const tool = basicFaceExtrusion(face.clone() as BRepFace, new Vector(scale(norm(s.n), s.distance))) as Shape3D;
   try {
-    return s.distance > 0 ? shape.fuse(tool, { optimisation: 'commonFace' }) : shape.cut(tool, { optimisation: 'commonFace' });
+    return combined(shape, tool, s.distance > 0 ? 'union' : 'subtract');
   } finally {
     tool.delete();
   }
@@ -2526,7 +2526,7 @@ function joined(shape: Shape3D | null, tool: Shape3D, mode: 'add' | 'cut'): Shap
 /**
  * `shape` joined with, cut by or intersected with `tool`, its faces merged afterwards where they lie in one surface,
  * also when float noise left them a hair apart (`MERGE`), so no stray edge stays. Merging can fail where the operation
- * itself worked (a modelled thread's many faces beside a ball's cut): then unmerged.
+ * itself worked (a modelled thread's many faces beside a ball's cut), or drop a face and break the solid: then unmerged.
  */
 function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'intersect'): Shape3D {
   const raw = op === 'union' ? shape.fuse(tool, { simplify: false }) : op === 'subtract' ? shape.cut(tool, { simplify: false }) : shape.intersect(tool, { simplify: false });
@@ -2536,6 +2536,7 @@ function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'int
     merge.SetAngularTolerance(MERGE.rad);
     merge.Build();
     const out = owned(merge.Shape());
+    if (!valid(out) && valid(raw)) return out.delete(), raw;
     raw.delete();
     return out;
   } catch {
