@@ -7839,10 +7839,13 @@ async function addPhoto(file: File) {
   return photo.id;
 }
 
-/** Autosave writes in place a moment after the last change, a version only every `every` ms; it needs a file handle. */
-function scheduleAutosave(delay = 1500, every = 5 * 60_000) {
+/**
+ * Autosave writes in place a moment after the last change, a version only every `every` ms; it needs a file handle.
+ * `looks`: also unchanged (a list folded: kept with the file, see `withViews`), then quietly and without a version.
+ */
+function scheduleAutosave(delay = 1500, every = 5 * 60_000, looks = false) {
   clearTimeout(autosaveTimer);
-  if (!autosave || !file.handle || history.current === file.saved) return;
+  if (!autosave || !file.handle || (!looks && history.current === file.saved)) return;
   autosaveTimer = window.setTimeout(
     () =>
       run(async () => {
@@ -7857,11 +7860,12 @@ function scheduleAutosave(delay = 1500, every = 5 * 60_000) {
           });
         const doc = history.current;
         const last = file.versions.at(-1);
-        const versions = !last || Date.now() - versionDate(last).getTime() > every ? addVersion(file.versions, doc) : file.versions;
+        const changed = doc !== file.saved;
+        const versions = changed && (!last || Date.now() - versionDate(last).getTime() > every) ? addVersion(file.versions, doc) : file.versions;
         await saveFile(pack(withViews(doc), versions, kernel.cached()), file.name, file.handle);
         file = { ...file, saved: doc, versions, savedAt: new Date() };
         if (drawings.active) drawings.changed(); // {lastSaved}
-        notify(`Autosaved ${new Date().toLocaleTimeString()}`);
+        if (changed) notify(`Autosaved ${new Date().toLocaleTimeString()}`);
       }),
     delay,
   );
@@ -8264,6 +8268,7 @@ function render() {
     toggleFold(id) {
       if (!folded.delete(id)) folded.add(id);
       render();
+      scheduleAutosave(1500, undefined, true);
     },
     moveInto: (ids, group) => commit(movedInto(listedElsewhere(history.current, ids), ids, group)),
     groupTool,
@@ -9570,6 +9575,9 @@ function load(opened: Doc, f: Omit<typeof file, 'saved'>) {
   // its shapes' reference points as chosen when saved
   shapeRefs.clear();
   for (const [id, r] of Object.entries(doc.shapeRefs ?? {})) shapeRefs.set(id, r);
+  // its lists folded as when saved
+  folded.clear();
+  for (const k of doc.folded ?? []) folded.add(k);
   history.reset(doc);
   file = { ...f, saved: doc, savedAt: f.versions.length ? versionDate(f.versions.at(-1)!) : undefined };
   void remember('lastDesign', f.handle); // opened again on the next start (`reopenLast`); a new design: none
@@ -9658,7 +9666,7 @@ function undo(redo = false) {
 }
 
 /** The document as its file keeps it: with how it is looked at now (no undo step: looking around changes nothing). */
-const withViews = (doc: Doc): Doc => ({ ...doc, views: viewer.viewsState(), openSheet: drawings.last ?? doc.openSheet, shapeRefs: Object.fromEntries(shapeRefs) });
+const withViews = (doc: Doc): Doc => ({ ...doc, views: viewer.viewsState(), openSheet: drawings.last ?? doc.openSheet, shapeRefs: Object.fromEntries(shapeRefs), folded: [...folded] });
 
 /** `as`: into a new file, picked. */
 async function save(as = false) {

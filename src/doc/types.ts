@@ -718,6 +718,8 @@ export interface Doc {
   views?: Views;
   /** Its shapes' reference points as chosen (by shape id; -1, 0, 1 per own axis), written only into the file as `views`. */
   shapeRefs?: Record<string, [number, number]>;
+  /** The lists' folds (see `folded` in main), written only into the file as `views`. */
+  folded?: string[];
   /** Its background (3D view and renders); set when it is first opened, from the background last chosen. */
   background?: ViewBackground;
   /** Drawing sheets (none: no drawings yet). */
