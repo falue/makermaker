@@ -411,7 +411,9 @@ async function handle(data: Request) {
       }
     } catch (err) {
       const crashed = err instanceof WebAssembly.RuntimeError || (err as Error).cause instanceof WebAssembly.RuntimeError ? { crashed: true as const } : {};
-      return err instanceof FeatureError ? { id, error: err.message, featureId: err.featureId, max: err.max, ...crashed } : { id, error: String(err), featureId: '', ...crashed };
+      // a crash's own words ("null function", "unreachable") say nothing about the design: said plainly, kept in brackets
+      const said = (m: string) => (crashed.crashed ? `OpenCascade crashed building it, an error inside it, not in the design; changing this step a little (a size, a pick) usually gets past it (${m})` : m);
+      return err instanceof FeatureError ? { id, error: said(err.message), featureId: err.featureId, max: err.max, ...crashed } : { id, error: said(String(err)), featureId: '', ...crashed };
     } finally {
       for (const b of finishing.bases) b.delete();
     }
