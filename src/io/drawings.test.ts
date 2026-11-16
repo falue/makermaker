@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hatchLines, hatchStyles, insideCircle, pageDxf, pagesPdf, pageSvg, placedView, winAnsi, type Page } from './drawings';
+import { hatchLines, hatchStyles, insideCircle, pageDxf, pagesPdf, pageSvg, placedView, strokes, winAnsi, type Page } from './drawings';
 import { readFileSync } from 'node:fs';
 
 /** A TrueType font that comes with the packages: Monaco's icons (letters in the private use area). */
@@ -127,6 +127,11 @@ describe('drawing files', () => {
     expect(text).toContain('/SMask');
     expect(text.match(/ cm \/Im\d+ Do Q/g)).toHaveLength(4);
     expect(pageSvg(withLogo)).toContain(`<image x="10" y="277" width="20" height="10" preserveAspectRatio="none" xlink:href="${logo}"/>`);
+  });
+  it('draws dash-dot with the dashed line\'s dash and the dotted line\'s dot and spacing', () => {
+    const line = (dash: 'dashed' | 'dotted' | 'dashdot') => ({ cut: { hole: false, pts: [[0, 0], [9, 0]] as [number, number][], curves: [null], open: true }, pen: 'drawn' as const, look: { width: 0.7, color: '#000000', dash } });
+    const [dashed, dotted, dashdot] = strokes({ ...page, lines: [line('dashed'), line('dotted'), line('dashdot')] }).map((x) => x.dash!);
+    expect(dashdot).toEqual([dashed[0], dotted[1], 0, dotted[1]]);
   });
   it('writes well-formed attributes: a font family with quotes escaped, an embedded font by its name too', () => {
     const serif: Page = { ...page, texts: [{ text: 'a', at: [10, 10], width: 2, font: 'serif', size: 3.5, bold: false, italic: false, color: '#000000' }, { text: 'b', at: [10, 20], width: 2, font: 'osifont', size: 3.5, bold: false, italic: false, color: '#000000' }] };

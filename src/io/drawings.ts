@@ -25,14 +25,14 @@ export type Page = { size: P2; lines: { cut: Cut; pen: Pen; look?: LineLook; fil
 
 /**
  * A page's lines by how they are drawn: each pen's (black), then each own look's; `dash`: mm on and off (dotted: a
- * dot each, with round ends; dash-dot: a long dash, a dot) or null; `fill`: closed shapes filled in their colour too (an arrowhead).
+ * dot each, with round ends; dash-dot: the dashed line's dash, then the dotted line's dot and its spacing) or null; `fill`: closed shapes filled in their colour too (an arrowhead).
  */
 export function strokes(page: Page): { width: number; color: string; dash: number[] | null; fill: boolean; cuts: Cut[] }[] {
   const out = new Map<string, { width: number; color: string; dash: number[] | null; fill: boolean; cuts: Cut[] }>();
   for (const { cut, pen, look, fill = false } of page.lines) {
     const p = PENS[pen];
     const width = look?.width ?? p.width;
-    const dash = look ? (look.dash === 'dashed' ? [3, 1.5].map((d) => d * Math.max(1, width / 0.35)) : look.dash === 'dotted' ? [0, 2.5 * width] : look.dash === 'dashdot' ? [8, 1.5, 0, 1.5].map((d) => d * Math.max(1, width / 0.35)) : null) : 'dash' in p ? [...p.dash] : null;
+    const dash = look ? (look.dash === 'dashed' ? [3, 1.5].map((d) => d * Math.max(1, width / 0.35)) : look.dash === 'dotted' ? [0, 2.5 * width] : look.dash === 'dashdot' ? [3 * Math.max(1, width / 0.35), 2.5 * width, 0, 2.5 * width] : null) : 'dash' in p ? [...p.dash] : null;
     const color = look?.color ?? '#000000';
     const key = JSON.stringify([width, color, dash, fill]);
     (out.get(key) ?? out.set(key, { width, color, dash, fill, cuts: [] }).get(key)!).cuts.push(cut);

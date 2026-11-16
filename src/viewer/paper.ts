@@ -10,8 +10,8 @@ import { icon } from '../ui/icons';
 
 type P2 = [number, number];
 
-/** How the sheet looks on screen: px a mm of a line's width, text sharpness (canvas px per mm), a corner grip's and a snap point's size (px). */
-const LOOK = { pxPerMm: 3.7, textPx: 24, grip: 11, snap: 12 };
+/** How the sheet looks on screen: text sharpness (canvas px per mm), a corner grip's and a snap point's size (px). */
+const LOOK = { textPx: 24, grip: 11, snap: 12 };
 /** The radius (px) of the blue point a selected drawing turns by. */
 export const DOT_PX = 11;
 
@@ -126,12 +126,18 @@ export function paperGroup(page: Page, w: number, h: number, redraw = () => {}):
       const pts = polylineOf(c);
       return pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.01, b[0], b[1], 0.01]);
     });
-    // dots on screen: short dashes (its lines have no round ends); dash-dot: dashes
-    const material = new LineMaterial({ color: new THREE.Color(color), linewidth: Math.max(0.8, width * LOOK.pxPerMm), ...(dash ? { dashed: true, dashSize: dash[0] || width, gapSize: dash.slice(1).reduce((a, b) => a + b, 0) } : {}) });
-    material.resolution.set(w, h);
-    const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(segs), material);
-    if (dash) lines.computeLineDistances();
-    group.add(lines);
+    // as thick as on paper (mm, not pixels); dashed: a line per dash of its pattern (dash-dot: its dashes, its dots),
+    // each repeating once a pattern; a dot a dash as long as the line is wide (its lines have no round ends)
+    const geometry = new LineSegmentsGeometry().setPositions(segs);
+    const period = dash ? dash.reduce((a, b) => a + b, 0) : 0;
+    const parts = dash ? dash.flatMap((on, i) => (i % 2 ? [] : [{ size: on || width, start: dash.slice(0, i).reduce((a, b) => a + b, 0) - (on ? 0 : width / 2) }])) : [null];
+    for (const part of parts) {
+      const material = new LineMaterial({ color: new THREE.Color(color), worldUnits: true, linewidth: width, ...(part ? { dashed: true, dashSize: part.size, gapSize: period - part.size, dashOffset: period - part.start } : {}) });
+      material.resolution.set(w, h);
+      const lines = new LineSegments2(geometry, material);
+      if (part) lines.computeLineDistances();
+      group.add(lines);
+    }
   }
   // what is drawn with the texts: backgrounds over the lines, highlights over them, borders and underlines over those
   for (const fr of page.frames ?? []) {
@@ -142,7 +148,7 @@ export function paperGroup(page: Page, w: number, h: number, redraw = () => {}):
     }
     if (!fr.stroke) continue;
     const pts = fr.closed ? [...fr.pts, fr.pts[0]] : fr.pts;
-    const material = new LineMaterial({ color: new THREE.Color(fr.stroke), linewidth: Math.max(0.8, (fr.width ?? 0.35) * LOOK.pxPerMm) });
+    const material = new LineMaterial({ color: new THREE.Color(fr.stroke), worldUnits: true, linewidth: fr.width ?? 0.35 });
     material.resolution.set(w, h);
     group.add(new LineSegments2(new LineSegmentsGeometry().setPositions(pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.016, b[0], b[1], 0.016])), material));
   }
