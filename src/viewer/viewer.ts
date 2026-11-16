@@ -2048,9 +2048,10 @@ export class Viewer implements ToolView {
    * What a click points at (world) and what it is: the nearest point within `px` (a body corner, a sphere's or round
    * edge's centre, a picture's corner or centre, a sketch's snap point or one along a straight edge, see `linePoints`),
    * else on the edge within 6 px its middle (within `px` of it) or the nearest point, else on a sketch line or picture
-   * edge, else a point on a picture in front, else the face point; null: empty space.
+   * edge, else a point on a picture in front, else the face point; null: empty space. `skip`: a sketch shape left out.
    */
-  private snapAt(e: MouseEvent, px = 10): Aim | null {
+  private snapAt(e: MouseEvent, px = 10, skip?: string): Aim | null {
+    const sketches = skip ? this.sketches.map((s) => ({ ...s, shapes: s.shapes.filter((p) => p.id !== skip) })) : this.sketches;
     const r = this.el.getBoundingClientRect();
     const [mx, my] = [e.clientX - r.left, e.clientY - r.top];
     const dist = (p: THREE.Vector3) => {
@@ -2063,7 +2064,7 @@ export class Viewer implements ToolView {
       ...this.corners(only).map((at) => ({ at, what: this.balls.some((b) => b.center.equals(at)) ? 'centre' : 'corner' })),
       ...this.edgeCentres().map((at) => ({ at, what: 'centre' })),
       ...this.imageSnaps.points,
-      ...linePoints([...snapLines(this.sketches, this.edges(only)), ...this.imageSnaps.lines]).map(({ at, what, key }) => ({ at, what, key })),
+      ...linePoints([...snapLines(sketches, this.edges(only)), ...this.imageSnaps.lines]).map(({ at, what, key }) => ({ at, what, key })),
     ];
     const point = points.reduce<[Aim | null, number]>((best, p) => (dist(p.at) < best[1] ? [p, dist(p.at)] : best), [null, px])[0];
     const edge = this.edgeAt(e);
@@ -2091,7 +2092,7 @@ export class Viewer implements ToolView {
     // a sketch's line or a picture's edge: a point on it
     const ray = this.ray(e);
     let line: { at: THREE.Vector3; what: string; key?: string; d: number } | null = null;
-    for (const { segs, shape, curves, what } of [...snapLines(this.sketches, []), ...this.imageSnaps.lines])
+    for (const { segs, shape, curves, what } of [...snapLines(sketches, []), ...this.imageSnaps.lines])
       for (const [i, [a, b]] of segs.entries()) {
         const [ax, ay] = this.toScreen(a);
         const [bx, by] = this.toScreen(b);
@@ -2140,11 +2141,11 @@ export class Viewer implements ToolView {
   /** The line or circle the aimed point lies on (A / Shift A split it finer or coarser while aiming). */
   private aimKey: string | null = null;
 
-  /** Marks what a click at the pointer reaches ("to object") and returns it (where, and what: 'corner', '1/2' …); null: clears. */
-  aimAt(e: MouseEvent | null): Aim | null {
+  /** Marks what a click at the pointer reaches ("to object") and returns it (where, and what: 'corner', '1/2' …); null: clears. `skip`: see `snapAt`. */
+  aimAt(e: MouseEvent | null, skip?: string): Aim | null {
     for (const o of this.aimMark.children) ((o as THREE.Points).geometry.dispose(), ((o as THREE.Points).material as THREE.Material).dispose());
     this.aimMark.clear();
-    const s = e && this.snapAt(e);
+    const s = e && this.snapAt(e, 10, skip);
     this.aimKey = s?.key ?? null;
     if (s) this.aimMark.add(Object.assign(marks([s.at], 0xff8c1a, s.what.startsWith('on ') ? 8 : 12), { renderOrder: 1e6 }));
     // a line split with A: all its points
@@ -6432,21 +6433,20 @@ export class Viewer implements ToolView {
   }
 
   /**
-   * Where a dragged point or curve handle lands: on a sketch's point within 10 px (a point: not its own shape's), else
-   * on the zoom's step (Ctrl: the minimum step); Shift: a curve handle turns in the angle step around its point.
+   * Where a dragged point or curve handle lands: on what "to object" snaps to (not its own shape; a face or picture point
+   * not), pressed onto the sketch's plane, marked and named (A / Shift A split a line); else on the zoom's step (Ctrl:
+   * the minimum step); Shift: a curve handle turns in the angle step around its point.
    */
   private handleLands(ed: ShapeEdit, q: [number, number], e: PointerEvent | null): [number, number] {
     const f = ed.sketch.frame;
     const world = new THREE.Vector3(...toWorld(f, ...q));
-    const r = this.el.getBoundingClientRect();
-    if (e) {
-      const others = this.sketches.map((s) => ({ ...s, shapes: s.shapes.filter((p) => p.id !== ed.start.id) }));
-      const near = linePoints(snapLines(others, [])).find(({ at }) => {
-        const [x, y] = this.toScreen(at);
-        return Math.abs(at.clone().sub(new THREE.Vector3(...f.o)).dot(new THREE.Vector3(...f.n))) < 1e-3 && Math.hypot(e.clientX - r.left - x, e.clientY - r.top - y) < 10;
-      });
-      if (near) return uvOf(f, near.at);
+    const s = e && this.aimAt(e, ed.start.id);
+    if (s && s.what !== 'on face' && s.what !== 'on picture') {
+      this.label(s.what, s.at);
+      return uvOf(f, s.at);
     }
+    this.aimAt(null);
+    this.moveLabel.hidden = true;
     const step = this.step(world, e ?? undefined, false);
     if (ed.handle.kind === 'control' && ed.handle.which !== 'mid' && e && role(e, 'constrain') && (ed.start.kind === 'polygon' || ed.start.kind === 'line')) {
       const s = bakeTurn(ed.start);
@@ -6481,6 +6481,7 @@ export class Viewer implements ToolView {
     this.edit = null;
     this.controls.enabled = true;
     this.moveLabel.hidden = true;
+    if (ed?.handle.kind === 'point' || ed?.handle.kind === 'control') this.aimAt(null);
     if (ed?.handle.kind === 'rotate') this.showTicks(null);
     if (!ed) return;
     if (keep && ed.next) {
