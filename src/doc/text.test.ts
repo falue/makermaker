@@ -80,7 +80,7 @@ describe('texts', () => {
   });
   it('frames a text: border and background 3 mm out, highlights behind their pieces, underlines', () => {
     const lines = layout('ab <s m=#ffff00 u=1>cd</s>', [0, 0], style, width);
-    const frames = framesOf(lines, { border: '#000000', background: '#ffffff' });
+    const frames = framesOf(lines, { ...style, at: [0, 0], border: '#000000', background: '#ffffff' });
     const [x0, y0, x1, y1] = linesBox(lines);
     expect(frames[0]).toMatchObject({ closed: true, fill: '#ffffff', stroke: '#000000' });
     expect(frames[0].pts[0]).toEqual([x0 - FRAME_GAP, y0 - FRAME_GAP]);
@@ -88,6 +88,9 @@ describe('texts', () => {
     expect(frames[1]).toMatchObject({ fill: '#ffff00', mark: true });
     expect(frames[2]).toMatchObject({ closed: false, stroke: '#000000' });
     expect(frames[2].pts.map((p) => p[0])).toEqual([3, 5]);
-    expect(framesOf(lines, {})).toHaveLength(2);
+    expect(framesOf(lines, { ...style, at: [0, 0] })).toHaveLength(2);
+    // its own padding; wrapped: as wide as it wraps; at least `height` high, growing down
+    expect(framesOf(lines, { ...style, at: [0, 0], border: '#000000', padding: 1, wrap: 20, height: 30 })[0].pts[0]).toEqual([-1, y1 + 1 - 30]);
+    expect(framesOf(lines, { ...style, at: [0, 0], border: '#000000', padding: 1, wrap: 20 })[0].pts[1][0]).toBe(21);
   });
 });

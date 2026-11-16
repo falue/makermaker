@@ -14,7 +14,7 @@ import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { modeNote } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
-import { dimLabel, FRAME_GAP, framesOf, layout, linesBox, plain, PLAIN_TEXT, restyled, withParams, type Frame, type TextLine } from '../doc/text';
+import { dimLabel, FRAME_GAP, framesOf, layout, linesBox, plain, PLAIN_TEXT, restyled, textBox, withParams, type Frame, type TextLine } from '../doc/text';
 import { fallbackFont, fromBase64, shippedFont } from './fonts';
 import { editInPlace, measureWidth } from './textStyle';
 import type { ViewDrawing } from '../kernel/drawing';
@@ -40,6 +40,8 @@ export interface DrawingsHost {
   selection(): string[];
   /** A new sheet of the selection (`all`: of all shown objects; the `drawing` command); its id, or null (said why). */
   newSheet(all?: boolean): string | null;
+  /** A new empty page (looking as the last one, else the first page's look), its id. */
+  emptySheet(): string;
   /** Title block `id` kept as the one new pages and designs get (this browser). */
   rememberBlock(id: string): void;
   /** This computer's dimension style and decimal places (Settings), where a document sets none. */
@@ -163,22 +165,24 @@ function meet([a0, a1]: [P2, P2], [b0, b1]: [P2, P2]): P2 | null {
  * extension lines in: of the model's axes not along the measured line, the one that looks most across it in a picture
  * with axes `ax` (so they lie in the plane it is measured in); null: none.
  */
-function slantOf(ax: [V3, V3] | undefined, [a3, b3]: V3[], a: P2, b: P2): P2 | null {
+function slantOf(ax: [V3, V3] | undefined, [a3, b3]: V3[], a: P2, b: P2, pick = 0): P2 | null {
   if (!ax) return null;
   const v: V3 = [b3[0] - a3[0], b3[1] - a3[1], b3[2] - a3[2]];
   const lv = Math.hypot(...v) || 1;
   const lu = dist(a, b) || 1;
   const u: P2 = [(b[0] - a[0]) / lu, (b[1] - a[1]) / lu];
-  let best: { e: P2; score: number } | null = null;
+  // the model axes the extension lines may run along, the one most across first; `pick`: the next one, round
+  const ways: { e: P2; score: number }[] = [];
   for (const k of [0, 1, 2]) {
     if (Math.abs(v[k]) / lv > 0.98) continue;
     const e: P2 = [ax[0][k], ax[1][k]];
     const le = Math.hypot(...e);
     if (le < 0.2) continue;
     const score = Math.abs(u[0] * e[1] - u[1] * e[0]) / le;
-    if (score > 0.15 && (!best || score > best.score)) best = { e: [e[0] / le, e[1] / le], score };
+    if (score > 0.15) ways.push({ e: [e[0] / le, e[1] / le], score });
   }
-  return best?.e ?? null;
+  ways.sort((x, y) => y.score - x.score);
+  return ways.length ? ways[pick % ways.length].e : null;
 }
 /** How far along `e` (paper, unit) vector `w` reaches across a line along `u`: an offset counted along slanted extension lines. */
 const along = (w: P2, e: P2, u: P2) => (w[0] * u[1] - w[1] * u[0]) / (e[0] * u[1] - e[1] * u[0] || 1);
@@ -309,6 +313,8 @@ export function drawingsUI(host: DrawingsHost) {
   let dimKept: DimMode = 'linear';
   let dimStep: DimStep | null = null;
   let flip = false;
+  /** Tab between model corners: which model axis their extension lines run along (see `slantOf`). */
+  let slantPick = 0;
   /** Shift held with the Dimension tool: a linear dimension (or series) slanted, along its points. */
   let slanted = false;
   /** The pointer's last move over the paper, to draw the preview again when Shift is pressed or let go. */
@@ -374,7 +380,7 @@ export function drawingsUI(host: DrawingsHost) {
       const size = pts3 ? Math.hypot(pts3[1][0] - pts3[0][0], pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]) : linearSize(d, d.pts[0], d.pts[1]);
       const value = d.text ? dimLabel(d.text, size, places, paramLookup(host.doc().params)) : dimText(size, places);
       const [a, b] = [g.map(now[0]), g.map(now[1])];
-      return linear(d.dir, a, b, d.offset, value, measureWidth(value, DIM_LOOK), (pts3 && slantOf(g.axes, pts3, a, b)) ?? undefined, style);
+      return linear(d.dir, a, b, d.offset, value, measureWidth(value, DIM_LOOK), (pts3 && slantOf(g.axes, pts3, a, b, d.slant)) ?? undefined, style);
     }
     if (d.kind === 'angle') return angleDrawn(d, g, places, style);
     // a model circle in an angled drawing: its true size, the leader to its ellipse
@@ -528,12 +534,6 @@ export function drawingsUI(host: DrawingsHost) {
     const pts = [...lines.flatMap((l) => l.cut.pts), ...texts.flatMap((t) => [t.at, [t.at[0] + t.width, t.at[1] + t.size] as P2])];
     return { lines, texts, box: [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))] as Box };
   };
-  /** Text `t` laid out as `lines`: its box (a frame round it included; wrapped: as wide as it wraps, from where it stands). */
-  const textBox = (t: SheetText, lines: TextLine[]): Box => {
-    const g = t.border || t.background ? FRAME_GAP : 0;
-    const [x0, y0, x1, y1] = linesBox(lines);
-    return t.wrap ? [t.at[0] - g, y0 - g, t.at[0] + t.wrap + g, y1 + g] : [x0 - g, y0 - g, x1 + g, y1 + g];
-  };
   const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, { at: P2; turn: number }>; tips: Map<string, P2> } => {
     const out = new Map<string, Box>();
     const dimLines = new Map<string, P2[][]>();
@@ -550,6 +550,7 @@ export function drawingsUI(host: DrawingsHost) {
     const blockShapes = s.block ? [] : host.sheetShapes(s.titleBlock).flatMap(shapeOnPage).map((l) => ({ ...l, cut: mapCut(l.cut, ([x, y]) => [x + ox, y + oy]) }));
     const drawn = [...border.lines.map((pts) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen: 'drawn' as const })), ...blockShapes, ...host.sheetShapes(s.id).flatMap(shapeOnPage)];
     const views = s.views.flatMap((v) => {
+      if (v.hidden) return []; // its eye off
       const { drawing: l, fresh } = viewLines(v);
       if (!fresh) waiting++;
       if (!l) return [];
@@ -700,7 +701,14 @@ export function drawingsUI(host: DrawingsHost) {
     const box = one ? b.get(chosen[0]) : undefined;
     dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
     // selected dimensions: their own lines orange, the rest an orange box
-    host.viewer.setPaper(s.id, page, { marks: [...chosen, ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : [])), corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : []))], snaps });
+    // a whole group selected: one box round it
+    const whole = (s.groups ?? []).filter((g) => g.every((id) => chosen.includes(id)));
+    const inWhole = new Set(whole.flat());
+    const round = (ids: string[]): Box[] => {
+      const bs = ids.flatMap((id) => (b.has(id) ? [b.get(id)!] : []));
+      return bs.length ? [[Math.min(...bs.map((x) => x[0])), Math.min(...bs.map((x) => x[1])), Math.max(...bs.map((x) => x[2])), Math.max(...bs.map((x) => x[3]))]] : [];
+    };
+    host.viewer.setPaper(s.id, page, { marks: [...whole.flatMap(round), ...[...chosen.filter((id) => !inWhole.has(id)), ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : []))], corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : []))], snaps });
     autoDim(s);
   }
 
@@ -889,9 +897,9 @@ export function drawingsUI(host: DrawingsHost) {
       const pts3 = g.straight ? null : [st.a, st.b].map((q) => g.corners.find((c) => dist(c.p, q) < 1e-6)?.at);
       const dir = !g.straight || slanted ? 'aligned' : autoDir(a, b, p);
       // between model points: its extension lines along a model axis, the offset along them
-      const e = pts3?.every(Boolean) ? slantOf(g.axes, pts3 as V3[], a, b) : null;
+      const e = pts3?.every(Boolean) ? slantOf(g.axes, pts3 as V3[], a, b, slantPick) : null;
       const offset = +(e ? along([p[0] - a[0], p[1] - a[1]], e, [(b[0] - a[0]) / (dist(a, b) || 1), (b[1] - a[1]) / (dist(a, b) || 1)]) : dot2([p[0] - a[0], p[1] - a[1]], across(dir, a, b))).toFixed(2);
-      return { ...made, kind: 'linear', pts: [st.a, st.b], ...(pts3?.every(Boolean) ? { pts3: pts3 as V3[] } : {}), dir, offset };
+      return { ...made, kind: 'linear', pts: [st.a, st.b], ...(pts3?.every(Boolean) ? { pts3: pts3 as V3[], ...(slantPick ? { slant: slantPick } : {}) } : {}), dir, offset };
     }
     return null;
   }
@@ -1148,7 +1156,7 @@ export function drawingsUI(host: DrawingsHost) {
   }
   /** The Dimension tool's picks dropped (its preview too); `off`: the tool too. */
   function dimReset(off = false) {
-    [dimStep, flip, preview, rings] = [null, false, [], []];
+    [dimStep, flip, slantPick, preview, rings] = [null, false, 0, [], []];
     valueLabel.remove();
     if (off) dimMode = null;
   }
@@ -1466,7 +1474,7 @@ export function drawingsUI(host: DrawingsHost) {
         const g = geometry.get(o.view);
         if (!g) return y;
         const [a, b] = [g.map(o.pts[0]), g.map(o.pts[1])];
-        const e = o.pts3 && slantOf(g.axes, o.pts3, a, b);
+        const e = o.pts3 && slantOf(g.axes, o.pts3, a, b, o.slant);
         const u: P2 = [(b[0] - a[0]) / (dist(a, b) || 1), (b[1] - a[1]) / (dist(a, b) || 1)];
         return { ...y, offset: +(o.offset + (e ? along([dx, dy], e, u) : dot2([dx, dy], across(o.dir, a, b)))).toFixed(2) };
       }),
@@ -1571,12 +1579,16 @@ export function drawingsUI(host: DrawingsHost) {
       // Esc: the picks go, else the tool; Tab: Ø ↔ R, or along the points ↔ level
       if (pressed(e, 'cancel')) return e.stopPropagation(), dimReset(!dimStep), picked();
       if (pressed(e, 'otherSide') && dimStep?.kind === 'round') return e.stopPropagation(), e.preventDefault(), (flip = !flip), host.refresh();
+      // between model corners (a turned or angled drawing): its extension lines along the next model axis, another plane
+      if (pressed(e, 'otherSide') && dimStep?.kind === 'ab') return e.stopPropagation(), e.preventDefault(), slantPick++, lastMove && track(lastMove), host.refresh();
     }
     // a slider or switch left focused (a section dragged) types nothing: the keys still go to the page; a field with
     // rich text (contenteditable) types
     if (!open || !chosen.length || (e.target as HTMLElement).closest('input:not([type=range], [type=checkbox]), textarea, select, [contenteditable]')) return;
     if (pressed(e, 'deselect')) return e.stopPropagation(), (chosen = []), picked();
     if (pressed(e, 'ungroup') || pressed(e, 'group')) return e.stopPropagation(), e.preventDefault(), group(pressed(e, 'ungroup'));
+    // V: the selected drawings hidden on the page, or shown again
+    if (pressed(e, 'toggleVisible') && s0().views.some((v) => chosen.includes(v.id))) return e.stopPropagation(), e.preventDefault(), hideViews(chosen, !s0().views.find((v) => chosen.includes(v.id))!.hidden);
     // ⌘C / ⌘X: into the clipboard by the copy event that follows (see `takeCopy`)
     if (pressed(e, 'copy') || pressed(e, 'cut')) return e.stopPropagation(), takeCopy(pressed(e, 'cut'));
     if (!pressed(e, 'delete')) return;
@@ -1584,6 +1596,13 @@ export function drawingsUI(host: DrawingsHost) {
     e.preventDefault();
     removeViews(chosen);
   }
+
+  /** Drawings `ids` (on any page) hidden (`hide`), or shown again. */
+  function hideViews(ids: string[], hide: boolean) {
+    const doc = host.doc();
+    host.commit({ ...doc, sheets: (doc.sheets ?? []).map((x) => (x.views.some((v) => ids.includes(v.id)) ? { ...x, views: x.views.map((v) => (ids.includes(v.id) ? { ...v, hidden: hide || undefined } : v)) } : x)) });
+  }
+  const s0 = () => sheet()!;
 
   /** What ⌘C or ⌘X took on a page, for the copy event (see `PAGE_CLIP`); '' none waiting. */
   let pageClip = '';
@@ -1764,6 +1783,12 @@ export function drawingsUI(host: DrawingsHost) {
     host.refresh();
   }
 
+  /** A new empty page, opened. */
+  function addEmpty() {
+    go(host.emptySheet());
+    host.refresh();
+  }
+
   /** Drawing mode without pages: the model hidden, `empty` over the view. */
   function noPages() {
     active = true;
@@ -1839,7 +1864,7 @@ export function drawingsUI(host: DrawingsHost) {
         if (!st) return `${mode}: click a point of a drawing${dimMode === 'linear' ? ', or a circle or arc (its Ø or R; a thread: its size)' : ''} · the button again or [Alt]: the next mode · [Esc] stops`;
         if (st.kind === 'a') return `${mode}: click the second point · [Esc] starts over`;
         if (st.kind === 'round') return `${mode}: click where its value goes · [Tab] ${flip !== st.round.full ? 'Ø' : 'R'} instead · [Esc] starts over`;
-        if (st.kind === 'ab') return `${mode}: click where its line goes (beside them: vertical, above or below: horizontal) · [Shift] held: slanted, along the points · [Esc] starts over`;
+        if (st.kind === 'ab') return geometry.get(st.view)?.straight === false ? `${mode}: click where its line goes · [Tab] its extension lines along another model axis (another plane) · [Esc] starts over` : `${mode}: click where its line goes (beside them: vertical, above or below: horizontal) · [Shift] held: slanted, along the points · [Esc] starts over`;
         if (st.kind !== 'points') return '';
         return `${mode}: click the next point${st.pts.length > 1 ? ', or click (or drag to) beside them where the line goes' : ''} · [Shift] held: slanted · [Esc] starts over`;
       }
@@ -1931,11 +1956,11 @@ export function drawingsUI(host: DrawingsHost) {
       return bs.length ? [Math.min(...bs.map((b) => b[0])), Math.min(...bs.map((b) => b[1])), Math.max(...bs.map((b) => b[2])), Math.max(...bs.map((b) => b[3]))] : null;
     },
     /** Whether the selection can be sized: one drawing, text or picture. */
-    /** Which sizes of the selection can be set: one drawing's or picture's both, one text's width (it wraps), else none. */
+    /** Which sizes of the selection can be set: one drawing's, picture's or text's (a text: where it wraps, how high at least), else none. */
     get sizable(): ('w' | 'h')[] {
       const s = sheet();
       if (chosen.length !== 1 || !s) return [];
-      if (s.texts.some((t) => t.id === chosen[0])) return ['w'];
+      if (s.texts.some((t) => t.id === chosen[0])) return ['w', 'h'];
       return [...s.views, ...(s.images ?? [])].some((x) => x.id === chosen[0]) ? ['w', 'h'] : [];
     },
     /**
@@ -1957,11 +1982,13 @@ export function drawingsUI(host: DrawingsHost) {
       const moved = (a: P2, q: P2): P2 => [+(a[0] + p[0] - q[0]).toFixed(2), +(a[1] + p[1] - q[1]).toFixed(2)];
       const t = s.texts.find((x) => x.id === id);
       if (t) {
-        // its words wrapped at the width its letters may take (a frame round them left out); its box as it changes
-        const wrap = +Math.max(1, value - (t.border || t.background ? 2 * FRAME_GAP : 0)).toFixed(2);
-        const [a, c] = [textBox(t, layout(t.text, t.at, t, measureWidth)), textBox({ ...t, wrap }, layout(t.text, t.at, { ...t, wrap }, measureWidth))];
+        // L: its words wrapped at the width its letters may take (a frame's padding left out); H: its box at least that
+        // high, never less than its lines take; its box as it changes
+        const g = t.border || t.background ? (t.padding ?? FRAME_GAP) : 0;
+        const next: SheetText = field === 'w' ? { ...t, wrap: +Math.max(1, value - 2 * g).toFixed(2) } : { ...t, height: +value.toFixed(2) };
+        const [a, c] = [textBox(t, layout(t.text, t.at, t, measureWidth)), textBox(next, layout(t.text, t.at, next, measureWidth))];
         const q = point([b[0] + c[0] - a[0], b[1] + c[1] - a[1], b[2] + c[2] - a[2], b[3] + c[3] - a[3]]);
-        return changeText(id, (x) => ({ ...x, wrap, at: moved(x.at, q) }), join);
+        return changeText(id, (x) => ({ ...x, wrap: next.wrap, height: next.height, at: moved(x.at, q) }), join);
       }
       const k = value / (field === 'w' ? b[2] - b[0] : b[3] - b[1]);
       const o = [...s.views, ...(s.images ?? [])].find((x) => x.id === id)!.at;
@@ -1981,6 +2008,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (!v || !l || !b || v.detail) return {};
       return { mid: v.mid ?? viewMiddle(l.lines), crop: v.crop ?? ([b[0] - v.at[0], b[1] - v.at[1], b[2] - v.at[0], b[3] - v.at[1]].map((k) => +(k / v.scale).toFixed(3)) as Box) };
     },
+    hideViews,
     /** The selection on the page is exactly one group (the Group button then ungroups). */
     get groupChosen() {
       const g = sheet()?.groups?.find((x) => x.some((id) => chosen.includes(id)));
@@ -2049,6 +2077,7 @@ export function drawingsUI(host: DrawingsHost) {
       return last;
     },
     add,
+    addEmpty,
     close,
     /**
      * Sheet `id` opened (if it was not) and `view` selected on it as in a list (`how`: Shift a range, ⌘ / Ctrl one

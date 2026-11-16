@@ -38,7 +38,7 @@ import { drawingsUI, PAGE_CLIP, type PageClip } from './ui/drawings';
 import { pickFont, systemFont, useFonts, useShipped } from './ui/fonts';
 import { defaultFont } from './doc/text';
 import { fontSource } from './ui/textStyle';
-import { autoSheet, NO_CUT, shownBodies, titleBlockOf, viewAxes } from './doc/sheets';
+import { autoSheet, FIRST_PAGE, newSheet, NO_CUT, shownBodies, titleBlockOf, viewAxes } from './doc/sheets';
 import { stepsKey } from './kernel/key';
 import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SheetView, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
@@ -674,6 +674,15 @@ const drawings = drawingsUI({
     const made = runCommand(doc, 'drawing', { ...of.objects, box: [of.box.min.toArray(), of.box.max.toArray()], ...(of.frame ? { frame: of.frame } : {}), ...(one ? { name: one } : {}), ...(known ? { titleBlock: known.id } : {}) });
     commit(made.doc);
     return made.result as string;
+  },
+  emptySheet() {
+    // as the last page looks (its values too), else the first page's look with the title block chosen last
+    const known = rememberedBlock(history.current);
+    const doc = known?.doc ?? history.current;
+    const last = doc.sheets?.at(-1);
+    const s = newSheet(`Page ${(doc.sheets?.length ?? 0) + 1}`, last ? { paper: last.paper, landscape: last.landscape, titleBlock: last.titleBlock, fields: last.fields } : { ...FIRST_PAGE, ...(known ? { titleBlock: known.id } : {}) });
+    commit({ ...doc, sheets: [...(doc.sheets ?? []), s] });
+    return s.id;
   },
   viewsFor(ids, s) {
     const doc = history.current;
@@ -8365,7 +8374,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, get paperRef() { return drawings.paperRef; }, set paperRef(r) { drawings.paperRef = r; }, selectionBox: () => drawings.selectionBox(), get sizable() { return drawings.sizable; }, setBox: (f, v, live) => drawings.setBox(f, v, live), active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), pick: drawings.pick, choose: (id, ids) => drawings.choose(id, ids), keepFrame: (id) => drawings.keepFrame(id), lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, get breaking() { return drawings.breaking; }, breakTool: () => (stopTool(), drawings.dimOff(), drawings.breakTool(), render()), detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock, defaults: { dimStyle: settings.dimStyle, decimals: settings.decimals } },
+    drawings: { open: drawings.open, get paperRef() { return drawings.paperRef; }, set paperRef(r) { drawings.paperRef = r; }, selectionBox: () => drawings.selectionBox(), get sizable() { return drawings.sizable; }, setBox: (f, v, live) => drawings.setBox(f, v, live), active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), addEmpty: () => drawings.addEmpty(), pick: drawings.pick, choose: (id, ids) => drawings.choose(id, ids), keepFrame: (id) => drawings.keepFrame(id), hideViews: (ids, hide) => drawings.hideViews(ids, hide), lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, get breaking() { return drawings.breaking; }, breakTool: () => (stopTool(), drawings.dimOff(), drawings.breakTool(), render()), detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock, defaults: { dimStyle: settings.dimStyle, decimals: settings.decimals } },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;

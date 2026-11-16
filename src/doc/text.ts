@@ -36,8 +36,8 @@ export const cssFamily = (font: Font) => {
 /**
  * How a text looks (pages and title blocks now, sketches later): its font, size (mm, the font's size), colour, bold,
  * italic, underlined, how its lines align to where it stands, the width (mm) its words wrap at (null: one line), its
- * lines' distance (sizes apart; left out: `LEADING`), a border's and a background's colour round it (left out: none;
- * `FRAME_GAP` out from its letters). Parts of its words can look otherwise (see `runs`).
+ * lines' distance (sizes apart; left out: `LEADING`), a border's and a background's colour round it (left out: none),
+ * `padding` mm out from its letters (left out: `FRAME_GAP`). Parts of its words can look otherwise (see `runs`).
  */
 export interface TextStyle {
   font: Font;
@@ -51,6 +51,7 @@ export interface TextStyle {
   lineHeight?: number;
   border?: string;
   background?: string;
+  padding?: number;
 }
 
 /** A text's look when nothing is set. */
@@ -75,7 +76,7 @@ export type TextLine = Letters & { text: string; at: P2; width: number; color: s
 
 /** Lines lie this many sizes apart (unless a text says otherwise). */
 export const LEADING = 1.25;
-/** A text's border and background lie this far (paper mm) out from its letters. */
+/** A text's border and background lie this far (paper mm) out from its letters unless it says otherwise (`padding`). */
 export const FRAME_GAP = 3;
 
 /** What a part of a text has of its own (see `runs`). */
@@ -187,18 +188,31 @@ const cornersOf = (l: TextLine, y0: number, y1: number): P2[] => {
 /** Something drawn with a text, behind its letters: an outline (`closed`) or line, filled and / or stroked (`width` mm); `mark`: a highlight, over a background. */
 export type Frame = { pts: P2[]; closed: boolean; fill?: string; stroke?: string; width?: number; mark?: boolean };
 
+/** A placed text: its look, where it stands, how high its box is at least (paper mm; left out: as its lines take). */
+export type PlacedText = TextStyle & { at: P2; height?: number };
+
 /**
- * What a text laid out as `lines` has drawn with it: its background and border (round its letters, `FRAME_GAP` out),
- * its highlights behind their pieces, its underlines.
+ * Text `t` laid out as `lines`: its box (x0, y0, x1, y1): round its letters, a frame's padding out (with a border or
+ * background); wrapped as wide as it wraps (from where it stands); at least `height` high, growing down.
  */
-export function framesOf(lines: TextLine[], style: Pick<TextStyle, 'border' | 'background'>): Frame[] {
+export function textBox(t: PlacedText, lines: TextLine[]): [number, number, number, number] {
+  const g = t.border || t.background ? (t.padding ?? FRAME_GAP) : 0;
+  const [x0, y0, x1, y1] = linesBox(lines);
+  const [l, r] = t.wrap ? [t.at[0], t.at[0] + t.wrap] : [x0, x1];
+  return [l - g, Math.min(y0 - g, y1 + g - (t.height ?? 0)), r + g, y1 + g];
+}
+
+/**
+ * What text `t` laid out as `lines` has drawn with it: its background and border (round its box, see `textBox`), its
+ * highlights behind their pieces, its underlines.
+ */
+export function framesOf(lines: TextLine[], t: PlacedText): Frame[] {
   const shown = lines.filter((l) => l.text);
   if (!shown.length) return [];
   const out: Frame[] = [];
-  if (style.border || style.background) {
-    const [x0, y0, x1, y1] = linesBox(shown);
-    const g = FRAME_GAP;
-    out.push({ pts: [[x0 - g, y0 - g], [x1 + g, y0 - g], [x1 + g, y1 + g], [x0 - g, y1 + g]], closed: true, ...(style.background ? { fill: style.background } : {}), ...(style.border ? { stroke: style.border, width: 0.35 } : {}) });
+  if (t.border || t.background) {
+    const [x0, y0, x1, y1] = textBox(t, shown);
+    out.push({ pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], closed: true, ...(t.background ? { fill: t.background } : {}), ...(t.border ? { stroke: t.border, width: 0.35 } : {}) });
   }
   for (const l of shown) if (l.mark) out.push({ pts: cornersOf(l, -0.25, 0.9), closed: true, fill: l.mark, mark: true });
   for (const l of shown) if (l.underline) out.push({ pts: cornersOf(l, -0.12, -0.12).slice(0, 2), closed: false, stroke: l.color, width: l.size * 0.06 });

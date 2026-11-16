@@ -217,7 +217,8 @@ function completing(el: HTMLElement, from: Completions) {
   el.addEventListener('blur', close);
   return {
     key(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return false;
+      // ⌥ allowed: some keyboards type { } $ with it (Swiss, German Mac)
+      if (e.metaKey || e.ctrlKey) return false;
       if (e.key === '{') return e.preventDefault(), document.execCommand('insertText', false, '{}'), getSelection()?.modify('move', 'backward', 'character'), (at = 0), show(), true;
       if (e.key === '}' && after().startsWith('}')) return e.preventDefault(), getSelection()?.modify('move', 'forward', 'character'), close(), true;
       if (!names.length) return false;

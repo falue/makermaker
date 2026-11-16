@@ -572,6 +572,8 @@ export interface Dimension {
   /** Decimal places its value shows and its style (left out: its drawing's). */
   decimals?: number;
   dimStyle?: DimStyle;
+  /** Between model corners: which of the model axes its extension lines may run along it takes (0: the one most across; Tab while placing it). */
+  slant?: number;
   /** The chain or cumulative series it was made in: they are selected and moved together. */
   chain?: string;
   /** Its own text, {value} the measurement (see `dimLabel`; left out: the measurement as it is, "Ø{value}", "R{value}", a thread's size). */
@@ -613,6 +615,8 @@ export interface SheetView {
   /** What it shows moved within it (picture mm; Space + drag); `crop`: its frame (x0, y0, x1, y1 from `at`, in picture mm at its scale; its box's edges dragged), only what lies inside drawn. */
   pan?: [number, number];
   crop?: [number, number, number, number];
+  /** Not on the page (nor in its PDF), its eye in the Drawings tab off. */
+  hidden?: boolean;
   /** The picture point its middle stays on (set when objects are shown or hidden in it, so it stays where it is; left out: the middle of what it shows). */
   mid?: [number, number];
   /** Bands cut out of it (a long part's middle): picture mm `from`–`to` across its x (`h`) or y (`v`); what lies beyond moves up to a gap, break lines mark it, dimensions keep the true length. */
@@ -651,6 +655,8 @@ export interface SheetText extends TextStyle {
   /** A label's arrow tip: a leader from it to the text, which stands on a line; paper mm, or picture mm of drawing `on` (it moves with it). */
   leader?: [number, number];
   on?: string;
+  /** How high its box is at least (paper mm, a frame's padding in; set by H): it grows down. */
+  height?: number;
 }
 
 /**

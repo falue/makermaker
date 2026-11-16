@@ -251,9 +251,13 @@ export interface UIContext {
     chosen: string[];
     toggle(): void;
     add(): void;
+    /** A new empty page, opened. */
+    addEmpty(): void;
     pick(sheet: string, view: string | null, how?: Pick): void;
     /** Drawing `id` held where and as big as it is (see `keepFrame` in drawings.ts). */
     keepFrame(id: string): { mid?: SheetView['mid']; crop?: SheetView['crop'] };
+    /** Drawings `ids` (on any page) hidden (`hide`) or shown again. */
+    hideViews(ids: string[], hide: boolean): void;
     /** Page `sheet` opened (if it was not) with `ids` selected on it. */
     choose(sheet: string, ids: string[]): void;
     lock(ids: string[], on: boolean): void;
@@ -1304,7 +1308,9 @@ function left(ctx: UIContext): Node[] {
       const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), h('span', { className: 'name', textContent: `${viewName(ctx.doc, v)}${v.orbit[0] || v.orbit[1] ? ' ↻' : ''}${v.perspective ? ' (perspective)' : ''}` }));
       item.title = 'Click: Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more) · drag onto another page: it moves there (the selected ones with it)';
       const lock = v.locked ? [h('span', { className: 'lock-mark', innerHTML: icon('lock'), title: 'Locked: as it was when locked, the model\'s changes not taken' })] : [];
-      const el = h('div', { className: 'listed', draggable: true }, item, marked([h('small', { textContent: scaleText(v.scale) }), ...lock]));
+      // its eye: on the page or not (V does the same for the selected ones)
+      const eye = h('button', { className: 'icon', innerHTML: icon(v.hidden ? 'eyeOff' : 'eye'), title: v.hidden ? 'Click: Show it on the page again (V)' : 'Click: Hide it on the page and in the PDF (V)', onclick: (e: MouseEvent) => (e.stopPropagation(), ctx.drawings.hideViews([v.id], !v.hidden)) });
+      const el = h('div', { className: `listed${v.hidden ? ' dimmed' : ''}`, draggable: true }, item, marked([h('small', { textContent: scaleText(v.scale) }), ...lock]), eye);
       el.style.paddingLeft = '16px';
       el.ondragstart = (e) => e.dataTransfer!.setData('application/x-drawings', JSON.stringify(on ? ctx.drawings.chosen : [v.id]));
       takesDrawings(el, s.id);
@@ -1333,7 +1339,7 @@ function left(ctx: UIContext): Node[] {
     const loose = views.filter((v) => !groups.some((g) => g.includes(v.id)));
     return [page, ...(unfolded ? [...groups.flatMap(grouped), ...loose.map(drawn)] : [])];
   });
-  const noPages = doc.sheets?.length ? [] : [h('p', { className: 'hint' }, 'No pages yet: + makes one of the selected objects (else all shown), its drawings placed by themselves.')];
+  const noPages = doc.sheets?.length ? [] : [h('p', { className: 'hint' }, 'No pages yet: + New page makes an empty one.')];
 
   const none = doc.bodies.length ? [] : [h('p', { className: 'hint' }, 'Draw a shape (R, C, L) to start a body.')];
   const aidHead = (label: string, list: Node[]) => (list.length ? [h('h4', { className: 'aid-head' }, label), ...list] : []);
@@ -1371,7 +1377,7 @@ function left(ctx: UIContext): Node[] {
   };
   const hides = leftTab === 'objects' ? 'objects' : leftTab === 'aids' ? 'sketches' : null;
   const all = hides ? [h('button', { className: 'icon', innerHTML: icon(ctx.hideAll[hides] ? 'eyeOff' : 'eye'), title: ctx.hideAll[hides] ? 'Show them again as they were' : `Hide all ${hides} for now (each eye stays as it is)`, onclick: () => ctx.toggleHideAll(hides) })] : [];
-  const newPage = leftTab === 'drawings' ? [button('+', ctx.drawings.add, 'Click: New page of the selected objects (else all shown), its drawings placed by themselves')] : [];
+  const newPage = leftTab === 'drawings' ? [Object.assign(button('+ New page', ctx.drawings.addEmpty, 'Click: A new empty page (as the last one looks); drag objects onto it or use + on a page for drawings'), { className: 'primary new-page' })] : [];
   const head = h('div', { className: 'tree-head' }, find, ...all, ...newPage);
   // dropped on the head: objects to the top level
   if (leftTab === 'objects') {
@@ -1587,7 +1593,7 @@ function drawingsPanel(ctx: UIContext): Node[] {
   const b = editing ? titleBlockOf(ctx.doc, editing) : null;
   const i = sheets.findIndex((s) => s.id === ctx.drawings.open);
   const s: Sheet | undefined = b ? { id: b.id, name: b.name, paper: 'A4', landscape: false, size: b.size, titleBlock: '', fields: {}, hidden: true, views: [], texts: b.texts, dims: [], images: b.images, block: true } : sheets[i];
-  if (!s) return [h('p', { className: 'hint' }, 'No pages yet: New page (or + in the Drawings tab) makes one of the selected objects, else of all shown ones.')];
+  if (!s) return [h('p', { className: 'hint' }, 'No pages yet: + New page in the Drawings tab makes an empty one.')];
   // shapes drawn on it selected: their look
   const k = ctx.shapes.length ? ctx.doc.sketches.findIndex((x) => x.plane.kind === 'sheet' && x.plane.sheet === s.id && x.shapes.some((q) => ctx.shapes.includes(q.id))) : -1;
   if (k >= 0) return linePanel(ctx, k);
@@ -2345,8 +2351,8 @@ function refGrid(ctx: UIContext, shape: string) {
 
 /**
  * What is selected on a page placed and sized as a sketch's shapes: the reference diamond, X / Y of its point (paper
- * mm, from the bottom left), L / W of its box (one drawing or picture: both, scaled; one text: L, where it wraps; else
- * shown only).
+ * mm, from the bottom left), L / H of its box (one drawing or picture: both, scaled; one text: L where it wraps, H at
+ * least what its lines take; else shown only).
  */
 function paperFields(ctx: UIContext): HTMLElement[] {
   const d = ctx.drawings;
@@ -2365,7 +2371,7 @@ function paperFields(ctx: UIContext): HTMLElement[] {
   const cells = [1, 0, -1].flatMap((sy) => [-1, 0, 1].map((sx) => h('button', { className: `cell${rx === sx && ry === sy ? ' on' : ''}`, onclick: () => (d.paperRef = [sx, sy]) })));
   const grid = h('div', { className: 'ref-grid', title: 'Reference diamond: X / Y give this point of its box; changing L / W keeps it in place' }, ...cells);
 
-  return [h('div', { className: 'shape-fields' }, grid, h('div', {}, h('div', { className: 'trio' }, field('x', 'X', b[0] + ((b[2] - b[0]) * (rx + 1)) / 2), field('y', 'Y', b[1] + ((b[3] - b[1]) * (ry + 1)) / 2)), h('div', { className: 'trio' }, field('w', 'L', b[2] - b[0], d.sizable.includes('w')), field('h', 'W', b[3] - b[1], d.sizable.includes('h')))))];
+  return [h('div', { className: 'shape-fields' }, grid, h('div', {}, h('div', { className: 'trio' }, field('x', 'X', b[0] + ((b[2] - b[0]) * (rx + 1)) / 2), field('y', 'Y', b[1] + ((b[3] - b[1]) * (ry + 1)) / 2)), h('div', { className: 'trio' }, field('w', 'L', b[2] - b[0], d.sizable.includes('w')), field('h', 'H', b[3] - b[1], d.sizable.includes('h')))))];
 }
 
 /** `el`, a size field: hovering it draws its size (see `showSize`) on what `path` leads to. */

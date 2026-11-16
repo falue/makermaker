@@ -4072,3 +4072,10 @@ body.nav-held.nav-orbit canvas {
   font: 600 12px/1.4 system-ui, sans-serif;
   pointer-events: none;
 }
+
+/* the Drawings tab's New page: beside its filter, labelled */
+.tree-head .new-page {
+  flex: none;
+  white-space: nowrap;
+  padding: 0 10px;
+}
