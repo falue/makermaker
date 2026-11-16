@@ -965,6 +965,13 @@ export function drawingsUI(host: DrawingsHost) {
     const d = wouldMake(p);
     const drawn = d && g && dimDrawn(d, g, () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!), placesOf(sheet()!, d), styleOf(sheet()!, d));
     if (drawn) preview = [...(drawn.curves ? [arcPoints(drawn.lines[0][0], drawn.curves[0]!.mid, drawn.lines[0][1]), ...drawn.lines.slice(1)] : drawn.lines), ...drawn.ticks];
+    // the point taken the middle of circles or on one's line: they orange too (an angled drawing's: its ellipses)
+    if (next) {
+      const ng = geometry.get(next.view)!;
+      const at = (c: P2) => dist(c, next.pt) < 1e-6;
+      for (const o of ng.rounds.filter((r) => r.full && (at(r.c) || Math.abs(dist(r.c, next.pt) - r.r) < 1e-6))) preview.push(Array.from({ length: 49 }, (_, k) => ng.map([o.c[0] + o.r * Math.cos((k * Math.PI) / 24), o.c[1] + o.r * Math.sin((k * Math.PI) / 24)])));
+      for (const e of ng.ellipses.filter((x) => at(x.c))) preview.push((e.full ? [...e.pts, e.pts[0]] : e.pts).map(ng.map));
+    }
     valueLabel.textContent = drawn ? drawn.text.text : '';
     if (drawn) Object.assign(valueLabel.style, { left: `${e.clientX + 14}px`, top: `${e.clientY + 14}px` }), document.body.append(valueLabel);
     else valueLabel.remove();
