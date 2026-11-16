@@ -308,6 +308,9 @@ export function drawingsUI(host: DrawingsHost) {
   const lines = new Map<string, ViewDrawing | Promise<ViewDrawing>>();
   /** Where each view and text lies on the open sheet (paper mm), as last drawn. */
   let boxes = new Map<string, Box>();
+  /** The reference diamond's point (see `paperRef`); whether a field is being scrubbed (its steps join). */
+  let paperRef: P2 = [0, 0];
+  let scrubbing = false;
 
   const sheets = () => host.doc().sheets ?? [];
   /** The title block being edited on its own page (see `blockPage`), and the page it was opened from. */
@@ -1262,11 +1265,10 @@ export function drawingsUI(host: DrawingsHost) {
       chosen = [BLOCK];
       picked();
       const s0 = sheet()!;
-      const from = borderOf(s0).origin;
       let first = true;
       const move = (m: PointerEvent) => {
         const q = paperAt(m);
-        if (q) change((x) => ({ ...x, blockAt: [+(from[0] + q[0] - p[0]).toFixed(1), +(from[1] + q[1] - p[1]).toFixed(1)] }), !first), (first = false);
+        if (q) change(shifted(s0, [BLOCK], q[0] - p[0], q[1] - p[1]), !first), (first = false);
       };
       const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
       addEventListener('pointermove', move, { capture: true });
@@ -1308,26 +1310,7 @@ export function drawingsUI(host: DrawingsHost) {
         const at = snapped(v.id, start, from, [from[0] + dx, from[1] + dy]);
         [dx, dy] = [at[0] - from[0], at[1] - from[1]];
       }
-      const by = (a: P2): P2 => [+(a[0] + dx).toFixed(2), +(a[1] + dy).toFixed(2)];
-      const was = <T extends { id: string }>(list: T[] | undefined, id: string) => list?.find((x) => x.id === id);
-      change((x) => ({
-        ...x,
-        views: x.views.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.views, y.id)!.at) } : y)),
-        texts: x.texts.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.texts, y.id)!.at) } : y)),
-        ...(x.images ? { images: x.images.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.images, y.id)!.at) } : y)) } : {}),
-        // a linear dimension's line further off or nearer, a leader's or arc's end where it is dragged
-        dims: x.dims.map((y) => {
-          const o = moving.includes(y.id) && was(s.dims, y.id);
-          if (!o) return y;
-          if (o.kind !== 'linear') return { ...y, at: by(o.at) };
-          const g = geometry.get(o.view);
-          if (!g) return y;
-          const [a, b] = [g.map(o.pts[0]), g.map(o.pts[1])];
-          const e = o.pts3 && slantOf(g.axes, o.pts3, a, b);
-          const u: P2 = [(b[0] - a[0]) / (dist(a, b) || 1), (b[1] - a[1]) / (dist(a, b) || 1)];
-          return { ...y, offset: +(o.offset + (e ? along([dx, dy], e, u) : dot2([dx, dy], across(o.dir, a, b)))).toFixed(2) };
-        }),
-      }), join);
+      change(shifted(s, moving, dx, dy), join);
     };
     // the view's own handling never sees this press: its letting go and click go nowhere else
     const swallow = (x: Event) => x.stopPropagation();
@@ -1343,6 +1326,33 @@ export function drawingsUI(host: DrawingsHost) {
     ['pointerup', 'click'].forEach((k) => host.viewer.el.addEventListener(k, swallow, { capture: true }));
     addEventListener('pointermove', move, { capture: true });
     addEventListener('pointerup', up, { capture: true });
+  }
+
+  /**
+   * Items `moving` of sheet `s` (as it was when they started moving) moved by `dx`, `dy` paper mm: views, texts,
+   * pictures, the title block (`BLOCK`); a linear dimension's line further off or nearer, a leader's or arc's end along.
+   */
+  function shifted(s: Sheet, moving: string[], dx: number, dy: number) {
+    const by = (a: P2): P2 => [+(a[0] + dx).toFixed(2), +(a[1] + dy).toFixed(2)];
+    const was = <T extends { id: string }>(list: T[] | undefined, id: string) => list?.find((x) => x.id === id);
+    return (x: Sheet): Sheet => ({
+      ...x,
+      ...(moving.includes(BLOCK) ? { blockAt: by(borderOf(s).origin) } : {}),
+      views: x.views.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.views, y.id)!.at) } : y)),
+      texts: x.texts.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.texts, y.id)!.at) } : y)),
+      ...(x.images ? { images: x.images.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.images, y.id)!.at) } : y)) } : {}),
+      dims: x.dims.map((y) => {
+        const o = moving.includes(y.id) && was(s.dims, y.id);
+        if (!o) return y;
+        if (o.kind !== 'linear') return { ...y, at: by(o.at) };
+        const g = geometry.get(o.view);
+        if (!g) return y;
+        const [a, b] = [g.map(o.pts[0]), g.map(o.pts[1])];
+        const e = o.pts3 && slantOf(g.axes, o.pts3, a, b);
+        const u: P2 = [(b[0] - a[0]) / (dist(a, b) || 1), (b[1] - a[1]) / (dist(a, b) || 1)];
+        return { ...y, offset: +(o.offset + (e ? along([dx, dy], e, u) : dot2([dx, dy], across(o.dir, a, b)))).toFixed(2) };
+      }),
+    });
   }
 
   /** A double click: a text or title block value edited in place; on empty paper a new text there. */
@@ -1711,6 +1721,52 @@ export function drawingsUI(host: DrawingsHost) {
       const made = s ? mainDims(s, s.views.filter((v) => ids.includes(v.id) && straight(v)), true) : [];
       if (made.length) change((x) => ({ ...x, dims: [...x.dims, ...made] }));
       else host.notify(s?.views.some((v) => ids.includes(v.id) && straight(v)) ? 'Nothing to add: they have their automatic dimensions' : 'Automatic dimensions go on straight drawings: not turned, not in perspective, not the angled one', true);
+    },
+    /** Which point of the selection's box X / Y give and sizing keeps (-1, 0, 1 per axis; the reference diamond). */
+    get paperRef() {
+      return paperRef;
+    },
+    set paperRef(r: P2) {
+      paperRef = r;
+      host.refresh();
+    },
+    /** The box (paper mm: x0, y0, x1, y1) round what is selected on the open page; null: nothing. */
+    selectionBox(): Box | null {
+      const bs = chosen.flatMap((id) => (boxes.has(id) ? [boxes.get(id)!] : []));
+      return bs.length ? [Math.min(...bs.map((b) => b[0])), Math.min(...bs.map((b) => b[1])), Math.max(...bs.map((b) => b[2])), Math.max(...bs.map((b) => b[3]))] : null;
+    },
+    /** Whether the selection can be sized: one drawing, text or picture. */
+    get sizable() {
+      const s = sheet();
+      return chosen.length === 1 && !!s && [...s.views, ...s.texts, ...(s.images ?? [])].some((x) => x.id === chosen[0]);
+    },
+    /**
+     * The selection placed so its reference point lies at `value` (X / Y), or (one drawing, text or picture) sized to
+     * that width or height, its shape kept (a drawing's scale, a text's size), the reference point staying. `live`: a
+     * field scrubbed, its steps one undo step.
+     */
+    setBox(field: 'x' | 'y' | 'w' | 'h', value: number, live: boolean) {
+      const s = sheet();
+      const b = this.selectionBox();
+      if (!s || !b) return;
+      const join = scrubbing;
+      scrubbing = live;
+      const point = (x: Box): P2 => [x[0] + ((x[2] - x[0]) * (paperRef[0] + 1)) / 2, x[1] + ((x[3] - x[1]) * (paperRef[1] + 1)) / 2];
+      const p = point(b);
+      if (field === 'x' || field === 'y') return change(shifted(s, chosen, field === 'x' ? value - p[0] : 0, field === 'y' ? value - p[1] : 0), join);
+      const k = value / (field === 'w' ? b[2] - b[0] : b[3] - b[1]);
+      const id = chosen[0];
+      const o = [...s.views, ...s.texts, ...(s.images ?? [])].find((x) => x.id === id)?.at;
+      if (!(k > 0) || !o || !this.sizable) return;
+      // each scales round its own point (`at`), then moves so the reference point stays
+      const q = point([o[0] + (b[0] - o[0]) * k, o[1] + (b[1] - o[1]) * k, o[0] + (b[2] - o[0]) * k, o[1] + (b[3] - o[1]) * k]);
+      const at = (a: P2): P2 => [+(a[0] + p[0] - q[0]).toFixed(2), +(a[1] + p[1] - q[1]).toFixed(2)];
+      change((x) => ({
+        ...x,
+        views: x.views.map((y) => (y.id === id ? { ...y, scale: +(y.scale * k).toPrecision(4), at: at(y.at) } : y)),
+        texts: x.texts.map((y) => (y.id === id ? { ...y, size: +(y.size * k).toFixed(2), wrap: y.wrap && +(y.wrap * k).toFixed(2), at: at(y.at) } : y)),
+        ...(x.images ? { images: x.images.map((y) => (y.id === id ? { ...y, size: [+(y.size[0] * k).toFixed(2), +(y.size[1] * k).toFixed(2)] as [number, number], at: at(y.at) } : y)) } : {}),
+      }), join);
     },
     /** Dimensions `ids` of the open page changed by `fn`. */
     setDims(ids: string[], fn: (d: Dimension) => Dimension) {

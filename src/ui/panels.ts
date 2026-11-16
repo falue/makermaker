@@ -238,6 +238,14 @@ export interface UIContext {
    */
   drawings: {
     open: string | null;
+    /** The reference diamond of what is selected on the page (-1, 0, 1 per axis). */
+    paperRef: [number, number];
+    /** The box round what is selected on the page (paper mm: x0, y0, x1, y1); null: nothing. */
+    selectionBox(): [number, number, number, number] | null;
+    /** One drawing, text or picture selected: it can be sized. */
+    sizable: boolean;
+    /** The selection placed (X / Y of the reference point) or sized (width / height, its shape kept). */
+    setBox(field: 'x' | 'y' | 'w' | 'h', value: number, live: boolean): void;
     /** Drawing mode on (a page open, or none yet). */
     active: boolean;
     chosen: string[];
@@ -1558,17 +1566,19 @@ function drawingsPanel(ctx: UIContext): Node[] {
   // shapes drawn on it selected: their look
   const k = ctx.shapes.length ? ctx.doc.sketches.findIndex((x) => x.plane.kind === 'sheet' && x.plane.sheet === s.id && x.shapes.some((q) => ctx.shapes.includes(q.id))) : -1;
   if (k >= 0) return linePanel(ctx, k);
+  // what is selected on the paper: placed and sized under its panel's head
+  const placed = ([head, ...rest]: Node[]) => [head, ...paperFields(ctx), ...rest];
   const views = s.views.filter((v) => ctx.drawings.chosen.includes(v.id));
-  if (views.length) return viewPanel(ctx, s, i, views);
+  if (views.length) return placed(viewPanel(ctx, s, i, views));
   const texts = s.texts.filter((t) => ctx.drawings.chosen.includes(t.id));
-  if (texts.length) return textPanel(ctx, s, i, texts);
+  if (texts.length) return placed(textPanel(ctx, s, i, texts));
   const dims = s.dims.filter((d) => ctx.drawings.chosen.includes(d.id));
-  if (dims.length) return dimPanel(ctx, s, dims);
+  if (dims.length) return placed(dimPanel(ctx, s, dims));
   const images = (s.images ?? []).filter((im) => ctx.drawings.chosen.includes(im.id));
-  if (images.length) return pagePicturePanel(ctx, s, images);
+  if (images.length) return placed(pagePicturePanel(ctx, s, images));
   if (b) return blockPanel(ctx, b);
   const pages = sheets.filter((x) => ctx.drawings.pages.includes(x.id));
-  return pagePanel(ctx, pages.length ? pages : [s]);
+  return placed(pagePanel(ctx, pages.length ? pages : [s]));
 }
 
 /** Pictures selected on a page (a title block's own page: the block's): their width (their shape kept), delete. */
@@ -1639,6 +1649,7 @@ function linePanel(ctx: UIContext, k: number): Node[] {
   const open = shapes.filter((q) => q.kind === 'line');
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, shapes.length === 1 ? 'Line' : `${shapes.length} lines`)),
+    ...(shapes.length === 1 ? shapeFields(ctx, `sketches.${k}.shapes.${sketch.shapes.indexOf(shapes[0])}`, shapes[0], true, false) : []),
     h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'Width'), widthField), swatch),
     h('div', { className: 'row' }, dashes),
     ...(open.length ? [toggleRow('Arrow at the start', 'An arrowhead at its first point', open.every((q) => q.pen?.start) || (open.some((q) => q.pen?.start) ? undefined : false), (on) => set({ start: on || undefined })), toggleRow('Arrow at the end', 'An arrowhead at its last point', open.every((q) => q.pen?.end) || (open.some((q) => q.pen?.end) ? undefined : false), (on) => set({ end: on || undefined }))] : []),
@@ -2285,6 +2296,30 @@ function refGrid(ctx: UIContext, shape: string) {
   const [rx, ry] = ctx.shapeRef(shape);
   const cells = [1, 0, -1].flatMap((sy) => [-1, 0, 1].map((sx) => h('button', { className: `cell${rx === sx && ry === sy ? ' on' : ''}`, onclick: () => ctx.setShapeRef(shape, [sx, sy]) })));
   return h('div', { className: 'ref-grid', title: 'Reference diamond: X / Y measure this point of the shape; changing size or turn keeps it in place' }, ...cells);
+}
+
+/**
+ * What is selected on a page placed and sized as a sketch's shapes: the reference diamond, X / Y of its point (paper
+ * mm, from the bottom left), L / W of its box (one drawing, text or picture; else shown only).
+ */
+function paperFields(ctx: UIContext): HTMLElement[] {
+  const d = ctx.drawings;
+  const b = d.selectionBox();
+  if (!b) return [];
+  const [rx, ry] = d.paperRef;
+  const u = ctx.doc.units;
+  const field = (key: 'x' | 'y' | 'w' | 'h', label: string, mm: number, on = true) => {
+    const el = exprField(ctx, `paper.${key}`, label, false, { value: { e: fmt(+(mm / UNITS[u]).toFixed(2)), u }, set: (x, live) => {
+      const v = ctx.lengthOf(x);
+      if (v !== null) d.setBox(key, v, live);
+    } });
+    if (!on) el.querySelector('input')!.disabled = true;
+    return el;
+  };
+  const cells = [1, 0, -1].flatMap((sy) => [-1, 0, 1].map((sx) => h('button', { className: `cell${rx === sx && ry === sy ? ' on' : ''}`, onclick: () => (d.paperRef = [sx, sy]) })));
+  const grid = h('div', { className: 'ref-grid', title: 'Reference diamond: X / Y give this point of its box; changing L / W keeps it in place' }, ...cells);
+  const fixed = !d.sizable;
+  return [h('div', { className: 'shape-fields' }, grid, h('div', {}, h('div', { className: 'trio' }, field('x', 'X', b[0] + ((b[2] - b[0]) * (rx + 1)) / 2), field('y', 'Y', b[1] + ((b[3] - b[1]) * (ry + 1)) / 2)), h('div', { className: 'trio' }, field('w', 'L', b[2] - b[0], !fixed), field('h', 'W', b[3] - b[1], !fixed))))];
 }
 
 /** `el`, a size field: hovering it draws its size (see `showSize`) on what `path` leads to. */

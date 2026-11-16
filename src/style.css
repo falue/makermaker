@@ -1524,6 +1524,9 @@ input.color::-webkit-color-swatch {
   border-radius: 2px;
   background: none;
 }
+.field input:disabled {
+  opacity: 0.5;
+}
 .ref-grid .cell.on {
   background: var(--accent);
   border-color: var(--accent);
