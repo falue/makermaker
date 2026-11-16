@@ -301,24 +301,24 @@ function lever(): Body {
 }
 
 /**
- * A page showing what drawings do, of the lever (`id`, at y 600): section A–A with breaks, the top view broken alike,
- * the view from the left, an angled one at 1:2, a 4:1 detail of the boss's chamfers, dimensions of every kind, a
- * label, notes, the section line drawn on the page (a sketch on it), the title block filled in.
+ * A page showing what drawings do, of the lever (`id`, at y 600): section A–A with breaks and its section line on the
+ * top view (broken alike), the view from the left with hidden lines, an angled one at 1:2, a 4:1 detail of the boss's
+ * chamfers with its line, dimensions of every kind, a label, notes, a framed note in several looks, the title block
+ * filled in.
  */
-function leverPage(id: string): { sheet: Sheet; sketch: Sketch } {
+function leverPage(id: string): Sheet {
   const open = { sections: { x: [null, null], y: [null, null], z: [null, null] }, inverted: { x: false, y: false, z: false }, custom: [] } as SheetView['cut'];
   const view = (dir: SheetView['dir'], at: [number, number], more: Partial<SheetView> = {}): SheetView => ({ id: newId(), show: [id], hide: [], fresh: false, dir, scale: 1, at, hiddenLines: false, locked: null, cut: open, joints: {}, group: null, orbit: [0, 0], perspective: false, ...more });
   const breaks = [{ dir: 'h' as const, from: 95, to: 170 }];
-  const front = view('front', [180, 240], { cut: { ...open, sections: { ...open.sections, y: [600, null] } }, breaks });
-  const top = view('top', [180, 165], { breaks });
-  const left = view('left', [335, 240], { hiddenLines: true });
-  const angled = view('iso', [105, 78], { scale: 0.5 });
-  const detail = view('front', [355, 150], { scale: 4, cut: front.cut, detail: { of: front.id, c: [-55, 21], r: 8.5, link: false } });
+  const front = view('front', [250, 240], { cut: { ...open, sections: { ...open.sections, y: [600, null] } }, breaks });
+  const top = view('top', [250, 165], { breaks });
+  const left = view('left', [370, 240], { hiddenLines: true });
+  const angled = view('iso', [100, 75], { scale: 0.5 });
+  const detail = view('front', [62, 250], { scale: 4, cut: front.cut, detail: { of: front.id, c: [-55, 21], r: 8.5, link: true } });
   const dim = (v: SheetView, d: Partial<Dimension> & Pick<Dimension, 'kind' | 'pts'>): Dimension => ({ id: newId(), view: v.id, dir: 'h', offset: 0, r: 0, at: [0, 0], ...d });
   const dims: Dimension[] = [
-    // section: the heights, the bore
+    // section: the heights (the whole height in the view from the left)
     dim(front, { kind: 'linear', pts: [[214, 0], [214, 16]], dir: 'v', offset: 16 }),
-    dim(front, { kind: 'linear', pts: [[-62, 0], [-62, 24]], dir: 'v', offset: -10 }),
     dim(front, { kind: 'linear', pts: [[214, 0], [186, 10]], dir: 'v', offset: 8 }),
     // top: centre distance, bosses, hole, slot
     dim(top, { kind: 'linear', pts: [[-40, 600], [200, 600]], dir: 'h', offset: -38 }),
@@ -332,7 +332,7 @@ function leverPage(id: string): { sheet: Sheet; sketch: Sketch } {
     dim(left, { kind: 'linear', pts: [[-622, 0], [-578, 0]], dir: 'h', offset: -10 }),
     dim(left, { kind: 'linear', pts: [[-578, 0], [-578, 24]], dir: 'v', offset: 10 }),
     // detail: the chamfer's size and angle
-    dim(detail, { kind: 'linear', pts: [[-62, 22.5], [-62, 24]], dir: 'v', offset: -6 }),
+    dim(detail, { kind: 'linear', pts: [[-62, 22.5], [-62, 24]], dir: 'v', offset: -5 }),
     dim(detail, { kind: 'angle', pts: [[-62, 22.5], [-60.5, 24], [-60.5, 24], [-50, 24]], at: [13, 6] }),
   ];
   const text = (at: [number, number], words: string, more: Partial<SheetText> = {}): SheetText => ({ ...PLAIN_TEXT, id: newId(), at, text: words, ...more });
@@ -346,27 +346,18 @@ function leverPage(id: string): { sheet: Sheet; sketch: Sketch } {
     hidden: false,
     views: [front, top, left, angled, detail],
     texts: [
-      text([180, 262], 'A–A', { size: 5, bold: true, align: 'center' }),
-      text([355, 112], 'B (4:1)', { size: 5, bold: true, align: 'center' }),
-      text([232, 82], 'General tolerances ISO 2768-m\nMaterial: EN AW-6082 T6\nTop edges chamfered 1.5 × 45°\nBreak all sharp edges', { size: 3.5 }),
-      text([22, 196], 'Thread M16 – 6H', { leader: [-45, 605], on: top.id }),
-      text([37, 257], 'B', { size: 5, bold: true }),
+      text([215, 262], 'A–A', { size: 5, bold: true, align: 'center' }),
+      text([62, 208], 'B (4:1)', { size: 5, bold: true, align: 'center' }),
+      text([112, 262], 'B', { size: 5, bold: true }),
+      text([340, 160], 'General tolerances ISO 2768-m\nMaterial: EN AW-6082 T6\nTop edges chamfered 1.5 × 45°\nBreak all sharp edges', { size: 3.5, lineHeight: 1.5 }),
+      text([52, 200], 'Thread M16 – 6H', { leader: [-45, 605], on: top.id }),
+      text([248, 62], '<s b=1 c=#c62828>NOTE</s> Anodise <s u=1>after</s> machining, <s m=#fff176>colour natural</s>', { size: 3.5, border: '#000000', background: '#fffbe6' }),
     ],
     dims,
+    // where the section of the front view cuts, on the top view
+    marks: [{ id: newId(), of: front.id, on: top.id, axis: 'y', end: 0, letter: 'A' }],
   };
-  // the section line through the top view: dashed along it, an arrow at each end looking in, A beside each
-  const line = (pts: [number, number][], pen: Profile['pen']): Profile => ({ id: newId(), kind: 'line', pts, pen });
-  const sketch: Sketch = {
-    id: newId(),
-    name: 'Section line',
-    group: null,
-    groups: [],
-    plane: { kind: 'sheet', sheet: sheet.id },
-    shapes: [line([[28, 165], [272, 165]], { dash: 'dashed' }), line([[28, 165], [28, 175]], { width: 0.7, end: true }), line([[272, 165], [272, 175]], { width: 0.7, end: true })],
-    visible: true,
-  };
-  sheet.texts.push(text([31, 172], 'A', { size: 5, bold: true }), text([269, 172], 'A', { size: 5, bold: true, align: 'right' }));
-  return { sheet, sketch };
+  return sheet;
 }
 
 export function sampleDoc(): Doc {
@@ -463,9 +454,8 @@ export function sampleDoc(): Doc {
       ...shapeTests(),
       // a sketch on a body's face (Plate's top): goes along with Plate in an extra view's explode
       { id: newId(), name: 'On the plate’s top', group: null, groups: [], plane: { kind: 'cap', body: plate.id, feature: plate.features[0].id }, shapes: [circle(30, 15, 12)], visible: true },
-      page.sketch,
     ],
-    sheets: [page.sheet],
+    sheets: [page],
     groups: [corner, ...hinged.groups, turned.group],
     sections: [],
     joints: [...hinged.joints, clash.joint, attached.joint],
