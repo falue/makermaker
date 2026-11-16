@@ -6,6 +6,7 @@ import type { TopoDS_Shape } from 'replicad-opencascadejs';
 import { lineUses } from '../doc/arrangement';
 import { byHash, exactOf, surfaceKey, type Exact } from './exact';
 import { stepTexts } from './key';
+import { boreFor } from '../doc/threads';
 import type { Resolved } from '../doc/resolve';
 import type { Area, BooleanOp, BuildIn, Curve, EdgeRule, Profile } from '../doc/types';
 
@@ -191,7 +192,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
   const waits = (s: BuildFeature) => s.type === 'push' || s.type === 'draft' || (s.type === 'finish' && !(s.enabled && s.baked));
   // picked edges' finishes with another step to come: they run before it, one run (`queue`) at a time
   const inline = new Set(features.flatMap((s, n) => (unbaked(s) && typeof s.edges === 'object' && features.slice(n + 1).some((f) => !waits(f)) ? [s.id] : [])));
-  const late = (s: BuildFeature) => (unbaked(s) && !inline.has(s.id)) || (s.type === 'thread' && s.modeled && !mirrored.has(s.id));
+  const late = (s: BuildFeature) => (unbaked(s) && !inline.has(s.id)) || (s.type === 'thread' && !mirrored.has(s.id));
   const tail = [...features.filter((s) => s.type === 'finish' && late(s)), ...features.filter((s) => s.type === 'thread' && late(s))];
   // each state's key: the one before it and this step, as it is treated
   const texts = stepTexts(features);
@@ -254,7 +255,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
           for (const f of run) early.add(f.id);
         }
         if (s.type === 'mirror') {
-          for (const f of features.slice(0, n)) if (f.type === 'thread' && f.modeled && !early.has(f.id)) apply(f.id, (cur) => thread(cur, f), false), early.add(f.id);
+          for (const f of features.slice(0, n)) if (f.type === 'thread' && !early.has(f.id)) apply(f.id, (cur) => thread(cur, f), false), early.add(f.id);
           apply(s.id, (cur) => cur!.clone().mirror(s.n, s.o), false, true);
           if (finishing) {
             finishing.bases = finishing.bases.map((b) => b.mirror(s.n, s.o));
@@ -1838,7 +1839,7 @@ function joinedParts(features: BuildFeature[]): Shape3D[] | null {
   const cuts = (s: BuildFeature) => (s.type === 'boolean' && s.op !== 'union') || s.type === 'split' || s.type === 'mirror' || ((s.type === 'extrude' || s.type === 'revolve') && s.mode === 'cut' && s.plane.kind !== 'cap');
   const picked = (s: BuildFeature) => s.type === 'finish' && (!s.enabled || typeof s.edges === 'object');
   if (j < 0 || !features.slice(j + 1).every((s) => cuts(s) || picked(s))) return null;
-  if (features.some((s) => (unbakedFinish(s) && !picked(s)) || (s.type === 'thread' && s.modeled))) return null;
+  if (features.some((s) => (unbakedFinish(s) && !picked(s)) || s.type === 'thread')) return null;
   const join = features[j] as Of<'boolean'>;
   let parts: Shape3D[] = [];
   try {
@@ -2115,6 +2116,46 @@ export function cosmeticOf(features: BuildFeature[], steps = 48): Float32Array {
 function thread(shape: Shape3D | null, s: Of<'thread'>, steps = 36): Shape3D {
   if (!shape) throw new Error('nothing to thread yet');
   if (!(s.pitch > 0) || !(s.length > 0) || !(s.d > 0)) throw new Error('diameter, pitch and length must be greater than 0');
+  const fit = fitted(shape, s);
+  if (!s.modeled) return fit; // drawn only (`cosmeticOf`)
+  try {
+    return grooved(fit, { ...s, r: boreFor(s.d, s.pitch, s.inside, true) / 2 }, steps); // the groove from the hole or shaft as fitted
+  } finally {
+    fit.delete();
+  }
+}
+
+/**
+ * `shape` with the hole or shaft of thread `s` (its face `r` when the thread was made) at the Ø the thread takes
+ * (`boreFor`) where it runs, whatever made it: a hole too wide filled, too narrow drilled; a shaft too thick turned
+ * down, too thin built up. Tools reach 0.05 mm into the wall (no faces lying on each other), cuts 1 mm out of its open end.
+ */
+function fitted(shape: Shape3D, s: Of<'thread'>): Shape3D {
+  const want = boreFor(s.d, s.pitch, s.inside, s.modeled) / 2;
+  if (Math.abs(want - s.r) < 1e-6) return shape.clone();
+  const n = Math.hypot(...s.dir);
+  const dir = s.dir.map((v) => v / n) as [number, number, number];
+  const from = [s.at[0] - dir[0], s.at[1] - dir[1], s.at[2] - dir[2]] as [number, number, number];
+  /** A tube from radius `a` (0: a rod) to `b` along the thread, from its start (`open`: 1 mm before it). */
+  const tube = (a: number, b: number, open: boolean) => {
+    const [at, length] = open ? [from, s.length + 1] : [s.at, s.length];
+    const rod = makeCylinder(b, length, at, dir) as Shape3D;
+    if (a <= 0) return rod;
+    const hole = makeCylinder(a, length + 2, [at[0] - dir[0], at[1] - dir[1], at[2] - dir[2]], dir) as Shape3D;
+    try {
+      return rod.cut(hole);
+    } finally {
+      rod.delete();
+      hole.delete();
+    }
+  };
+  const adds = s.inside ? want < s.r : want > s.r;
+  const tool = s.inside ? (adds ? tube(want, s.r + 0.05, false) : tube(0, want, true)) : adds ? tube(s.r - 0.05, want, false) : tube(want, s.r + 0.05, true);
+  return joined(shape, tool, adds ? 'add' : 'cut');
+}
+
+/** `shape` with the thread's groove cut in (ISO basic profile, flat faces, `steps` per turn, one pitch past both ends). */
+function grooved(shape: Shape3D, s: Of<'thread'>, steps: number): Shape3D {
   const [P, R] = [s.pitch, s.d / 2];
   const deep = 0.625 * 0.8660254 * P;
   const slope = Math.tan(Math.PI / 6); // half a 60° groove widens this much per mm of depth

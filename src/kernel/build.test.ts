@@ -118,6 +118,31 @@ describe('buildBody', () => {
     nut.done();
   }, 60000);
 
+  it('fits any hole or shaft to the thread, whatever made it: a hole of another body filled or drilled, a shaft turned down', async () => {
+    const { boreFor } = await import('../doc/threads');
+    const rod = (d: number, depth = 10) => ({ id: 'c', type: 'extrude', plane: ground, profiles: [{ id: 'q', kind: 'circle', x: 0, y: 0, d }], depth, mode: 'add', through: false }) as BuildFeature;
+    const holeBy = (d: number): BuildFeature => ({ id: 'x', type: 'boolean', op: 'subtract', features: [rod(d)], place: STILL }) as BooleanBuild;
+    const m12 = (modeled: boolean, inside = true, r = 6): BuildFeature => ({ id: 't', type: 'thread', at: [0, 0, 0], dir: [0, 0, 1], r, inside, size: 'M12', d: 12, pitch: 1.75, length: 10, modeled }) as BuildFeature;
+    const volume = (steps: BuildFeature[]) => {
+      const shape = buildBody(steps);
+      const v = measureVolume(shape);
+      shape.delete();
+      return v;
+    };
+    const block = base(30, 10);
+    for (const modeled of [true, false]) {
+      const bore = boreFor(12, 1.75, true, modeled);
+      // a Ø 12 hole cut by another body (no circle of its own to resize): as a hole of the thread's bore would be
+      expect(volume([block, holeBy(12), m12(modeled)])).toBeCloseTo(volume([block, holeBy(bore), m12(modeled, true, bore / 2)]), 0);
+      // a Ø 8 one: drilled out
+      expect(volume([block, holeBy(8), m12(modeled, true, 4)])).toBeCloseTo(volume([block, holeBy(bore), m12(modeled, true, bore / 2)]), 0);
+    }
+    // a Ø 14 shaft: turned down to the M12's 12
+    const shaft = built([rod(14, 20), { ...m12(true, false, 7), length: 20 } as BuildFeature]);
+    expect(shaft.box.width).toBeCloseTo(12, 1);
+    shaft.done();
+  }, 120000);
+
   it('a thread in a block whose upright edges are rounded (unbaked): the fillet takes the block\'s four, not the groove\'s', () => {
     const block = { id: 'p', type: 'extrude', plane: ground, profiles: [{ id: 'r', kind: 'rect', x: 0, y: 0, w: 30, h: 20, r: 0, rot: 0 }, { id: 'c', kind: 'circle', x: 0, y: 0, d: 6.6468 }], depth: 10, mode: 'add', through: false } as BuildFeature;
     const fillet = { id: 'f', type: 'finish', mode: 'fillet', size: 3, edges: 'vertical', enabled: true, baked: false, skip: [] } as BuildFeature;
