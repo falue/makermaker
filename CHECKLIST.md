@@ -14,6 +14,9 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 
+- [ ] Floating panel: scrubbing a label or picking a colour keeps the text typed in place; a line's width scrubs; the panel sits below a tool's hint; a group in the Drawings tab has an eye (25cd9ec)
+- [ ] Page lines on screen as thick as on paper (mm, zooming with the page, as dashes and dots); dash-dot: the dashed line's dash, the dotted line's dot and spacing, its dots shown on screen too (10c72eb)
+- [ ] Pages: the title block snaps when dragged (drawings, paper edges, border); the border is snapped to also when it is switched off (ed026be)
 - [ ] Bug report hidden online: the button, ⌘B, its command and its hotkey row only on the dev server (12ee508) · check: in a built app (npm run build + preview) none of the four show; in dev all work
 - [ ] Pages: a drawing's place fields show once its lines come in; a broken drawing can be cropped (and keeps its frame when objects are shown or hidden) (0e15115)
 - [ ] Floating panels on pages: a text is styled only while typed in place (its whole look in a panel over the page: font, size, line height, colour, B I U, highlight, align, wrap; frame and padding their own row; selected letters: theirs, font and size too); dimensions, lines and section lines show their options there; the right column keeps place and size (0e2fd10)
