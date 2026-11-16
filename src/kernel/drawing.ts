@@ -73,10 +73,10 @@ type Perspective = { at: V3; far: number };
 
 /**
  * A drawing view: its lines, its cut faces as triangles to hatch, per part (x0, y0, x1, y1, x2, y2 … in the picture
- * plane, model mm), its holes seen end on (see `holesOf`) and its corners (each its picture point and where it lies in
- * the model, world mm); not in perspective.
+ * plane, model mm), its holes seen end on (see `holesOf`), its corners and circles (see `cornersOf`) and its picture's
+ * x and y in the world (`axes`); those not in perspective.
  */
-export type ViewDrawing = { lines: DrawLine[]; hatch: number[][]; holes: { c: P2; r: number }[]; corners: { p: P2; at: V3 }[] };
+export type ViewDrawing = { lines: DrawLine[]; hatch: number[][]; holes: { c: P2; r: number }[]; corners: { p: P2; at: V3 }[]; circles?: { c: V3; r: number; n: V3 }[]; axes?: [V3, V3] };
 
 /**
  * A section of a drawing (mm): what is kept is the union of `boxes` (per axis [from, to], null open; in the axes of
@@ -315,24 +315,51 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   const hatch = solids.map((s) => cutFaces(s, part.planes, eye, right, persp)).filter((t) => t.length);
   solids.forEach((s) => s.delete());
   const holes = perspective ? [] : holesOf(part.shape, eye, right);
-  const corners = perspective ? [] : cornersOf(part.shape, eye, right);
+  const { corners, circles } = perspective ? { corners: [], circles: [] } : cornersOf(part.shape, eye, right);
+  const { x, y } = pictureAxes(eye, right);
   if (part.shape !== shape) part.shape.delete();
-  return { lines: hidden ? withoutDoubled(lines) : lines, hatch, holes, corners };
+  return { lines: hidden ? withoutDoubled(lines) : lines, hatch, holes, corners, circles, ...(perspective ? {} : { axes: [x, y] as [V3, V3] }) };
 }
 
-/** The corners of `shape` (its edges' ends, each once): where they lie in the picture seen from `eye` (see `pictureAxes`) and in the model. */
-export function cornersOf(shape: Shape3D, eye: V3, right?: V3): { p: P2; at: V3 }[] {
+/**
+ * The corners of `shape` (its edges' ends and middles, each once): where they lie in the picture seen from `eye` (see
+ * `pictureAxes`) and in the model; and its circles (round edges: centre, radius, normal; model mm).
+ */
+export function cornersOf(shape: Shape3D, eye: V3, right?: V3): { corners: { p: P2; at: V3 }[]; circles: { c: V3; r: number; n: V3 }[] } {
   const { x, y } = pictureAxes(eye, right);
   const seen = new Map<string, V3>();
+  const circles: { c: V3; r: number; n: V3 }[] = [];
+  const point = (edge: Edge, t: number) => {
+    const v = edge.pointAt(t);
+    const at = v.toTuple() as V3;
+    v.delete();
+    return at;
+  };
   for (const edge of shape.edges) {
-    for (const v of [edge.startPoint, edge.endPoint]) {
-      const at = v.toTuple() as V3;
-      v.delete();
+    for (const t of [0, 0.5, 1]) {
+      const at = point(edge, t);
       seen.set(at.map((c) => c.toFixed(5)).join(), at);
+    }
+    if (edge.geomType === 'CIRCLE') {
+      // through three points: its centre and plane
+      const [a, b, c] = [0, 1 / 3, 2 / 3].map((t) => point(edge, t));
+      const [u, w]: V3[] = [[a[0] - c[0], a[1] - c[1], a[2] - c[2]], [b[0] - c[0], b[1] - c[1], b[2] - c[2]]];
+      const n = cross(u, w);
+      const nn = n[0] ** 2 + n[1] ** 2 + n[2] ** 2;
+      const uu = u[0] ** 2 + u[1] ** 2 + u[2] ** 2;
+      const ww = w[0] ** 2 + w[1] ** 2 + w[2] ** 2;
+      if (nn > 1e-12) {
+        const q = cross([w[0] * uu - u[0] * ww, w[1] * uu - u[1] * ww, w[2] * uu - u[2] * ww], n);
+        const m: V3 = [c[0] + q[0] / (2 * nn), c[1] + q[1] / (2 * nn), c[2] + q[2] / (2 * nn)];
+        const key = (v: number[]) => v.map((k) => k.toFixed(4)).join();
+        const r = Math.hypot(a[0] - m[0], a[1] - m[1], a[2] - m[2]);
+        if (!circles.some((o) => key(o.c) === key(m) && Math.abs(o.r - r) < 1e-4)) circles.push({ c: m, r, n: unit(n) });
+      }
     }
     edge.delete();
   }
-  return [...seen.values()].map((at) => ({ p: [at[0] * x[0] + at[1] * x[1] + at[2] * x[2], at[0] * y[0] + at[1] * y[1] + at[2] * y[2]], at }));
+  const corners = [...seen.values()].map((at) => ({ p: [at[0] * x[0] + at[1] * x[1] + at[2] * x[2], at[0] * y[0] + at[1] * y[1] + at[2] * y[2]] as P2, at }));
+  return { corners, circles };
 }
 
 /**

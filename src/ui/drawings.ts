@@ -73,13 +73,15 @@ export const DIM_MODES = ['linear', 'chain', 'cumulative', 'angle'] as const;
 export type DimMode = (typeof DIM_MODES)[number];
 /** Each mode's name in its note (see `modeNote`). */
 const DIM_NAMES: Record<DimMode, string> = { linear: 'Dimension: one at a time', chain: 'Dimension: chain (each from the last point, on one line)', cumulative: 'Dimension: cumulative (each from the first point, stacked)', angle: 'Dimension: an angle (two straight lines, then where its arc goes)' };
-/** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc; `seen`: all round as seen lines. */
-type Round = { c: P2; r: number; full: boolean; seen: boolean };
+/** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc; `seen`: all round as seen lines; `at`: a model circle's centre (world mm; seen slanted, an ellipse in an angled drawing). */
+type Round = { c: P2; r: number; full: boolean; seen: boolean; at?: V3 };
+/** A model circle as an angled drawing shows it: its centre (picture and world mm), radius, the ellipse it makes (picture points). */
+type Ellipse = { c: P2; at: V3; r: number; pts: P2[] };
 /**
  * What a drawing offers dimensions (picture mm): the points to snap to, its circles and arcs, its model corners (their
  * picture point, world point); its picture to paper; `straight`: measured in the picture (else between corners in 3D).
  */
-type Geometry = { pts: P2[]; rounds: Round[]; segs: [P2, P2][]; corners: { p: P2; at: V3 }[]; map: (p: P2) => P2; scale: number; straight: boolean };
+type Geometry = { pts: P2[]; rounds: Round[]; segs: [P2, P2][]; corners: { p: P2; at: V3 }[]; ellipses: Ellipse[]; axes?: [V3, V3]; map: (p: P2) => P2; scale: number; straight: boolean };
 /**
  * How far a dimension got in the Dimension tool: its first point, both (being placed), a circle (being placed), or a
  * chain or cumulative series' points picked so far (a click beside them places it).
@@ -137,6 +139,48 @@ function meet([a0, a1]: [P2, P2], [b0, b1]: [P2, P2]): P2 | null {
   if (Math.abs(den) < 1e-9 * Math.hypot(...d1) * Math.hypot(...d2)) return null;
   const t = ((b0[0] - a0[0]) * d2[1] - (b0[1] - a0[1]) * d2[0]) / den;
   return [a0[0] + t * d1[0], a0[1] + t * d1[1]];
+}
+
+/**
+ * The direction (paper, unit) a dimension between model points `a3` and `b3`, drawn from paper `a` to `b`, takes its
+ * extension lines in: of the model's axes not along the measured line, the one that looks most across it in a picture
+ * with axes `ax` (so they lie in the plane it is measured in); null: none.
+ */
+function slantOf(ax: [V3, V3] | undefined, [a3, b3]: V3[], a: P2, b: P2): P2 | null {
+  if (!ax) return null;
+  const v: V3 = [b3[0] - a3[0], b3[1] - a3[1], b3[2] - a3[2]];
+  const lv = Math.hypot(...v) || 1;
+  const lu = dist(a, b) || 1;
+  const u: P2 = [(b[0] - a[0]) / lu, (b[1] - a[1]) / lu];
+  let best: { e: P2; score: number } | null = null;
+  for (const k of [0, 1, 2]) {
+    if (Math.abs(v[k]) / lv > 0.98) continue;
+    const e: P2 = [ax[0][k], ax[1][k]];
+    const le = Math.hypot(...e);
+    if (le < 0.2) continue;
+    const score = Math.abs(u[0] * e[1] - u[1] * e[0]) / le;
+    if (score > 0.15 && (!best || score > best.score)) best = { e: [e[0] / le, e[1] / le], score };
+  }
+  return best?.e ?? null;
+}
+/** How far along `e` (paper, unit) vector `w` reaches across a line along `u`: an offset counted along slanted extension lines. */
+const along = (w: P2, e: P2, u: P2) => (w[0] * u[1] - w[1] * u[0]) / (e[0] * u[1] - e[1] * u[0] || 1);
+
+/** Model circle `o` (world mm) in a picture with axes `ax`: its centre there and its ellipse (48 points). */
+function ellipseOf(o: { c: V3; r: number; n: V3 }, [x, y]: [V3, V3]): Ellipse {
+  const pic = (p: V3): P2 => [p[0] * x[0] + p[1] * x[1] + p[2] * x[2], p[0] * y[0] + p[1] * y[1] + p[2] * y[2]];
+  // two directions in its plane
+  const a: V3 = Math.abs(o.n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const cr = (p: V3, q: V3): V3 => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  const u = cr(o.n, a);
+  const lu = Math.hypot(...u);
+  const e1 = u.map((k) => k / lu) as V3;
+  const e2 = cr(o.n, e1);
+  const pts = Array.from({ length: 48 }, (_, i) => {
+    const t = (i / 48) * 2 * Math.PI;
+    return pic([0, 1, 2].map((k) => o.c[k] + o.r * (Math.cos(t) * e1[k] + Math.sin(t) * e2[k])) as V3);
+  });
+  return { c: pic(o.c), at: o.c, r: o.r, pts };
 }
 
 /** Whether segment p–q passes through box `b` (x0, y0, x1, y1). */
@@ -268,14 +312,22 @@ export function drawingsUI(host: DrawingsHost) {
       const now = pts3 ? pts3.map((at, i) => g.corners.find((c) => Math.hypot(c.at[0] - at[0], c.at[1] - at[1], c.at[2] - at[2]) < 1e-4)?.p ?? d.pts[i]) : d.pts;
       const size = pts3 ? Math.hypot(pts3[1][0] - pts3[0][0], pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]) : linearSize(d, d.pts[0], d.pts[1]);
       const value = d.text ? dimLabel(d.text, size, places, paramLookup(host.doc().params)) : dimText(size, places);
-      return linear(d.dir, g.map(now[0]), g.map(now[1]), d.offset, value, measureWidth(value, DIM_LOOK));
+      const [a, b] = [g.map(now[0]), g.map(now[1])];
+      return linear(d.dir, a, b, d.offset, value, measureWidth(value, DIM_LOOK), (pts3 && slantOf(g.axes, pts3, a, b)) ?? undefined);
     }
     if (d.kind === 'angle') return angleDrawn(d, g, places);
-    const c = d.pts[0];
-    const now = radiusNow(d, g);
-    const thread = threadOf(d, now, threads);
+    // a model circle in an angled drawing: its true size, the leader to its ellipse
+    const e = d.pts3 && g.ellipses.find((o) => Math.hypot(o.at[0] - d.pts3![0][0], o.at[1] - d.pts3![0][1], o.at[2] - d.pts3![0][2]) < 1e-4 && Math.abs(o.r - d.r) < 1e-4);
+    const c = e ? e.c : d.pts[0];
+    const now = e ? e.r : radiusNow(d, g);
+    const thread = e ? null : threadOf(d, now, threads);
     const value = d.text ? dimLabel(d.text, d.kind === 'diameter' ? 2 * now : now, places, paramLookup(host.doc().params)) : thread ? thread.size : d.kind === 'diameter' ? `Ø${dimText(2 * now, places)}` : `R${dimText(now, places)}`;
-    return round(g.map(c), now * g.scale, d.at, value);
+    const along = Math.atan2(d.at[1], d.at[0]);
+    const tip = e && e.pts.map(g.map).reduce((best, q) => {
+      const t = Math.abs(((Math.atan2(q[1] - g.map(c)[1], q[0] - g.map(c)[0]) - along + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+      return t < best.t ? { q, t } : best;
+    }, { q: g.map(c), t: Infinity }).q;
+    return round(g.map(c), now * g.scale, d.at, value, tip ?? undefined);
   };
   /**
    * Angle dimension `d` on paper: between its two lines (picture mm, `pts` two each), its arc around where they meet
@@ -395,7 +447,10 @@ export function drawingsUI(host: DrawingsHost) {
         const [x0, y0, x1, y1] = boxOf(l.lines) as Box;
         const within = ([x, y]: P2) => x >= x0 - 1e-3 && x <= x1 + 1e-3 && y >= y0 - 1e-3 && y <= y1 + 1e-3;
         const corners = l.corners.filter((c) => within(c.p));
-        geo.set(v.id, { pts: [...own.pts.filter(within), ...corners.map((c) => c.p)], rounds: own.rounds, segs: own.segs, corners, straight: flat, scale: v.scale, map: toPaper.get(v.id)! });
+        // an angled drawing's model circles as the ellipses it shows
+        const ax = l.axes;
+        const ellipses = flat || !ax ? [] : (l.circles ?? []).map((o) => ellipseOf(o, ax)).filter((e) => within(e.c));
+        geo.set(v.id, { pts: [...own.pts.filter(within), ...corners.map((c) => c.p), ...ellipses.map((e) => e.c)], rounds: own.rounds, segs: own.segs, corners, ellipses, axes: ax, straight: flat, scale: v.scale, map: toPaper.get(v.id)! });
       }
       // a detail view: only what lies in its circle, the circle round it
       if (v.detail) {
@@ -633,11 +688,17 @@ export function drawingsUI(host: DrawingsHost) {
   function roundAt(p: P2): { view: string; round: Round } | null {
     let best: { view: string; round: Round } | null = null;
     let near = PICK.snap / pxPerMm();
-    for (const [view, g] of geometry)
+    for (const [view, g] of geometry) {
       for (const round of g.rounds) {
         const d = Math.abs(dist(g.map(round.c), p) - round.r * g.scale);
         if (d < near) [near, best] = [d, { view, round }];
       }
+      // an angled drawing's ellipses: by their nearest point
+      for (const e of g.ellipses) {
+        const d = Math.min(...e.pts.map((q) => dist(g.map(q), p)));
+        if (d < near) [near, best] = [d, { view, round: { c: e.c, r: e.r, full: true, seen: true, at: e.at } }];
+      }
+    }
     return best;
   }
   /** Along which a dimension between paper points `a` and `b` runs, placed at `p`: across the side `p` lies beside, else the longer way. */
@@ -654,7 +715,7 @@ export function drawingsUI(host: DrawingsHost) {
     const made = { id: '', view: st.view, dir: 'h' as Dimension['dir'], offset: 0, r: 0, at: [0, 0] as P2 };
     if (st.kind === 'round') {
       const c = g.map(st.round.c);
-      return { ...made, kind: st.round.full !== flip ? 'diameter' : 'radius', pts: [st.round.c], r: st.round.r, at: [+(p[0] - c[0]).toFixed(2), +(p[1] - c[1]).toFixed(2)] };
+      return { ...made, kind: st.round.full !== flip ? 'diameter' : 'radius', pts: [st.round.c], ...(st.round.at ? { pts3: [st.round.at] } : {}), r: st.round.r, at: [+(p[0] - c[0]).toFixed(2), +(p[1] - c[1]).toFixed(2)] };
     }
     if (st.kind === 'lines') {
       const c = meet(st.a.map(g.map) as [P2, P2], st.b.map(g.map) as [P2, P2]);
@@ -665,7 +726,9 @@ export function drawingsUI(host: DrawingsHost) {
       // a turned or angled drawing: between model corners, along the line between them
       const pts3 = g.straight ? null : [st.a, st.b].map((q) => g.corners.find((c) => dist(c.p, q) < 1e-6)?.at);
       const dir = !g.straight || slanted ? 'aligned' : autoDir(a, b, p);
-      const offset = +dot2([p[0] - a[0], p[1] - a[1]], across(dir, a, b)).toFixed(2);
+      // between model points: its extension lines along a model axis, the offset along them
+      const e = pts3?.every(Boolean) ? slantOf(g.axes, pts3 as V3[], a, b) : null;
+      const offset = +(e ? along([p[0] - a[0], p[1] - a[1]], e, [(b[0] - a[0]) / (dist(a, b) || 1), (b[1] - a[1]) / (dist(a, b) || 1)]) : dot2([p[0] - a[0], p[1] - a[1]], across(dir, a, b))).toFixed(2);
       return { ...made, kind: 'linear', pts: [st.a, st.b], ...(pts3?.every(Boolean) ? { pts3: pts3 as V3[] } : {}), dir, offset };
     }
     return null;
@@ -1085,7 +1148,11 @@ export function drawingsUI(host: DrawingsHost) {
           if (!o) return y;
           if (o.kind !== 'linear') return { ...y, at: by(o.at) };
           const g = geometry.get(o.view);
-          return g ? { ...y, offset: +(o.offset + dot2([dx, dy], across(o.dir, g.map(o.pts[0]), g.map(o.pts[1])))).toFixed(2) } : y;
+          if (!g) return y;
+          const [a, b] = [g.map(o.pts[0]), g.map(o.pts[1])];
+          const e = o.pts3 && slantOf(g.axes, o.pts3, a, b);
+          const u: P2 = [(b[0] - a[0]) / (dist(a, b) || 1), (b[1] - a[1]) / (dist(a, b) || 1)];
+          return { ...y, offset: +(o.offset + (e ? along([dx, dy], e, u) : dot2([dx, dy], across(o.dir, a, b)))).toFixed(2) };
         }),
       }), join);
     };

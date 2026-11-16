@@ -32,16 +32,21 @@ export const linearSize = (d: Pick<Dimension, 'dir'>, a: P2, b: P2) => (d.dir ==
  * A linear dimension between paper points `a` and `b`: its dimension line `offset` paper mm from `a` (across `dir`:
  * horizontal: up, vertical: right, aligned: to the left of a→b), extension lines from both points, oblique ticks
  * where they meet, the value above the line, turned along it (`width`: its width, mm). A value `width` mm wide that does not fit between
- * the ticks goes past the far one, the line carried on under it (beside it, a vertical one).
+ * the ticks goes past the far one, the line carried on under it (beside it, a vertical one). `slant`: an aligned one's
+ * extension lines along this direction (a model axis in an angled drawing), `offset` counted along it.
  */
-export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, value: string, width = 0): DimDrawn {
+export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, value: string, width = 0, slant?: P2): DimDrawn {
   // along the dimension line (u) and across it (n), and where the line runs through a and b
   const u: P2 = dir === 'h' ? [1, 0] : dir === 'v' ? [0, 1] : unit(sub(b, a));
   const n: P2 = dir === 'v' ? [1, 0] : dir === 'h' ? [0, 1] : [-u[1], u[0]];
   const level = a[0] * n[0] + a[1] * n[1] + offset;
-  const onLine = (p: P2): P2 => add(p, n, level - (p[0] * n[0] + p[1] * n[1]));
+  const onLine = (p: P2): P2 => (slant ? add(p, slant, offset) : add(p, n, level - (p[0] * n[0] + p[1] * n[1])));
   const [p1, p2] = [onLine(a), onLine(b)];
   const ext = (p: P2, q: P2) => {
+    if (slant) {
+      const s = Math.sign(offset) || 1;
+      return [add(p, slant, s * DIM.off), add(q, slant, s * DIM.over)];
+    }
     const s = Math.sign(level - (p[0] * n[0] + p[1] * n[1])) || 1;
     return [add(p, n, s * DIM.off), add(q, n, s * DIM.over)];
   };
@@ -98,12 +103,11 @@ export function arrowHead(tip: P2, from: P2, size = DIM.arrow): P2[] {
  * `c`): a leader from the rim on that side, an arrow there pointing at the circle, a shoulder and the value on it
  * (outside: away from the circle, inside: towards its middle).
  */
-export function round(c: P2, r: number, at: P2, value: string): DimDrawn {
+export function round(c: P2, r: number, at: P2, value: string, rim = add(c, unit(at), r)): DimDrawn {
+  // `rim`: where its leader meets the line (given: an ellipse's, a circle seen slanted)
   const d = unit(at);
-  const rim = add(c, d, r);
   const end = add(c, at);
-  const tip = rim;
-  const side = (len(at) > r ? (end[0] >= c[0] ? 1 : -1) : d[0] > 0 ? -1 : 1) as 1 | -1;
+  const side = (len(at) > len(sub(rim, c)) ? (end[0] >= c[0] ? 1 : -1) : d[0] > 0 ? -1 : 1) as 1 | -1;
   const shoulder: P2 = [end[0] + side * DIM.shoulder, end[1]];
-  return { lines: [[tip, end, shoulder], arrowHead(tip, end)], ticks: [], text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
+  return { lines: [[rim, end, shoulder], arrowHead(rim, end)], ticks: [], text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
 }
