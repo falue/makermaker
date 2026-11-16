@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Object list: only the fold arrows unfold in the list (a row click only selects); a pick in the 3D view unfolds a group and folds out a body's sketches, tool bodies and copies (83006c1) · check: hover in 3D unfolds nothing
 - [ ] Object list: right-click on a joint icon asks to delete the joint (210c78f)
 - [ ] Joints: a body a joint moves goes along with it also when pulled from a sketch fixed in the world (dc73f68) · check: hasi, Hinge 1 slider: both shells and their electronics move together
 
