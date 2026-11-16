@@ -261,6 +261,9 @@ export interface UIContext {
     /** The Detail tool: on (the circle tool's circles make a detail view), and switching it on. */
     detailing: boolean;
     detailTool(): void;
+    /** The Break tool: on (a drag across a drawing cuts a band out of it), and switching it. */
+    breaking: boolean;
+    breakTool(): void;
     /** The Dimension tool's mode (null: off), switching it (on, then the next mode), and dimensions changed. */
     dimMode: 'linear' | 'chain' | 'cumulative' | 'angle' | null;
     dimTool(): void;
@@ -757,6 +760,7 @@ function toolbar(ctx: UIContext): Node[] {
     ? [
         tool('text', 'Text: click the page where a new text goes, type, Enter keeps it; the tool stays on for the next (Esc ends it; a double click on empty paper makes one too). Modes: Text, Label (an arrow, then its text) · this button again (or Alt): the next mode', ctx.drawings.placeText, ctx.drawings.placing),
         tool('detail', 'Detail: draw a circle over a drawing (as the circle tool does, its modes too), then a second where it shows again, bigger; a line joins them', ctx.drawings.detailTool, ctx.drawings.detailing),
+        tool('break', 'Break: drag across a long drawing, along its long side: that band is cut out, break lines mark it, dimensions across keep the true length', ctx.drawings.breakTool, ctx.drawings.breaking),
         tool('dimension-linear', `Dimension (ISO): two points, then where its line goes (a turned or angled drawing: two model corners, their true distance); a circle or arc: its Ø or R (a thread: its size). Modes: one at a time, chain (each from the last point), cumulative (each from the first)${MODE_TIP}`, ctx.drawings.dimTool, !!ctx.drawings.dimMode && !ctx.active),
       ]
     : [];
@@ -1796,6 +1800,14 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
           toggleRow('Line to it', 'A line from its circle on the drawing it shows again to it', same((v) => v.detail!.link), (link) => setViews((v) => ({ ...v, detail: { ...v.detail!, link } }))),
           toggleRow('Circle round it', 'Its own circle drawn round it (off: what it shows ends without a line)', same((v) => v.detail!.ring !== false), (ring) => setViews((v) => ({ ...v, detail: { ...v.detail!, ring } }))),
         ]
+      : []),
+    // its breaks: where each band runs (picture mm), each deletable
+    ...(views.length === 1
+      ? (views[0].breaks ?? []).map((b, n) => {
+          const set = (patch: Partial<typeof b> | null) => setViews((v) => ({ ...v, breaks: (v.breaks ?? []).flatMap((x, m) => (m !== n ? [x] : patch ? [{ ...x, ...patch }] : [])) }));
+          const field = (key: 'from' | 'to') => h('label', { className: 'field' }, h('span', {}, key === 'from' ? 'Break from' : 'to'), input(`sheets.${i}.breaks.${n}.${key}`, String(b[key]), (text) => (Number.isFinite(+text) ? set({ [key]: +text }) : ctx.notify('Break: mm'))));
+          return h('div', { className: 'row' }, field('from'), field('to'), deleteButton('Delete this break (undo brings it back)', () => set(null)));
+        })
       : []),
     toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
     toggleRow('Perspective', 'On: seen in perspective (the eye twice its size away); off: straight on (orthographic), as drawings usually are', same((v) => v.perspective), (on) => setViews((v) => ({ ...v, perspective: on })), locked),

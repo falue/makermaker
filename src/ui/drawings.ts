@@ -170,6 +170,31 @@ function slantOf(ax: [V3, V3] | undefined, [a3, b3]: V3[], a: P2, b: P2): P2 | n
 /** How far along `e` (paper, unit) vector `w` reaches across a line along `u`: an offset counted along slanted extension lines. */
 const along = (w: P2, e: P2, u: P2) => (w[0] * u[1] - w[1] * u[0]) / (e[0] * u[1] - e[1] * u[0] || 1);
 
+/**
+ * Drawing `l` with bands cut out (`cut`, by `from`): each line kept where it lies outside them, what lies beyond a band
+ * moved back by its `shift` (picture mm); cut faces' corners so too.
+ */
+function brokenDrawing(l: ViewDrawing, cut: { k: number; from: number; to: number; shift: number }[]): ViewDrawing {
+  const big = 1e9;
+  let lines: Page['lines'] = l.lines.map((d) => ({ cut: d, pen: d.hidden ? 'hidden' : 'seen' }));
+  // the furthest band first: what lies beyond it moves before nearer ones cut
+  for (const b of [...cut].reverse()) {
+    const [lo, hi]: Box[] = b.k ? [[-big, -big, big, b.from], [-big, b.to, big, big]] : [[-big, -big, b.from, big], [b.to, -big, big, big]];
+    const move = (p: P2): P2 => (b.k ? [p[0], p[1] - b.shift] : [p[0] - b.shift, p[1]]);
+    lines = [...insideBox(lines, lo), ...insideBox(lines, hi).map((x) => ({ ...x, cut: mapCut(x.cut, move) }))];
+  }
+  // each corner of a cut face moved as what lies beyond its band
+  const hatch = l.hatch.map((tris) => tris.map((c, i) => c - cut.filter((b) => b.k === i % 2 && c >= b.to).reduce((s, b) => s + b.shift, 0)));
+  return { ...l, lines: lines.map(({ cut: c, pen }) => ({ ...c, ...(pen === 'hidden' ? { hidden: true } : {}) })), hatch };
+}
+
+/** A break line (picture mm) across a broken view at `x` along axis `k`, from `lo` to `hi` across, a Z in its middle (2 paper mm at `scale`). */
+function breakLine(x: number, lo: number, hi: number, k: number, scale: number): P2[] {
+  const [z, m, over] = [2 / scale, (lo + hi) / 2, 2 / scale];
+  const pts: P2[] = [[x, lo - over], [x, m - z], [x + z, m - z / 3], [x - z, m + z / 3], [x, m + z], [x, hi + over]];
+  return k ? pts.map(([a, b]) => [b, a]) : pts;
+}
+
 /** Model circle `o` (world mm) in a picture with axes `ax`: its centre there and its ellipse (48 points). */
 function ellipseOf(o: { c: V3; r: number; n: V3 }, [x, y]: [V3, V3]): Ellipse {
   const pic = (p: V3): P2 => [p[0] * x[0] + p[1] * x[1] + p[2] * x[2], p[0] * y[0] + p[1] * y[1] + p[2] * y[2]];
@@ -418,6 +443,8 @@ export function drawingsUI(host: DrawingsHost) {
     void p.then((l) => (lines.set(asked.key, l), busy.delete(v.id), show()));
     return p;
   };
+  /** View `v`'s breaks (see `SheetView.breaks`): along which axis, the band, how far what lies beyond moves, its gap (6 paper mm), by `from`. */
+  const breaksOf = (v: SheetView) => (v.breaks ?? []).map((b) => ({ k: b.dir === 'h' ? 0 : 1, from: b.from, to: b.to, gap: 6 / v.scale, shift: b.to - b.from - 6 / v.scale })).sort((a, b) => a.from - b.from);
   /** The picture point view `v` puts at its `at`: a detail's circle's middle, else its drawing's middle moved by its pan. */
   const middleOf = (v: SheetView, l: ViewDrawing): P2 => {
     if (v.detail) return v.detail.c;
@@ -453,7 +480,18 @@ export function drawingsUI(host: DrawingsHost) {
       if (!l) return [];
       // a straight drawing's lines, circles and corners; a turned or angled one's corners (none in perspective)
       const mid = middleOf(v, l);
-      toPaper.set(v.id, (p) => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale]);
+      // a broken view: what lies beyond each band moved up to its gap
+      const cut = breaksOf(v);
+      const shifted = (p: P2): P2 => {
+        const q: P2 = [p[0], p[1]];
+        for (const b of cut) q[b.k] = p[b.k] >= b.to ? q[b.k] - b.shift : p[b.k] > b.from ? q[b.k] - (p[b.k] - b.from) : q[b.k];
+        return q;
+      };
+      const inBand = (p: P2) => cut.some((b) => p[b.k] > b.from + 1e-6 && p[b.k] < b.to - 1e-6);
+      toPaper.set(v.id, (p) => {
+        const q = shifted(p);
+        return [v.at[0] + (q[0] - mid[0]) * v.scale, v.at[1] + (q[1] - mid[1]) * v.scale];
+      });
       if (!v.perspective && l.lines.length) {
         const flat = straight(v);
         if (!geometries.has(l)) geometries.set(l, flat ? geometryOf(l) : { pts: [], rounds: [], segs: [] });
@@ -461,12 +499,26 @@ export function drawingsUI(host: DrawingsHost) {
         // points only where the drawing has lines (a model edge it draws nothing of, a nearly straight curve's far
         // centre: none; they would also count as its size)
         const [x0, y0, x1, y1] = boxOf(l.lines) as Box;
-        const within = ([x, y]: P2) => x >= x0 - 1e-3 && x <= x1 + 1e-3 && y >= y0 - 1e-3 && y <= y1 + 1e-3;
+        const within = (p: P2) => p[0] >= x0 - 1e-3 && p[0] <= x1 + 1e-3 && p[1] >= y0 - 1e-3 && p[1] <= y1 + 1e-3 && !inBand(p);
         const corners = l.corners.filter((c) => within(c.p));
         // an angled drawing's model circles as the ellipses it shows
         const ax = l.axes;
         const ellipses = flat || !ax ? [] : (l.circles ?? []).map((o) => ellipseOf(o, ax)).filter((e) => within(e.c));
         geo.set(v.id, { pts: [...own.pts.filter(within), ...corners.map((c) => c.p), ...ellipses.map((e) => e.c)], rounds: own.rounds, segs: own.segs, corners, ellipses, axes: ax, straight: flat, scale: v.scale, map: toPaper.get(v.id)! });
+      }
+      // broken: its bands left out, the rest moved up, break lines at each gap
+      if (cut.length) {
+        const placed = placedView(v, brokenDrawing(l, cut), 2, mid);
+        const [x0, y0, x1, y1] = boxOf(l.lines) as Box;
+        const plain = (p: P2): P2 => [v.at[0] + (p[0] - mid[0]) * v.scale, v.at[1] + (p[1] - mid[1]) * v.scale];
+        const marks = cut.flatMap((b) => {
+          const at = cut.filter((o) => o.from < b.from).reduce((k, o) => k - o.shift, b.from);
+          const [lo, hi] = b.k ? [x0, x1] : [y0, y1];
+          return [at, at + b.gap].map((x) => ({ cut: { hole: false, pts: breakLine(x, lo, hi, b.k, v.scale).map(plain), curves: Array(5).fill(null), open: true }, pen: 'seen' as const }));
+        });
+        const all = [...placed, ...marks];
+        out.set(v.id, boxOf(all.map((p) => p.cut)) as Box);
+        return all;
       }
       // a detail view: only what lies in its circle, the circle round it
       if (v.detail) {
@@ -842,6 +894,44 @@ export function drawingsUI(host: DrawingsHost) {
     if (JSON.stringify([preview, rings]) !== before) trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show()));
   }
   let trackFrame = 0;
+  /** The Break tool on: the next drag across a straight drawing cuts a band out of it. */
+  let breaking = false;
+  /**
+   * A drag from paper point `p` across drawing `v` (the Break tool): along the way it goes most (across x or y), the
+   * band it covers shows orange; let go, it is cut out of the drawing (in its picture, existing breaks counted), the
+   * tool ends.
+   */
+  function breakDrag(v: SheetView, p: P2) {
+    const l = lastShown.get(v.id)!;
+    const mid = middleOf(v, l);
+    const box = boxes.get(v.id)!;
+    // a paper coordinate along axis k back to the picture's (a gap of an earlier break: its start)
+    const picture = (x: number, k: number) => {
+      let c = mid[k] + (x - v.at[k]) / v.scale;
+      for (const b of breaksOf(v)) if (b.k === k && c > b.from) c = c < b.from + b.gap ? b.from : c + b.shift;
+      return +c.toFixed(3);
+    };
+    let q = p;
+    const k = () => (Math.abs(q[0] - p[0]) >= Math.abs(q[1] - p[1]) ? 0 : 1);
+    const move = (m: PointerEvent) => {
+      q = paperAt(m) ?? q;
+      const [a, b] = [Math.min(p[k()], q[k()]), Math.max(p[k()], q[k()])];
+      const band: P2[] = k() ? [[box[0], a], [box[2], a], [box[2], b], [box[0], b], [box[0], a]] : [[a, box[1]], [b, box[1]], [b, box[3]], [a, box[3]], [a, box[1]]];
+      preview = [band];
+      trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show()));
+    };
+    const up = () => {
+      removeEventListener('pointermove', move, { capture: true });
+      removeEventListener('pointerup', up, { capture: true });
+      [preview, breaking] = [[], false];
+      const [from, to] = [picture(Math.min(p[k()], q[k()]), k()), picture(Math.max(p[k()], q[k()]), k())];
+      if (to - from > 6 / v.scale) change((x) => ({ ...x, views: x.views.map((y) => (y.id === v.id ? { ...y, breaks: [...(y.breaks ?? []), { dir: k() ? 'v' : 'h', from, to }] } : y)) }));
+      else show();
+      host.refresh();
+    };
+    addEventListener('pointermove', move, { capture: true });
+    addEventListener('pointerup', up, { capture: true });
+  }
   /** The first standard scale above the Detail tool's drawing's (its second circle's at first). */
   const nextScale = () => {
     const k = sheet()?.views.find((v) => v.id === detailFrom?.view)?.scale ?? 1;
@@ -1073,6 +1163,15 @@ export function drawingsUI(host: DrawingsHost) {
     if (!open || e.button !== 0 || host.viewer.activeTool || !(e.target instanceof HTMLCanvasElement)) return;
     const p = paperAt(e);
     if (!p) return;
+    // the Break tool: a band dragged across a straight drawing is cut out of it
+    if (breaking) {
+      e.stopPropagation();
+      e.preventDefault();
+      const hit = under(p);
+      const v = hit?.kind === 'view' && sheet()!.views.find((x) => x.id === hit.id);
+      if (!v || !straight(v) || !lastShown.has(v.id)) return host.notify('Break: drag across a straight drawing, along its long side', true);
+      return breakDrag(v, p);
+    }
     // the Detail tool's second circle
     if (detailFrom) {
       e.stopPropagation();
@@ -1332,6 +1431,7 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** Delete removes the selected views and texts; Deselect (Esc) lets go of them. */
   function keys(e: KeyboardEvent) {
+    if (breaking && pressed(e, 'cancel')) return e.stopPropagation(), (breaking = false), (preview = []), picked();
     if (detailFrom && pressed(e, 'cancel')) return e.stopPropagation(), (detailFrom = null), (preview = []), picked();
     if (dimMode && !(e.target as HTMLElement).closest('input, textarea, select')) {
       // Alt: the next mode, Shift + Alt the one before (as the drawing tools)
@@ -1585,6 +1685,15 @@ export function drawingsUI(host: DrawingsHost) {
       change((x) => ({ ...x, texts: [...x.texts, t] }));
       chosen = [t.id];
       picked();
+    },
+    /** The Break tool (see `breakDrag`): on, and switching it. */
+    get breaking() {
+      return breaking;
+    },
+    breakTool() {
+      breaking = !breaking;
+      dimReset(true);
+      host.refresh();
     },
     /** The Detail tool waiting for its second circle. */
     get detailPending() {
