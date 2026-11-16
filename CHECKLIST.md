@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Object list: a file without saved folds, a new design and the start design open with all groups folded (671be9f)
 - [ ] Object list folds kept in the file and back on opening or reloading; with autosave on a fold is saved quietly (bbd8707) · check: fold groups in hasi.mmk, reload the page
 - [ ] Kernel: a worker OpenCascade crashed in ("null function") is replaced and its bodies built again (6c8fd91) · check: hasi, shell left builds without the old fillets
 - [ ] Materials: Air is now called Ghost (1852342)
