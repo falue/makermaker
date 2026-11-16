@@ -80,13 +80,13 @@ export const LEADING = 1.25;
 export const FRAME_GAP = 3;
 
 /** What a part of a text has of its own (see `runs`). */
-export type RunLook = { font?: Font; bold?: boolean; italic?: boolean; underline?: boolean; color?: string; mark?: string };
-const RUN = /<s((?: [fbiucm]=[^ >]+)*)>([\s\S]*?)<\/s>/g;
+export type RunLook = { font?: Font; size?: number; bold?: boolean; italic?: boolean; underline?: boolean; color?: string; mark?: string };
+const RUN = /<s((?: [fzbiucm]=[^ >]+)*)>([\s\S]*?)<\/s>/g;
 const unescaped = (t: string) => t.replace(/&lt;/g, '<');
 
 /**
- * A text's parts: plain ones, and those in `<s …>…</s>` with a look of their own (f: font, b, i, u: 1 or 0, c: colour,
- * m: a highlight's colour); "&lt;" stands for "<".
+ * A text's parts: plain ones, and those in `<s …>…</s>` with a look of their own (f: font, z: size mm, b, i, u: 1 or
+ * 0, c: colour, m: a highlight's colour); "&lt;" stands for "<".
  */
 export function runs(text: string): { text: string; look: RunLook }[] {
   const out: { text: string; look: RunLook }[] = [];
@@ -94,8 +94,9 @@ export function runs(text: string): { text: string; look: RunLook }[] {
   for (const m of text.matchAll(RUN)) {
     if (m.index > at) out.push({ text: unescaped(text.slice(at, m.index)), look: {} });
     const look: RunLook = {};
-    for (const [, k, v] of m[1].matchAll(/ ([fbiucm])=([^ >]+)/g)) {
+    for (const [, k, v] of m[1].matchAll(/ ([fzbiucm])=([^ >]+)/g)) {
       if (k === 'f') look.font = v;
+      else if (k === 'z') look.size = +v;
       else if (k === 'b') look.bold = v === '1';
       else if (k === 'i') look.italic = v === '1';
       else if (k === 'u') look.underline = v === '1';
@@ -111,7 +112,7 @@ export function runs(text: string): { text: string; look: RunLook }[] {
 
 /** Parts (see `runs`) written as a text again, neighbours alike joined. */
 export function richText(parts: { text: string; look: RunLook }[]): string {
-  const key = (l: RunLook) => [l.font ? ` f=${l.font}` : '', l.bold === undefined ? '' : ` b=${+l.bold}`, l.italic === undefined ? '' : ` i=${+l.italic}`, l.underline === undefined ? '' : ` u=${+l.underline}`, l.color ? ` c=${l.color}` : '', l.mark ? ` m=${l.mark}` : ''].join('');
+  const key = (l: RunLook) => [l.font ? ` f=${l.font}` : '', l.size ? ` z=${l.size}` : '', l.bold === undefined ? '' : ` b=${+l.bold}`, l.italic === undefined ? '' : ` i=${+l.italic}`, l.underline === undefined ? '' : ` u=${+l.underline}`, l.color ? ` c=${l.color}` : '', l.mark ? ` m=${l.mark}` : ''].join('');
   const joined = parts.filter((p) => p.text).reduce<{ text: string; key: string }[]>((all, p) => {
     const k = key(p.look);
     const last = all.at(-1);
@@ -132,7 +133,7 @@ export const plain = (text: string) => runs(text).map((r) => r.text).join('');
  */
 export function layout(text: string, at: P2, style: TextStyle, measure: Measure): TextLine[] {
   type Bit = { text: string; look: RunLook };
-  const letters = (l: RunLook): Letters => ({ font: fontOf(l.font ?? style.font), size: style.size, bold: l.bold ?? style.bold, italic: l.italic ?? style.italic });
+  const letters = (l: RunLook): Letters => ({ font: fontOf(l.font ?? style.font), size: l.size ?? style.size, bold: l.bold ?? style.bold, italic: l.italic ?? style.italic });
   const width = (bits: Bit[]) => bits.reduce((w, b) => w + measure(b.text, letters(b.look)), 0);
   // the lines typed, each as its parts
   const typed: Bit[][] = [[]];
@@ -159,11 +160,12 @@ export function layout(text: string, at: P2, style: TextStyle, measure: Measure)
   };
   const rows = style.wrap ? typed.flatMap(wrapped) : typed;
   const room = style.wrap ?? 0;
-  const lead = style.size * (style.lineHeight ?? LEADING);
+  // each line below the one before by its biggest letters (`lineHeight` sizes); the first on `at`
+  let y = at[1];
   return rows.flatMap((row, k) => {
     const w = width(row);
     let x = at[0] + (style.align === 'left' ? 0 : style.align === 'center' ? (room - w) / 2 : room - w);
-    const y = at[1] - k * lead;
+    if (k) y -= (row.length ? Math.max(...row.map((b) => b.look.size ?? style.size)) : style.size) * (style.lineHeight ?? LEADING);
     if (!row.length) return [{ text: '', at: [x, y] as P2, width: 0, ...letters({}), color: style.color }];
     // neighbours alike as one piece
     const same = (a: RunLook, b: RunLook) => JSON.stringify(a) === JSON.stringify(b);

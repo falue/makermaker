@@ -1,4 +1,4 @@
-import { cssFamily, cssFont, DEFAULT_FONT, defaultFont, fontOf, FONTS, LEADING, OSIFONT, richText, runs, type Measure, type RunLook, type TextStyle } from '../doc/text';
+import { cssFamily, cssFont, DEFAULT_FONT, defaultFont, fontOf, FONTS, FRAME_GAP, LEADING, OSIFONT, richText, runs, type Measure, type RunLook, type TextStyle } from '../doc/text';
 
 /** The fonts a design has besides the built-in ones, and adding one (`family`: that one from this computer, else picked; its id; null: none added); set by the app. */
 export const fontSource: { list(): { id: string; name: string }[]; add(family?: string): Promise<string | null> } = { list: () => [], add: async () => null };
@@ -63,7 +63,8 @@ export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) 
     };
     return el;
   };
-  const size = number(style.size, 'Font size (mm)', (v) => set({ size: v }), 'size', 0.1, (v) => preview(v === null ? null : { size: v }));
+  // the size of the letters selected in its words, if any, else the whole text's
+  const size = number(style.size, 'Font size (mm; letters selected: theirs)', (v) => styleSelected('fontSize', String(v)) || set({ size: v }), 'size', 0.1, (v) => lettersPicked() || preview(v === null ? null : { size: v }));
   const lead = number(style.lineHeight ?? LEADING, 'Line height: its lines this many sizes apart', (v) => set({ lineHeight: v === LEADING ? undefined : v }), 'size', 0.05, (v) => preview(v === null ? null : { lineHeight: v }));
   const label = (text: string, ...els: HTMLElement[]) => make('label', { className: 'field' }, make('span', {}, text), ...els);
   // a colour as a swatch: a click opens the picker, shown at once while picking, kept when it closes
@@ -91,11 +92,19 @@ export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) 
   const wrap = group(button(wrapIcon, style.wrap !== null, style.wrap === null ? 'Wrap its words at a width' : 'One line, not wrapped', () => set({ wrap: style.wrap === null ? 40 : null })), ...(style.wrap === null ? [] : [number(style.wrap, 'The width its words wrap at (mm)', (v) => set({ wrap: v }), 'width', 1, (v) => preview(v === null ? null : { wrap: v }))]));
   // a border and a background round it, off at first; on: their colour beside
   const framing = (key: 'border' | 'background', icon: string, name: string, first: string) =>
-    group(button(icon, !!style[key], style[key] ? `No ${name.toLowerCase()}` : `${name} round it, 3 mm out`, () => set({ [key]: style[key] ? undefined : first })), ...(style[key] ? [swatchOf(style[key]!, `${name} colour`, key)] : []));
+    group(button(icon, !!style[key], style[key] ? `No ${name.toLowerCase()}` : `${name} round it`, () => set({ [key]: style[key] ? undefined : first })), ...(style[key] ? [swatchOf(style[key]!, `${name} colour`, key)] : []));
   const border = framing('border', '<svg viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>', 'Border', '#000000');
   const background = framing('background', '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/></svg>', 'Background', '#fff3b0');
+  // how far border and background lie out from its letters
+  const padding = label('Padding', number(style.padding ?? FRAME_GAP, 'How far its border and background lie out from its letters (mm)', (v) => set({ padding: v === FRAME_GAP ? undefined : v }), 'size', 0.1, (v) => preview(v === null ? null : { padding: v })));
+  // a highlight behind the selected letters (none selected: all of them), and none
+  const mark = make('input', { type: 'color', value: '#fff176', title: 'Highlight behind the selected letters (none selected: all)', onchange: () => styleSelected('hiliteColor', mark.value, true) });
+  const marker = make('label', { className: 'swatch marker', title: mark.title }, mark);
+  marker.style.setProperty('--color', '#fff176');
+  mark.oninput = () => marker.style.setProperty('--color', mark.value);
+  const highlight = group(marker, button('<s>H</s>', false, 'No highlight behind the selected letters (none selected: all)', () => styleSelected('hiliteColor', 'transparent', true)));
   const row = (...els: HTMLElement[]) => make('div', { className: 'line' }, ...els);
-  return make('div', { className: 'text-style' }, row(font, label('Size', size), label('Line', lead)), row(swatchOf(style.color, 'Text colour', 'color'), faces, align, wrap), row(make('span', { className: 'hint' }, 'Frame'), border, background));
+  return make('div', { className: 'text-style' }, row(font, label('Size', size), label('Line', lead)), row(swatchOf(style.color, 'Text colour (letters selected: theirs)', 'color'), faces, highlight, align, wrap), row(make('span', { className: 'hint' }, 'Frame'), border, background, padding));
 }
 
 /**
@@ -122,29 +131,36 @@ const hex = (css: string) => {
   return !m || (m.length > 3 && +m[3] === 0) ? null : `#${m.slice(0, 3).map((v) => Math.round(+v).toString(16).padStart(2, '0')).join('')}`;
 };
 
-/** A text with parts in looks of their own (see `runs`) as HTML: each part a span in its look. */
-function richHtml(text: string) {
+/** A text with parts in looks of their own (see `runs`) as HTML, its base look `base`: each part a span in its look (a size as em of `base`'s). */
+function richHtml(text: string, base: TextStyle) {
   const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>');
   const html = runs(text).map(({ text, look }) => {
-    const css = [look.font && `font-family:${cssFamily(look.font).replace(/"/g, "'")}`, look.bold !== undefined && `font-weight:${look.bold ? 'bold' : 'normal'}`, look.italic !== undefined && `font-style:${look.italic ? 'italic' : 'normal'}`, look.underline && 'text-decoration:underline', look.color && `color:${look.color}`, look.mark && `background-color:${look.mark}`].filter(Boolean).join(';');
+    const css = [look.font && `font-family:${cssFamily(look.font).replace(/"/g, "'")}`, look.size && `font-size:${+(look.size / base.size).toFixed(4)}em`, look.bold !== undefined && `font-weight:${look.bold ? 'bold' : 'normal'}`, look.italic !== undefined && `font-style:${look.italic ? 'italic' : 'normal'}`, look.underline && 'text-decoration:underline', look.color && `color:${look.color}`, look.mark && `background-color:${look.mark}`].filter(Boolean).join(';');
     return css ? `<span${look.font ? ` data-font="${look.font}"` : ''} style="${css}">${esc(text)}</span>` : esc(text);
   });
   // an ending line break shows its empty line only with another after it
   return html.join('') + (text.endsWith('\n') ? '<br>' : '');
 }
 
-/** What field `root` (a text in look `base`) says, each part's look as the browser shows it (see `runs`). */
-function richOf(root: HTMLElement, base: TextStyle): string {
+/** Each rich field's base look (see `richField`, `rebase`). */
+const bases = new WeakMap<HTMLElement, TextStyle>();
+
+/** What rich field `root` says, each part's look as the browser shows it against its base look (see `runs`). */
+function richOf(root: HTMLElement): string {
+  const base = bases.get(root)!;
+  const rootPx = parseFloat(getComputedStyle(root).fontSize);
   const lookOf = (el: Element): RunLook => {
     const cs = getComputedStyle(el);
     const look: RunLook = {};
     const [bold, italic, color] = [+cs.fontWeight >= 600, cs.fontStyle === 'italic', hex(cs.color)];
+    const size = +((parseFloat(cs.fontSize) / rootPx) * base.size).toFixed(2);
     let [underline, mark] = [false, null as string | null];
     for (let e: Element | null = el; e; e = e === root ? null : e.parentElement) {
       const es = getComputedStyle(e);
       underline ||= es.textDecorationLine.includes('underline');
       if (e !== root) mark ??= hex(es.backgroundColor);
     }
+    if (Math.abs(size - base.size) > 0.01) look.size = size;
     if (bold !== base.bold) look.bold = bold;
     if (italic !== base.italic) look.italic = italic;
     if (underline !== !!base.underline) look.underline = underline;
@@ -242,29 +258,34 @@ document.addEventListener('selectionchange', () => {
   picked = sel!.rangeCount && !sel!.isCollapsed ? { el, range: sel!.getRangeAt(0).cloneRange() } : null;
 });
 
+/** The rich field typed in place now (see `editInPlace`); null: none. */
+let typing: HTMLElement | null = null;
+
 /** Whether letters are selected in a rich field (see `styleSelected`). */
 export const lettersPicked = () => !!picked?.el.isConnected && !picked.range.collapsed;
 
 /**
- * The letters selected last in a rich field (still there) styled by editing command `command` (`arg`; fontName: a font
- * id, marked on its part), what the field says then handed on; false: none selected (the whole text is then meant).
+ * The letters selected last in a rich field (still there; `whole`: none selected, all of the text typed in place)
+ * styled by editing command `command` (`arg`: a colour; fontName: a font id, fontSize: mm, each marked on its part),
+ * what the field says then handed on; false: nothing to style (the whole text's look is then meant).
  */
-export function styleSelected(command: 'bold' | 'italic' | 'underline' | 'foreColor' | 'fontName', arg?: string): boolean {
-  if (!picked?.el.isConnected || picked.range.collapsed) return false;
-  const { el, range } = picked;
+export function styleSelected(command: 'bold' | 'italic' | 'underline' | 'foreColor' | 'hiliteColor' | 'fontName' | 'fontSize', arg?: string, whole = false): boolean {
+  const on = lettersPicked() ? picked! : whole && typing?.isConnected ? { el: typing, range: (() => { const r = document.createRange(); r.selectNodeContents(typing!); return r; })() } : null;
+  if (!on) return false;
+  const { el, range } = on;
   el.focus();
   getSelection()?.removeAllRanges();
   getSelection()?.addRange(range);
   document.execCommand('styleWithCSS', false, 'true');
-  if (command !== 'fontName') document.execCommand(command, false, arg);
+  if (command !== 'fontName' && command !== 'fontSize') document.execCommand(command, false, arg);
   else {
-    // a family no font has, found again and given the font's own
-    const mark = `mm-pick-${arg}`;
-    document.execCommand('fontName', false, mark);
-    for (const part of el.querySelectorAll<HTMLElement>('[style*="mm-pick-"], font[face^="mm-pick-"]')) {
+    // wrapped in a family no font has, found again and given its own font or size
+    document.execCommand('fontName', false, 'mm-pick');
+    for (const part of el.querySelectorAll<HTMLElement>('[style*="mm-pick"], font[face="mm-pick"]')) {
       part.removeAttribute('face');
-      Object.assign(part.style, { fontFamily: cssFamily(arg!) });
-      part.dataset.font = arg;
+      part.style.fontFamily = '';
+      if (command === 'fontName') Object.assign(part.style, { fontFamily: cssFamily(arg!) }), (part.dataset.font = arg);
+      else part.style.fontSize = `${+(+arg! / bases.get(el)!.size).toFixed(4)}em`;
     }
   }
   commits.get(el)?.();
@@ -274,107 +295,82 @@ export function styleSelected(command: 'bold' | 'italic' | 'underline' | 'foreCo
 /**
  * An editable field for a text's words with parts in looks of their own, as a word processor (⌘ / Ctrl B, I, U):
  * Enter or leaving it hands `done` what it says, Shift + Enter breaks the line, Esc puts back `value` (and leaves
- * it); pasted: as plain text. Its letters look as `base` says. `complete`: {variables} and $parameters offered as
- * typed (see `completing`).
+ * it); pasted: as plain text. Its letters look as `base` says (see `rebase`). `complete`: {variables} and
+ * $parameters offered as typed (see `completing`).
  */
 export function richField(value: string, base: TextStyle, done: (text: string) => void, className = '', complete?: Completions) {
-  const el = make('div', { className: `rich ${className}`, contentEditable: 'true', spellcheck: false, innerHTML: richHtml(value) });
+  const el = make('div', { className: `rich ${className}`, contentEditable: 'true', spellcheck: false, innerHTML: richHtml(value, base) });
+  rebase(el, base);
   const offer = complete ? completing(el, complete) : null;
   // handed on once per change: by the style bar (see `styleSelected`), or when left
   let now = value;
   commits.set(el, () => {
-    const text = richOf(el, base);
+    const text = richOf(el);
     if (text !== now) (now = text), done(text);
   });
-  Object.assign(el.style, { fontFamily: cssFamily(base.font), fontWeight: base.bold ? 'bold' : 'normal', fontStyle: base.italic ? 'italic' : 'normal', textDecoration: base.underline ? 'underline' : 'none', color: base.color });
   el.onkeydown = (e) => {
     e.stopPropagation();
     if (offer?.key(e)) return;
     if (e.key === 'Enter') e.preventDefault(), e.shiftKey ? document.execCommand('insertLineBreak') : el.blur();
-    if (e.key === 'Escape') (el.innerHTML = richHtml(value)), el.blur();
+    if (e.key === 'Escape') (el.innerHTML = richHtml(value, bases.get(el)!)), el.blur();
     const k = (e.metaKey || e.ctrlKey) && !e.altKey && { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()];
     if (k) e.preventDefault(), document.execCommand(k);
   };
   el.onpaste = (e) => (e.preventDefault(), document.execCommand('insertText', false, e.clipboardData?.getData('text/plain') ?? ''));
   el.onblur = () => {
-    const text = richOf(el, base);
+    const text = richOf(el);
     if (text !== now) (now = text), setTimeout(() => done(text));
   };
   return el;
 }
 
-/**
- * A small bar over rich field `field` for its selected letters: bold, italic, underlined, their colour, a highlight
- * behind them and none; the field keeps its focus and selection meanwhile.
- */
-function richBar(field: HTMLElement) {
-  let kept: Range | null = null;
-  const keep = () => {
-    const sel = getSelection();
-    if (sel?.rangeCount && field.contains(sel.anchorNode)) kept = sel.getRangeAt(0).cloneRange();
-  };
-  document.addEventListener('selectionchange', keep);
-  const run = (command: string, arg?: string) => {
-    // back from a colour picker: its letters selected again
-    if (kept && !field.contains(getSelection()?.anchorNode ?? null)) field.focus(), getSelection()?.removeAllRanges(), getSelection()?.addRange(kept);
-    document.execCommand('styleWithCSS', false, 'true');
-    document.execCommand(command, false, arg);
-  };
-  const button = (html: string, title: string, command: string, arg?: string) => make('button', { innerHTML: html, title, onpointerdown: (e: PointerEvent) => e.preventDefault(), onclick: () => run(command, arg) });
-  const colour = (title: string, command: string, first: string) => {
-    const input = make('input', { type: 'color', value: first, title, onchange: () => run(command, input.value) });
-    const el = make('label', { className: 'swatch', title }, input);
-    el.style.setProperty('--color', first);
-    input.oninput = () => el.style.setProperty('--color', input.value);
-    return el;
-  };
-  const bar = make('div', { className: 'rich-bar' },
-    button('<b>B</b>', 'Bold (⌘ / Ctrl B): the selected letters', 'bold'),
-    button('<i>I</i>', 'Italic (⌘ / Ctrl I)', 'italic'),
-    button('<u>U</u>', 'Underlined (⌘ / Ctrl U)', 'underline'),
-    colour('Colour of the selected letters', 'foreColor', '#d92020'),
-    colour('Highlight behind the selected letters', 'hiliteColor', '#fff176'),
-    button('<s>H</s>', 'No highlight behind them', 'hiliteColor', 'transparent'),
-  );
-  return { bar, off: () => (document.removeEventListener('selectionchange', keep), bar.remove()) };
+/** Rich field `el`'s base look now `base` (its parts measured against it). */
+export function rebase(el: HTMLElement, base: TextStyle) {
+  bases.set(el, base);
+  Object.assign(el.style, { fontFamily: cssFamily(base.font), fontWeight: base.bold ? 'bold' : 'normal', fontStyle: base.italic ? 'italic' : 'normal', textDecoration: base.underline ? 'underline' : 'none', color: base.color });
 }
 
 /**
  * A field over a text for typing it in place, its letters exactly where the text's are (`x`, `y`: its first line's
  * baseline start on screen, px; `px`: a size in screen pixels; `turn`: degrees counter-clockwise around that point; see
  * `wordsField`), its box outlined; `done` gets what it says then (unchanged too), once. `rich`: parts of it can look
- * otherwise (see `richField`), a bar for that over it; `complete`: what it offers as typed.
+ * otherwise (see `richField`), styled from the page's floating panel (`.page-float`: going there keeps it open; a
+ * press anywhere else ends it); `complete`: what it offers as typed. `restyle`: its look and place anew.
  */
 export function editInPlace(x: number, y: number, px: number, look: TextStyle, value: string, done: (text: string) => void, turn = 0, rich = false, complete?: Completions) {
   let ended = false;
-  let tools: ReturnType<typeof richBar> | null = null;
-  const end = (text: string) => (ended ? undefined : ((ended = true), area.remove(), tools?.off(), done(text)));
+  const keeps = (n: EventTarget | null) => n instanceof Node && (area.contains(n) || !!(n instanceof Element ? n : n.parentElement)?.closest('.page-float, .rich-complete'));
+  const outside = (e: PointerEvent) => !keeps(e.target) && end(richOf(area));
+  const end = (text: string) => (ended ? undefined : ((ended = true), area.remove(), removeEventListener('pointerdown', outside, true), typing === area && (typing = null), done(text)));
   const area: HTMLElement = rich ? richField(value, look, () => {}, 'paper-text', complete) : wordsField(value, end, 'paper-text');
   if (rich) {
-    tools = richBar(area);
-    // leaving it for its bar keeps it open
-    area.onblur = (e) => !tools!.bar.contains(e.relatedTarget as Node) && end(richOf(area, look));
-    tools.bar.addEventListener('focusout', (e) => !area.contains(e.relatedTarget as Node) && !tools!.bar.contains(e.relatedTarget as Node) && end(richOf(area, look)));
+    typing = area;
+    area.onblur = (e) => !keeps(e.relatedTarget) && end(richOf(area));
+    addEventListener('pointerdown', outside, true);
   } else area.onblur = () => end((area as HTMLTextAreaElement).value);
-  // where the first baseline lies in its line box, and the box's border and padding
-  const lead = look.lineHeight ?? LEADING;
-  ruler.font = cssFont(look, px);
-  const m = ruler.measureText('Hg');
-  const baseline = (lead * px - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
-  const [bx, by] = [1 + 2, 1];
-  Object.assign(area.style, {
-    left: `${x - bx}px`,
-    top: `${y - by - baseline}px`,
-    font: cssFont(look, px),
-    lineHeight: String(lead),
-    color: look.color,
-    textAlign: look.align,
-    ...(rich && look.wrap ? { width: `${(look.wrap * px) / look.size + 2 * bx}px`, whiteSpace: 'pre-wrap' } : {}),
-    ...(turn ? { transformOrigin: `${bx}px ${by + baseline}px`, transform: `rotate(${-turn}deg)` } : {}),
-  });
+  const place = (x: number, y: number, px: number, look: TextStyle) => {
+    // where the first baseline lies in its line box, and the box's border and padding
+    const lead = look.lineHeight ?? LEADING;
+    ruler.font = cssFont(look, px);
+    const m = ruler.measureText('Hg');
+    const baseline = (lead * px - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
+    const [bx, by] = [1 + 2, 1];
+    if (rich) rebase(area, look);
+    Object.assign(area.style, {
+      left: `${x - bx}px`,
+      top: `${y - by - baseline}px`,
+      font: cssFont(look, px),
+      lineHeight: String(lead),
+      color: look.color,
+      textAlign: look.align,
+      ...(rich && look.wrap ? { width: `${(look.wrap * px) / look.size + 2 * bx}px`, whiteSpace: 'pre-wrap' } : { width: '' }),
+      ...(turn ? { transformOrigin: `${bx}px ${by + baseline}px`, transform: `rotate(${-turn}deg)` } : {}),
+    });
+  };
+  place(x, y, px, look);
   document.body.append(area);
-  if (tools) Object.assign(tools.bar.style, { left: `${x - bx}px`, top: `${y - by - baseline - 36}px` }), document.body.append(tools.bar);
   area.focus();
   if (rich) getSelection()?.selectAllChildren(area);
   else (area as HTMLTextAreaElement).select();
+  return { restyle: place, get open() { return !ended; } };
 }

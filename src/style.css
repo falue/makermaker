@@ -3848,20 +3848,6 @@ body.nav-held.nav-orbit canvas {
 .paper-text.rich {
   white-space: pre;
 }
-/* a text's words in the right column: lines as typed, parts in their looks (on white, as on paper) */
-.rich.words {
-  width: 100%;
-  min-height: 1.6em;
-  padding: 3px 6px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: #fff;
-  white-space: pre-wrap;
-  outline: none;
-}
-.rich.words:focus {
-  border-color: var(--accent);
-}
 /* {variables} and $parameters offered while typing a text (src/ui/textStyle.ts `completing`) */
 .rich-complete {
   position: fixed;
@@ -3884,38 +3870,6 @@ body.nav-held.nav-orbit canvas {
 .rich-complete > div.on {
   background: var(--accent);
   color: #fff;
-}
-/* the bar over a text typed on the paper: bold, italic, underlined, colour and highlight of the selected letters */
-.rich-bar {
-  position: fixed;
-  z-index: 31;
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  background: var(--panel, #fff);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-}
-.rich-bar > * {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 14px;
-}
-.rich-bar .swatch {
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--color);
-  cursor: pointer;
-}
-.rich-bar .swatch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
 }
 /* on a drawing sheet the view only pans and zooms */
 .on-paper .viewcube,
@@ -4078,4 +4032,14 @@ body.nav-held.nav-orbit canvas {
   flex: none;
   white-space: nowrap;
   padding: 0 10px;
+}
+
+/* the floating panel over a page: what is selected's options, a text's look while typed (src/ui/panels.ts) */
+.page-float {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 8px 10px;
+}
+.page-float .text-style {
+  margin: 0;
 }

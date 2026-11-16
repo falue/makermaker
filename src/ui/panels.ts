@@ -3,7 +3,7 @@ import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { newFinish, newId } from '../doc/sample';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, textVariables, frame, SCALE_BAR } from '../doc/sheets';
+import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, frame, SCALE_BAR } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
@@ -18,7 +18,7 @@ import { closeButton, deleteButton, icon, tool, type IconName } from './icons';
 import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
 import type { Command } from './commandBox';
 import { rocket } from './rocket';
-import { measureWidth, richField, textStyleBar, wordsField } from './textStyle';
+import { measureWidth, textStyleBar, wordsField } from './textStyle';
 import { restyled, type TextStyle } from '../doc/text';
 
 /** On error notes (a click copies them: see main). */
@@ -236,6 +236,8 @@ export interface UIContext {
    * The Drawings workspace (src/ui/drawings.ts): the open page (null: the model shown), the drawings and texts selected
    * on it, its button, and what the Drawings tab and its panels do.
    */
+  /** Panel `el` placed at the top of the view, as a tool's (see `atTop` in main.ts). */
+  placeTop(el: HTMLElement): void;
   drawings: {
     open: string | null;
     /** The reference diamond of what is selected on the page (-1, 0, 1 per axis). */
@@ -258,6 +260,8 @@ export interface UIContext {
     keepFrame(id: string): { mid?: SheetView['mid']; crop?: SheetView['crop'] };
     /** Drawings `ids` (on any page) hidden (`hide`) or shown again. */
     hideViews(ids: string[], hide: boolean): void;
+    /** The text typed in place on the open page (its id); null: none. */
+    typing: string | null;
     /** Page `sheet` opened (if it was not) with `ids` selected on it. */
     choose(sheet: string, ids: string[]): void;
     lock(ids: string[], on: boolean): void;
@@ -480,6 +484,9 @@ let revealOf: UIContext['revealInList'] | null = null;
 /** What the left list was last built from (null: rebuilt at the next render). */
 let leftBuilt: { doc: Doc; key: string } | null = null;
 
+/** The floating panel over a page (see `drawingsPanel`). */
+const pageFloat = Object.assign(document.createElement('div'), { className: 'axis-move page-float' });
+
 export function renderUI(ctx: UIContext) {
   if (holding) return void (waiting = ctx);
   waiting = null;
@@ -509,6 +516,13 @@ export function renderUI(ctx: UIContext) {
   }
   paintPair();
   $('right').replaceChildren(...right(ctx));
+  // on a page: the floating panel of what is selected (or of a text typed in place)
+  const floating = ctx.drawings.open ? drawingsPanel(ctx, 'float') : [];
+  if (floating.length) {
+    pageFloat.replaceChildren(...floating);
+    if (!pageFloat.isConnected) document.body.append(pageFloat);
+    ctx.placeTop(pageFloat);
+  } else pageFloat.remove();
   // the footer: the hints for what is selected (`base`: a running tool's own keys stand there meanwhile, see main's showHint)
   $('hint-count').textContent = ctx.count;
   const foot = $('hint-text');
@@ -1585,56 +1599,52 @@ function viewName(doc: Doc, v: SheetView) {
   return `${names.slice(0, 2).join(', ')}${names.length > 2 ? ' …' : ''} ${VIEW_NAMES[v.dir].toLowerCase()}`;
 }
 
-/** The Drawings workspace's right column: the selected drawings' settings (several: all at once), else the selected pages' (also with the title block or a text selected on the paper). */
-function drawingsPanel(ctx: UIContext): Node[] {
+/**
+ * The Drawings workspace's right column (`part` 'side'): what is selected on the page placed and sized (a drawing: its
+ * settings too), else the selected pages' settings (a title block's own page: the block's); its floating panel
+ * (`part` 'float'): the options of what is selected (a dimension's, a line's, a section line's), of a text while it is
+ * typed in place its look.
+ */
+function drawingsPanel(ctx: UIContext, part: 'side' | 'float' = 'side'): Node[] {
   const sheets = ctx.doc.sheets ?? [];
+  const float = part === 'float';
   // a title block's own page: the block's texts and pictures as a page's
   const editing = ctx.drawings.editingBlock;
   const b = editing ? titleBlockOf(ctx.doc, editing) : null;
   const i = sheets.findIndex((s) => s.id === ctx.drawings.open);
   const s: Sheet | undefined = b ? { id: b.id, name: b.name, paper: 'A4', landscape: false, size: b.size, titleBlock: '', fields: {}, hidden: true, views: [], texts: b.texts, dims: [], images: b.images, block: true } : sheets[i];
-  if (!s) return [h('p', { className: 'hint' }, 'No pages yet: + New page in the Drawings tab makes an empty one.')];
+  if (!s) return float ? [] : [h('p', { className: 'hint' }, 'No pages yet: + New page in the Drawings tab makes an empty one.')];
+  // a text typed in place: its look floats
+  const typed = s.texts.find((t) => t.id === ctx.drawings.typing);
+  if (typed) return float ? textFloat(ctx, s, typed) : textPanel(ctx, [typed]);
   // shapes drawn on it selected: their look
   const k = ctx.shapes.length ? ctx.doc.sketches.findIndex((x) => x.plane.kind === 'sheet' && x.plane.sheet === s.id && x.shapes.some((q) => ctx.shapes.includes(q.id))) : -1;
-  if (k >= 0) return linePanel(ctx, k);
+  if (k >= 0) return linePanel(ctx, k, part);
   // what is selected on the paper: placed and sized under its panel's head
-  const placed = ([head, ...rest]: Node[]) => [head, ...paperFields(ctx), ...rest];
+  const placed = ([head, ...rest]: Node[]) => (float ? [] : [head, ...paperFields(ctx), ...rest]);
   const views = s.views.filter((v) => ctx.drawings.chosen.includes(v.id));
   if (views.length) return placed(viewPanel(ctx, s, i, views));
   const texts = s.texts.filter((t) => ctx.drawings.chosen.includes(t.id));
-  if (texts.length) return placed(textPanel(ctx, s, i, texts));
+  if (texts.length) return placed(textPanel(ctx, texts));
   const dims = s.dims.filter((d) => ctx.drawings.chosen.includes(d.id));
-  if (dims.length) return placed(dimPanel(ctx, s, dims));
+  if (dims.length) return float ? dimPanel(ctx, s, dims, part) : placed(dimPanel(ctx, s, dims, part));
   if (ctx.drawings.chosen.includes(SCALE_BAR)) return placed([h('div', { className: 'head' }, h('span', { className: 'title' }, 'Linear scale'), deleteButton('Delete the linear scale (Linear scale in the page settings brings it back)', () => ctx.drawings.removeViews([SCALE_BAR]))), h('p', { className: 'hint' }, "A bar per scale of the page's straight drawings · drag it on the page · [Del] removes it")]);
   const marks = (s.marks ?? []).filter((m) => ctx.drawings.chosen.includes(m.id));
-  if (marks.length) return markPanel(ctx, s, i, marks);
+  if (marks.length) return markPanel(ctx, s, i, marks, part);
   const images = (s.images ?? []).filter((im) => ctx.drawings.chosen.includes(im.id));
-  if (images.length) return placed(pagePicturePanel(ctx, s, images));
+  if (images.length) return placed(pagePicturePanel(ctx, images));
+  if (float) return [];
   if (b) return blockPanel(ctx, b);
   const pages = sheets.filter((x) => ctx.drawings.pages.includes(x.id));
   return placed(pagePanel(ctx, pages.length ? pages : [s]));
 }
 
-/** Pictures selected on a page (a title block's own page: the block's): their width (their shape kept), delete. */
-function pagePicturePanel(ctx: UIContext, s: Sheet, images: PageImage[]): Node[] {
+/** Pictures selected on a page (a title block's own page: the block's): what they are, delete (L / H above size them). */
+function pagePicturePanel(ctx: UIContext, images: PageImage[]): Node[] {
   const ids = images.map((im) => im.id);
-  const set = (fn: (im: PageImage) => PageImage) => {
-    const doc = ctx.doc;
-    const map = (list: PageImage[]) => list.map((im) => (ids.includes(im.id) ? fn(im) : im));
-    if (s.block) return ctx.commit(withBlock(doc, { ...titleBlockOf(doc, s.id), images: map(titleBlockOf(doc, s.id).images) }));
-    ctx.commit({ ...doc, sheets: (doc.sheets ?? []).map((x) => (x.id === s.id ? { ...x, images: map(x.images ?? []) } : x)) });
-  };
-  const w = images.every((im) => im.size[0] === images[0].size[0]) ? images[0].size[0] : undefined;
-  const width = input(`images.${ids[0]}.w`, w === undefined ? '' : String(+w.toFixed(2)), (text) => {
-    const n = Number(text);
-    if (n > 0) set((im) => ({ ...im, size: [n, +((im.size[1] * n) / im.size[0]).toFixed(2)] }));
-    else ctx.notify('Width: mm, more than 0');
-  });
-  width.placeholder = 'mixed';
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, images.length === 1 ? 'Picture' : `${images.length} pictures`), deleteButton(`Delete ${images.length === 1 ? 'this picture' : 'these pictures'} (undo brings ${images.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
-    h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'W'), width)),
-    h('p', { className: 'hint' }, 'Drag it on the page to move it · [Del] removes it · its height follows its width'),
+    h('p', { className: 'hint' }, 'Drag it on the page to move it · L / H size it, its shape kept · [Del] removes it'),
   ];
 }
 
@@ -1661,8 +1671,11 @@ function blockPanel(ctx: UIContext, b: TitleBlock): Node[] {
   ];
 }
 
-/** Shapes selected in sketch `k` on a page: their look there (width, colour, dashes, an open line's arrowheads), each change for all. */
-function linePanel(ctx: UIContext, k: number): Node[] {
+/**
+ * Shapes selected in sketch `k` on a page: `part` 'side' what they are, one's place and size; 'float' their look there
+ * (width, colour, dashes, an open line's arrowheads), each change for all.
+ */
+function linePanel(ctx: UIContext, k: number, part: 'side' | 'float'): Node[] {
   const sketch = ctx.doc.sketches[k];
   const shapes = sketch.shapes.filter((q) => ctx.shapes.includes(q.id));
   const set = (patch: LinePen) => ctx.commit(setIn(ctx.doc, ['sketches', String(k), 'shapes'], sketch.shapes.map((q) => (ctx.shapes.includes(q.id) ? { ...q, pen: { ...q.pen, ...patch } } : q))));
@@ -1682,13 +1695,16 @@ function linePanel(ctx: UIContext, k: number): Node[] {
   const DASHES = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted', dashdot: 'Dash-dot' } as const;
   const dashes = h('span', { className: 'segmented' }, ...(Object.keys(DASHES) as (keyof typeof DASHES)[]).map((d) => h('button', { className: dash === d ? 'on' : '', title: `Click: ${DASHES[d]}`, onclick: () => set({ dash: d === 'solid' ? undefined : d }) }, DASHES[d])));
   const open = shapes.filter((q) => q.kind === 'line');
+  if (part === 'side')
+    return [
+      h('div', { className: 'head' }, h('span', { className: 'title' }, shapes.length === 1 ? 'Line' : `${shapes.length} lines`)),
+      ...(shapes.length === 1 ? shapeFields(ctx, `sketches.${k}.shapes.${sketch.shapes.indexOf(shapes[0])}`, shapes[0], true, false) : []),
+      h('p', { className: 'hint' }, 'Its look in the panel over the page (width in mm; empty: thin, 0.35)'),
+    ];
   return [
-    h('div', { className: 'head' }, h('span', { className: 'title' }, shapes.length === 1 ? 'Line' : `${shapes.length} lines`)),
-    ...(shapes.length === 1 ? shapeFields(ctx, `sketches.${k}.shapes.${sketch.shapes.indexOf(shapes[0])}`, shapes[0], true, false) : []),
     h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'Width'), widthField), swatch),
     h('div', { className: 'row' }, dashes),
     ...(open.length ? [toggleRow('Arrow at the start', 'An arrowhead at its first point', open.every((q) => q.pen?.start) || (open.some((q) => q.pen?.start) ? undefined : false), (on) => set({ start: on || undefined })), toggleRow('Arrow at the end', 'An arrowhead at its last point', open.every((q) => q.pen?.end) || (open.some((q) => q.pen?.end) ? undefined : false), (on) => set({ end: on || undefined }))] : []),
-    h('p', { className: 'hint' }, 'How they are drawn on the page and in its PDF and SVG (width in mm; empty: thin, 0.35)'),
   ];
 }
 
@@ -1714,50 +1730,54 @@ function styleField(now: DimStyle | undefined | null, inherited: DimStyle, above
 }
 
 /** Dimensions selected on a page: what the round ones show (Ø or R), how the linear ones measure, their decimals, delete. */
-function dimPanel(ctx: UIContext, s: Sheet, dims: Dimension[]): Node[] {
+function dimPanel(ctx: UIContext, s: Sheet, dims: Dimension[], part: 'side' | 'float'): Node[] {
   const switches = <K extends string>(label: string, of: Dimension[], key: 'kind' | 'dir', options: [K, string, string][]) =>
     of.length ? [h('div', { className: 'row' }, h('span', {}, label), h('span', { className: 'segmented' }, ...options.map(([k, text, title]) => h('button', { className: of.every((d) => d[key] === k) ? 'on' : '', title: `Click: ${title}`, onclick: () => ctx.drawings.setDims(of.map((d) => d.id), (d) => ({ ...d, [key]: k })) }, text))))] : [];
   const one = dims.length === 1;
+  if (part === 'side')
+    return [
+      h('div', { className: 'head' }, h('span', { className: 'title' }, one ? 'Dimension' : `${dims.length} dimensions`), deleteButton(`Delete ${one ? 'this dimension' : 'these dimensions'} (undo brings ${one ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(dims.map((d) => d.id)))),
+      h('p', { className: 'hint' }, 'Drag it on the page: a line further off or nearer, a value elsewhere · double-click: its text · its options in the panel over the page · [Del] removes it'),
+    ];
   return [
-    h('div', { className: 'head' }, h('span', { className: 'title' }, one ? 'Dimension' : `${dims.length} dimensions`), deleteButton(`Delete ${one ? 'this dimension' : 'these dimensions'} (undo brings ${one ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(dims.map((d) => d.id)))),
     ...switches('Shows', dims.filter((d) => d.kind === 'diameter' || d.kind === 'radius'), 'kind', [['diameter', 'Ø', 'Its diameter (a thread: its size)'], ['radius', 'R', 'Its radius']]),
     ...switches('Measures', dims.filter((d) => d.kind === 'linear'), 'dir', [['h', 'Across', 'The horizontal distance'], ['v', 'Up', 'The vertical distance'], ['aligned', 'Along', 'The distance along the points']]),
     h('div', { className: 'row' }, decimalsField(ctx, `dims.${dims[0].id}.decimals`, dims.every((d) => d.decimals === dims[0].decimals) ? dims[0].decimals : null, s.views.find((v) => v.id === dims[0].view)?.decimals ?? s.decimals ?? ctx.doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, decimals })), 'Decimal places its value shows (empty: as its drawing)'), styleField(dims.every((d) => d.dimStyle === dims[0].dimStyle) ? dims[0].dimStyle : null, s.views.find((v) => v.id === dims[0].view)?.dimStyle ?? s.dimStyle ?? ctx.doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'its drawing', (dimStyle) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, dimStyle })))),
-    h('p', { className: 'hint' }, 'Drag it on the page: a line further off or nearer, a value elsewhere · [Del] removes it · ISO 129: thin lines, oblique ticks, values above the line'),
   ];
 }
 
 /** Section lines selected on a page: their letter, delete. */
-function markPanel(ctx: UIContext, s: Sheet, i: number, marks: SectionMark[]): Node[] {
+function markPanel(ctx: UIContext, s: Sheet, i: number, marks: SectionMark[], part: 'side' | 'float'): Node[] {
   const ids = marks.map((m) => m.id);
   const one = marks.length === 1;
   const letter = input(`sheets.${i}.marks.letter`, marks.every((m) => m.letter === marks[0].letter) ? marks[0].letter : '', (text) => text.trim() && ctx.commit(setIn(ctx.doc, ['sheets', String(i), 'marks'], (s.marks ?? []).map((m) => (ids.includes(m.id) ? { ...m, letter: text.trim() } : m)))));
   const of = s.views.find((v) => v.id === marks[0].of);
+  if (part === 'float') return [h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'Letter'), letter))];
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, one ? `Section line ${marks[0].letter}–${marks[0].letter}` : `${marks.length} section lines`), deleteButton(`Delete ${one ? 'this section line' : 'these section lines'} (the section stays; undo brings ${one ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
-    h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'Letter'), letter)),
     h('p', { className: 'hint' }, `Where ${one && of ? viewName(ctx.doc, of) : 'its drawing'}'s section cuts, following it as it moves (ISO 128-40: thin dash-dot, thick ends, arrows looking at what is kept). Made when a drawing gets a section; [Del] removes it alone.`),
   ];
 }
 
-/** Texts selected on a page: what the first says, their look (each change for all), delete. */
-function textPanel(ctx: UIContext, s: Sheet, i: number, texts: SheetText[]): Node[] {
+/** Texts selected on a page (or typed in place): what they are, delete; they are typed and styled in place (see `textFloat`). */
+function textPanel(ctx: UIContext, texts: SheetText[]): Node[] {
   const ids = texts.map((t) => t.id);
-  // on the design as it is then: adding a font (awaited) changes it in between
-  const setTexts = (fn: (t: SheetText) => SheetText) => {
-    const doc = latest!.doc;
-    if (s.block) return ctx.commit(withBlock(doc, { ...titleBlockOf(doc, s.id), texts: titleBlockOf(doc, s.id).texts.map((t) => (ids.includes(t.id) ? fn(t) : t)) }));
-    const k = doc.sheets!.findIndex((x) => x.id === s.id);
-    ctx.commit(setIn(doc, ['sheets', String(k), 'texts'], doc.sheets![k].texts.map((t) => (ids.includes(t.id) ? fn(t) : t))));
-  };
-  const words = richField(texts[0].text, texts[0], (text) => setTexts((t) => ({ ...t, text })), 'words', { variables: () => textVariables(ctx.doc, s), params: () => Object.keys(ctx.doc.params) });
-  words.dataset.path = `sheets.${i}.text`; // the focus stays across a rebuild
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, texts.length === 1 ? 'Text' : `${texts.length} texts`), deleteButton(`Delete ${texts.length === 1 ? 'this text' : 'these texts'} (undo brings ${texts.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
-    ...(texts.length === 1 ? [h('div', { className: 'row' }, words)] : []),
-    textStyleBar(texts[0], (patch) => setTexts((t) => restyled(t, patch, measureWidth)), (patch) => ctx.drawings.previewTexts(ids, patch)),
-    h('p', { className: 'hint' }, "{title}, {scale}, {sheet}, {sheets}, {date}, {documentName}, {lastSaved} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}); typing { or $ offers them. Double-click it on the page to type there: selected letters bold, italic, underlined (⌘ / Ctrl B, I, U), coloured or highlighted by the bar over it; Shift + Enter breaks the line."),
+    h('p', { className: 'hint' }, ctx.drawings.typing ? 'Typing it on the page: its look in the panel over the page (letters selected there: theirs) · Enter keeps it, Shift + Enter breaks the line, Esc as it was' : "Double-click it on the page to type and style it · {title}, {scale}, {sheet}, {sheets}, {date}, {documentName}, {lastSaved} and the title block's {variables} fill in, $parameters too ($ply, {$ply * 2}); typing { or $ offers them"),
   ];
+}
+
+/** Text `t` on page `s` typed in place: its look, for the letters selected in it, else for all of it (see `textStyleBar`). */
+function textFloat(ctx: UIContext, s: Sheet, t: SheetText): Node[] {
+  // on the design as it is then: adding a font (awaited) changes it in between
+  const setText = (fn: (t: SheetText) => SheetText) => {
+    const doc = latest!.doc;
+    if (s.block) return ctx.commit(withBlock(doc, { ...titleBlockOf(doc, s.id), texts: titleBlockOf(doc, s.id).texts.map((x) => (x.id === t.id ? fn(x) : x)) }));
+    const k = doc.sheets!.findIndex((x) => x.id === s.id);
+    ctx.commit(setIn(doc, ['sheets', String(k), 'texts'], doc.sheets![k].texts.map((x) => (x.id === t.id ? fn(x) : x))));
+  };
+  return [textStyleBar(t, (patch) => setText((x) => restyled(x, patch, measureWidth)), (patch) => ctx.drawings.previewTexts([t.id], patch))];
 }
 
 /** The objects list of a drawing's settings unfolded (folded at first). */

@@ -717,6 +717,9 @@ export function drawingsUI(host: DrawingsHost) {
   function show() {
     const s = sheet();
     if (!s) return;
+    // a text typed in place: its field in its look now (changed in the floating panel), where it is
+    const typed = typing?.field.open && s.texts.find((x) => x.id === typing!.id);
+    if (typed) typing!.field.restyle(...screenOf(typed, typed.text), typed.size * pxPerMm(), typed);
     const { page, boxes: b, geo, dimLines: lines, dimValues, tips } = pageOf(s, sheets());
     [values, labelTips, dimLines] = [dimValues, tips, lines];
     // what drawing tools snap to besides drawings: the border and title block, dimensions' lines, texts' outlines
@@ -1536,12 +1539,17 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** A field over text `t` on the paper (at its first line), typing `value`: Enter (or leaving it) hands `done` what was typed, Esc what it was; `rich`: parts of it in looks of their own. */
   function editOnPaper(t: SheetText, value: string, done: (text: string) => void, turn = 0, rich = false) {
+    const [x, y] = screenOf(t, value, turn);
+    const doc = host.doc();
+    return editInPlace(x, y, t.size * pxPerMm(), t, value, (text) => (done(text), show()), turn, rich, { variables: () => textVariables(doc, sheet()!), params: () => Object.keys(doc.params) });
+  }
+  /** Where text `t` saying `value` starts on screen (its first line's baseline, px). */
+  const screenOf = (t: SheetText, value: string, turn = 0): P2 => {
     const r = host.viewer.el.getBoundingClientRect();
     const first = turn ? t.at : layout(value || ' ', t.at, t, measureWidth)[0].at;
     const [sx, sy] = host.viewer.toScreen(new Vector3(first[0], first[1], 0));
-    const doc = host.doc();
-    editInPlace(r.left + sx, r.top + sy, t.size * pxPerMm(), t, value, (text) => (done(text), show()), turn, rich, { variables: () => textVariables(doc, sheet()!), params: () => Object.keys(doc.params) });
-  }
+    return [r.left + sx, r.top + sy];
+  };
 
   /** Where each dimension's value starts on the open page (its first line's baseline), and each label's arrow tip, as last drawn. */
   let values = new Map<string, { at: P2; turn: number }>();
@@ -1577,14 +1585,23 @@ export function drawingsUI(host: DrawingsHost) {
     }, value.turn);
   }
 
-  /** Text `id` edited on the paper; left empty it goes. */
+  /** The text typed in place now (its id; its look in the floating panel), its field (to follow its look); null: none. */
+  let typing: { id: string; field: ReturnType<typeof editInPlace> } | null = null;
+  /** Text `id` edited on the paper, its look in the floating panel meanwhile; left empty it goes. */
   function editText(id: string) {
     const t = sheet()?.texts.find((x) => x.id === id);
     if (!t) return;
-    editOnPaper(t, t.text, (text) => {
+    chosen = [id];
+    const field = editOnPaper(t, t.text, (text) => {
+      typing = null;
+      const now = sheet()?.texts.find((x) => x.id === id);
+      if (!now) return host.refresh();
       if (!plain(text).trim()) change((s) => ({ ...s, texts: s.texts.filter((x) => x.id !== id) }), !t.text);
-      else if (text !== t.text) changeText(id, (x) => ({ ...x, text }));
+      else if (text !== now.text) changeText(id, (x) => ({ ...x, text }));
+      else host.refresh();
     }, 0, true);
+    typing = { id, field };
+    picked();
   }
 
   /** The value of title block text `id`'s (first) variable edited on the paper. */
@@ -2041,6 +2058,10 @@ export function drawingsUI(host: DrawingsHost) {
       return { mid: v.mid ?? viewMiddle(l.lines), crop: v.crop ?? ([b[0] - v.at[0], b[1] - v.at[1], b[2] - v.at[0], b[3] - v.at[1]].map((k) => +(k / v.scale).toFixed(3)) as Box) };
     },
     hideViews,
+    /** The text typed in place on the open page (its id); null: none. */
+    get typing() {
+      return typing?.field.open ? typing.id : null;
+    },
     /** The selection on the page is exactly one group (the Group button then ungroups). */
     get groupChosen() {
       const g = sheet()?.groups?.find((x) => x.some((id) => chosen.includes(id)));

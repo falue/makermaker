@@ -69,6 +69,9 @@ describe('texts', () => {
     expect(runs('<s f=serif i=1>x</s>')[0].look).toEqual({ font: 'serif', italic: true });
     expect(richText([{ text: 'x', look: { font: 'mono' } }])).toBe('<s f=mono>x</s>');
     expect(layout('a<s f=mono>b</s>', [0, 0], style, width).map((l) => l.font)).toEqual(['osifont', 'mono']);
+    // a part in a size of its own: its letters that big, its line as far below as its biggest letters take
+    const sized = layout('a\n<s z=4>b</s>', [0, 0], style, width);
+    expect(sized.map((l) => [l.size, l.at[1]])).toEqual([[2, 0], [4, -5]]);
     expect(richText([{ text: 'a', look: { bold: true } }, { text: 'b', look: { bold: true } }, { text: 'c', look: {} }])).toBe('<s b=1>ab</s>c');
   });
   it('lays out a part in its own look as a piece of its line, after the one before', () => {
