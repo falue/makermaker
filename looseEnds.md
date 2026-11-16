@@ -23,7 +23,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - Sketch pattern copies cannot be cut loose (only by deleting the original); typing into a copy or dragging it is undone at once. A second pattern of the same shapes needs them selected with another shape (else the first pattern opens). Copies carry no side formulas. Around a line in the sketch's plane turns around its start point.
 
 ## Thread
-- A cosmetic thread is not in STEP or STL. A linked copy's own thread step opening its panel: not tried. A face not pulled from a circle (revolve, sphere, STEP, mesh) is not resized.
+- A cosmetic thread is not in STEP or STL. A linked copy's own thread step opening its panel: not tried.
 
 ## Measuring
 - A drawing tool's snap onto a free-form body edge (a spline) is close but not exact: the circle through the mesh points next to it.
