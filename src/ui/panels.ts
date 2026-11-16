@@ -1205,7 +1205,7 @@ function left(ctx: UIContext): Node[] {
       const g = doc.groups[i];
       // its fold arrow where a body has its colour, so names line up
       const chevron = h('span', { className: `fold${r.open ? ' open' : ''}`, innerHTML: icon('chevron'), title: r.open ? 'Fold' : 'Unfold', onclick: (e) => (e.stopPropagation(), ctx.toggleFold(id)) });
-      // a plain click unfolds it (see main's `select`); only its arrow folds it
+      // only its arrow folds and unfolds it
       return [row(id, depth, true, listItem(id, `${selectedClass(id)} group`, (how) => ctx.select(id, how), chevron, nameOf(id, g.name, ['groups', String(i), 'name'])), marked(jointMark(id)), eye('objects', id, g.visible))];
     }
     const i = indexOf.get(id)!;

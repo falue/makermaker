@@ -14,7 +14,6 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 - [ ] Object list: right-click on a joint icon asks to delete the joint (210c78f)
-- [ ] Object list: selecting a group unfolds it, selecting a body folds out its sketches, tool bodies and linked copies (8594f06, dc73f68) · check: from the list and from the view
 - [ ] Joints: a body a joint moves goes along with it also when pulled from a sketch fixed in the world (dc73f68) · check: hasi, Hinge 1 slider: both shells and their electronics move together
 
 - [ ] Floating panel: scrubbing a label or picking a colour keeps the text typed in place; a line's width scrubs; the panel sits below a tool's hint; a group in the Drawings tab has an eye (25cd9ec)

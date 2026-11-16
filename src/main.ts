@@ -331,7 +331,13 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
   fit: () => fit(),
   select(id, add) {
     select(id, add);
-    if (id && selected.includes(id)) revealInList(id);
+    if (!id || !selected.includes(id)) return;
+    // a plain pick in the view shows what it holds: a group unfolds; a body's sketches, tool bodies and linked copies fold out (in the list only the arrows do)
+    if (!add) {
+      if (history.current.groups.some((g) => g.id === id)) folded.delete(id);
+      else for (const k of [id, `sketches:${id}`, `copies:${id}`]) folded.add(k);
+    }
+    revealInList(id);
   },
   placeImage(id, o, width) {
     const i = history.current.images.findIndex((im) => im.id === id);
@@ -1220,11 +1226,6 @@ function select(id: string | null, how: Pick = false) {
   const list = doc.sketches.some((s) => s.id === id) ? doc.sketches.map((s) => s.id) : tree(doc, folded).map((r) => r.id);
   if (id === null) selected = how ? selected : [];
   else selected = picked(selected, list, id, how);
-  // a plain pick shows what it holds: a group unfolds; a body's sketches, tool bodies and linked copies fold out
-  if (id && !how) {
-    if (doc.groups.some((g) => g.id === id)) folded.delete(id);
-    else for (const k of [id, `sketches:${id}`, `copies:${id}`]) folded.add(k);
-  }
   shapeSel = [];
   showSelection();
 }
