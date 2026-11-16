@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Materials: Air, a standard transparent material as clear as one gets (27e8218)
 - [ ] Sketch: a dragged point or curve handle snaps to anything "to object" does, onto the sketch's plane, marked and named, A / Shift A (9c43277) · check: a bezier handle onto a body corner off the plane
 - [ ] Sketch: a line's curve handles stay while the pointer follows the thin line out to them (2c920ae) · check: a bezier's handle far off the curve, an arc's centre
 - [ ] Object list: only the fold arrows unfold in the list (a row click only selects); a pick in the 3D view unfolds a group and folds out a body's sketches, tool bodies and copies (83006c1) · check: hover in 3D unfolds nothing
