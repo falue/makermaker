@@ -4,8 +4,8 @@ import type { DrawnProfile } from '../doc/profiles';
 import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, variables, VIEW_X, withBlock, withValue } from '../doc/sheets';
 import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
-import type { Curve, Dimension, Doc, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
-import { angular, arrowHead, DIM, dimText, linear, type DimStyle, linearSize, round, type DimDrawn } from '../doc/dims';
+import type { Curve, Dimension, Doc, SectionMark, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
+import { angular, arrowFill, arrowHead, DIM, dimText, linear, type DimStyle, linearSize, round, type DimDrawn } from '../doc/dims';
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
@@ -14,7 +14,7 @@ import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { modeNote } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
-import { dimLabel, FRAME_GAP, framesOf, layout, linesBox, plain, PLAIN_TEXT, restyled, withParams, type Frame } from '../doc/text';
+import { dimLabel, FRAME_GAP, framesOf, layout, linesBox, plain, PLAIN_TEXT, restyled, withParams, type Frame, type TextLine } from '../doc/text';
 import { fallbackFont, fromBase64 } from './fonts';
 import { editInPlace, measureWidth } from './textStyle';
 import type { ViewDrawing } from '../kernel/drawing';
@@ -71,8 +71,8 @@ export interface DrawingsHost {
 /** The look of selection on the paper: its handles' reach, how near a dragged view snaps (px); degrees a turning point's pixel turns, and its steps. */
 const PICK = { px: 8, snap: 6, orbit: 0.5, orbitStep: 5 };
 
-/** What lies on the paper: a view, a text, a dimension, a picture, a title block text holding a value (`hdr:` and its id), or the rest of the title block (`BLOCK`). */
-type Hit = { kind: 'view' | 'text' | 'dim' | 'image' | 'field' | 'block'; id: string };
+/** What lies on the paper: a view, a text, a dimension, a section line, a picture, a title block text holding a value (`hdr:` and its id), or the rest of the title block (`BLOCK`). */
+type Hit = { kind: 'view' | 'text' | 'dim' | 'mark' | 'image' | 'field' | 'block'; id: string };
 
 /** The Dimension tool's modes: one at a time, a chain (each from the last point, on one line), cumulative (each from the first point, stacked). */
 export const DIM_MODES = ['linear', 'chain', 'cumulative', 'angle'] as const;
@@ -106,6 +106,12 @@ const DIM_LOOK = { ...PLAIN_TEXT, size: DIM.text };
 const straight = (v: SheetView) => !v.perspective && !v.orbit[0] && !v.orbit[1] && v.dir !== 'iso';
 const dot2 = (a: P2, b: P2) => a[0] * b[0] + a[1] * b[1];
 const dist = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+/** How far `p` lies from segment a–b. */
+const segDist = (p: P2, a: P2, b: P2) => {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return dist(p, [a[0] + t * dx, a[1] + t * dy]);
+};
 /** A linear dimension's direction across which its offset counts (see `linear`). */
 const across = (dir: Dimension['dir'], a: P2, b: P2): P2 => {
   if (dir === 'h') return [0, 1];
@@ -213,6 +219,21 @@ function ellipseOf(o: { c: V3; r: number; n: V3; pts?: V3[] }, [x, y]: [V3, V3])
     return pic([0, 1, 2].map((k) => o.c[k] + o.r * (Math.cos(t) * e1[k] + Math.sin(t) * e2[k])) as V3);
   });
   return { c: pic(o.c), at: o.c, r: o.r, pts, full: true };
+}
+
+/** A unit vector along `v`. */
+const unit2 = (v: P2): P2 => [v[0] / (Math.hypot(...v) || 1), v[1] / (Math.hypot(...v) || 1)];
+
+/**
+ * How a plane across world `axis` shows in a picture with axes `ax`: edge on, a line across picture x (`across` 1:
+ * at a picture y) or y (`across` 0: at a picture x); `sign`: that picture axis along the world one or against it;
+ * null: not edge on.
+ */
+function planeIn([x, y]: [V3, V3], axis: 'x' | 'y' | 'z') {
+  const k = 'xyz'.indexOf(axis);
+  if (Math.abs(x[k]) > 0.999) return { across: 0 as const, sign: Math.sign(x[k]) };
+  if (Math.abs(y[k]) > 0.999) return { across: 1 as const, sign: Math.sign(y[k]) };
+  return null;
 }
 
 /** Whether segment p–q passes through box `b` (x0, y0, x1, y1). */
@@ -465,6 +486,43 @@ export function drawingsUI(host: DrawingsHost) {
   };
 
   /** A sheet as it goes on paper, where its views and texts lie, and how many views are still being worked out (left out). */
+  /**
+   * Section line `m` on sheet `s` (its drawings' geometry `geo`), as it goes on paper (see `SectionMark`): across its
+   * drawing where the plane cuts it, 6 mm past; null: that section gone, or not seen edge on there.
+   */
+  const markOf = (m: SectionMark, s: Sheet, geo: Map<string, Geometry>) => {
+    const of = s.views.find((v) => v.id === m.of);
+    const at = of?.cut.sections[m.axis][m.end];
+    const g = geo.get(m.on);
+    const plane = at === null || at === undefined || !g?.axes ? null : planeIn(g.axes, m.axis);
+    if (!plane || !g!.pts.length) return null;
+    const { across, sign } = plane;
+    // along the line in the picture: as far as the drawing reaches that way
+    const ks = g!.pts.map((p) => p[1 - across]);
+    const pic = (k: number): P2 => (across ? [k, at! * sign] : [at! * sign, k]) as P2;
+    const [a0, b0] = [g!.map(pic(Math.min(...ks))), g!.map(pic(Math.max(...ks)))];
+    const u = unit2([b0[0] - a0[0], b0[1] - a0[1]]);
+    const [a, b]: P2[] = [[a0[0] - u[0] * 6, a0[1] - u[1] * 6], [b0[0] + u[0] * 6, b0[1] + u[1] * 6]];
+    // what is kept: on the plane's high side (inverted: the low), the other way round for its high end
+    const kept = (m.end ? -1 : 1) * (of!.cut.inverted[m.axis] ? -1 : 1) * sign;
+    const p0 = pic(ks[0]);
+    const step = [...p0] as P2;
+    step[across] += kept;
+    const [q0, q1] = [g!.map(p0), g!.map(step)];
+    const w = unit2([q1[0] - q0[0], q1[1] - q0[1]]);
+    const line = (pts: P2[], width: number, dash: 'dashdot' | null = null, fill = false): Page['lines'][number] => ({ cut: { hole: false, pts, curves: pts.map(() => null), open: !fill }, pen: 'drawn', look: { width, color: '#000000', dash }, ...(fill ? { fill } : {}) });
+    const off = (p: P2, v: P2, k: number): P2 => [p[0] + v[0] * k, p[1] + v[1] * k];
+    const lines = [line([off(a, u, 7), off(b, u, -7)], 0.25, 'dashdot'), line([a, off(a, u, 7)], 0.7), line([b, off(b, u, -7)], 0.7)];
+    const texts: TextLine[] = [];
+    for (const [e, out] of [[a, -1], [b, 1]] as [P2, number][]) {
+      const tip = off(e, w, 8);
+      lines.push(line([e, tip], 0.35), line(arrowFill(tip, e), 0.35, null, true));
+      const c = off(tip, u, out * 3.5);
+      texts.push(...layout(m.letter, [c[0], c[1] - 1.75], { ...PLAIN_TEXT, size: 5, bold: true, align: 'center' }, measureWidth));
+    }
+    const pts = [...lines.flatMap((l) => l.cut.pts), ...texts.flatMap((t) => [t.at, [t.at[0] + t.width, t.at[1] + t.size] as P2])];
+    return { lines, texts, box: [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))] as Box };
+  };
   const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, { at: P2; turn: number }>; tips: Map<string, P2> } => {
     const out = new Map<string, Box>();
     const dimLines = new Map<string, P2[][]>();
@@ -571,6 +629,16 @@ export function drawingsUI(host: DrawingsHost) {
       if (placed.texts[0]) dimValues.set(d.id, { at: placed.texts[0].at, turn: placed.texts[0].turn ?? 0 });
       return [placed];
     });
+    // section lines where their sections are
+    const markTexts: TextLine[] = [];
+    const markLines = (s.marks ?? []).flatMap((m) => {
+      const drawn = markOf(m, s, geo);
+      if (!drawn) return [];
+      out.set(m.id, drawn.box);
+      dimLines.set(m.id, drawn.lines.map((l) => l.cut.pts));
+      markTexts.push(...drawn.texts);
+      return drawn.lines;
+    });
     const [bw, bh] = titleBlockOf(host.doc(), s.titleBlock).size;
     if (bw && bh && !s.block) out.set(BLOCK, [ox, oy, ox + bw, oy + bh]);
     // a label: the line it stands on, the leader from its nearer end to the tip (round past what lies between; not the
@@ -601,22 +669,22 @@ export function drawingsUI(host: DrawingsHost) {
     // its own pictures, for picking too
     const images = s.images ?? [];
     for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines)], texts: [...texts, ...dims.flatMap((d) => d.texts)], frames, images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues, tips };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines), ...markLines], texts: [...texts, ...dims.flatMap((d) => d.texts), ...markTexts], frames, images: [...border.images, ...images] }, boxes: out, waiting, geo, dimLines, dimValues, tips };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
   function show() {
     const s = sheet();
     if (!s) return;
-    const { page, boxes: b, geo, dimLines, dimValues, tips } = pageOf(s, sheets());
-    [values, labelTips] = [dimValues, tips];
+    const { page, boxes: b, geo, dimLines: lines, dimValues, tips } = pageOf(s, sheets());
+    [values, labelTips, dimLines] = [dimValues, tips, lines];
     // what drawing tools snap to besides drawings: the border and title block, dimensions' lines, texts' outlines
     const around = ([x0, y0, x1, y1]: Box): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
     // drawings' seen straight edges too: guides from a drawing's corners across to the next
     const edges = page.lines.filter((l) => l.pen === 'seen' && !l.cut.circle).flatMap(({ cut: c }) => c.curves.flatMap((q, i) => (q || (c.open && i === c.pts.length - 1) ? [] : [[c.pts[i], c.pts[(i + 1) % c.pts.length]]])));
     const snaps = [...borderOf(s).lines, ...page.lines.filter((l) => l.pen === 'dim' && l.cut.pts.length > 1).map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : [])), ...edges];
     [boxes, geometry] = [b, geo];
-    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (s.images ?? []).some((im) => im.id === id) || (id === BLOCK && b.has(BLOCK)));
+    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (s.marks ?? []).some((m) => m.id === id) || (s.images ?? []).some((im) => im.id === id) || (id === BLOCK && b.has(BLOCK)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
     // one drawing selected: its blue point to turn it by, in its middle
     const box = one ? b.get(chosen[0]) : undefined;
@@ -1137,6 +1205,9 @@ export function drawingsUI(host: DrawingsHost) {
     const inBox = (b: Box | undefined) => b && p[0] >= b[0] - reach && p[0] <= b[2] + reach && p[1] >= b[1] - reach && p[1] <= b[3] + reach;
     const dim = s.dims.find((d) => inBox(boxes.get(d.id)));
     if (dim) return { kind: 'dim', id: dim.id };
+    // a section line: near one of its lines
+    const mark = (s.marks ?? []).find((m) => (dimLines.get(m.id) ?? []).some((pts) => pts.some((q, i) => i > 0 && segDist(p, pts[i - 1], q) < reach)));
+    if (mark) return { kind: 'mark', id: mark.id };
     const text = s.texts.find((t) => inBox(boxes.get(t.id)));
     if (text) return { kind: 'text', id: text.id };
     const image = [...(s.images ?? [])].reverse().find((im) => inBox(boxes.get(im.id)));
@@ -1393,6 +1464,8 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** Where each dimension's value starts on the open page (its first line's baseline), and each label's arrow tip, as last drawn. */
   let values = new Map<string, { at: P2; turn: number }>();
+  /** Each dimension's and section line's lines on the open page, as last drawn (selected: orange). */
+  let dimLines = new Map<string, P2[][]>();
   let labelTips = new Map<string, P2>();
   /** A label's tip at paper point `p`: on the drawing under it (picture mm, it moves with it), else on the paper. */
   const tipAt = (p: P2): Pick<SheetText, 'leader' | 'on'> => {
@@ -1457,7 +1530,8 @@ export function drawingsUI(host: DrawingsHost) {
       if (pressed(e, 'cancel')) return e.stopPropagation(), dimReset(!dimStep), picked();
       if (pressed(e, 'otherSide') && dimStep?.kind === 'round') return e.stopPropagation(), e.preventDefault(), (flip = !flip), host.refresh();
     }
-    if (!open || !chosen.length || (e.target as HTMLElement).closest('input, textarea, select')) return;
+    // a slider or switch left focused (a section dragged) types nothing: the keys still go to the page
+    if (!open || !chosen.length || (e.target as HTMLElement).closest('input:not([type=range], [type=checkbox]), textarea, select')) return;
     if (pressed(e, 'deselect')) return e.stopPropagation(), (chosen = []), picked();
     if (!pressed(e, 'delete')) return;
     e.stopPropagation();
@@ -1468,7 +1542,7 @@ export function drawingsUI(host: DrawingsHost) {
   /** Views and texts `ids` of the open sheet deleted. */
   function removeViews(ids: string[]) {
     chosen = chosen.filter((id) => !ids.includes(id));
-    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)), ...(s.images ? { images: s.images.filter((im) => !ids.includes(im.id)) } : {}) }));
+    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), ...(s.marks ? { marks: s.marks.filter((m) => ![m.id, m.of, m.on].some((id) => ids.includes(id))) } : {}), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)), ...(s.images ? { images: s.images.filter((im) => !ids.includes(im.id)) } : {}) }));
   }
 
   /** Every shown sheet, once all their views are worked out: one PDF, or an SVG or DXF each (several in a ZIP). */
@@ -1881,7 +1955,22 @@ export function drawingsUI(host: DrawingsHost) {
     /** The target drawings' section (see `targets`) changed by `fn`; `join`: into the last undo step (a drag). */
     setCut(fn: (c: ViewCut) => ViewCut, join = false) {
       const ids = this.targets().map((v) => v.id);
-      if (ids.length) change((s) => ({ ...s, views: s.views.map((v) => (ids.includes(v.id) ? { ...v, cut: fn(v.cut) } : v)) }), join);
+      if (!ids.length) return;
+      change((s) => {
+        // a plane just set: a section line on each straight drawing seeing it edge on, a new letter for each plane
+        const marks = [...(s.marks ?? [])];
+        for (const v of s.views.filter((x) => ids.includes(x.id))) {
+          const after = fn(v.cut);
+          for (const axis of ['x', 'y', 'z'] as const)
+            for (const end of [0, 1] as const) {
+              if (v.cut.sections[axis][end] !== null || after.sections[axis][end] === null) continue;
+              const on = s.views.filter((o) => o.id !== v.id && !o.detail && straight(o) && geometry.get(o.id)?.axes && planeIn(geometry.get(o.id)!.axes!, axis));
+              const letter = [...'ABCDEFGHJKLMNPRSTUVWXYZ'].find((l) => !marks.some((m) => m.letter === l)) ?? '?';
+              marks.push(...on.map((o) => ({ id: newId(), of: v.id, on: o.id, axis, end, letter })));
+            }
+        }
+        return { ...s, views: s.views.map((v) => (ids.includes(v.id) ? { ...v, cut: fn(v.cut) } : v)), ...(marks.length ? { marks } : {}) };
+      }, join);
     },
     /** Joint `id` at `value` (degrees or mm) in the target drawings; `join`: into the last undo step (a drag). */
     setJoint(id: string, value: number, join = false) {

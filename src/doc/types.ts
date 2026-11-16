@@ -61,7 +61,7 @@ export type Profile = (
 };
 
 /** A drawn line's look on a page: width (mm), colour, dashed or dotted, arrowheads at an open line's start and end. */
-export type LinePen = { width?: number; color?: string; dash?: 'dashed' | 'dotted'; start?: boolean; end?: boolean };
+export type LinePen = { width?: number; color?: string; dash?: 'dashed' | 'dotted' | 'dashdot'; start?: boolean; end?: boolean };
 
 /** A group of shapes inside a sketch group; `parent`: the sub-group it is in (null: directly in the sketch group). */
 export type ShapeGroup = { id: string; name: string; parent: string | null };
@@ -541,6 +541,8 @@ export interface Sheet {
   border?: boolean;
   /** Where its title block's bottom left lies (paper mm; left out: in the border's bottom right corner). */
   blockAt?: [number, number];
+  /** Section lines (see `SectionMark`). */
+  marks?: SectionMark[];
   /** A title block's own page while it is edited (never kept): its paper is the block (`size`), its texts and pictures the block's. */
   block?: boolean;
   size?: [number, number];
@@ -611,6 +613,20 @@ export interface SheetView {
   crop?: [number, number, number, number];
   /** Bands cut out of it (a long part's middle): picture mm `from`–`to` across its x (`h`) or y (`v`); what lies beyond moves up to a gap, break lines mark it, dimensions keep the true length. */
   breaks?: { dir: 'h' | 'v'; from: number; to: number }[];
+}
+
+/**
+ * A section line (ISO 128-40) on drawing `on`, where drawing `of`'s section (its `axis` range's low end, `end` 0, or
+ * high end) cuts what it shows: thin dash-dot, thick at its ends, arrows looking at what is kept, `letter` at each.
+ * Drawn while that section is there; made with it, deleted on its own.
+ */
+export interface SectionMark {
+  id: string;
+  of: string;
+  on: string;
+  axis: 'x' | 'y' | 'z';
+  end: 0 | 1;
+  letter: string;
 }
 
 /** A drawing's section, as the Section view drawer sets it: per axis the range kept (world mm, null: open), inverted (what lies outside kept), and the custom sections switched on (`Doc.sections` ids). */

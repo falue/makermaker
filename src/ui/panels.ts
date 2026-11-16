@@ -7,7 +7,7 @@ import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import { ASPECTS, shotCamera } from '../viewer/render';
-import type { Body, BooleanOp, Dimension, Doc, Expr, Feature, Group, Joint, LinePen, Material, PageImage, Paper, Profile, RenderTo, Sheet, SheetText, SheetView, TitleBlock, Unit, ViewCut, ViewDir } from '../doc/types';
+import type { Body, BooleanOp, Dimension, Doc, Expr, Feature, Group, Joint, LinePen, Material, PageImage, Paper, Profile, RenderTo, SectionMark, Sheet, SheetText, SheetView, TitleBlock, Unit, ViewCut, ViewDir } from '../doc/types';
 import { PENS } from '../io/drawings';
 import { DIM_STYLES, type DimStyle } from '../doc/dims';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
@@ -1574,6 +1574,8 @@ function drawingsPanel(ctx: UIContext): Node[] {
   if (texts.length) return placed(textPanel(ctx, s, i, texts));
   const dims = s.dims.filter((d) => ctx.drawings.chosen.includes(d.id));
   if (dims.length) return placed(dimPanel(ctx, s, dims));
+  const marks = (s.marks ?? []).filter((m) => ctx.drawings.chosen.includes(m.id));
+  if (marks.length) return markPanel(ctx, s, i, marks);
   const images = (s.images ?? []).filter((im) => ctx.drawings.chosen.includes(im.id));
   if (images.length) return placed(pagePicturePanel(ctx, s, images));
   if (b) return blockPanel(ctx, b);
@@ -1645,7 +1647,8 @@ function linePanel(ctx: UIContext, k: number): Node[] {
   const color = same((p) => p.color) ?? '#000000';
   const swatch = h('input', { type: 'color', value: color, className: 'color', title: 'Its colour', onchange: () => set({ color: swatch.value }) });
   const dash = same((p) => p.dash ?? 'solid');
-  const dashes = h('span', { className: 'segmented' }, ...(['solid', 'dashed', 'dotted'] as const).map((d) => h('button', { className: dash === d ? 'on' : '', title: `Click: ${d[0].toUpperCase()}${d.slice(1)}`, onclick: () => set({ dash: d === 'solid' ? undefined : d }) }, `${d[0].toUpperCase()}${d.slice(1)}`)));
+  const DASHES = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted', dashdot: 'Dash-dot' } as const;
+  const dashes = h('span', { className: 'segmented' }, ...(Object.keys(DASHES) as (keyof typeof DASHES)[]).map((d) => h('button', { className: dash === d ? 'on' : '', title: `Click: ${DASHES[d]}`, onclick: () => set({ dash: d === 'solid' ? undefined : d }) }, DASHES[d])));
   const open = shapes.filter((q) => q.kind === 'line');
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, shapes.length === 1 ? 'Line' : `${shapes.length} lines`)),
@@ -1689,6 +1692,19 @@ function dimPanel(ctx: UIContext, s: Sheet, dims: Dimension[]): Node[] {
     ...switches('Measures', dims.filter((d) => d.kind === 'linear'), 'dir', [['h', 'Across', 'The horizontal distance'], ['v', 'Up', 'The vertical distance'], ['aligned', 'Along', 'The distance along the points']]),
     h('div', { className: 'row' }, decimalsField(ctx, `dims.${dims[0].id}.decimals`, dims.every((d) => d.decimals === dims[0].decimals) ? dims[0].decimals : null, s.views.find((v) => v.id === dims[0].view)?.decimals ?? s.decimals ?? ctx.doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, decimals })), 'Decimal places its value shows (empty: as its drawing)'), styleField(dims.every((d) => d.dimStyle === dims[0].dimStyle) ? dims[0].dimStyle : null, s.views.find((v) => v.id === dims[0].view)?.dimStyle ?? s.dimStyle ?? ctx.doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'its drawing', (dimStyle) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, dimStyle })))),
     h('p', { className: 'hint' }, 'Drag it on the page: a line further off or nearer, a value elsewhere · [Del] removes it · ISO 129: thin lines, oblique ticks, values above the line'),
+  ];
+}
+
+/** Section lines selected on a page: their letter, delete. */
+function markPanel(ctx: UIContext, s: Sheet, i: number, marks: SectionMark[]): Node[] {
+  const ids = marks.map((m) => m.id);
+  const one = marks.length === 1;
+  const letter = input(`sheets.${i}.marks.letter`, marks.every((m) => m.letter === marks[0].letter) ? marks[0].letter : '', (text) => text.trim() && ctx.commit(setIn(ctx.doc, ['sheets', String(i), 'marks'], (s.marks ?? []).map((m) => (ids.includes(m.id) ? { ...m, letter: text.trim() } : m)))));
+  const of = s.views.find((v) => v.id === marks[0].of);
+  return [
+    h('div', { className: 'head' }, h('span', { className: 'title' }, one ? `Section line ${marks[0].letter}–${marks[0].letter}` : `${marks.length} section lines`), deleteButton(`Delete ${one ? 'this section line' : 'these section lines'} (the section stays; undo brings ${one ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
+    h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'Letter'), letter)),
+    h('p', { className: 'hint' }, `Where ${one && of ? viewName(ctx.doc, of) : 'its drawing'}'s section cuts, following it as it moves (ISO 128-40: thin dash-dot, thick ends, arrows looking at what is kept). Made when a drawing gets a section; [Del] removes it alone.`),
   ];
 }
 
@@ -1765,7 +1781,7 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
     toggleRow('Border', 'The border around the paper (ISO 5457: 20 mm left, 10 mm elsewhere)', same((s) => s.border ?? titleBlockOf(doc, s.titleBlock).border), (border) => setAll((s) => ({ ...s, border }))),
     h('div', { className: 'row' }, decimalsField(ctx, 'pages.decimals', list.every((s) => s.decimals === list[0].decimals) ? list[0].decimals : null, doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => setAll((s) => ({ ...s, decimals })), "Decimal places its dimensions show (empty: the document's, set in Settings)"), styleField(list.every((s) => s.dimStyle === list[0].dimStyle) ? list[0].dimStyle : null, doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'the document', (dimStyle) => setAll((s) => ({ ...s, dimStyle })))),
     ...(fields.length ? [h('h3', {}, 'Title block'), ...fields] : []),
-    h('p', { className: 'hint' }, `${one ? '' : 'Each change goes to all selected pages. '}A value per {variable} in the title block's texts; {title} is the page's name, {scale}, {sheet}, {sheets} and {date} fill in by themselves. A new page takes the last page's values. A double-click on a value on the paper edits it there too; Shift or ⌘ / Ctrl click in the Drawings tab selects more pages.`),
+    h('p', { className: 'hint' }, `${one ? '' : 'Each change goes to all selected pages. '}A value per {variable} in the title block's texts; {title} is the page's name, {scale}, {sheet}, {sheets}, {date}, {documentName} and {lastSaved} fill in by themselves. A new page takes the last page's values. A double-click on a value on the paper edits it there too; Shift or ⌘ / Ctrl click in the Drawings tab selects more pages.`),
   ];
 }
 

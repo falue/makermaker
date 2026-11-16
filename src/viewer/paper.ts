@@ -121,8 +121,8 @@ export function paperGroup(page: Page, w: number, h: number, redraw = () => {}):
       const pts = polylineOf(c);
       return pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.01, b[0], b[1], 0.01]);
     });
-    // dots on screen: short dashes (its lines have no round ends)
-    const material = new LineMaterial({ color: new THREE.Color(color), linewidth: Math.max(0.8, width * LOOK.pxPerMm), ...(dash ? { dashed: true, dashSize: dash[0] || width, gapSize: dash[1] } : {}) });
+    // dots on screen: short dashes (its lines have no round ends); dash-dot: dashes
+    const material = new LineMaterial({ color: new THREE.Color(color), linewidth: Math.max(0.8, width * LOOK.pxPerMm), ...(dash ? { dashed: true, dashSize: dash[0] || width, gapSize: dash.slice(1).reduce((a, b) => a + b, 0) } : {}) });
     material.resolution.set(w, h);
     const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(segs), material);
     if (dash) lines.computeLineDistances();
