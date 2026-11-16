@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-16
+- [ ] Thread: the hole or shaft fits the thread wherever it came from (c1d9b97) · check: hasi, shell left 2's M12 now shows its thread; a thread in a hole cut by another body, Pilot and Modelled; a thread on a too thick shaft
 - [ ] Kernel: a change redoes only the steps from it on; pieces, copies and tool bodies build shared first steps once (d9972d9, 7baeafa) · check: hasi, change shell left 2's last push (about half the time, the thread is most of it); split a body into pieces (the pieces come fast); fillets, mirrors and threads still look right
 - [ ] Split into pieces: the pieces cut with the original's tool bodies instead of copies of all of them (377c6a5) · check: split a body with cuts, move a piece: its cuts go along; delete the original: the pieces keep theirs
 - [ ] A push through a thin floor no longer leaves a face missing (b56b6a8) · check: hasi, shell left 2 is closed again
