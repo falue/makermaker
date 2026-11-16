@@ -342,6 +342,8 @@ export function drawingsUI(host: DrawingsHost) {
   const lines = new Map<string, ViewDrawing | Promise<ViewDrawing>>();
   /** Where each view and text lies on the open sheet (paper mm), as last drawn. */
   let boxes = new Map<string, Box>();
+  /** The selection's boxes as the panels last showed them (see `show`). */
+  let chosenBoxes = '';
   /** The reference diamond's point (see `paperRef`); whether a field is being scrubbed (its steps join). */
   let paperRef: P2 = [0, 0];
   let scrubbing = false;
@@ -561,6 +563,8 @@ export function drawingsUI(host: DrawingsHost) {
     if (!scales.length) return null;
     return { lines, texts, box: [at[0], at[1], right, at[1] + (scales.length - 1) * 9 + 5.5] as Box };
   };
+/** Drawing `v`'s frame on paper when cropped (see `SheetView.crop`), else null. */
+  const cropOf = (v: SheetView): Box | null => (v.crop ? [v.at[0] + v.crop[0] * v.scale, v.at[1] + v.crop[1] * v.scale, v.at[0] + v.crop[2] * v.scale, v.at[1] + v.crop[3] * v.scale] : null);
   const pageOf = (s: Sheet, all: Sheet[]): { page: Page; boxes: Map<string, Box>; waiting: number; geo: Map<string, Geometry>; dimLines: Map<string, P2[][]>; dimValues: Map<string, { at: P2; turn: number }>; tips: Map<string, P2> } => {
     const out = new Map<string, Box>();
     const dimLines = new Map<string, P2[][]>();
@@ -620,8 +624,10 @@ export function drawingsUI(host: DrawingsHost) {
           return [at, at + b.gap].map((x) => ({ cut: { hole: false, pts: breakLine(x, lo, hi, b.k, v.scale).map(plain), curves: Array(5).fill(null), open: true }, pen: 'seen' as const }));
         });
         const all = [...placed, ...marks];
-        out.set(v.id, boxOf(all.map((p) => p.cut)) as Box);
-        return all;
+        // cropped too: only what lies in its frame
+        const f = cropOf(v);
+        out.set(v.id, f ?? (boxOf(all.map((p) => p.cut)) as Box));
+        return f ? insideBox(all, f) : all;
       }
       // a detail view: only what lies in its circle, the circle round it
       if (v.detail) {
@@ -631,8 +637,8 @@ export function drawingsUI(host: DrawingsHost) {
         return [...insideCircle(placedView(v, l, 2, mid), v.at, R), ...(v.detail.ring === false ? [] : [ring])];
       }
       // cropped: only what lies in its frame
-      if (v.crop) {
-        const f: Box = [v.at[0] + v.crop[0] * v.scale, v.at[1] + v.crop[1] * v.scale, v.at[0] + v.crop[2] * v.scale, v.at[1] + v.crop[3] * v.scale];
+      const f = cropOf(v);
+      if (f) {
         out.set(v.id, f);
         return insideBox(placedView(v, l, 2, mid), f);
       }
@@ -727,6 +733,9 @@ export function drawingsUI(host: DrawingsHost) {
     // drawings' seen straight edges too: guides from a drawing's corners across to the next
     const edges = page.lines.filter((l) => l.pen === 'seen' && !l.cut.circle).flatMap(({ cut: c }) => c.curves.flatMap((q, i) => (q || (c.open && i === c.pts.length - 1) ? [] : [[c.pts[i], c.pts[(i + 1) % c.pts.length]]])));
     const snaps = [...borderOf(s).lines, ...page.lines.filter((l) => l.pen === 'dim' && l.cut.pts.length > 1).map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : [])), ...edges];
+    // the selection's box changed (its drawing came in, or moved): the panels show it anew
+    const seen = JSON.stringify(chosen.map((id) => b.get(id)));
+    if (seen !== chosenBoxes) (chosenBoxes = seen), queueMicrotask(() => host.refresh());
     [boxes, geometry] = [b, geo];
     chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (s.marks ?? []).some((m) => m.id === id) || (id === SCALE_BAR && b.has(SCALE_BAR)) || (s.images ?? []).some((im) => im.id === id) || (id === BLOCK && b.has(BLOCK)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
