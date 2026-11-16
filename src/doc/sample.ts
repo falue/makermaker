@@ -277,7 +277,7 @@ export const emptyDoc = (units: Unit = 'mm'): Doc => ({ schema: 39, units, param
  */
 /**
  * The drawing showcase's part: a tapered lever arm, 10 thick, a tall boss with an M16 thread at one end, a lower one
- * with a Ø10 hole 240 away, a slot between, the top edges chamfered, the bosses rounded into the arm.
+ * with a Ø10 hole 240 away (its top edge rounded R2), a slot between, the top edges chamfered.
  */
 function lever(): Body {
   const own = (profiles: Profile[]) => ({ kind: 'own' as const, plane: ground, profiles });
@@ -296,6 +296,8 @@ function lever(): Body {
       pull([slot], 10, 'cut'),
       { id: newId(), type: 'finish', mode: 'chamfer', size: ex(1.5), edges: 'top', enabled: true, baked: false, skip: [] },
       { id: newId(), type: 'thread', at: [0, 0, 0], dir: [0, 0, 1], r: 7, inside: true, size: 'M16', d: ex(16), pitch: ex(2), length: ex(24), modeled: false },
+      // the small boss's top edge rounded R2 (picked: its points round it, as a click on it gives them)
+      { id: newId(), type: 'finish', mode: 'fillet', size: ex(2), edges: { pts: [Array.from({ length: 264 }, (_, k) => [240 + 14 * Math.cos((-2 * Math.PI * k) / 263), 14 * Math.sin((-2 * Math.PI * k) / 263), 16] as [number, number, number])], normals: [[[-1, 0, 0], [0, 0, 1]]] }, enabled: true, baked: false, skip: [] },
     ],
   };
 }
@@ -320,14 +322,17 @@ function leverPage(id: string): Sheet {
     // section: the heights (the whole height in the view from the left)
     dim(front, { kind: 'linear', pts: [[214, 0], [214, 16]], dir: 'v', offset: 16 }),
     dim(front, { kind: 'linear', pts: [[214, 0], [186, 10]], dir: 'v', offset: 8 }),
+    // the small boss's rounded top edge
+    dim(front, { kind: 'radius', pts: [[188, 14]], r: 2, at: [-5, 5] }),
     // top: centre distance, bosses, hole, slot
     dim(top, { kind: 'linear', pts: [[-40, 600], [200, 600]], dir: 'h', offset: -38 }),
     dim(top, { kind: 'linear', pts: [[-40, 600], [55, 600]], dir: 'h', offset: -28 }),
     dim(top, { kind: 'diameter', pts: [[-40, 600]], r: 22, at: [-22, -24] }),
     dim(top, { kind: 'radius', pts: [[200, 600]], r: 14, at: [14, 16] }),
     dim(top, { kind: 'diameter', pts: [[200, 600]], r: 5, at: [12, -14] }),
-    dim(top, { kind: 'linear', pts: [[32, 605], [78, 605]], dir: 'h', offset: 10 }),
+    dim(top, { kind: 'linear', pts: [[32, 605], [78, 605]], dir: 'h', offset: 12 }),
     dim(top, { kind: 'linear', pts: [[78, 595], [78, 605]], dir: 'v', offset: 8 }),
+    dim(top, { kind: 'linear', pts: [[37, 605], [73, 605]], dir: 'h', offset: 5 }),
     // from the left: width, height
     dim(left, { kind: 'linear', pts: [[-622, 0], [-578, 0]], dir: 'h', offset: -10 }),
     dim(left, { kind: 'linear', pts: [[-578, 0], [-578, 24]], dir: 'v', offset: 10 }),
