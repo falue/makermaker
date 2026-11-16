@@ -14,6 +14,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 
+- [ ] Text style bar: font, colour, bold, italic and underline go to the letters selected in the text (a part can have its own font), else the whole text; the font list shows the page font once (ef8dc7e)
+- [ ] Groups on pages: Cmd G groups what is selected on a page, a click selects the whole group, Shift Cmd G ungroups (9e5764e)
 - [ ] Texts on pages: L sets the width they wrap at, not their size; W follows their lines (29e7fce)
 - [ ] Title block values: one typed goes on to the pages after it that had the same; a page's own value stays (5bc66fb)
 - [ ] Bold without a bold face (osifont, added fonts): its letters stroked twice as wide as before, alike on screen, in PDF and SVG (b8b7656)
