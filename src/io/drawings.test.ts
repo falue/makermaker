@@ -126,7 +126,15 @@ describe('drawing files', () => {
     expect(text.match(/\/Subtype \/Image/g)).toHaveLength(2); // the colours and their mask, once
     expect(text).toContain('/SMask');
     expect(text.match(/ cm \/Im\d+ Do Q/g)).toHaveLength(4);
-    expect(pageSvg(withLogo)).toContain(`<image x="10" y="277" width="20" height="10" preserveAspectRatio="none" href="${logo}"/>`);
+    expect(pageSvg(withLogo)).toContain(`<image x="10" y="277" width="20" height="10" preserveAspectRatio="none" xlink:href="${logo}"/>`);
+  });
+  it('writes well-formed attributes: a font family with quotes escaped, an embedded font by its name too', () => {
+    const serif: Page = { ...page, texts: [{ text: 'a', at: [10, 10], width: 2, font: 'serif', size: 3.5, bold: false, italic: false, color: '#000000' }, { text: 'b', at: [10, 20], width: 2, font: 'osifont', size: 3.5, bold: false, italic: false, color: '#000000' }] };
+    const svg = pageSvg(serif, new Map([['osifont', { name: 'osifont', data: 'AA==', format: 'truetype' as const }]]));
+    expect(svg).toContain('font-family="&quot;Times New Roman&quot;, Times, serif"');
+    expect(svg).toContain(`font-family="'mm-osifont', 'osifont', Helvetica, Arial, sans-serif"`);
+    // every tag's attributes whole (none closed early by a quote inside it)
+    for (const tag of svg.match(/<[a-z]+ [^>]*>/g)!) expect(tag).toMatch(/^<[a-z]+( [\w:-]+="[^"]*")*\s*\/?>$/);
   });
   it('draws what goes with texts over the lines, under the texts: a framed background, an underline', () => {
     const framed: Page = { ...page, frames: [{ pts: [[0, 0], [10, 0], [10, 5], [0, 5]], closed: true, fill: '#fff3b0', stroke: '#000000', width: 0.35 }, { pts: [[1, 1], [4, 1]], closed: false, stroke: '#ff0000', width: 0.2 }] };

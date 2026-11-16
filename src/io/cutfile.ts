@@ -78,7 +78,7 @@ export function sheetOf(pieces: { name: string; cuts: Cut[]; notes?: Label[] }[]
   return out;
 }
 
-export const xml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const xml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** A side's arc: radius, more than half round, running with rising angle (as SVG's flags have it); null: straight or a bezier. */
 function arcFlags(a: P2, c: Curve | null, b: P2) {

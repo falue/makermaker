@@ -198,17 +198,19 @@ export function hatchLines(tris: number[], gap: number, flip = false): P2[][] {
 const f = (x: number) => +x.toFixed(4);
 
 /** The page as an SVG at true size (mm); the design's fonts its texts use (by id: file in base64, kind) embedded. */
-export function pageSvg(page: Page, fonts = new Map<string, { data: string; format: 'truetype' | 'opentype' }>()): string {
+export function pageSvg(page: Page, fonts = new Map<string, { name: string; data: string; format: 'truetype' | 'opentype' }>()): string {
+  // an embedded font by its own name too (an app ignoring @font-face, as Illustrator, takes it if installed)
+  const family = (id: string) => (fonts.has(id) ? `'mm-${id}', '${fonts.get(id)!.name.replace(/'/g, '')}', Helvetica, Arial, sans-serif` : cssFamily(id));
   const [w, h] = page.size;
   const down = ([x, y]: P2): P2 => [x, h - y];
   const groups = strokes(page).map(({ width, color, dash, fill, cuts }) => `\n  <g fill="${fill ? color : 'none'}" stroke="${color}" stroke-width="${f(width)}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash.map(f).join(' ')}"` : ''}>\n    ${cuts.map((c) => svgShape(mapCut(c, down))).join('\n    ')}\n  </g>`);
-  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(cssFamily(t.font))}"${strokedBold(t) ? ` stroke="${t.color}" stroke-width="${f(t.size * BOLD_STROKE)}" stroke-linejoin="round"` : t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}"${t.turn ? ` transform="rotate(${f(-t.turn)} ${f(t.at[0])} ${f(h - t.at[1])})"` : ''}>${xml(t.text)}</text>`);
+  const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(family(t.font))}"${strokedBold(t) ? ` stroke="${t.color}" stroke-width="${f(t.size * BOLD_STROKE)}" stroke-linejoin="round"` : t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}"${t.turn ? ` transform="rotate(${f(-t.turn)} ${f(t.at[0])} ${f(h - t.at[1])})"` : ''}>${xml(t.text)}</text>`);
   const frames = (page.frames ?? []).map((fr) => `\n  <${fr.closed ? 'polygon' : 'polyline'} points="${fr.pts.map((p) => down(p).map(f).join(',')).join(' ')}" fill="${fr.fill ?? 'none'}"${fr.stroke ? ` stroke="${fr.stroke}" stroke-width="${f(fr.width ?? 0.35)}"` : ''}/>`);
-  const images = page.images.map((im) => `\n  <image x="${f(im.at[0])}" y="${f(h - im.at[1] - im.size[1])}" width="${f(im.size[0])}" height="${f(im.size[1])}" preserveAspectRatio="none" href="${xml(im.src)}"/>`);
+  const images = page.images.map((im) => `\n  <image x="${f(im.at[0])}" y="${f(h - im.at[1] - im.size[1])}" width="${f(im.size[0])}" height="${f(im.size[1])}" preserveAspectRatio="none" xlink:href="${xml(im.src)}"/>`);
   const used = [...new Set(page.texts.map((t) => t.font))].filter((id) => fonts.has(id));
   const faces = used.length ? `\n  <style>${used.map((id) => `@font-face { font-family: "mm-${id}"; src: url(data:font/${fonts.get(id)!.format === 'truetype' ? 'ttf' : 'otf'};base64,${fonts.get(id)!.data}); }`).join(' ')}</style>` : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">${faces}
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">${faces}
   <rect width="${f(w)}" height="${f(h)}" fill="#ffffff"/>${images.join('')}${groups.join('')}${frames.join('')}${texts.join('')}
 </svg>
 `;
