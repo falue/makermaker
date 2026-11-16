@@ -30,7 +30,7 @@ import { shotCamera } from './viewer/render';
 import { emptyDoc, ex, newId, sampleDoc, unturned } from './doc/sample';
 import { faceAt, pushed, sideFrame } from './doc/pull';
 import { alignedFrames, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, toPlace, turnOf } from './doc/origins';
-import { carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, within } from './doc/groups';
+import { builtFrom, carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, within } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature, TitleBlock, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
@@ -940,6 +940,8 @@ function update() {
   }
   for (const { id, resolved } of pending) linkErrors.set(id, { featureId: resolved[0]?.id ?? '', error: "Cannot build: its sketch's face is gone, or sketches lie on each other's faces in a circle" });
   // 2: booleans take their tool bodies' full features, placed as the tool sits in the body's coordinates
+  // while a sketch is open, the bodies it changes keep their steps (as built before): they change once it is left
+  const held = sketching ? new Map([...builtFrom(doc, sketching)].flatMap((id) => (built.has(id) ? [[id, built.get(id)!] as const] : []))) : null;
   built.clear();
   const full = new Map<string, BuildFeature[] | string>();
   // `bare`: without its finger joints (what a finger joint with it takes: they would need each other)
@@ -1000,8 +1002,13 @@ function update() {
     }
     const features = fullOf(id);
     if (typeof features === 'string') linkErrors.set(id, { featureId: resolvedOf.get(id)?.find((f) => f.type === 'boolean')?.id ?? '', error: `Cannot build: ${features}` });
-    else builds.push({ id, features }), built.set(id, features);
+    else {
+      const steps = held?.get(id) ?? features;
+      builds.push({ id, features: steps }), built.set(id, steps);
+    }
   }
+  // also one the sketch as it is now cannot build (an open outline, …)
+  if (held) for (const [id, steps] of held) if (!built.has(id)) builds.push({ id, features: steps }), built.set(id, steps), linkErrors.delete(id);
   // sketches in the world: base planes as they are, face sketches with their body
   const palette = [0x3b6fd8, 0x9b4dca, 0x0f9d8a, 0x5a8f29, 0xc2417a, 0x8a6d3b];
   // hidden ones too, for their rows' hover light
@@ -1050,7 +1057,7 @@ function update() {
   selectInView(doc);
   viewer.setSketches(shown, activeSketch(), shapeSel);
   const drawn = shown.find((s) => s.id === sketching);
-  if (sketching && !drawn) exitSketch();
+  if (sketching && !drawn) exitSketch(() => queueMicrotask(update)); // not inside this update
   else viewer.setSketchGrid(drawn?.frame ?? null, drawn?.placement.kind === 'base');
   viewer.retain(ids);
   // STEP files not read yet: a progress bar until their body comes back
@@ -7595,8 +7602,8 @@ function enterSketch(id: string, kind: ToolKind | null = null, look = false) {
   if (kind) startTool(kind);
 }
 
-/** Leaves sketch mode; a sketch left empty (and used by no body) goes, in the same undo step. */
-function exitSketch() {
+/** Leaves sketch mode; a sketch left empty (and used by no body) goes, in the same undo step. `rebuild`: the bodies it held build. */
+function exitSketch(rebuild = update) {
   const doc = history.current;
   const left = doc.sketches.find((x) => x.id === sketching);
   const empty = left && !left.shapes.length && !doc.bodies.some((b) => b.features.some((f) => sourceSketch(f) === left.id));
@@ -7606,7 +7613,7 @@ function exitSketch() {
   SketchTool.dropGuides();
   stopTool();
   viewer.setSketchGrid(null);
-  if (!empty) return render();
+  if (!empty) return rebuild();
   selected = selected.filter((id) => id !== left.id);
   history.replace({ ...doc, sketches: doc.sketches.filter((x) => x !== left) });
   update();
@@ -8385,7 +8392,7 @@ function render() {
       select(id);
       if (!pulling && !picked) enterSketch(id, null, true);
     },
-    exitSketch,
+    exitSketch: () => exitSketch(),
     stopTool: () => (stopTool(), render()),
     align: alignShapes,
     boolean: applyBoolean,

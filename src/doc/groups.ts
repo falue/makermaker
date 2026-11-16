@@ -3,6 +3,38 @@ import type { Body as DocBody, Doc, Feature } from './types';
 /** The sketch a feature takes its shapes from (an extrusion's or revolve's), if any. */
 export const sourceSketch = (f: Feature) => ((f.type === 'extrude' || f.type === 'revolve') && f.source.kind === 'sketch' ? f.source.sketch : null);
 
+/** The sketches a feature takes shapes from. */
+export function sketchesUsed(f: Feature): string[] {
+  if (f.type === 'loft') return f.sections.map((s) => s.sketch);
+  if (f.type === 'sweep') return [f.profile.sketch, f.path.sketch];
+  if (f.type === 'bulge') return f.on.kind === 'sketch' ? [f.on.sketch] : [];
+  if (f.type === 'split') return f.cutter.kind === 'shape' ? [f.cutter.sketch] : [];
+  const s = sourceSketch(f);
+  return s ? [s] : [];
+}
+
+/**
+ * Bodies whose solid changes with sketch `sketch`: those taking shapes from it, and on from them those drawn on their
+ * faces, cut or joined by them, finger jointed with them or linked copies of them.
+ */
+export function builtFrom(doc: Doc, sketch: string): Set<string> {
+  const out = new Set(doc.bodies.filter((b) => b.features.some((f) => sketchesUsed(f).includes(sketch))).map((b) => b.id));
+  const onOut = (id: string) => {
+    const p = doc.sketches.find((s) => s.id === id)?.plane;
+    return !!p && (p.kind === 'cap' || p.kind === 'side') && out.has(p.body);
+  };
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const b of doc.bodies) {
+      if (out.has(b.id)) continue;
+      const by = (b.link && out.has(b.link)) || b.features.some((f) => ((f.type === 'boolean' || f.type === 'fingers') && out.has(f.body)) || sketchesUsed(f).some(onOut));
+      const partner = doc.bodies.some((o) => out.has(o.id) && o.features.some((f) => f.type === 'fingers' && f.body === b.id));
+      if (by || partner) out.add(b.id), (grew = true);
+    }
+  }
+  return out;
+}
+
 /** A row of the object list; `open`: a group shown unfolded (true) or folded (false). */
 /** `open`: a group unfolded, a body's tool bodies shown; `copies`: a body's linked copies shown (undefined: none to fold). */
 export type Row = { id: string; kind: 'group' | 'body'; depth: number; open?: boolean; copies?: boolean };

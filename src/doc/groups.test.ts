@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contents, listedAfter, sketchesOf, tree } from './groups';
+import { builtFrom, contents, listedAfter, sketchesOf, tree } from './groups';
 import { sampleDoc } from './sample';
 import type { Doc } from './types';
 
@@ -69,5 +69,23 @@ describe('listedAfter', () => {
     const next = listedAfter({ ...doc, bodies: [...doc.bodies, copy(a, 'a2'), copy(a, 'a3'), copy(b, 'b2')] }, [[a.id, 'a2'], [a.id, 'a3'], [b.id, 'b2']]);
     const rows = tree(next, new Set()).filter((r) => r.depth === 0 && r.kind === 'body').map((r) => r.id);
     expect(rows.slice(rows.indexOf(a.id), rows.indexOf(a.id) + 5)).toEqual([a.id, 'a2', 'a3', b.id, 'b2']);
+  });
+
+  it('tells which bodies a sketch changes: those pulled from it, and on from them what is drawn on, cut by or linked to them', () => {
+    const d = sampleDoc();
+    const [a, b, c, e] = d.bodies;
+    const pulled = (sketch: string) => [{ id: `x${sketch}`, type: 'extrude' as const, source: { kind: 'sketch' as const, sketch, shapes: [] }, depth: { e: '1', u: 'mm' as const }, mode: 'add' as const, through: false }];
+    const sketches = [
+      { ...d.sketches[0], id: 's' },
+      { ...d.sketches[0], id: 'onA', plane: { kind: 'cap' as const, body: 'A', feature: 'xs' } },
+    ];
+    const bodies = [
+      { ...a, id: 'A', link: null, features: pulled('s') },
+      { ...b, id: 'B', link: null, features: pulled('onA') },
+      { ...c, id: 'C', link: null, features: [...pulled('t'), { id: 'cut', type: 'boolean' as const, op: 'subtract' as const, body: 'B' }] },
+      { ...e, id: 'E', link: 'A', features: [] },
+      { ...e, id: 'F', link: null, features: pulled('t') },
+    ];
+    expect([...builtFrom({ ...d, sketches, bodies }, 's')].sort()).toEqual(['A', 'B', 'C', 'E']);
   });
 });
