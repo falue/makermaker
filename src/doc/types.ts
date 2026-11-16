@@ -664,7 +664,7 @@ export interface SheetText extends TextStyle {
 /**
  * A joint: `parent` (a body or group) stays, `children` (bodies or groups) move with it and along the joint: a hinge
  * turns them around `axis`, a slider moves them along it (a line through `at` along `dir`, in the parent's
- * coordinates); `value` (degrees or mm, between `min` and `max`) is where they are now, and modelling happens there;
+ * coordinates); `value` (degrees or mm, between `min` and `max`) is where they are now, only a placement (their bodies are built as with every joint at 0);
  * playing it runs from `min` to `max` `speed` times as fast as the play time set in Settings. A revolve turns around
  * `axis` endlessly, clockwise seen from the tip of `dir`: `value` its angle (0–360°), `speed` its turns per minute
  * (negative: the other way), `min` and `max` unused. An attach does not move:

@@ -811,8 +811,9 @@ function update() {
   const { still } = local;
   const { placed, problems, moving } = jointed(doc, ownPlaces, (j) => jointValue(j, lookup));
   jointProblems = problems;
-  // with the joints at 0: where a body a joint moves takes its sketches from
+  // with the joints at 0: where a body a joint moves takes its sketches and its tool bodies from (moving a joint builds nothing new)
   const rest = moving.size ? jointed(doc, ownPlaces, () => 0).placed : placed;
+  const atRest = (id: string) => (rest.get(id) ?? new Matrix4()).clone();
   groupPlaces.clear();
   for (const g of doc.groups) groupPlaces.set(g.id, placed.get(g.id)!);
   const shownIn = (id: string | null) => {
@@ -960,7 +961,7 @@ function update() {
         const other = fullOf(s.body, [...path, id], true);
         if (typeof other === 'string') return other;
         const lead = s.first ? s : (resolvedOf.get(s.body)?.find((f) => f.type === 'fingers' && f.body === id) as typeof s | undefined) ?? s;
-        const relative = (bodyPlaces.get(id) ?? new Matrix4()).clone().invert().multiply(bodyPlaces.get(s.body) ?? new Matrix4());
+        const relative = atRest(id).invert().multiply(atRest(s.body));
         const from = lead.from && (new Vector3(...lead.from).applyMatrix4((bodyPlaces.get(id) ?? new Matrix4()).clone().invert()).toArray() as V3);
         out.push({ id: s.id, type: 'fingers', features: other, place: toPlace(relative), count: Math.max(1, lead.count), width: Math.max(0, lead.width), clearance: Math.max(0, lead.clearance ?? 0), ...(from ? { from } : {}), first: s.first });
         continue;
@@ -975,7 +976,7 @@ function update() {
       if (typeof tool === 'string') return tool;
       // as the tool sits by the body it belongs to (a linked copy: by its source, so the copy is cut the same)
       const owner = doc.bodies.find((b) => b.id === id)?.link ?? id;
-      const relative = (bodyPlaces.get(owner) ?? new Matrix4()).clone().invert().multiply(bodyPlaces.get(s.body) ?? new Matrix4());
+      const relative = atRest(owner).invert().multiply(atRest(s.body));
       const grow = s.grow ? { grow: s.grow } : {};
       const joint = s.along ? doc.joints.find((j) => j.id === s.along) : undefined;
       const way = joint && jointWay(doc, joint);
