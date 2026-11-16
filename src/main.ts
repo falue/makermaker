@@ -6840,6 +6840,8 @@ function alignOriginsPanel(ids: string[]) {
 
 /** Group tool: ungroups a single selected group, groups the selection (groups too), or (nothing selected) groups the objects clicked next on Enter. */
 function groupTool() {
+  // on a page: what is selected on it
+  if (drawings.open) return drawings.groupButton();
   const doc = history.current;
   // in sketch mode: shapes into a sub-group, or one sub-group selected apart
   if (sketching && shapeSel.length) {
@@ -8311,7 +8313,7 @@ function render() {
     bulgeTool,
     draftTool,
     editStep,
-    groupSelected: selected.length === 1 && doc.groups.some((g) => g.id === selected[0]),
+    groupSelected: drawings.open ? drawings.groupChosen : selected.length === 1 && doc.groups.some((g) => g.id === selected[0]),
     arrange,
     select,
     selectedStep: stepSel?.feature ?? null,

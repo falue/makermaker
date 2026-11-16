@@ -1353,9 +1353,12 @@ export function drawingsUI(host: DrawingsHost) {
       addEventListener('pointerup', up, { capture: true });
       return;
     }
-    // a dimension of a series: the whole series (with the Faces and edges key: that one)
+    // a dimension of a series: the whole series
+    // in a group: the whole group (with the Faces and edges key: that one)
     const of = sheet()!.dims.find((x) => x.id === hit.id);
-    const group = of?.chain && !role(e, 'parts') ? sheet()!.dims.filter((x) => x.chain === of.chain).map((x) => x.id) : [hit.id];
+    const chain = of?.chain && !role(e, 'parts') ? sheet()!.dims.filter((x) => x.chain === of.chain).map((x) => x.id) : [hit.id];
+    const together = role(e, 'parts') ? undefined : sheet()!.groups?.find((g) => g.includes(hit.id));
+    const group = [...new Set([...chain, ...(together ?? [])])];
     if (role(e, 'add') || role(e, 'addOne')) return (chosen = chosen.includes(hit.id) ? chosen.filter((id) => !group.includes(id)) : [...chosen, ...group]), picked();
     const many = chosen.includes(hit.id) && chosen.length > group.length; // a click without a drag selects it alone
     if (!many) (chosen = group), picked();
@@ -1534,16 +1537,32 @@ export function drawingsUI(host: DrawingsHost) {
     // a slider or switch left focused (a section dragged) types nothing: the keys still go to the page
     if (!open || !chosen.length || (e.target as HTMLElement).closest('input:not([type=range], [type=checkbox]), textarea, select')) return;
     if (pressed(e, 'deselect')) return e.stopPropagation(), (chosen = []), picked();
+    if (pressed(e, 'ungroup') || pressed(e, 'group')) return e.stopPropagation(), e.preventDefault(), group(pressed(e, 'ungroup'));
     if (!pressed(e, 'delete')) return;
     e.stopPropagation();
     e.preventDefault();
     removeViews(chosen);
   }
 
+  /** What is selected on the page grouped (the groups it holds part of joined in), or (`apart`) its groups undone. */
+  function group(apart = false) {
+    const s = sheet();
+    if (!s || s.block) return;
+    const holds = (g: string[]) => g.some((id) => chosen.includes(id));
+    if (apart) {
+      if (!s.groups?.some(holds)) return host.notify('Ungroup: select a group on the page', true);
+      return change((x) => ({ ...x, groups: (x.groups ?? []).filter((g) => !holds(g)) }));
+    }
+    const ids = [...new Set([...chosen, ...(s.groups ?? []).filter(holds).flat()])].filter((id) => id !== BLOCK);
+    if (ids.length < 2) return host.notify('Group: select two or more things on the page', true);
+    change((x) => ({ ...x, groups: [...(x.groups ?? []).filter((g) => !holds(g)), ids] }));
+    host.notify(`Grouped ${ids.length}: a click selects them all (with the Faces and edges key: one)`);
+  }
+
   /** Views and texts `ids` of the open sheet deleted. */
   function removeViews(ids: string[]) {
     chosen = chosen.filter((id) => !ids.includes(id));
-    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), ...(s.marks ? { marks: s.marks.filter((m) => ![m.id, m.of, m.on].some((id) => ids.includes(id))) } : {}), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)), ...(s.images ? { images: s.images.filter((im) => !ids.includes(im.id)) } : {}) }));
+    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), ...(s.marks ? { marks: s.marks.filter((m) => ![m.id, m.of, m.on].some((id) => ids.includes(id))) } : {}), ...(s.groups ? { groups: s.groups.map((g) => g.filter((id) => !ids.includes(id))).filter((g) => g.length > 1) } : {}), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)), ...(s.images ? { images: s.images.filter((im) => !ids.includes(im.id)) } : {}) }));
   }
 
   /** Every shown sheet, once all their views are worked out: one PDF, or an SVG or DXF each (several in a ZIP). */
@@ -1859,6 +1878,15 @@ export function drawingsUI(host: DrawingsHost) {
         views: x.views.map((y) => (y.id === id ? { ...y, scale: +(y.scale * k).toPrecision(4), at: moved(y.at, q) } : y)),
         ...(x.images ? { images: x.images.map((y) => (y.id === id ? { ...y, size: [+(y.size[0] * k).toFixed(2), +(y.size[1] * k).toFixed(2)] as [number, number], at: moved(y.at, q) } : y)) } : {}),
       }), join);
+    },
+    /** The selection on the page is exactly one group (the Group button then ungroups). */
+    get groupChosen() {
+      const g = sheet()?.groups?.find((x) => x.some((id) => chosen.includes(id)));
+      return !!g && g.length === chosen.length && g.every((id) => chosen.includes(id));
+    },
+    /** The Group button on a page: one group selected, ungrouped; else the selection grouped. */
+    groupButton() {
+      group(this.groupChosen);
     },
     /** Dimensions `ids` of the open page changed by `fn`. */
     setDims(ids: string[], fn: (d: Dimension) => Dimension) {

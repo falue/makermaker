@@ -543,6 +543,8 @@ export interface Sheet {
   blockAt?: [number, number];
   /** Section lines (see `SectionMark`). */
   marks?: SectionMark[];
+  /** Groups of what lies on it (ids of drawings, texts, dimensions, pictures, section lines): selected and moved as one. */
+  groups?: string[][];
   /** A title block's own page while it is edited (never kept): its paper is the block (`size`), its texts and pictures the block's. */
   block?: boolean;
   size?: [number, number];
