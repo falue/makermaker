@@ -1,3 +1,4 @@
+import type { DimStyle } from './dims';
 import type { ViewDrawing } from '../kernel/drawing';
 import type { TextStyle } from './text';
 
@@ -531,8 +532,9 @@ export interface Sheet {
   views: SheetView[];
   texts: SheetText[];
   dims: Dimension[];
-  /** Decimal places its dimensions show (left out: the document's). */
+  /** Decimal places its dimensions show and their style (left out: the document's). */
   decimals?: number;
+  dimStyle?: DimStyle;
   /** Pictures on it (dropped onto the paper). */
   images?: PageImage[];
   /** Its border (ISO 5457) drawn (left out: as its title block has it). */
@@ -563,8 +565,9 @@ export interface Dimension {
   offset: number;
   r: number;
   at: [number, number];
-  /** Decimal places its value shows (left out: its drawing's). */
+  /** Decimal places its value shows and its style (left out: its drawing's). */
   decimals?: number;
+  dimStyle?: DimStyle;
   /** The chain or cumulative series it was made in: they are selected and moved together. */
   chain?: string;
   /** Its own text, {value} the measurement (see `dimLabel`; left out: the measurement as it is, "Ø{value}", "R{value}", a thread's size). */
@@ -595,8 +598,9 @@ export interface SheetView {
   group: string | null;
   orbit: [number, number];
   perspective: boolean;
-  /** Decimal places its dimensions show (left out: its page's). */
+  /** Decimal places its dimensions show and their style (left out: its page's). */
   decimals?: number;
+  dimStyle?: DimStyle;
   /**
    * A detail view: the circle around picture point `c` (model mm), `r` model mm, of view `of` again, at its own scale,
    * that point at `at`; `link`: a line from the circle on `of` to it; `ring: false`: no circle drawn round it.
@@ -656,8 +660,9 @@ export type ViewBackground = { mode: 'solid' | 'colours' | 'sky' | 'photo'; top:
 export interface Doc {
   schema: 39;
   units: Unit;
-  /** Decimal places dimensions on its pages show (left out: 2); a page, drawing or dimension may have its own. */
+  /** Decimal places dimensions on its pages show and their style (left out: this computer's, see Settings); a page, drawing or dimension may have its own. */
   decimals?: number;
+  dimStyle?: DimStyle;
   params: Record<string, Expr>;
   bodies: Body[];
   sketches: Sketch[];

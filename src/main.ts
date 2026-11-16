@@ -681,6 +681,7 @@ const drawings = drawingsUI({
     return autoSheet('', objects, of.box.min.toArray(), of.box.max.toArray(), s, titleBlockOf(doc, s.titleBlock).size[1], of.frame).views;
   },
   rememberBlock,
+  defaults: () => ({ dimStyle: settings.dimStyle, decimals: settings.decimals }),
   viewer,
   enter([w, h]) {
     if (sketching) exitSketch();
@@ -7752,8 +7753,10 @@ function settingsDialog(start?: 'light-render') {
     {
       units: () => history.current.units,
       setUnits: (units) => commit({ ...history.current, units }),
-      decimals: () => history.current.decimals ?? 2,
+      decimals: () => history.current.decimals,
       setDecimals: (decimals) => commit({ ...history.current, decimals }),
+      dimStyle: () => history.current.dimStyle,
+      setDimStyle: (dimStyle) => commit({ ...history.current, dimStyle }),
       renderLight: docRenderLight,
       setRenderLight(light) {
         // one undo step while the dialog keeps changing it
@@ -8352,7 +8355,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock },
+    drawings: { open: drawings.open, active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), pick: drawings.pick, lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock, defaults: { dimStyle: settings.dimStyle, decimals: settings.decimals } },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;

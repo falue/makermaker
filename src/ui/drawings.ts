@@ -5,7 +5,7 @@ import { EYES, fieldOf, filled, frame, FRAME, newView, nearestScale, SCALES, sca
 import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
 import type { Curve, Dimension, Doc, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
-import { angular, arrowHead, DIM, dimText, linear, linearSize, round, type DimDrawn } from '../doc/dims';
+import { angular, arrowHead, DIM, dimText, linear, type DimStyle, linearSize, round, type DimDrawn } from '../doc/dims';
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
@@ -42,6 +42,8 @@ export interface DrawingsHost {
   newSheet(all?: boolean): string | null;
   /** Title block `id` kept as the one new pages and designs get (this browser). */
   rememberBlock(id: string): void;
+  /** This computer's dimension style and decimal places (Settings), where a document sets none. */
+  defaults(): { dimStyle: DimStyle; decimals: number };
   /** Front, top, side and angled views of objects `ids` for sheet `s`, laid out on its paper (see `autoSheet`); null: nothing to draw. */
   viewsFor(ids: string[], s: Sheet): SheetView[] | null;
   viewer: {
@@ -308,16 +310,16 @@ export function drawingsUI(host: DrawingsHost) {
    * (their true distance, at their picture points now); a diameter or radius of the circle around its centre as drawn
    * now (else as picked), a thread's size where one is seen end on there.
    */
-  const dimDrawn = (d: Dimension, g: Geometry, threads: () => { c: P2; r: number; size: string }[], places = 2): DimDrawn => {
+  const dimDrawn = (d: Dimension, g: Geometry, threads: () => { c: P2; r: number; size: string }[], places = 2, style: DimStyle = 'iso129'): DimDrawn => {
     if (d.kind === 'linear') {
       const pts3 = d.pts3;
       const now = pts3 ? pts3.map((at, i) => g.corners.find((c) => Math.hypot(c.at[0] - at[0], c.at[1] - at[1], c.at[2] - at[2]) < 1e-4)?.p ?? d.pts[i]) : d.pts;
       const size = pts3 ? Math.hypot(pts3[1][0] - pts3[0][0], pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]) : linearSize(d, d.pts[0], d.pts[1]);
       const value = d.text ? dimLabel(d.text, size, places, paramLookup(host.doc().params)) : dimText(size, places);
       const [a, b] = [g.map(now[0]), g.map(now[1])];
-      return linear(d.dir, a, b, d.offset, value, measureWidth(value, DIM_LOOK), (pts3 && slantOf(g.axes, pts3, a, b)) ?? undefined);
+      return linear(d.dir, a, b, d.offset, value, measureWidth(value, DIM_LOOK), (pts3 && slantOf(g.axes, pts3, a, b)) ?? undefined, style);
     }
-    if (d.kind === 'angle') return angleDrawn(d, g, places);
+    if (d.kind === 'angle') return angleDrawn(d, g, places, style);
     // a model circle in an angled drawing: its true size, the leader to its ellipse
     const e = d.pts3 && g.ellipses.find((o) => Math.hypot(o.at[0] - d.pts3![0][0], o.at[1] - d.pts3![0][1], o.at[2] - d.pts3![0][2]) < 1e-4 && Math.abs(o.r - d.r) < 1e-4);
     const c = e ? e.c : d.pts[0];
@@ -329,13 +331,13 @@ export function drawingsUI(host: DrawingsHost) {
       const t = Math.abs(((Math.atan2(q[1] - g.map(c)[1], q[0] - g.map(c)[0]) - along + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
       return t < best.t ? { q, t } : best;
     }, { q: g.map(c), t: Infinity }).q;
-    return round(g.map(c), now * g.scale, d.at, value, tip ?? undefined);
+    return round(g.map(c), now * g.scale, d.at, value, tip ?? undefined, style);
   };
   /**
    * Angle dimension `d` on paper: between its two lines (picture mm, `pts` two each), its arc around where they meet
    * through `at` (paper mm from there), in the sector `at` lies in.
    */
-  const angleDrawn = (d: Dimension, g: Geometry, places: number): DimDrawn => {
+  const angleDrawn = (d: Dimension, g: Geometry, places: number, style: DimStyle): DimDrawn => {
     const [a0, a1, b0, b1] = d.pts.map(g.map);
     const c = meet([a0, a1], [b0, b1]) ?? a0;
     const unit = (v: P2): P2 => [v[0] / (Math.hypot(...v) || 1), v[1] / (Math.hypot(...v) || 1)];
@@ -349,7 +351,7 @@ export function drawingsUI(host: DrawingsHost) {
     const reach = (k: number, r: P2) => Math.max(0, ...ends[k].map((p) => dot2([p[0] - c[0], p[1] - c[1]], r)));
     const deg = (turn(Math.atan2(rb[1], rb[0]) - Math.atan2(ra[1], ra[0])) * 180) / Math.PI;
     const value = d.text ? dimLabel(d.text, deg, places, paramLookup(host.doc().params)) : `${dimText(deg, places)}°`;
-    return angular(c, ra, rb, Math.hypot(...d.at), [reach(ia, ra), reach(ib, rb)], value, measureWidth(value, DIM_LOOK));
+    return angular(c, ra, rb, Math.hypot(...d.at), [reach(ia, ra), reach(ib, rb)], value, measureWidth(value, DIM_LOOK), style);
   };
   /** A round dimension's circle's radius as drawn now (the one around its centre nearest its own), else as picked. */
   const radiusNow = (d: Dimension, g: Geometry) => {
@@ -358,8 +360,10 @@ export function drawingsUI(host: DrawingsHost) {
   };
   /** The thread a diameter dimension of radius `r` measures (seen end on there, near its size), if any. */
   const threadOf = (d: Dimension, r: number, threads: () => { c: P2; r: number; size: string }[]) => (d.kind === 'diameter' && threads().find((t) => dist(t.c, d.pts[0]) < 0.05 && Math.abs(t.r - r) < t.r * 0.3)) || null;
-  /** The decimal places dimension `d` on sheet `s` shows: its own, else its drawing's, its page's, the document's, else 2. */
-  const placesOf = (s: Sheet, d: Dimension) => d.decimals ?? s.views.find((v) => v.id === d.view)?.decimals ?? s.decimals ?? host.doc().decimals ?? 2;
+  /** The decimal places dimension `d` on sheet `s` shows: its own, else its drawing's, its page's, the document's, this computer's. */
+  const placesOf = (s: Sheet, d: Dimension) => d.decimals ?? s.views.find((v) => v.id === d.view)?.decimals ?? s.decimals ?? host.doc().decimals ?? host.defaults().decimals;
+  /** The style dimension `d` on sheet `s` takes: its own, else its drawing's, its page's, the document's, this computer's. */
+  const styleOf = (s: Sheet, d: Dimension) => d.dimStyle ?? s.views.find((v) => v.id === d.view)?.dimStyle ?? s.dimStyle ?? host.doc().dimStyle ?? host.defaults().dimStyle;
   /** A shape drawn on a page as it goes on it: its lines in its own look (`LinePen`), an open line's arrowheads too. */
   const shapeOnPage = (q: DrawnProfile) => {
     const pen = q.pen;
@@ -377,7 +381,11 @@ export function drawingsUI(host: DrawingsHost) {
   const dimOnPage = (drawn: DimDrawn) => {
     const texts = layout(drawn.text.text, drawn.text.at, { ...DIM_LOOK, align: drawn.text.align }, measureWidth).map((l) => (drawn.text.turn ? { ...l, turn: drawn.text.turn } : l));
     const cut = (pts: P2[], curves?: ({ mid: P2 } | null)[]) => ({ hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true });
-    const lines = [...drawn.lines.map((pts, i) => ({ cut: cut(pts, i ? undefined : drawn.curves), pen: 'dim' as const })), ...drawn.ticks.map((pts) => ({ cut: cut(pts), pen: 'tick' as const }))];
+    const lines = [
+      ...drawn.lines.map((pts, i) => ({ cut: cut(pts, i ? undefined : drawn.curves), pen: 'dim' as const })),
+      ...drawn.ticks.map((pts) => ({ cut: cut(pts), pen: 'tick' as const })),
+      ...(drawn.fills ?? []).map((pts) => ({ cut: { hole: false, pts, curves: pts.map(() => null) }, pen: 'dim' as const, fill: true })),
+    ];
     const [x0, y0, x1, y1] = linesBox(texts);
     // a linear one's dimension line (after its two extension lines), a round one's leader or line across
     const main = drawn.lines[drawn.ticks.length ? 2 : 0];
@@ -495,7 +503,7 @@ export function drawingsUI(host: DrawingsHost) {
     const dims = s.dims.flatMap((d) => {
       const g = geo.get(d.view);
       if (!g) return [];
-      const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!), placesOf(s, d)));
+      const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!), placesOf(s, d), styleOf(s, d)));
       out.set(d.id, placed.box);
       dimLines.set(d.id, placed.lines.map((l) => l.cut.pts));
       if (placed.texts[0]) dimValues.set(d.id, { at: placed.texts[0].at, turn: placed.texts[0].turn ?? 0 });
@@ -814,7 +822,7 @@ export function drawingsUI(host: DrawingsHost) {
     if (st?.kind === 'points' && g) {
       rings.push(...st.pts.map(g.map));
       if (!next && st.pts.length > 1) for (const dm of seriesAt(st, p)) {
-        const drawn = dimDrawn(dm, g, () => [], placesOf(sheet()!, dm));
+        const drawn = dimDrawn(dm, g, () => [], placesOf(sheet()!, dm), styleOf(sheet()!, dm));
         preview.push(...drawn.lines, ...drawn.ticks);
       }
     }
@@ -825,7 +833,7 @@ export function drawingsUI(host: DrawingsHost) {
     }
     if (st?.kind === 'a' && g) preview = [[g.map(st.a), next ? geometry.get(next.view)!.map(next.pt) : p]];
     const d = wouldMake(p);
-    const drawn = d && g && dimDrawn(d, g, () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!), placesOf(sheet()!, d));
+    const drawn = d && g && dimDrawn(d, g, () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!), placesOf(sheet()!, d), styleOf(sheet()!, d));
     if (drawn) preview = [...(drawn.curves ? [arcPoints(drawn.lines[0][0], drawn.curves[0]!.mid, drawn.lines[0][1]), ...drawn.lines.slice(1)] : drawn.lines), ...drawn.ticks];
     valueLabel.textContent = drawn ? drawn.text.text : '';
     if (drawn) Object.assign(valueLabel.style, { left: `${e.clientX + 14}px`, top: `${e.clientY + 14}px` }), document.body.append(valueLabel);

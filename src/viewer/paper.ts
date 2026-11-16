@@ -107,7 +107,16 @@ export function paperGroup(page: Page, w: number, h: number, redraw = () => {}):
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(pw + 2, ph + 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 }));
   shade.position.set(pw / 2 + 0.8, ph / 2 - 0.8, -0.1);
   group.add(shade, sheet, ...page.images.map((im) => imagePlane(im, redraw)));
-  for (const { width, color, dash, cuts } of strokes(page)) {
+  for (const { width, color, dash, fill, cuts } of strokes(page)) {
+    // filled shapes (arrowheads): a flat mesh each, under their outline
+    if (fill)
+      for (const c of cuts) {
+        const pts = polylineOf(c);
+        if (pts.length < 3) continue;
+        const mesh = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)))), new THREE.MeshBasicMaterial({ color: new THREE.Color(color) }));
+        mesh.position.z = 0.009;
+        group.add(mesh);
+      }
     const segs = cuts.flatMap((c) => {
       const pts = polylineOf(c);
       return pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.01, b[0], b[1], 0.01]);

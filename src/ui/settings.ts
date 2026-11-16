@@ -1,5 +1,6 @@
 import { closeButton, deleteButton, icon } from './icons';
 import { UNITS } from '../doc/expr';
+import { DIM_STYLES, type DimStyle } from '../doc/dims';
 import { DEFAULT_LIGHT, effectiveLight, STANDARD_MATERIALS, toLook } from '../doc/materials';
 import { MaterialPreview } from '../viewer/preview';
 import type { Light, PhotoSphere, RenderLight, Unit, ViewBackground } from '../doc/types';
@@ -36,12 +37,15 @@ export interface Settings {
   trackpad: boolean;
   /** Laser and unwrap exports: a file per piece (and the key), in a ZIP; off: all pieces on one sheet. */
   filesApart: boolean;
+  /** Dimensions' style and decimal places where a document sets none (this computer's). */
+  dimStyle: DimStyle;
+  decimals: number;
 }
 
 export type Surroundings = 'xray' | 'dim' | 'none';
 
 const KEY = 'makermaker.settings';
-const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false };
+const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false, dimStyle: 'iso129', decimals: 2 };
 
 export function loadSettings(): Settings {
   const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
@@ -55,7 +59,7 @@ export const saveSettings = (s: Settings) => localStorage.setItem(KEY, JSON.stri
  * The settings dialog: changes apply and are saved at once; × or Esc closes it. `doc`: the open document's own
  * settings (its units, shown under General; its render light, under Light) and its photo spheres.
  */
-export function openSettings(settings: Settings, changed: (next: Settings) => void, doc: { units(): Unit; setUnits(units: Unit): void; decimals(): number; setDecimals(n: number): void; renderLight(): RenderLight; setRenderLight(light: RenderLight): void; photos(): PhotoSphere[]; addPhoto(file: File): Promise<string>; removePhoto(id: string): void; }, start?: 'light-render') {
+export function openSettings(settings: Settings, changed: (next: Settings) => void, doc: { units(): Unit; setUnits(units: Unit): void; decimals(): number | undefined; setDecimals(n: number | undefined): void; dimStyle(): DimStyle | undefined; setDimStyle(style: DimStyle | undefined): void; renderLight(): RenderLight; setRenderLight(light: RenderLight): void; photos(): PhotoSphere[]; addPhoto(file: File): Promise<string>; removePhoto(id: string): void; }, start?: 'light-render') {
   const make = (tag: string, props: object = {}, ...children: (Node | string)[]) => {
     const el = Object.assign(document.createElement(tag), props);
     el.append(...children);
@@ -183,7 +187,11 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
         const units = make('select', { onchange: () => (doc.setUnits(units.value as Unit), draw()) }, ...Object.keys(UNITS).map((u) => make('option', { value: u, selected: u === doc.units(), textContent: u }))) as HTMLSelectElement;
         return [
           pair('Units', "Of this document (saved in its file): how lengths show, and what plain numbers you type mean. Values keep the unit they were typed in.", units),
-          pair('Dimension decimals', "Of this document (saved in its file): the decimal places dimensions on its pages show; a page, drawing or dimension may have its own.", Object.assign(input({ type: 'number', min: '0', max: '6', step: '1', value: String(doc.decimals()), className: 'number' }), { onchange(this: HTMLInputElement) { const n = +this.value; if (Number.isInteger(n) && n >= 0 && n <= 6) doc.setDecimals(n); } })),
+          // dimensions: this document's style and decimals (empty: this computer's), and this computer's
+          pair('Dimension style', "Of this document (saved in its file); a page, drawing or dimension may have its own. As this computer's: the one below.", Object.assign(make('select', {}, make('option', { value: '', textContent: `As this computer's (${DIM_STYLES[s.dimStyle]})` }), ...(Object.entries(DIM_STYLES) as [DimStyle, string][]).map(([k, name]) => make('option', { value: k, textContent: name, selected: doc.dimStyle() === k }))), { onchange(this: HTMLSelectElement) { doc.setDimStyle((this.value || undefined) as DimStyle | undefined); } })),
+          pair('Dimension decimals', "Of this document (saved in its file): the decimal places dimensions on its pages show; a page, drawing or dimension may have its own. Empty: this computer's.", Object.assign(input({ type: 'number', min: '0', max: '6', step: '1', value: doc.decimals() === undefined ? '' : String(doc.decimals()), placeholder: String(s.decimals), className: 'number' }), { onchange(this: HTMLInputElement) { const n = +this.value; if (!this.value) doc.setDecimals(undefined); else if (Number.isInteger(n) && n >= 0 && n <= 6) doc.setDecimals(n); } })),
+          pair("This computer's dimension style", 'For documents that set none (new ones too).', Object.assign(make('select', {}, ...(Object.entries(DIM_STYLES) as [DimStyle, string][]).map(([k, name]) => make('option', { value: k, textContent: name, selected: s.dimStyle === k }))), { onchange(this: HTMLSelectElement) { set({ ...s, dimStyle: this.value as DimStyle }, false); } })),
+          pair("This computer's dimension decimals", 'For documents that set none (new ones too).', Object.assign(input({ type: 'number', min: '0', max: '6', step: '1', value: String(s.decimals), className: 'number' }), { onchange(this: HTMLInputElement) { const n = +this.value; if (Number.isInteger(n) && n >= 0 && n <= 6) set({ ...s, decimals: n }, false); } })),
           number('minStep', 'Minimum step', 'The smallest step a drag moves in while Ctrl is held (precise), in mm. Without Ctrl the step follows the zoom.'),
           number('minAngle', 'Minimum angle', 'The smallest step a drawn line turns in while Ctrl is held, in degrees. Without a key it turns in 1° steps.'),
           number('guideMs', 'Guide delay', 'How long the pointer rests on a line or a point while drawing before guide lines show, in milliseconds.'),

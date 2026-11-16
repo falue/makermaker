@@ -3,15 +3,25 @@ import type { Dimension } from './types';
 type P2 = [number, number];
 
 /**
- * ISO 129 dimensions on paper (mm): thin lines, oblique ticks 1.5 mm long (drawn twice as thick: the TICK pen)
- * ending linear dimension lines, which run on past their extension lines as far as the ticks reach; extension lines
- * 4 mm off the feature and 2 mm past the dimension line, values 3.5 mm high above it (aligned: a vertical
- * line's left of it, reading upwards), arrows 3 mm on diameter and radius leaders with a 5 mm shoulder; parallel (cumulative) lines 7 mm apart.
+ * Dimensions on paper (mm), in two styles: ISO 129-1 (filled arrowheads 3 mm long ending the dimension line inside its
+ * extension lines, outside when it is too short; extension lines 2 mm off the feature) and SIA 400 (oblique ticks 1.5
+ * mm long, twice as thick: the TICK pen, the line on past its extension lines as far as they reach; extension lines 4
+ * mm off). Both: thin lines, extension lines 2 mm past the dimension line, values 3.5 mm high above it (a vertical
+ * line's left of it, reading upwards), leaders with a 5 mm shoulder (ISO: a filled arrow, SIA: an open one); parallel
+ * (cumulative) lines 7 mm apart.
  */
-export const DIM = { tick: 1.5, gap: 1, off: 4, over: 2, text: 3.5, lift: 1, arrow: 3, shoulder: 5, step: 7 };
+export const DIM = { tick: 1.5, gap: 1, off: 4, offIso: 2, over: 2, text: 3.5, lift: 1, arrow: 3, shoulder: 5, step: 7 };
 
-/** A dimension as it goes on paper: its lines and ticks (paper mm; `curves`: its first line's sides, an angle's arc), its value's text (its anchor, how it aligns there). */
-export type DimDrawn = { lines: P2[][]; ticks: P2[][]; curves?: ({ mid: P2 } | null)[]; text: { at: P2; text: string; align: 'left' | 'center' | 'right'; turn?: number } };
+/** How dimensions look (see `DIM`). */
+export type DimStyle = 'iso129' | 'sia400';
+/** The styles by name, as the lists show them. */
+export const DIM_STYLES: Record<DimStyle, string> = { iso129: 'ISO 129-1', sia400: 'SIA 400' };
+
+/**
+ * A dimension as it goes on paper: its lines, ticks and filled shapes (paper mm; `curves`: its first line's sides, an
+ * angle's arc), its value's text (its anchor, how it aligns there).
+ */
+export type DimDrawn = { lines: P2[][]; ticks: P2[][]; fills?: P2[][]; curves?: ({ mid: P2 } | null)[]; text: { at: P2; text: string; align: 'left' | 'center' | 'right'; turn?: number } };
 
 const sub = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
 const add = (a: P2, b: P2, k = 1): P2 => [a[0] + b[0] * k, a[1] + b[1] * k];
@@ -35,7 +45,9 @@ export const linearSize = (d: Pick<Dimension, 'dir'>, a: P2, b: P2) => (d.dir ==
  * the ticks goes past the far one, the line carried on under it (beside it, a vertical one). `slant`: an aligned one's
  * extension lines along this direction (a model axis in an angled drawing), `offset` counted along it.
  */
-export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, value: string, width = 0, slant?: P2): DimDrawn {
+export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, value: string, width = 0, slant?: P2, style: DimStyle = 'iso129'): DimDrawn {
+  const iso = style === 'iso129';
+  const off = iso ? DIM.offIso : DIM.off;
   // along the dimension line (u) and across it (n), and where the line runs through a and b
   const u: P2 = dir === 'h' ? [1, 0] : dir === 'v' ? [0, 1] : unit(sub(b, a));
   const n: P2 = dir === 'v' ? [1, 0] : dir === 'h' ? [0, 1] : [-u[1], u[0]];
@@ -45,10 +57,10 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
   const ext = (p: P2, q: P2) => {
     if (slant) {
       const s = Math.sign(offset) || 1;
-      return [add(p, slant, s * DIM.off), add(q, slant, s * DIM.over)];
+      return [add(p, slant, s * off), add(q, slant, s * DIM.over)];
     }
     const s = Math.sign(level - (p[0] * n[0] + p[1] * n[1])) || 1;
-    return [add(p, n, s * DIM.off), add(q, n, s * DIM.over)];
+    return [add(p, n, s * off), add(q, n, s * DIM.over)];
   };
   // ticks: the line turned 45° counter-clockwise (a vertical one's from top left to bottom right), through where the extension lines meet it
   const t = unit(add(u, [-u[1], u[0]]));
@@ -63,6 +75,14 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
   const turn = +((Math.atan2(r[1], r[0]) * 180) / Math.PI).toFixed(6);
   const placed = (at: P2): DimDrawn['text'] => ({ at: add(add(at, [-r[1], r[0]], DIM.lift), r, -width / 2), text: value, align: 'left', ...(turn ? { turn } : {}) });
   const along = len(sub(p2, p1));
+  if (iso) {
+    // arrows inside the extension lines where they fit, else outside pointing in, the line on past them
+    const inside = along >= 2 * DIM.arrow + DIM.gap;
+    const fills = inside ? [arrowFill(lo, add(lo, u, 1)), arrowFill(hi, add(hi, u, -1))] : [arrowFill(lo, add(lo, u, -1)), arrowFill(hi, add(hi, u, 1))];
+    const past = inside ? 0 : DIM.arrow + 2 * DIM.gap;
+    if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -past), add(hi, u, past)]], ticks: [], fills, text: placed(mid) };
+    return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -past), add(hi, u, past + width + 2 * DIM.gap)]], ticks: [], fills, text: placed(add(hi, u, past + DIM.gap + width / 2)) };
+  }
   if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, reach)]], ticks, text: placed(mid) };
   // too short: past the end further along the line
   return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, width + 2 * DIM.gap)]], ticks, text: placed(add(hi, u, DIM.gap + width / 2)) };
@@ -74,18 +94,29 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
  * each line runs out along its direction) where the arc lies past them, the value outside the arc's middle, upright
  * (`width`: its width, mm).
  */
-export function angular(c: P2, a: P2, b: P2, r: number, reach: [number, number], value: string, width = 0): DimDrawn {
+export function angular(c: P2, a: P2, b: P2, r: number, reach: [number, number], value: string, width = 0, style: DimStyle = 'iso129'): DimDrawn {
   const [ta, tb0] = [Math.atan2(a[1], a[0]), Math.atan2(b[1], b[0])];
   const tb = tb0 < ta ? tb0 + 2 * Math.PI : tb0;
   const on = (t: number, k = r): P2 => [c[0] + k * Math.cos(t), c[1] + k * Math.sin(t)];
   const [p, q, m] = [on(ta), on(tb), on((ta + tb) / 2)];
   // arrows along the arc, each pointing out at its end
-  const lines: P2[][] = [[p, q], arrowHead(p, on(ta + DIM.arrow / r)), arrowHead(q, on(tb - DIM.arrow / r))];
-  for (const [t, d] of [[ta, reach[0]], [tb, reach[1]]]) if (r > d + DIM.off) lines.push([on(t, d + DIM.off), on(t, r + DIM.over)]);
+  const [pa, qa] = [on(ta + DIM.arrow / r), on(tb - DIM.arrow / r)];
+  const iso = style === 'iso129';
+  const lines: P2[][] = [[p, q], ...(iso ? [] : [arrowHead(p, pa), arrowHead(q, qa)])];
+  const off = iso ? DIM.offIso : DIM.off;
+  for (const [t, d] of [[ta, reach[0]], [tb, reach[1]]]) if (r > d + off) lines.push([on(t, d + off), on(t, r + DIM.over)]);
   // clear of the arc: as far out as half its box reaches along the middle's direction
   const tm = (ta + tb) / 2;
   const out = on(tm, r + DIM.lift + (width / 2) * Math.abs(Math.cos(tm)) + (DIM.text / 2) * Math.abs(Math.sin(tm)));
-  return { lines, ticks: [], curves: [{ mid: m }], text: { at: [out[0] - width / 2, out[1] - DIM.text / 2], text: value, align: 'left' } };
+  return { lines, ticks: [], ...(iso ? { fills: [arrowFill(p, pa), arrowFill(q, qa)] } : {}), curves: [{ mid: m }], text: { at: [out[0] - width / 2, out[1] - DIM.text / 2], text: value, align: 'left' } };
+}
+
+/** A filled arrowhead at `tip` pointing away from `from` (ISO 129-1): a closed triangle `size` mm long, 30° wide. */
+export function arrowFill(tip: P2, from: P2, size = DIM.arrow): P2[] {
+  const back = unit(sub(from, tip));
+  const w = size * Math.tan((15 * Math.PI) / 180);
+  const base = add(tip, back, size);
+  return [tip, add(base, [-back[1], back[0]], w), add(base, [back[1], -back[0]], w)];
 }
 
 /** An arrowhead at `tip` pointing away from `from`: two strokes `size` mm back towards it, 20° apart. */
@@ -103,11 +134,12 @@ export function arrowHead(tip: P2, from: P2, size = DIM.arrow): P2[] {
  * `c`): a leader from the rim on that side, an arrow there pointing at the circle, a shoulder and the value on it
  * (outside: away from the circle, inside: towards its middle).
  */
-export function round(c: P2, r: number, at: P2, value: string, rim = add(c, unit(at), r)): DimDrawn {
+export function round(c: P2, r: number, at: P2, value: string, rim = add(c, unit(at), r), style: DimStyle = 'iso129'): DimDrawn {
   // `rim`: where its leader meets the line (given: an ellipse's, a circle seen slanted)
   const d = unit(at);
   const end = add(c, at);
   const side = (len(at) > len(sub(rim, c)) ? (end[0] >= c[0] ? 1 : -1) : d[0] > 0 ? -1 : 1) as 1 | -1;
   const shoulder: P2 = [end[0] + side * DIM.shoulder, end[1]];
-  return { lines: [[rim, end, shoulder], arrowHead(rim, end)], ticks: [], text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
+  const iso = style === 'iso129';
+  return { lines: [[rim, end, shoulder], ...(iso ? [] : [arrowHead(rim, end)])], ticks: [], ...(iso ? { fills: [arrowFill(rim, end)] } : {}), text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
 }
