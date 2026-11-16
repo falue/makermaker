@@ -6702,8 +6702,8 @@ function foldTool(id: string, fold: boolean) {
   commit(setIn(doc, ['bodies', String(i)], fold ? { ...open, folded: true } : open));
 }
 
-/** Folded groups in the object list. */
-const folded = new Set<string>();
+/** Folded groups in the object list (the start design's all folded, as an opened file without saved folds, see `load`). */
+const folded = new Set<string>(history.current.groups.map((g) => g.id));
 
 /**
  * `doc` with objects put into a group (null: the top level) whose origin is at `target` (world mm). Bodies keep their
@@ -9575,9 +9575,9 @@ function load(opened: Doc, f: Omit<typeof file, 'saved'>) {
   // its shapes' reference points as chosen when saved
   shapeRefs.clear();
   for (const [id, r] of Object.entries(doc.shapeRefs ?? {})) shapeRefs.set(id, r);
-  // its lists folded as when saved
+  // its lists folded as when saved; none saved: all groups folded
   folded.clear();
-  for (const k of doc.folded ?? []) folded.add(k);
+  for (const k of doc.folded ?? doc.groups.map((g) => g.id)) folded.add(k);
   history.reset(doc);
   file = { ...f, saved: doc, savedAt: f.versions.length ? versionDate(f.versions.at(-1)!) : undefined };
   void remember('lastDesign', f.handle); // opened again on the next start (`reopenLast`); a new design: none
