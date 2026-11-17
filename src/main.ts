@@ -8652,7 +8652,7 @@ function render() {
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
     exportStep: () => run(() => exportBodies('step')),
-    placeTop: (el) => (atTop(el), belowHint()), drawings: { open: drawings.open, typing: drawings.typing, get paperRef() { return drawings.paperRef; }, set paperRef(r) { drawings.paperRef = r; }, selectionBox: () => drawings.selectionBox(), get sizable() { return drawings.sizable; }, setBox: (f, v, live) => drawings.setBox(f, v, live), active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), addEmpty: () => drawings.addEmpty(), pick: drawings.pick, choose: (id, ids) => drawings.choose(id, ids), keepFrame: (id) => drawings.keepFrame(id), hideViews: (ids, hide) => drawings.hideViews(ids, hide), lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void drawings.exportAs(f), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, get breaking() { return drawings.breaking; }, breakTool: () => (stopTool(), drawings.dimOff(), drawings.breakTool(), render()), detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock, defaults: { dimStyle: settings.dimStyle, decimals: settings.decimals } },
+    placeTop: (el) => (atTop(el), belowHint()), drawings: { open: drawings.open, typing: drawings.typing, get paperRef() { return drawings.paperRef; }, set paperRef(r) { drawings.paperRef = r; }, selectionBox: () => drawings.selectionBox(), get sizable() { return drawings.sizable; }, setBox: (f, v, live) => drawings.setBox(f, v, live), active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), addEmpty: () => drawings.addEmpty(), pick: drawings.pick, choose: (id, ids) => drawings.choose(id, ids), keepFrame: (id) => drawings.keepFrame(id), hideViews: (ids, hide) => drawings.hideViews(ids, hide), lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void busyWith(`Exporting ${f.toUpperCase()}`, () => drawings.exportAs(f)), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, get breaking() { return drawings.breaking; }, breakTool: () => (stopTool(), drawings.dimOff(), drawings.breakTool(), render()), detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock, defaults: { dimStyle: settings.dimStyle, decimals: settings.decimals } },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
       document.documentElement.dataset.theme = theme;
@@ -8750,7 +8750,7 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
   };
   const names = bodies.map(nameOf);
   const sheet = format === 'svg' || format === 'dxf';
-  const { files, failed } = await kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && settings.filesApart, bodies.map((b) => b.id));
+  const { files, failed } = await busyWith(`Exporting ${format.toUpperCase()}`, () => kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && settings.filesApart, bodies.map((b) => b.id)));
   const type = { stl: 'model/stl', '3mf': 'model/3mf', step: 'model/step', svg: 'image/svg+xml', dxf: 'image/vnd.dxf' }[format];
   // laser: one sheet of all (named after the body when it is one), or a file per piece in a ZIP
   if (sheet && files.length === 1) download(new Blob([files[0].data], { type }), `${bodies.length === 1 ? names[0] : project()}.${format}`);
@@ -8758,6 +8758,18 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
   else if (files.length === 1) download(new Blob([files[0].data], { type }), `${files[0].name}.${format}`);
   else if (files.length) download(new Blob([zipSync(Object.fromEntries(files.map((f) => [`${f.name}.${format}`, new Uint8Array(f.data)])))]), `${project()}_${format}.zip`);
   notify(`Exported ${format === 'step' || format === '3mf' || (sheet && files.length === 1) ? `${bodies.length - failed.length} bodies as one ${format.toUpperCase()} file` : `${files.length} ${format.toUpperCase()} file${files.length === 1 ? '' : 's'}`}${failed.length ? `; could not make: ${failed.join(', ')}` : ''}${meshesLeft()}`, failed.length > 0);
+}
+
+/** The top bar's loader says `label` while `task` runs. */
+async function busyWith<T>(label: string, task: () => Promise<T>): Promise<T> {
+  busy.add(label);
+  render();
+  try {
+    return await task();
+  } finally {
+    busy.delete(label);
+    render();
+  }
 }
 
 /** The export panels' choices, remembered in this browser (kerf and Max stretch: in the design, `Doc.cutting`). */
@@ -8801,7 +8813,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
       return void run(async () => {
         // the key drawing too (of the keyed bodies; none keyed: none), waited for if it is still being drawn
         const pieces = unwrappedPieces(chosen);
-        const key = chosen.some(keyed) ? await unwrapKey(chosen).piece : null;
+        const key = chosen.some(keyed) ? await busyWith('Exporting: drawing the key', () => unwrapKey(chosen).piece) : null;
         const format = exportChoice.unwrap;
         const files = cutFiles([...pieces, ...(key ? [key] : [])], format, settings.filesApart);
         const name = `${chosen.length === 1 ? chosen[0].name.replace(/[^\w.-]+/g, '_') || 'body' : project()}_unwrapped`;
