@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Origin (target icon, right column after Thread): select screw 1, click it, click the screw's round edge (centre): the axes preview shows there, after the click nothing moves; its card's Position now shows that point; type X 0: the screw's centre goes to X 0; × by Rotation: Position shows its place again; nothing selected: it asks for a body (8234261)
 - [ ] The edit bar has no Bake button any more (after Thread); the body card's Bake / Rebake, a body's right-click Bake and Bake in the command box (Space) still bake (9f4811e)
 - [ ] Section view drawer: a box before X, Y and Z; cut along Z, untick Z: the whole model again, the Z slider faint, the handles where they were; tick: the same cut back (adf3a71)
 - [ ] Origin snap: Distance measure or Move's T near 0, 0, 0: snaps, named "origin"; drawing on a face sketch away from 0, 0, 0: "origin 0, 0, 0" (or "… below") snaps (6ef393c)
