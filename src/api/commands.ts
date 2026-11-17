@@ -633,20 +633,26 @@ function withValue<T>(o: T, path: string[], v: unknown, units: Unit): T {
 /** `doc` with the bodies of `solids` baked (see the `bake` command); sketches of `planes` moved onto their plane. */
 export function baked(doc: Doc, solids: Record<string, string>, planes: Record<string, SketchPlacement>): Doc {
   for (const id of Object.keys(solids)) bodyOf(doc, id);
+  const gone = bakedAway(doc, Object.keys(solids));
+  const once = doc.bodies.map((b): Body => (b.id in solids ? { ...b, link: null, features: [{ id: newId(), type: 'step', source: 'baked', data: solids[b.id] }] } : b));
+  const left = unlinkedFrom({ ...doc, bodies: once }, gone);
+  return { ...left, bodies: left.bodies.filter((b) => !gone.has(b.id)), joints: jointsWithout(doc.joints, gone), sketches: doc.sketches.map((s) => (planes[s.id] ? { ...s, plane: planes[s.id] } : s)) };
+}
+
+/** The tool bodies baking bodies `ids` deletes: those no other body uses any more, then theirs (a linked cut's or finger joint's other body is a part of its own and stays). */
+export function bakedAway(doc: Doc, ids: string[]): Set<string> {
   // tool bodies: plain (not linked) booleans' other bodies; any boolean or finger joint uses its other body
   const toolsOf = (b: Body) => b.features.flatMap((f) => (f.type === 'boolean' && !f.linked ? [f.body] : []));
   const uses = (b: Body) => b.features.flatMap((f) => (f.type === 'boolean' || f.type === 'fingers' ? [f.body] : []));
-  const once = doc.bodies.map((b): Body => (b.id in solids ? { ...b, link: null, features: [{ id: newId(), type: 'step', source: 'baked', data: solids[b.id] }] } : b));
-  // tool bodies nothing uses any more go, then theirs
+  const once = doc.bodies.map((b): Body => (ids.includes(b.id) ? { ...b, features: [] } : b)); // baked: no steps left
   const gone = new Set<string>();
-  for (let next = doc.bodies.filter((b) => b.id in solids).flatMap(toolsOf); next.length; ) {
+  for (let next = doc.bodies.filter((b) => ids.includes(b.id)).flatMap(toolsOf); next.length; ) {
     const used = new Set(once.filter((b) => !gone.has(b.id)).flatMap(uses));
-    const drop = next.filter((id) => !used.has(id) && !(id in solids) && !gone.has(id));
+    const drop = next.filter((id) => !used.has(id) && !ids.includes(id) && !gone.has(id));
     for (const id of drop) gone.add(id);
     next = once.filter((b) => drop.includes(b.id)).flatMap(toolsOf);
   }
-  const left = unlinkedFrom({ ...doc, bodies: once }, gone);
-  return { ...left, bodies: left.bodies.filter((b) => !gone.has(b.id)), joints: jointsWithout(doc.joints, gone), sketches: doc.sketches.map((s) => (planes[s.id] ? { ...s, plane: planes[s.id] } : s)) };
+  return gone;
 }
 
 /** A fillet or chamfer by rule on a body. */

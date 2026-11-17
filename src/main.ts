@@ -49,7 +49,7 @@ import type { Exact } from './kernel/exact';
 import { extents, meshBody, mtlFiles, mtlPictures, objKind, parse3mf, parseGlb, parseObj, parseSkp, parseStl, toBase64, type MeshPart } from './io/mesh';
 import { dxfShapes, svgShapes, type Shape2 } from './io/vector';
 import { cutFiles, dxfOf, previewSvg, sheetOf, sketchCuts, svgOf } from './io/cutfile';
-import { coatAsBody, describe as describeCommands, fingersFor, fingersScaled, inSeries, runCommand, shared, type Args } from './api/commands';
+import { bakedAway, coatAsBody, describe as describeCommands, fingersFor, fingersScaled, inSeries, runCommand, shared, type Args } from './api/commands';
 import type { AreaMesh, BuildFeature, CappedEdge, Sweep } from './kernel/build';
 import { Kernel } from './kernel/client';
 import { canUseFolders, recall, remember } from './io/scriptFolder';
@@ -6601,6 +6601,29 @@ function pickFor(tool: 'delete' | 'duplicate' | 'hide' | 'bake' | 'origin', act:
   render();
 }
 
+/**
+ * Sketches lying on faces of `bodies` (baked or deleted) moved onto fixed planes where they lie now, in that body's group
+ * (moving with it; a group going too: the world), as {sketch id: placement}; `unbuilt`: one whose face is not built (left out).
+ */
+function planesOff(doc: Doc, bodies: Set<string>, groupsGone = new Set<string>()) {
+  const planes: Record<string, SketchPlacement> = {};
+  let unbuilt: string | null = null;
+  for (const s of doc.sketches) {
+    const p = s.plane;
+    if ((p.kind !== 'cap' && p.kind !== 'side') || !bodies.has(p.body)) continue;
+    const w = frameOf(p as Resolved<SketchPlacement>);
+    if (!w) {
+      unbuilt ??= s.name;
+      continue;
+    }
+    const g = doc.bodies.find((b) => b.id === p.body)!.group;
+    const group = g && !groupsGone.has(g) ? g : null;
+    const at = group ? placeFrame(toPlace(groupPlace(group)), w, true) : w;
+    planes[s.id] = { kind: 'plane', o: at.o, x: at.x, y: at.y, n: at.n, ...(group ? { group } : {}) };
+  }
+  return { planes, unbuilt };
+}
+
 /** Bake (right-click on a body, command box): the selected bodies (a group: its bodies), else the one clicked next (see `bake`). */
 function bakeTool() {
   const doc = history.current;
@@ -6642,16 +6665,9 @@ async function bakeBuilt(ids: string[], what: string, say: (label: string) => vo
   if (history.current !== doc) return fail('The design changed while baking: bake again');
   const failed = bodies.filter((_, k) => !made[k].files.length);
   if (failed.length) return fail(`Not baked: the kernel could not make ${failed.map((b) => b.name).join(', ')}`);
-  const planes: Record<string, SketchPlacement> = {};
-  for (const s of doc.sketches) {
-    const p = s.plane;
-    if ((p.kind !== 'cap' && p.kind !== 'side') || !ids.includes(p.body)) continue;
-    const w = frameOf(p as Resolved<SketchPlacement>);
-    if (!w) return fail(`Not baked: where ${s.name} lies is not built yet`);
-    const group = doc.bodies.find((b) => b.id === p.body)!.group;
-    const at = group ? placeFrame(toPlace(groupPlace(group)), w, true) : w;
-    planes[s.id] = { kind: 'plane', o: at.o, x: at.x, y: at.y, n: at.n, ...(group ? { group } : {}) };
-  }
+  // sketches on its faces or on those of the tool bodies it deletes: fixed planes where they lie
+  const { planes, unbuilt } = planesOff(doc, new Set([...ids, ...bakedAway(doc, ids)]));
+  if (unbuilt) return fail(`Not baked: where ${unbuilt} lies is not built yet`);
   const count = history.current.bodies.length;
   cad.run('bake', { solids: Object.fromEntries(bodies.map((b, k) => [b.id, new TextDecoder().decode(made[k].files[0].data)])), planes });
   const tools = count - history.current.bodies.length;
@@ -6745,7 +6761,9 @@ function remove() {
   // bodies pulled from a sketch that goes keep its shapes, so they still build
   const shapes = shapesKept(left, doc.sketches.filter((k) => gone.has(k.id)));
   if (typeof shapes === 'string') return fail(shapes);
-  commit({ ...doc, bodies: shapes.bodies, joints: jointsWithout(doc.joints, gone), sketches: doc.sketches.filter((s) => !gone.has(s.id)), groups: doc.groups.filter((g) => !groups.has(g.id)), planes: doc.planes.filter((w) => !gone.has(w.id)), images: doc.images.filter((im) => !gone.has(im.id)) });
+  // sketches staying on faces of bodies going: fixed planes where they lie
+  const { planes } = planesOff(doc, new Set(doc.bodies.filter((b) => gone.has(b.id)).map((b) => b.id)), groups);
+  commit({ ...doc, bodies: shapes.bodies, joints: jointsWithout(doc.joints, gone), sketches: doc.sketches.filter((s) => !gone.has(s.id)).map((s) => (planes[s.id] ? { ...s, plane: planes[s.id] } : s)), groups: doc.groups.filter((g) => !groups.has(g.id)), planes: doc.planes.filter((w) => !gone.has(w.id)), images: doc.images.filter((im) => !gone.has(im.id)) });
   if (shapes.users.length) notify(`${shapes.users.join(', ')} kept the shapes of the deleted sketch as ${shapes.users.length === 1 ? 'its' : 'their'} own`);
 }
 
