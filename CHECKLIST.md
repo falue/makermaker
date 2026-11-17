@@ -13,7 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
-- [ ] Extra view (also in a pop-out window): a click on the cog opens the list of visual styles and Live render right there; picking one sets it (e2e194f)
+- [ ] Extra view (also in a pop-out window): a click on the cog opens a menu of the visual styles and Live render under it, the one shown in blue; picking one sets it, a click elsewhere closes it (e2e194f, 541ea1d)
 - [ ] Extra view: Ortho | Persp, cog, (+ View), side; the cog's panel offers the visual styles and Live render (picking a style leaves the live render); swap and pop out look alike; a pop-out window with one view has no pop out, with two both have it; tooltips there look as in the app and no tooltip starts with "Click:" (0305fbe, 6c58a45)
 - [ ] hasi with Autosave on: fold groups, toggle eyes, switch tabs quickly: no click waits; the file still saves ("Autosaved …") and reopens with its bodies, versions and folds (f7a2886, 9b0b9e9)
 - [ ] hasi new repaired: Body 345 and cable mngmnt build again (Sketch 34's rect shrunk from 30 to 5.2 tall); shrink a rect a line splits after extruding one half: the extrude keeps that half, smaller (5f50d20)
