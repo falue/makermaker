@@ -934,6 +934,9 @@ export class Viewer implements ToolView {
       this.tool?.up();
     });
     canvas.addEventListener('dblclick', (e) => {
+      // Project: an edge's tangent chain (see `edgeChain`)
+      const chain = this.edgeChain && this.edgeLoop(e);
+      if (chain && chain.refs.length) return this.edgeChain!(chain.refs);
       if (this.tool) return this.tool.dblclick(e);
       if (this.toggleSmooth(e)) return;
       // on a sketch shape: into its sketch group; on a finish face: the whole finish (an edge's tangent chain: a double Alt press, see down)
@@ -3678,6 +3681,9 @@ export class Viewer implements ToolView {
     this.render();
   }
 
+  /** Set while Project is on: a double-click on a body edge hands over its tangent chain (see `edgeLoop`). */
+  edgeChain: ((refs: PartRef[]) => void) | null = null;
+
   /** Told what lies under the pointer (a sketch's outline, a body, a work plane; null: nothing), when it changes: its list row lights. */
   onHover: ((id: string | null) => void) | null = null;
   private hovering: string | null = null;
@@ -4649,6 +4655,8 @@ export class Viewer implements ToolView {
     const start = this.edgeAt(e);
     if (!start) return null;
     type Segs = [THREE.Vector3, THREE.Vector3][];
+    // the edges as the parts of the solid they are (`refs`; section and crossing lines have none)
+    const found = (xs: { body: string; segs: Segs; index?: number }[]) => ({ body: start.body, edges: xs.map((x) => x.segs), refs: xs.flatMap((x): PartRef[] => (x.index === undefined ? [] : [{ body: x.body, edge: x.index }])) });
     // an edge's two ends, each with its direction there
     const tips = (segs: Segs): [THREE.Vector3, THREE.Vector3][] => [
       [segs[0][0], segs[0][1].clone().sub(segs[0][0]).normalize()],
@@ -4660,17 +4668,17 @@ export class Viewer implements ToolView {
     for (let i = 0; i < chain.length; i++)
       for (const [p, d] of tips(chain[i].segs))
         for (const x of pool) if (!chain.includes(x) && tips(x.segs).some(([q, t]) => q.distanceTo(p) < 0.01 && Math.abs(t.dot(d)) > cos)) chain.push(x);
-    if (chain.length > 1) return { body: start.body, edges: chain.map((x) => x.segs) };
+    if (chain.length > 1) return found(chain);
     // nothing runs on smoothly: the loop around the face under the pointer
     const hit = this.frontHit(e);
     const plane = hit && new THREE.Plane().setFromNormalAndCoplanarPoint(hit.face!.normal, hit.point);
     const flat = (segs: Segs) => !!plane && segs.every(([a, b]) => Math.abs(plane.distanceToPoint(a)) < 0.05 && Math.abs(plane.distanceToPoint(b)) < 0.05);
-    if (!flat(chain[0].segs)) return { body: start.body, edges: [chain[0].segs] };
+    if (!flat(chain[0].segs)) return found([chain[0]]);
     const loop = [chain[0]];
     const ends = (segs: Segs) => [segs[0][0], segs[segs.length - 1][1]];
     for (let i = 0; i < loop.length; i++)
       for (const x of pool) if (!loop.includes(x) && flat(x.segs) && ends(x.segs).some((p) => ends(loop[i].segs).some((q) => p.distanceTo(q) < 0.01))) loop.push(x);
-    return { body: start.body, edges: loop.map((x) => x.segs) };
+    return found(loop);
   }
 
   /** Lights `segs` (world) as the picked or hovered edge; none: clears it. */

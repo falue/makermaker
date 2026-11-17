@@ -80,17 +80,20 @@ export function projectedEdge(e: ExactEdge, f: Frame): Projected | null {
 
 /**
  * A face's loops of edges (world, each loop in any order and either way round) seen square onto plane `f`: each loop
- * one closed outline (a loop of one whole circle facing the plane: that circle); a loop whose edges do not meet end to
- * end: each edge on its own.
+ * one closed outline (a loop of one whole circle facing the plane: that circle); an open chain one line from one free
+ * end to the other; edges that do not meet end to end: each edge on its own.
  */
 export function projectedLoops(loops: ExactEdge[][], f: Frame): Projected[] {
   return loops.flatMap((loop): Projected[] => {
     if (loop.length === 1) return [projectedEdge(loop[0], f)].filter((p): p is Projected => !!p);
-    // end to end in the world: each next edge starts (or, turned round, ends) where the last one ended
+    // end to end in the world: each next edge starts (or, turned round, ends) where the last one ended; an open chain
+    // from an end no other edge meets
+    const free = (p: V3) => loop.filter((e) => same(e.a, p) || same(e.b, p)).length === 1;
     const left = [...loop];
-    const first = left.shift()!;
-    const chain: { e: ExactEdge; flip: boolean }[] = [{ e: first, flip: false }];
-    let end = first.b;
+    const [first] = left.splice(Math.max(0, left.findIndex((e) => free(e.a) || free(e.b))), 1);
+    const turned = !free(first.a) && free(first.b);
+    const chain: { e: ExactEdge; flip: boolean }[] = [{ e: first, flip: turned }];
+    let end = turned ? first.a : first.b;
     while (left.length) {
       const k = left.findIndex((e) => same(e.a, end) || same(e.b, end));
       if (k < 0) return loop.flatMap((e) => [projectedEdge(e, f)].filter((p): p is Projected => !!p));

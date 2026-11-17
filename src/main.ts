@@ -3296,8 +3296,8 @@ let projecting = false;
 /**
  * Project (sketch mode): faces, edges and points of bodies clicked become shapes in the open sketch, seen square onto
  * its plane, in the sub-group open (one undo step each): a face its outline and holes, closed; an edge a line, arc,
- * circle or curve; a point a small construction circle around it. Faces and edges Alt-picked before go at once. It
- * stays on until Esc.
+ * circle or curve (double-clicked: the edges it runs on with, as one shape where they meet end to end); a point a small
+ * construction circle around it. Faces and edges Alt-picked before go at once. It stays on until Esc.
  */
 function projectTool() {
   const sketch = sketching;
@@ -3306,21 +3306,37 @@ function projectTool() {
   const level = sketchPath.at(-1);
   const into = level ? { group: level } : {};
   const look = (construction: boolean) => ({ ...into, ...(construction ? { construction: true } : {}) });
-  const add = (made: Projected[], construction = false) => {
+  /** `made` into the sketch; `replacing`: shapes it takes the place of, in their undo step. Its shapes' ids. */
+  const add = (made: Projected[], construction = false, replacing: string[] = []) => {
     const doc = history.current;
     const k = doc.sketches.findIndex((s) => s.id === sketch);
-    if (k < 0 || !made.length) return;
+    if (k < 0 || !made.length) return [];
     const shapes = made.map((p): Profile => {
       if (p.kind === 'circle') return { id: newId(), kind: 'circle', x: len(p.c[0]), y: len(p.c[1]), d: len(2 * p.r), ...look(construction) };
       const curves = p.curves.some(Boolean) ? { curves: roundCurves(p.curves) } : {};
       return p.kind === 'polygon' ? { id: newId(), kind: 'polygon', pts: roundPts(p.pts), ...curves, r: len(0), rot: ex('0'), ...look(construction) } : { id: newId(), kind: 'line', pts: roundPts(p.pts), ...curves, ...look(construction) };
     });
     shapeSel = shapes.map((q) => q.id);
-    commit(setIn(doc, ['sketches', String(k), 'shapes'], [...doc.sketches[k].shapes, ...shapes]));
+    commit(setIn(doc, ['sketches', String(k), 'shapes'], [...doc.sketches[k].shapes.filter((q) => !replacing.includes(q.id)), ...shapes]), replacing.length > 0);
+    return shapes.map((q) => q.id);
+  };
+  const exact = (body: string, index: number) => {
+    const x = viewer.exactEdge(body, index);
+    return x && edgeInWorld(x.edge, x.place.elements);
   };
   const edge = (body: string, index: number): Projected | null | undefined => {
-    const x = viewer.exactEdge(body, index);
-    return x && projectedEdge(edgeInWorld(x.edge, x.place.elements), frame);
+    const x = exact(body, index);
+    return x && projectedEdge(x, frame);
+  };
+  // the edge clicked last (a double-click's second click adds nothing; its chain then takes that edge's place)
+  let last: { key: string; at: number; ids: string[] } | null = null;
+  const recent = (key: string) => last?.key === key && performance.now() - last.at < 600;
+  viewer.edgeChain = (refs) => {
+    const edges = refs.flatMap((r) => exact(r.body, r.edge!) ?? []);
+    if (edges.length < refs.length) return fail(mesh);
+    const was = refs.map((r) => `${r.body}:${r.edge}`).find(recent) ? last!.ids : [];
+    last = null;
+    add(projectedLoops([edges], frame), false, was);
   };
   const face = async (f: FaceItem) => {
     const steps = built.get(f.body);
@@ -3331,6 +3347,15 @@ function projectTool() {
     return projectedLoops(loops.map((l) => l.map((e) => edgeInWorld(e, place.elements))), frame);
   };
   const mesh = 'A mesh body has no exact edges to project';
+  const end = () => {
+    projecting = false;
+    viewer.aiming = null;
+    viewer.edgeChain = null;
+    viewer.aimAt(null);
+    tips.cursorTip(null);
+    toolHint = null;
+    render();
+  };
   // Alt-picked first: at once
   const refs = viewer.pickedEdgeParts().flatMap((p) => p.refs.flatMap((r) => (r.edge === undefined ? [] : [{ body: r.body, edge: r.edge }])));
   const faces = viewer.pickedFaceItems();
@@ -3343,24 +3368,18 @@ function projectTool() {
     });
   }
   projecting = true;
-  toolHint = 'Project: click faces, edges and points of bodies: they become shapes in the sketch, seen square onto its plane · [Esc] Done';
-  viewer.aiming = (a) => tips.cursorTip(a ? `${a.what}\nClick: Project into the sketch` : null);
-  const end = () => {
-    projecting = false;
-    viewer.aiming = null;
-    viewer.aimAt(null);
-    tips.cursorTip(null);
-    toolHint = null;
-    render();
-  };
+  toolHint = 'Project: click faces, edges and points of bodies: they become shapes in the sketch, seen square onto its plane · double-click an edge: the edges it runs on with · [Esc] Done';
+  viewer.aiming = (a) => tips.cursorTip(a ? `${a.what}\nClick: Project into the sketch${alongEdge(a.what) ? '\nDouble-click: with the edges it runs on with' : ''}` : null);
   const next = () =>
     viewer.pickFace(async (p) => {
       if (!p || sketching !== sketch) return end();
       if (p.what && alongEdge(p.what) && p.edge?.ref?.edge !== undefined) {
-        const made = edge(p.edge.ref.body, p.edge.ref.edge);
-        if (made === undefined) fail(mesh);
+        const key = `${p.edge.ref.body}:${p.edge.ref.edge}`;
+        const made = recent(key) ? null : edge(p.edge.ref.body, p.edge.ref.edge);
+        if (recent(key)) last!.at = performance.now();
+        else if (made === undefined) fail(mesh);
         else if (!made) fail('That edge stands square to the sketch: seen onto it, it is a point');
-        else add([made]);
+        else last = { key, at: performance.now(), ids: add([made]) };
       } else if (p.what === 'on face' && p.item) {
         const made = await face(p.item);
         if (made.length) add(made);

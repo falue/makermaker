@@ -44,6 +44,11 @@ describe('project', () => {
     expect(projectedLoops([side], ground)).toEqual([{ kind: 'line', pts: [[0, 0], [10, 0]], curves: [null] }]);
   });
 
+  it('an open chain, its edges in any order and way round: one line from one free end to the other', () => {
+    const chain = [line([10, 0, 0], [10, 10, 0]), line([0, 0, 0], [10, 0, 0]), line([20, 10, 0], [10, 10, 0])];
+    expect(projectedLoops([chain], ground)).toEqual([{ kind: 'line', pts: [[0, 0], [10, 0], [10, 10], [20, 10]], curves: [null, null, null] }]);
+  });
+
   it('places an exact edge into the world', () => {
     const m = new Matrix4().makeRotationZ(Math.PI / 2).setPosition(1, 2, 3);
     const e = edgeInWorld(circle([1, 0, 0], [1, 0, 0], 1, [1, 1, 0], [1, 1, 0], [1, -1, 0]), m.elements);
