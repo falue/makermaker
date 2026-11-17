@@ -375,6 +375,11 @@ span.error,
 #stage .view-bar .right {
   margin-left: auto;
 }
+/* its cog as tall as Ortho | Persp beside it (its wrapper stretched, the cog stretching in it) */
+#stage .view-bar .flyout-at {
+  display: flex;
+  align-self: stretch;
+}
 /* its cog's menu of visual styles: under it, over the view, the one shown marked */
 #stage .view-bar .view-styles {
   z-index: 10;
