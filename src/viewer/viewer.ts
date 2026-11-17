@@ -5751,7 +5751,7 @@ export class Viewer implements ToolView {
     right.append(
       status,
       save,
-      glyph('swapView', 'Edit here: this view and the main view swap cameras', () => this.swapView(view)),
+      glyph(win ? 'swapView' : 'swap', 'Edit here: this view and the main view swap cameras', () => this.swapView(view)), // in a window of its own: between the windows
       Object.assign(glyph('popOut', 'Open this view in a new window (closed with the app)', () => this.popOut(view)), { className: 'glyph pop-out' }),
       closeButton('Close this view', () => this.closeView(view)),
     );
