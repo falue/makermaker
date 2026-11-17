@@ -1662,8 +1662,10 @@ h3 .kind svg {
   gap: 6px;
   margin-bottom: 10px;
 }
-.render-shoot > button {
-  flex: 1;
+/* both alike: the same width and height (over button.primary's own) */
+#right .render-shoot > button {
+  flex: 1 1 0;
+  padding: 6px 12px;
 }
 .render-options {
   margin-bottom: 12px;
@@ -1694,25 +1696,24 @@ section.render .count {
   color: #fff;
   font-size: 11px;
 }
-section.render .title {
-  display: block;
-  margin-top: 6px;
-  font-variant-numeric: tabular-nums;
+/* a render: no box of its own; under its picture its title (grey) and its icon buttons on one line */
+section.render {
+  padding: 0;
+  border: 0;
 }
-/* its buttons sharing a row equally */
-section.render .actions {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 4px;
-  margin-top: 6px;
+section.render .line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
 }
-section.render .actions > button {
+section.render .line .hint {
+  flex: 1;
   min-width: 0;
-  padding-inline: 4px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 section.render .picture img,
 section.render .picture canvas {

@@ -1527,12 +1527,13 @@ function rendersPanel(ctx: UIContext): Node[] {
           : job.error ?? 'Failed';
     const busy = job?.state === 'waiting' || job?.state === 'rendering';
     const nice = shot.results.some((r) => r.nice);
+    const small = (name: string, title: string, onclick: () => void) => Object.assign(tool(name, title, onclick), { className: 'icon' });
     const actions = [
-      button('Use view', () => renders.useView(shot.id), 'Turn the 3D view to its camera'),
+      small('look', 'Use view: turn the 3D view to its camera', () => renders.useView(shot.id)),
       ...(busy
-        ? [button('Cancel', () => renders.cancel(shot.id), 'Stop this render'), ...(job?.state === 'rendering' && job.canvas ? [button('Save now', () => renders.saveNow(shot.id), 'Save the picture as far as it got (it goes on rendering)')] : [])]
-        : [button(nice ? 'Render again' : 'Render nicely', () => renders.again(shot.id), 'Render this view nicely with the model as it is now (saves itself)')]),
-      Object.assign(button('Delete', () => ctx.commit({ ...doc, renders: doc.renders.filter((r) => r !== shot) }), 'Delete this render and its versions here (files already saved stay)'), { className: 'danger' }),
+        ? [small('stop', 'Cancel this render', () => renders.cancel(shot.id)), ...(job?.state === 'rendering' && job.canvas ? [small('save', 'Save now: the picture as far as it got (it goes on rendering)', () => renders.saveNow(shot.id))] : [])]
+        : [small('renderNice', `${nice ? 'Render again' : 'Render nicely'}: this view with the model as it is now (saves itself)`, () => renders.again(shot.id))]),
+      deleteButton('Delete this render and its versions here (files already saved stay)', () => ctx.commit({ ...doc, renders: doc.renders.filter((r) => r !== shot) })),
     ];
     const count = shot.results.length ? [h('span', { className: 'count', title: `${shot.results.length} version${shot.results.length === 1 ? '' : 's'}` }, String(shot.results.length))] : [];
     const bar = job?.state === 'rendering' ? [h('div', { className: 'track' }, progressEl(h('div', { className: 'fill' }), shot.id, job.done))] : [];
@@ -1540,8 +1541,7 @@ function rendersPanel(ctx: UIContext): Node[] {
       'section',
       { className: 'render' },
       h('div', { className: 'picture', title: 'Its versions and shape', onclick: () => renders.versions(shot.id) }, picture, ...count, ...bar),
-      h('strong', { className: 'title' }, title),
-      h('div', { className: 'actions' }, ...actions),
+      h('div', { className: 'line' }, h('span', { className: 'hint' }, title), ...actions),
     );
   });
   const options = renderOptions
