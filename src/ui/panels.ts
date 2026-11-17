@@ -8,7 +8,7 @@ import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
 import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, frame, SCALE_BAR } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
-import { ASPECTS, shotCamera } from '../viewer/render';
+import { shotCamera } from '../viewer/render';
 import type { Body, BooleanOp, Dimension, Doc, Expr, Feature, Group, Joint, LinePen, Material, PageImage, Paper, Profile, RenderTo, SectionMark, Sheet, SheetText, SheetView, TitleBlock, Unit, ViewCut, ViewDir } from '../doc/types';
 import { PENS } from '../io/drawings';
 import { DIM_STYLES, type DimStyle } from '../doc/dims';
@@ -337,9 +337,9 @@ export interface UIContext {
     /** Shown in a live render view (its camera and background; Save adds to it). */
     live(id: string): void;
     /** Where renders are saved (none: Downloads), whether writing there failed, whether this browser can pick folders, whether the document has a file next to which to save. */
-    folder: { to: Doc['renderTo']; lost: boolean; can: boolean; saved: boolean };
-    /** Save renders there from now on (none: Downloads); `pick`: pick another folder. */
-    pickFolder(to?: RenderTo, pick?: boolean): void;
+    folder: { to: { kind: RenderTo; name: string } | null; lost: boolean; can: boolean; saved: boolean };
+    /** Save renders there from now on; `pick`: pick another folder. */
+    pickFolder(to: RenderTo, pick?: boolean): void;
   };
   /** Reference point of a shape's fields (-1, 0, 1 per own axis): X / Y measure it, sizes and turns keep it. */
   shapeRef(shape: string): [number, number];
@@ -1493,17 +1493,22 @@ function right(ctx: UIContext): Node[] {
  * rendering, else the result or the thumbnail taken when it was asked for), when and how, and what can be done.
  */
 
+/** The renders panel's settings (where they go, background, light) shown under its head. */
+let renderOptions = false;
+
 /**
- * Renders, newest first (snapshots and nice ones): picture (live while rendering, else the result or the thumbnail
- * taken when it was asked for), its background (changeable for the next render of that view), when and how, and
- * what can be done. New renders take the background of the settings.
+ * Renders, newest first (snapshots and nice ones), as an overview: each its picture (live while rendering, else its
+ * newest result or the thumbnail taken when it was asked for; a click opens it, all its versions and settings), how many
+ * versions, one line (number, shape, when or how far) and Render again (Cancel and Save now while rendering) and
+ * delete. On top Render this view and Snapshot; the cog shows what holds for all of them: where they are saved,
+ * background, light.
  */
 function rendersPanel(ctx: UIContext): Node[] {
   const { doc, renders } = ctx;
   const shots = doc.renders.map((shot, i) => {
     const job = renders.jobs.get(shot.id);
     const picture = job?.canvas ?? h('img', { src: job?.url ?? shot.results[0]?.preview ?? shot.thumbnail, alt: 'Render' });
-    picture.style.background = backdropCss(shot.background);
+    picture.style.background = backdropCss(shot.background); // a snapshot is see-through
     // not rendered yet: the thumbnail (the view's shape) in its Aspect, its height as the render's (the height of view
     // stays): a narrower one cut at the sides, a wider one with empty sides (the render shows more there)
     if (!job && !shot.results.length && shot.aspect !== 'view') {
@@ -1511,58 +1516,53 @@ function rendersPanel(ctx: UIContext): Node[] {
       const [w, hgt] = shot.camera.size;
       Object.assign(picture.style, { aspectRatio: `${a} / ${b}`, objectFit: a / b > w / hgt ? 'contain' : 'cover', [a / b > 16 / 9 ? 'width' : 'height']: '100%' });
     }
-    // rendered more than once: the older results below, newest first
-    const older = shot.results.slice(job?.canvas ? 0 : 1).map((r) => h('img', { src: r.preview, title: `${r.nice ? 'Rendered' : 'Snapshot'} ${new Date(r.at).toLocaleString()}` }));
-    const c = shotCamera(shot.camera, shot.aspect);
-    const how = `${c.ortho ? 'Ortho' : `Persp ${Math.round(c.fov)}°`} · ${c.size[0]} × ${c.size[1]} px`;
-    const aspect = select<string>(shot.aspect ?? '16:9', ASPECTS, (v) => ctx.commit(setIn(doc, ['renders', String(i), 'aspect'], v)));
-    aspect.title = 'The shape of its picture (its next render)';
     const last = shot.results[0];
+    const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const state = !job
       ? last
-        ? `${last.nice ? 'Rendered' : 'Snapshot'} ${new Date(last.at).toLocaleString()}`
+        ? `${last.nice ? '' : 'Snapshot '}${time(last.at)}`
         : 'Not rendered yet'
       : job.state === 'waiting'
         ? 'Waiting'
         : job.state === 'rendering'
-          ? h('span', {}, 'Rendering ', percent(shot.id, job.done))
+          ? percent(shot.id, job.done)
           : job.state === 'done'
-            ? 'Done'
+            ? time(last?.at ?? shot.at)
             : job.error ?? 'Failed';
-    const bar = job?.state === 'rendering' ? [h('div', { className: 'track' }, progressEl(h('div', { className: 'fill' }), shot.id, job.done))] : [];
     const busy = job?.state === 'waiting' || job?.state === 'rendering';
     const nice = shot.results.some((r) => r.nice);
-    const main = [
-      busy ? button('Cancel', () => renders.cancel(shot.id)) : Object.assign(button(nice ? 'Render again' : 'Render nice', () => renders.again(shot.id), 'Render this view nicely with the model as it is now (saves itself)'), { className: 'primary' }),
-      ...(job?.state === 'rendering' && job.canvas ? [button('Save now', () => renders.saveNow(shot.id), 'Save current state: the picture as far as it got, into its pictures and saved; it goes on rendering')] : []),
-      ...(job?.state === 'done' ? [button('Download', () => renders.download(shot.id), 'Save the picture')] : []),
-    ];
-    const more = [
-      button('Use view', () => renders.useView(shot.id), 'Turn the 3D view to this camera'),
-      button('Live render', () => renders.live(shot.id), 'See it in a live render view with this camera and background: it renders again whenever something changes, Save adds a version here'),
-      button('Versions', () => renders.versions(shot.id), 'All its pictures, newest first (with a render folder: every one saved there, full size)'),
-    ];
-    const remove = Object.assign(deleteButton('Delete this render', () => ctx.commit({ ...doc, renders: doc.renders.filter((r) => r !== shot) })), { className: 'icon danger remove' });
+    const small = (name: string, title: string, onclick: () => void) => Object.assign(tool(name, title, onclick), { className: 'icon' });
+    const actions = busy
+      ? [small('stop', 'Cancel this render', () => renders.cancel(shot.id)), ...(job?.state === 'rendering' && job.canvas ? [small('save', 'Save the picture as far as it got (it goes on rendering)', () => renders.saveNow(shot.id))] : [])]
+      : [small('renderNice', nice ? 'Render again with the model as it is now (saves itself)' : 'Render it nicely (saves itself)', () => renders.again(shot.id))];
+    const remove = deleteButton('Delete this render', () => ctx.commit({ ...doc, renders: doc.renders.filter((r) => r !== shot) }));
+    const count = shot.results.length > 1 ? [h('span', { className: 'count', title: `${shot.results.length} versions` }, `×${shot.results.length}`)] : [];
+    const bar = job?.state === 'rendering' ? [h('div', { className: 'track' }, progressEl(h('div', { className: 'fill' }), shot.id, job.done))] : [];
+    const c = shotCamera(shot.camera, shot.aspect);
     return h(
       'section',
       { className: 'render' },
-      h('div', { className: 'picture', title: 'Versions', onclick: () => renders.versions(shot.id) }, picture),
-      ...bar,
-      ...(older.length ? [h('div', { className: 'older' }, ...older)] : []),
-      h('div', { className: 'listed' }, h('strong', {}, state), remove),
-      h('div', { className: 'hint', title: `Made ${new Date(shot.at).toLocaleString()}` }, how),
-      h('div', { className: 'row' }, h('span', {}, 'Aspect'), aspect),
-      h('div', { className: 'row' }, h('span', {}, 'Background'), button('Edit…', ctx.openSettings, "The design's background and photo sphere, for its 3D view and every render: Settings")),
-      h('div', { className: 'row' }, h('span', {}, 'Light'), button('Edit…', ctx.openRenderLight, 'The light every render of this file takes: Settings, Light, Rendering')),
-      h('div', { className: 'actions' }, ...main),
-      h('div', { className: 'actions' }, ...more),
+      h('div', { className: 'picture', title: 'Open it: its versions, shape and camera', onclick: () => renders.versions(shot.id) }, picture, ...count, ...bar),
+      h('div', { className: 'line' }, h('span', { className: 'hint', title: `${c.ortho ? 'Ortho' : `Persp ${Math.round(c.fov)}°`} · ${c.size[0]} × ${c.size[1]} px · made ${new Date(shot.at).toLocaleString()}` }, `#${shot.n ?? doc.renders.length - i} · ${shot.aspect === 'view' ? 'view' : (shot.aspect ?? '16:9')} · `, state), ...actions, remove),
     );
   });
+  const options = renderOptions
+    ? [
+        h(
+          'div',
+          { className: 'render-options' },
+          ...renderFolderRow(renders),
+          h('div', { className: 'row' }, h('span', { className: 'hint' }, 'Background'), button('Edit…', ctx.openSettings, "The design's background and photo sphere, for its 3D view and every render: Settings")),
+          h('div', { className: 'row' }, h('span', { className: 'hint' }, 'Light'), button('Edit…', ctx.openRenderLight, 'The light every render of this file takes: Settings, Light, Rendering')),
+          h('p', { className: 'hint' }, 'Each render keeps its camera; background and light are the design’s. Render again renders that view with the model as it is now and saves itself. Full pictures stay until the page reloads (and in the folder they are saved to); small copies are saved in the file.'),
+        ),
+      ]
+    : [];
+  const cog = Object.assign(tool('settings', 'Where renders are saved, background, light', () => ((renderOptions = !renderOptions), renderUI(ctx))), { className: `icon${renderOptions ? ' on' : ''}` });
   return [
-    h('div', { className: 'head' }, h('h3', {}, 'Renders'), closeButton('Close the renders', renders.toggle)),
-    h('button', { className: 'primary wide', onclick: renders.shoot, title: 'Render the view as it is now; renders queue up' }, 'Render this view'),
-    ...renderFolderRow(renders),
-    h('p', { className: 'hint' }, 'Each render keeps its camera; its background is the design’s (Settings), its light comes from Settings, Light, Rendering: Render again renders the same view with the model as it is now and saves itself (Save to: Downloads, or a folder keeping every version). Snapshots land here too. Full pictures stay until the page reloads; small copies are saved in the file.'),
+    h('div', { className: 'head' }, h('h3', {}, 'Renders'), cog, closeButton('Close the renders', renders.toggle)),
+    h('div', { className: 'render-shoot' }, h('button', { className: 'primary', onclick: renders.shoot, title: 'Render the view as it is now; renders queue up' }, 'Render this view'), Object.assign(tool('snapshot', 'Snapshot: the view as a PNG at once (transparent background, no grid or selection); it lands here too', ctx.renderImage), { className: 'icon' })),
+    ...options,
     ...shots,
   ];
 }
@@ -1587,10 +1587,10 @@ function renderFolderRow(renders: UIContext['renders']) {
   const missing = `${to?.name}: missing, pick again`;
   const options = { ...(to && lost ? { lost: missing, again: missing } : {}), downloads: 'Downloads', beside: `Next to the document${unsaved}`, renderings: `./renderings${unsaved}`, ...(to?.kind === 'picked' ? { picked: to.name } : {}), pick: 'Pick a folder…' };
   const list = select<string>(to && lost ? 'lost' : (to?.kind ?? 'downloads'), options, (v) =>
-    v === 'again' ? renders.pickFolder(to!.kind, to!.kind === 'picked') : v === 'pick' ? renders.pickFolder('picked', true) : renders.pickFolder(v === 'downloads' ? undefined : (v as RenderTo)),
+    v === 'again' ? renders.pickFolder(to!.kind, to!.kind === 'picked') : v === 'pick' ? renders.pickFolder('picked', true) : renders.pickFolder(v as RenderTo),
   );
   for (const o of list.options) (o.disabled = !saved && (o.value === 'beside' || o.value === 'renderings')), (o.hidden = o.value === 'lost');
-  list.title = `Where finished renders are saved: Downloads (Render again and snapshots), or a folder that keeps every version of every render${to ? ` (now ${to.name})` : ''}. Next to the document and ./renderings ask once for the document's folder`;
+  list.title = `Where finished renders are saved: a folder that keeps every version of every render${to ? ` (now ${to.name})` : ''}, or Downloads. A saved design uses ./renderings unless told otherwise; next to the document and ./renderings ask once for the document's folder`;
   if (lost) list.classList.add('invalid');
   return [h('div', { className: 'row' }, h('span', { className: 'hint' }, 'Save to'), list)];
 }

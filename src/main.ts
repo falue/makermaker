@@ -26,7 +26,7 @@ import { changeLook, DEFAULT_RENDER_LIGHT, dropMaterial, effectiveLight, lookOf,
 import { dropPhoto, keepPhoto, loadPhotos } from './ui/photolibrary';
 import { fromMtlx, toMtlx } from './io/materials';
 import { openMaterials } from './ui/materials';
-import { shotCamera } from './viewer/render';
+import { ASPECTS, shotCamera } from './viewer/render';
 import { emptyDoc, ex, newId, sampleDoc, unturned } from './doc/sample';
 import { faceAt, pushed, sideFrame } from './doc/pull';
 import { alignedFrames, bodyOrigin, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, toPlace, turnOf } from './doc/origins';
@@ -8722,12 +8722,7 @@ function render() {
         render();
       },
       shoot: () => run(shoot),
-      again(id) {
-        void allowRenderFolder();
-        jobs.set(id, { state: 'waiting', done: 0, again: true });
-        render();
-        run(renderQueue);
-      },
+      again: renderAgain,
       cancel(id) {
         const job = jobs.get(id);
         if (job?.state === 'waiting') Object.assign(job, { state: 'failed', error: 'Cancelled' });
@@ -8737,13 +8732,10 @@ function render() {
       saveNow: (id) => run(() => saveRenderNow(id)),
       download: downloadRender,
       versions: (id) => run(() => showVersions(id)),
-      live(id) {
-        const shot = history.current.renders.find((r) => r.id === id);
-        if (shot) viewer.showLive(shot.camera, viewer.backdropColours(), id, shot.aspect ?? '16:9');
-      },
-      folder: { to: history.current.renderTo, lost: renderFolderLost, can: canUseFolders(), saved: !!file.handle },
+      live: liveShot,
+      folder: { to: renderTarget(), lost: renderFolderLost, can: canUseFolders(), saved: !!file.handle },
       pickFolder: (to, pick) => run(() => pickRenderFolder(to, pick)),
-      useView(id) {
+      useView: (id) => {
         const shot = history.current.renders.find((r) => r.id === id);
         if (shot) viewer.setCameraState(shot.camera);
       },
@@ -9130,6 +9122,7 @@ async function newShot(results: RenderShot['results'] = []) {
 function saveLive(camera: CameraState, background: Backdrop, image: Blob, shot?: string) {
   const id = shot && history.current.renders.some((r) => r.id === shot) ? shot : newId();
   void run(async () => {
+    await allowRenderFolder();
     const result = { at: new Date().toISOString(), preview: await previewOf(image), nice: true };
     const doc = history.current;
     const i = doc.renders.findIndex((r) => r.id === id);
@@ -9152,6 +9145,20 @@ viewer.liveHost = {
   aspect: (shot) => history.current.renders.find((r) => r.id === shot)?.aspect ?? '16:9',
 };
 
+/** Render `id` again (nicely) with the model as it is now, queued; it saves itself. */
+function renderAgain(id: string) {
+  void allowRenderFolder();
+  jobs.set(id, { state: 'waiting', done: 0, again: true });
+  render();
+  run(renderQueue);
+}
+
+/** Render `id` in a live render view: its camera and background; Save there adds a version to it. */
+function liveShot(id: string) {
+  const shot = history.current.renders.find((r) => r.id === id);
+  if (shot) viewer.showLive(shot.camera, viewer.backdropColours(), id, shot.aspect ?? '16:9');
+}
+
 /** Render nice: a new render of the view, queued. */
 async function shoot() {
   await allowRenderFolder();
@@ -9162,6 +9169,7 @@ async function shoot() {
 
 /** Snapshot: downloads the view as a PNG and keeps it in the renders (without opening them), ready to be rendered nicely. */
 async function snapshot() {
+  await allowRenderFolder();
   busy.add('Snapshot');
   render();
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); // the bar shows before the work blocks
@@ -9242,9 +9250,15 @@ let renderFolderLost = false;
 const renderKey = (name = file.name) => `renders ${name}`;
 const docFolderKey = (name = file.name) => `folder ${name}`;
 
+/** Where renders go: the design's choice; none chosen, ./renderings once the design is saved; null: Downloads. */
+function renderTarget(): { kind: RenderTo; name: string } | null {
+  const to = history.current.renderTo ?? (file.handle ? { kind: 'renderings' as const, name: './renderings' } : undefined);
+  return to && to.kind !== 'downloads' ? to : null;
+}
+
 /** The folder renders go to (`create`: ./renderings made if missing); none: Downloads, or this browser does not know it. */
 async function renderDir(create: boolean) {
-  const to = history.current.renderTo;
+  const to = renderTarget();
   if (!to) return null;
   if (to.kind === 'picked') return recall<FileSystemDirectoryHandle>(renderKey());
   const folder = await recall<FileSystemDirectoryHandle>(docFolderKey());
@@ -9253,6 +9267,7 @@ async function renderDir(create: boolean) {
 
 /** Render `id`'s picture as far as it got (still rendering), kept as one of its results; the render goes on. */
 async function saveRenderNow(id: string) {
+  await allowRenderFolder();
   const canvas = jobs.get(id)?.canvas;
   const image = canvas && (await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png')));
   if (!image) return;
@@ -9269,10 +9284,12 @@ async function saveRenderNow(id: string) {
  * note, when that fails); without a folder downloaded when `fallback` (asked for), else only shown.
  */
 async function keepRender(id: string, image: Blob, fallback: boolean) {
-  const name = history.current.renderTo?.name;
+  const name = renderTarget()?.name;
   if (!name) return fallback && download(image, renderName(id));
   try {
     const dir = await renderDir(true);
+    // the default ./renderings whose folder was not given (the picker cancelled): Downloads, quietly
+    if (!dir && !history.current.renderTo) return fallback && download(image, renderName(id));
     if (!dir) throw new Error(`this browser does not know the folder "${name}" yet`);
     if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') throw new Error(`the folder "${name}" needs your permission again`);
     const writable = await (await dir.getFileHandle(renderName(id), { create: true })).createWritable();
@@ -9315,7 +9332,26 @@ async function showVersions(id: string) {
       renderFolderLost = true; // gone: the copies in the file
     }
   }
-  openVersions(`Render ${shotNumber(shot)}: versions`, versions, async (v) => download(await (await fetch(await v.url())).blob(), renderName(id, v.at)), () => urls.forEach((u) => URL.revokeObjectURL(u)));
+  // its shape, camera and actions above its pictures (those starting something close it)
+  let close = () => {};
+  const act = (text: string, title: string, go: () => void) => Object.assign(document.createElement('button'), { textContent: text, title, onclick: () => (close(), go()) });
+  const aspect = Object.assign(document.createElement('select'), { title: 'The shape of its picture (its next render)' });
+  aspect.append(...Object.entries(ASPECTS).map(([v, text]) => new Option(text, v, false, v === (shot.aspect ?? '16:9'))));
+  aspect.onchange = () => {
+    const i = history.current.renders.findIndex((r) => r.id === id);
+    if (i >= 0) commit(setIn(history.current, ['renders', String(i), 'aspect'], aspect.value));
+  };
+  const shape = Object.assign(document.createElement('label'), { className: 'aspect' });
+  shape.append('Aspect', aspect);
+  const nice = shot.results.some((r) => r.nice);
+  const tools = [
+    shape,
+    act(nice ? 'Render again' : 'Render nice', 'Render this view nicely with the model as it is now (saves itself)', () => renderAgain(id)),
+    act('Use view', 'Turn the 3D view to its camera', () => viewer.setCameraState(shot.camera)),
+    act('Live render', 'See it in a live render view with its camera and background: it renders again whenever something changes, Save there adds a version here', () => liveShot(id)),
+    deleteButton('Delete this render', () => (close(), commit({ ...history.current, renders: history.current.renders.filter((r) => r.id !== id) }))),
+  ];
+  close = openVersions(`Render ${shotNumber(shot)}`, versions, async (v) => download(await (await fetch(await v.url())).blob(), renderName(id, v.at)), () => urls.forEach((u) => URL.revokeObjectURL(u)), tools);
 }
 
 /**
@@ -9323,9 +9359,9 @@ async function showVersions(id: string) {
  * none known yet). Next to the document and ./renderings: its folder, which a page cannot see; picked once (the
  * picker starts there), checked to hold the document, then remembered.
  */
-async function pickRenderFolder(to?: RenderTo, pick = false) {
-  const set = (name: string) => ((renderFolderLost = false), commit({ ...history.current, renderTo: to && { kind: to, name } }));
-  if (!to) return set('');
+async function pickRenderFolder(to: RenderTo, pick = false) {
+  const set = (name: string) => ((renderFolderLost = false), commit({ ...history.current, renderTo: { kind: to, name } }));
+  if (to === 'downloads') return set('Downloads');
   if (to === 'picked') {
     const last = await recall<FileSystemDirectoryHandle>(renderKey());
     const dir = last && !pick ? last : await window.showDirectoryPicker!({ id: 'makermaker-renders', mode: 'readwrite', startIn: last ?? file.handle ?? 'pictures' }).catch(() => null);
@@ -9347,8 +9383,13 @@ async function pickRenderFolder(to?: RenderTo, pick = false) {
   set(to === 'beside' ? folder.name : `${folder.name}/renderings`);
 }
 
-/** Asked for at a click, so the render can be written later: permission for the render folder, if one is set. */
+/**
+ * Asked for at a click, so the render can be written later: permission for the render folder, if one is set; the
+ * default ./renderings whose document folder this browser does not know yet: that folder (cancelled: Downloads, asked
+ * again next time).
+ */
 async function allowRenderFolder() {
+  if (!history.current.renderTo && file.handle && !(await recall<FileSystemDirectoryHandle>(docFolderKey()))) return pickRenderFolder('renderings');
   const dir = await renderDir(false).catch(() => null);
   if (dir && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') await dir.requestPermission({ mode: 'readwrite' });
 }

@@ -1647,15 +1647,66 @@ h3 .kind svg {
   stroke-linejoin: round;
 }
 
-/* nice renders: pictures in the right column */
+/* the renders panel: its cog after the title, Render this view beside Snapshot, the cog's settings under them */
+.head:has(+ .render-shoot) {
+  align-items: center;
+}
+.head:has(+ .render-shoot) h3 {
+  margin-right: auto;
+}
+.head:has(+ .render-shoot) .icon.on {
+  color: var(--accent);
+}
+.render-shoot {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.render-shoot .primary {
+  flex: 1;
+}
+.render-options {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+/* nice renders: pictures in the right column, each with one line under it */
 section.render .picture {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   aspect-ratio: 16 / 9;
   border-radius: 6px;
   background: var(--line);
+  overflow: hidden;
   cursor: pointer;
+}
+/* how many versions: top right on the picture */
+section.render .count {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: 11px;
+}
+section.render .line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+}
+section.render .line .hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 section.render .picture img,
 section.render .picture canvas {
@@ -1665,49 +1716,18 @@ section.render .picture canvas {
   min-width: 0;
   min-height: 0;
 }
-section.render .older {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  margin-top: 6px;
-}
-section.render .older img {
-  width: 100%;
-  border-radius: 4px;
-  opacity: 0.8;
-}
+/* rendering: its progress along the picture's bottom edge */
 section.render .track {
-  height: 6px;
-  margin: 6px 0;
-  border-radius: 3px;
-  background: var(--line);
-  overflow: hidden;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgb(0 0 0 / 0.35);
 }
 section.render .fill {
   height: 100%;
   background: var(--accent);
-}
-section.render .listed {
-  margin-top: 6px;
-  gap: 6px;
-}
-section.render .listed > .remove {
-  margin-left: auto;
-}
-/* buttons sharing a row equally */
-section.render .actions {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 4px;
-  margin-top: 6px;
-}
-section.render .actions > button {
-  min-width: 0;
-  white-space: nowrap;
-  padding-inline: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 button.primary {
   flex: none;
@@ -3430,6 +3450,20 @@ section > h4 .segmented button {
 }
 .settings.versions .box {
   width: min(760px, 94vw);
+}
+/* a render's shape, camera and actions above its versions */
+.versions .tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.versions .tools .aspect {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
 }
 .versions-body {
   max-height: 72vh;
