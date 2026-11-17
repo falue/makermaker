@@ -3070,32 +3070,32 @@ export class Viewer implements ToolView {
   }
 
   /**
-   * The bodies as a PNG on a transparent background, `scale` times the screen resolution, with ambient occlusion if it
-   * is on: no grid, origin, sketches, cutters or selection.
+   * The bodies as a PNG on a transparent background, `scale` times the screen resolution, as the view draws them (its
+   * visual style, a group's x-ray, ambient occlusion if it is on): no grid, origin, cutters or selection; sketches
+   * only while one is drawn in (sketch mode).
    */
   async snapshot(scale = 1): Promise<Blob> {
     const size = this.renderer.getSize(new THREE.Vector2());
     const ratio = this.renderer.getPixelRatio();
     const cutters = [...this.cutters].flatMap((id) => this.bodies.get(id) ?? []);
-    const helpers = [this.grid, this.axes, this.sketchView, this.sketchGrid, this.overlay, this.crossGuides, this.wheel, this.centres, this.faceMark, ...this.pickedMarks, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.finishMark, this.workMark, this.crossMark, ...cutters].filter((o) => o?.visible) as THREE.Object3D[];
-    const selection = this.selection;
+    const helpers = [this.grid, this.axes, ...(this.focus ? [] : [this.sketchView]), this.sketchGrid, this.overlay, this.crossGuides, this.wheel, this.centres, this.faceMark, ...this.pickedMarks, this.edgeMark, this.pickedEdgeMark, this.measureMark, this.sketchMark, this.sketchHover, this.finishMark, this.workMark, this.crossMark, ...cutters].filter((o) => o?.visible) as THREE.Object3D[];
+    const [selection, kept] = [this.selection, this.kept];
     helpers.forEach((o) => (o.visible = false));
-    this.select([]);
+    this.select([], kept); // the group's objects stay: its x-ray too
     const background = this.scene.background;
     this.scene.background = null;
     this.renderer.setPixelRatio(ratio * scale);
     this.renderer.setSize(size.x, size.y, false);
-    if (this.ao.on) {
-      // with ambient occlusion: a composer at this size, twice (its first frame has no occlusion yet)
-      this.dropComposer();
-      for (let i = 0; i < 2; i++) this.renderAO();
-    } else this.renderer.render(this.scene, this.camera);
+    // as the view draws (`paint`); with ambient occlusion: a composer at this size, twice (its first frame has none yet)
+    const ao = this.ao.on && !lined(this.viewMode) && !this.unlit;
+    if (ao) this.dropComposer();
+    this.drawBodies(this.renderer, this.camera, this.viewMode, () => (ao ? (this.renderAO(), this.renderAO()) : this.renderer.render(this.scene, this.camera)));
     // read back right after drawing: the buffer is cleared later
     const blob = await new Promise<Blob | null>((done) => this.renderer.domElement.toBlob(done, 'image/png'));
     this.dropComposer(); // back to the screen's size
     this.scene.background = background;
     helpers.forEach((o) => (o.visible = true));
-    this.select(selection);
+    this.select(selection, kept);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(size.x, size.y, false);
     this.render();
