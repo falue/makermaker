@@ -1582,10 +1582,14 @@ function renderFolderRow(renders: UIContext['renders']) {
   if (!renders.folder.can) return [];
   const { to, lost, saved } = renders.folder;
   const unsaved = saved ? '' : ' (save the document first)';
-  // lost: shown as such on top, so picking the same place again is a change
-  const options = { ...(to && lost ? { lost: `${to.name}: missing, pick again` } : {}), downloads: 'Downloads', beside: `Next to the document${unsaved}`, renderings: `./renderings${unsaved}`, ...(to?.kind === 'picked' ? { picked: to.name } : {}), pick: 'Pick a folder…' };
-  const list = select<string>(to && lost ? 'lost' : (to?.kind ?? 'downloads'), options, (v) => (v === 'pick' ? renders.pickFolder('picked', true) : renders.pickFolder(v === 'downloads' ? undefined : (v as RenderTo))));
-  for (const o of list.options) o.disabled = !saved && (o.value === 'beside' || o.value === 'renderings');
+  // lost: shown as such (`lost`, left out of the open list) and on top of the list again (`again`): choosing it picks
+  // that place again (a picked folder: its picker)
+  const missing = `${to?.name}: missing, pick again`;
+  const options = { ...(to && lost ? { lost: missing, again: missing } : {}), downloads: 'Downloads', beside: `Next to the document${unsaved}`, renderings: `./renderings${unsaved}`, ...(to?.kind === 'picked' ? { picked: to.name } : {}), pick: 'Pick a folder…' };
+  const list = select<string>(to && lost ? 'lost' : (to?.kind ?? 'downloads'), options, (v) =>
+    v === 'again' ? renders.pickFolder(to!.kind, to!.kind === 'picked') : v === 'pick' ? renders.pickFolder('picked', true) : renders.pickFolder(v === 'downloads' ? undefined : (v as RenderTo)),
+  );
+  for (const o of list.options) (o.disabled = !saved && (o.value === 'beside' || o.value === 'renderings')), (o.hidden = o.value === 'lost');
   list.title = `Where finished renders are saved: Downloads (Render again and snapshots), or a folder that keeps every version of every render${to ? ` (now ${to.name})` : ''}. Next to the document and ./renderings ask once for the document's folder`;
   if (lost) list.classList.add('invalid');
   return [h('div', { className: 'row' }, h('span', { className: 'hint' }, 'Save to'), list)];
