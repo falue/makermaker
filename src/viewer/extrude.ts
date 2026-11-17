@@ -5,7 +5,7 @@ import { extent, toWorld, type Frame, type V3 } from '../doc/frames';
 import type { Area } from '../doc/types';
 import { area, inside, type DrawnProfile } from '../doc/profiles';
 import type { AreaMesh } from '../kernel/build';
-import { aimInto, FRONT, onBody, OP_HINT, planeHit, pullBy, pullCuts, pullName, pulled, pullKey, pullOp, pullTap, reachInto, shownNumber, sizeLabel, typeInto, uvOf, type PullOp, type Pulling, type Target, type Tool, type ToolHost, type ToolView } from './sketch';
+import { aimInto, FRONT, onBody, OP_HINT, planeHit, pullBy, pullCuts, pullEnds, pullName, pulled, pullKey, pullOp, pullTap, reachInto, shownNumber, sizeLabel, typeInto, uvOf, type PullOp, type Pulling, type Target, type Tool, type ToolHost, type ToolView } from './sketch';
 import { pressed, role, roleKeyName, toggles } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 
@@ -160,8 +160,9 @@ export class ExtrudeTool implements Tool {
         this.changed();
       });
       this.view.aimAt(null);
-    } else if (this.pull) this.commit();
-    else {
+    } else if (this.pull) {
+      if (pullEnds(this.pull)) this.commit();
+    } else {
       const hit = this.hitAt(e);
       // empty space: with nothing picked the tool ends
       if (!hit) return this.count() || this.x.done(null), true;

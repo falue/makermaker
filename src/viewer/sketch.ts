@@ -189,11 +189,15 @@ export interface Tool {
   clicks?(): boolean;
 }
 
-/** A pull's depth before snapping (mm), summed from pointer movement; `tap`: the centre modifier pressed, not moved since. */
+/** A pull's depth before snapping (mm), summed from pointer movement; `tap`: the centre modifier pressed, not moved since; `travel`: how far the pointer moved (px). */
 export interface PullStart {
   raw: number;
   tap?: boolean;
+  travel?: number;
 }
+
+/** Whether a click ends pull `p`: something typed, or the pointer moved 4 px or more (a twitch while clicking twice is no pull). */
+export const pullEnds = (p: Pulling) => p.typed !== undefined || p.typedBack !== undefined || (p.travel ?? 0) >= 4;
 
 /**
  * Pulling new shapes or areas: as pulled (`depth`, on the step), the typed depth and back (behind the plane), the one
@@ -315,6 +319,7 @@ export function pullBy(view: ToolView, e: PointerEvent, normal: V3, middle: THRE
   const [dx, dy] = [x1 - x0, y1 - y0]; // screen px per mm along the normal
   const ppm = view.pixelsPerMm(middle);
   s.tap = false;
+  s.travel = (s.travel ?? 0) + Math.hypot(e.movementX, e.movementY);
   if (Math.hypot(dx, dy) < 0.2 * ppm) s.raw -= (e.movementY / ppm) * (n.dot(view.ray(e).direction) < 0 ? 1 : -1);
   else s.raw += (e.movementX * dx + e.movementY * dy) / (dx * dx + dy * dy);
 }
@@ -668,7 +673,7 @@ export class SketchTool implements Tool {
         this.update();
       });
       this.view.aimAt(null);
-    } else if (ph.kind === 'pull') this.commit();
+    } else if (ph.kind === 'pull' && pullEnds(ph)) this.commit();
     this.update();
     return true;
   }
