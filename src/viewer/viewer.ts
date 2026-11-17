@@ -2045,7 +2045,7 @@ export class Viewer implements ToolView {
   }
 
   /**
-   * What a click points at (world) and what it is: the nearest point within `px` (a body corner, a sphere's or round
+   * What a click points at (world) and what it is: the nearest point within `px` (the origin 0, 0, 0, a body corner, a sphere's or round
    * edge's centre, a picture's corner or centre, a sketch's snap point or one along a straight edge, see `linePoints`),
    * else on the edge within 6 px its middle (within `px` of it) or the nearest point, else on a sketch line or picture
    * edge, else a point on a picture in front, else the face point; null: empty space. `skip`: a sketch shape left out.
@@ -2061,6 +2061,7 @@ export class Viewer implements ToolView {
     const near = (p: THREE.Vector3) => dist(p) < px;
     const only = this.bodiesNear(mx, my, px);
     const points: Aim[] = [
+      { at: new THREE.Vector3(), what: 'origin' },
       ...this.corners(only).map((at) => ({ at, what: this.balls.some((b) => b.center.equals(at)) ? 'centre' : 'corner' })),
       ...this.edgeCentres().map((at) => ({ at, what: 'centre' })),
       ...this.imageSnaps.points,
@@ -2069,7 +2070,7 @@ export class Viewer implements ToolView {
     const point = points.reduce<[Aim | null, number]>((best, p) => (dist(p.at) < best[1] ? [p, dist(p.at)] : best), [null, px])[0];
     const edge = this.edgeAt(e);
     const ref = edge?.index === undefined ? undefined : { body: edge.body, edge: edge.index };
-    if (point) return point.what === 'corner' || point.what === 'centre' || pictureSnap(point.what) ? point : { ...point, on: ref };
+    if (point) return point.what === 'corner' || point.what === 'centre' || point.what === 'origin' || pictureSnap(point.what) ? point : { ...point, on: ref };
     // the line A / Shift A split (points along it come from `linePoints` under the same key)
     const key = edge && !edge.cut ? edgeKey(edge.segs) : undefined;
     if (edge) {

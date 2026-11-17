@@ -1244,7 +1244,7 @@ export class SketchTool implements Tool {
 
   /**
    * Where the pointer snaps, in the target's plane coordinates, each with what it is and the outline it belongs to (lit
-   * while snapped): the plane origin (a picture's: its centre); centres, corners (line ends), points along sides (the middle, or as many as set
+   * while snapped): the plane origin (a picture's: its centre), the world origin; centres, corners (line ends), points along sides (the middle, or as many as set
    * with A) and around circles (quadrants, or as set) of the shapes of every visible sketch; the same along straight
    * body edges and picture edges; body corners, sphere centres (their edges are looked up when snapped), round edges' centres, picture corners and centres. Points in the plane drawn
    * on, and projected onto it those seen through it (beyond it from the camera: "below"), after them so one in the plane wins.
@@ -1259,6 +1259,7 @@ export class SketchTool implements Tool {
       if (inPlane(t.frame, v) || (o.key && o.key === this.showing)) pts.push({ at: uvOf(t.frame, v), ...o });
       else if (offset(v, t.frame.o, t.frame.n) * side > 1e-3) beneath.push({ at: uvOf(t.frame, v), ...o, what: `${o.what} below` });
     };
+    if (v3(t.frame.o).lengthSq() > 1e-12) add(new THREE.Vector3(), { what: 'origin 0, 0, 0' }); // the world's, when the plane's is elsewhere
     for (const { at, ...o } of linePoints(lines)) add(at, o);
     for (const c of this.view.corners(this.nearBodies())) add(c, { what: 'corner', corner: c });
     for (const { at, what } of this.view.imageSnaps.points) add(at, { what, corner: what === 'picture corner' ? at : undefined });
