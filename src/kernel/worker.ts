@@ -119,17 +119,50 @@ function laserPieces(bodies: ExportBody[], failed: string[]) {
   return { pieces: [...pieces.map((p, i) => ({ ...p, name: `${p.name} ${i + 1}` })), ...key] };
 }
 
-/** A placed body's triangles for printing, its points merged where they meet (to 0.01 µm). */
-function printMesh(shape: Shape3D) {
+/**
+ * A placed body's triangles for printing, watertight: each face is meshed alone, and after cuts two faces can place their
+ * shared edge's points a hair apart, so points within `near` (mm, 0.01 µm: wider merges surfaces of a sliver that close,
+ * making edges of 4 triangles) of each other are merged and triangles that collapse go.
+ */
+function printMesh(shape: Shape3D, near = 1e-5) {
   const m = shape.mesh(PRINT);
-  const index = new Map<string, number>();
   const points: number[] = [];
+  const cells = new Map<string, number[]>(); // merged points by their cell of `near`
+  const cell = (p: number[]) => p.map((v) => Math.floor(v / near));
   const remap = Array.from({ length: m.vertices.length / 3 }, (_, i) => {
-    const key = [0, 1, 2].map((k) => Math.round(m.vertices[3 * i + k] * 1e5)).join();
-    if (!index.has(key)) index.set(key, points.push(m.vertices[3 * i], m.vertices[3 * i + 1], m.vertices[3 * i + 2]) / 3 - 1);
-    return index.get(key)!;
+    const p = [m.vertices[3 * i], m.vertices[3 * i + 1], m.vertices[3 * i + 2]];
+    const [x, y, z] = cell(p);
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++)
+          for (const j of cells.get(`${x + dx},${y + dy},${z + dz}`) ?? []) if (Math.hypot(points[3 * j] - p[0], points[3 * j + 1] - p[1], points[3 * j + 2] - p[2]) <= near) return j;
+    const j = points.push(...p) / 3 - 1;
+    const key = `${x},${y},${z}`;
+    (cells.get(key) ?? cells.set(key, []).get(key)!).push(j);
+    return j;
   });
-  return { points, triangles: m.triangles.map((v) => remap[v]) };
+  const triangles: number[] = [];
+  for (let t = 0; t < m.triangles.length; t += 3) {
+    const [a, b, c] = [remap[m.triangles[t]], remap[m.triangles[t + 1]], remap[m.triangles[t + 2]]];
+    if (a !== b && b !== c && a !== c) triangles.push(a, b, c);
+  }
+  return { points, triangles };
+}
+
+/** A binary STL of `mesh` (see `printMesh`), each triangle with its normal. */
+function stlOf({ points, triangles }: { points: number[]; triangles: number[] }): ArrayBuffer {
+  const n = triangles.length / 3;
+  const out = new DataView(new ArrayBuffer(84 + 50 * n));
+  out.setUint32(80, n, true);
+  const at = (k: number) => [points[3 * k], points[3 * k + 1], points[3 * k + 2]];
+  for (let t = 0; t < n; t++) {
+    const [a, b, c] = [at(triangles[3 * t]), at(triangles[3 * t + 1]), at(triangles[3 * t + 2])];
+    const [u, v] = [b.map((x, i) => x - a[i]), c.map((x, i) => x - a[i])];
+    const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const len = Math.hypot(...normal) || 1;
+    [...normal.map((x) => x / len), ...a, ...b, ...c].forEach((x, i) => out.setFloat32(84 + 50 * t + 4 * i, x, true));
+  }
+  return out.buffer;
 }
 
 /** A 3MF file (millimetres) of placed bodies, each its own named object. */
@@ -385,7 +418,7 @@ async function handle(data: Request) {
       let shape;
       try {
         shape = placeShape(buildBody(features), place);
-        files.push({ name, data: await (shape.blobSTL({ binary: true, ...PRINT }) as Blob).arrayBuffer() });
+        files.push({ name, data: stlOf(printMesh(shape)) });
       } catch {
         failed.push(name);
       } finally {
