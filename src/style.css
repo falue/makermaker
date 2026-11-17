@@ -1662,9 +1662,10 @@ h3 .kind svg {
   gap: 6px;
   margin-bottom: 10px;
 }
-/* both alike: the same width and height (over button.primary's own) */
+/* both alike: half the row each, the same height (over button.primary's own) */
 #right .render-shoot > button {
   flex: 1 1 0;
+  min-width: 0;
   padding: 6px 12px;
 }
 .render-options {
