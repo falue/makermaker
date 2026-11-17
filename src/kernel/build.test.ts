@@ -1207,4 +1207,5 @@ it('a Diameter step: a hole drilled wider or filled narrower, a blind one keepin
   expect(v0 - volume([...plate, at(9, 20, 10, 2.5, 20)])).toBeCloseTo(ring(2.5, 4.5, 20), 2); // through: wider
   expect(volume([...plate, at(4, -20, 0, 3, 8)]) - v0).toBeCloseTo(ring(2, 3, 8), 2); // blind: narrower
   expect(v0 - volume([...plate, at(8, -20, 0, 3, 8)])).toBeCloseTo(ring(3, 4, 8), 2); // blind: wider, as deep as before
+  expect(volume([...plate, at(0, 20, 10, 2.5, 20), at(0, -20, 0, 3, 8)])).toBeCloseTo(measureVolume(buildBody([base(80, 20)])), 2); // at 0: filled up
 });

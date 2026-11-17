@@ -63,7 +63,7 @@ export const KEYS = {
   copy: { chapter: 'Organize', name: 'Copy', order: 52.2, default: [{ key: 'c', mod: true }], hint: 'Take a copy of the selection (bodies, sketches or shapes) for Paste' },
   cut: { chapter: 'Organize', name: 'Cut to clipboard', order: 52.3, default: [{ key: 'x', mod: true }], hint: 'Take the selection away for Paste (Paste puts it back as it was)' },
   paste: { chapter: 'Organize', name: 'Paste', order: 52.4, default: [{ key: 'v', mod: true }], hint: 'Copies of what Copy took, as Duplicate makes them; after Cut what it took, as it was (nothing taken: click what to copy)' },
-  delete: { chapter: 'Organize', name: 'Delete', order: 53, default: [{ key: 'delete' }, { key: 'backspace' }], hint: 'Delete the selection, or the selected part of a fillet' },
+  delete: { chapter: 'Organize', name: 'Delete', order: 53, default: [{ key: 'delete' }, { key: 'backspace' }], hint: 'Delete the selection, the selected part of a fillet, or the picked walls of holes (filled up)' },
   deselect: { chapter: 'Edit', name: 'Deselect', order: 54, default: [{ key: 'escape' }], hint: 'Clear the selection; in sketch mode leave the sketch' },
   selectAll: { chapter: 'Edit', name: 'Select all', order: 54.2, default: [{ key: 'a', mod: true }], hint: 'Select all bodies (in sketch mode: all shapes of the sketch); in a field: all its text' },
   toggleVisible: { chapter: 'View', name: 'Hide / show', order: 54.5, default: [{ key: 'v' }], hint: 'Hide the selected bodies, sketches and groups, or show them again' },

@@ -2545,6 +2545,7 @@ function stepName(body: Body, f: Feature): string {
   if (f.type === 'finish') return f.mode === 'fillet' ? 'Fillet' : 'Chamfer';
   if (f.type === 'boolean') return `${{ union: 'Join', subtract: 'Cut', intersect: 'Intersect' }[f.op]} ${n}`;
   if (f.type === 'step' && f.source === 'baked') return 'Baked';
+  if (f.type === 'diameter') return f.inside && f.d.e.trim() === '0' ? 'Hole filled' : 'Ø';
   return f.type[0].toUpperCase() + f.type.slice(1);
 }
 

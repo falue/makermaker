@@ -4125,7 +4125,7 @@ function editStep(body: string, id: string) {
     case 'push':
       return stepPanel(id, `Push / pull: how far the face moves out (negative: in)${end}`, [{ key: 'distance', label: 'Distance', title: 'Distance: how far the face moves out (negative: in)' }]);
     case 'diameter':
-      return stepPanel(id, `Diameter: the ${f.inside ? 'hole' : 'shaft'}'s new Ø${end}`, [{ key: 'd', label: 'Ø', title: `Ø: the ${f.inside ? 'hole' : 'shaft'}'s new diameter (it was ${fmt(2 * f.r)} mm)` }]);
+      return stepPanel(id, `Diameter: the ${f.inside ? "hole's new Ø (0: filled)" : "shaft's new Ø"}${end}`, [{ key: 'd', label: 'Ø', title: `Ø: the ${f.inside ? 'hole' : 'shaft'}'s new diameter (it was ${fmt(2 * f.r)} mm)` }]);
     case 'shell':
       return stepPanel(id, `Shell: the wall thickness · T: to a point${end}`, [{ key: 'thickness', label: 'Wall', reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], { extra: () => [panelNote(f.open.length ? `${f.open.length} face${f.open.length === 1 ? '' : 's'} open` : 'closed, hollow inside')] });
     case 'sphere':
@@ -6667,14 +6667,17 @@ function cancelPending() {
  * selected sketch, else the selected bodies and sketches (not while other faces or edges are picked).
  */
 function remove() {
+  // picked walls of holes (not a fillet's or chamfer's faces): filled
+  const holes = pickedPart?.kind === 'face' && !finishSel && !viewer.pickedFinishes() ? viewer.pickedFaceItems() : [];
+  const finish = (s: { body: string; feature: string } | null) => !!s && history.current.bodies[stepsOf(history.current, s.body)]?.features.some((f) => f.id === s.feature && f.type === 'finish');
+  if (holes.length && holes.every((f) => f.round && !f.round.shaft) && !viewer.pickedFaceSpots().map(stepAt).some(finish)) return fillHoles(holes);
   if (!selected.length) return pickFor('delete', remove);
   const parts = finishSel ? [finishSel] : pickedPart?.kind === 'face' ? viewer.pickedFinishes() : null;
   let doc = history.current;
   if (pickedPart && !parts) {
     // faces not known as parts of a finish: the fillet or chamfer steps that made them go whole
     const steps = viewer.pickedFaceSpots().map(stepAt);
-    const finish = (s: { body: string; feature: string } | null) => !!s && doc.bodies[stepsOf(doc, s.body)]?.features.some((f) => f.id === s.feature && f.type === 'finish');
-    if (!steps.length || !steps.every(finish)) return fail('Only faces of fillets and chamfers are deleted: Esc lets the picked faces go, then Del deletes the body');
+    if (!steps.length || !steps.every(finish)) return fail('Only holes (their walls) and faces of fillets and chamfers are deleted: Esc lets the picked faces go, then Del deletes the body');
     viewer.dropPicked();
     for (const s of steps) {
       const k = stepsOf(doc, s!.body);
@@ -7598,6 +7601,20 @@ function movedEdges(doc: Doc, i: number, at: V3, n: V3, mm: number, tol = 0.01):
   return setIn(doc, ['bodies', String(i), 'features'], features);
 }
 
+/** A Diameter step for round face `round` (world) of a body placed at `pl`, at Ø `d` mm (0: a hole filled). */
+const diameterStep = (pl: Place, round: NonNullable<FaceItem['round']>, d: number, id = newId()): Feature => ({ id, type: 'diameter', at: unplaced(pl, round.at.toArray()), dir: unplaced(pl, round.dir.toArray(), true), r: round.r, length: round.length, inside: !round.shaft, d: len(d) });
+
+/** Picked walls of holes filled: a Diameter step at Ø 0 each (in the steps they belong to), one undo step. */
+function fillHoles(faces: FaceItem[]) {
+  let doc = history.current;
+  for (const f of faces) {
+    const i = stepsOf(doc, f.body);
+    doc = setIn(doc, ['bodies', String(i), 'features'], [...doc.bodies[i].features, diameterStep(bodyPlace(f.body), f.round!, 0)]);
+  }
+  viewer.dropPicked();
+  commit(doc);
+}
+
 /** How pulling a face (`face`) by mm changes the document, edges aside (see `facePull`); null: it cannot be pulled. */
 function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undefined, pl: Place): ((d: Doc, mm: number) => Doc) | null {
   // any other flat face: a Push / pull step of its own (in the steps it belongs to: a linked copy's source's); a round
@@ -7606,11 +7623,7 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
     if (face.finish) return null;
     const [i, id] = [stepsOf(doc, face.body), newId()];
     const round = face.round;
-    if (round) {
-      const [at, dir] = [unplaced(pl, round.at.toArray()), unplaced(pl, round.dir.toArray(), true)];
-      const step = (mm: number): Feature => ({ id, type: 'diameter', at, dir, r: round.r, length: round.length, inside: !round.shaft, d: len(2 * Math.max(0.01, round.r + (round.shaft ? mm : -mm))) });
-      return (d: Doc, mm: number) => setIn(d, ['bodies', String(i), 'features'], [...d.bodies[i].features, step(mm)]);
-    }
+    if (round) return (d: Doc, mm: number) => setIn(d, ['bodies', String(i), 'features'], [...d.bodies[i].features, diameterStep(pl, round, 2 * Math.max(0.01, round.r + (round.shaft ? mm : -mm)), id)]);
     const step = (mm: number): Feature => ({ id, type: 'push', at: unplaced(pl, face.point.toArray()), n: unplaced(pl, face.n.toArray(), true), distance: len(mm) });
     return (d: Doc, mm: number) => setIn(d, ['bodies', String(i), 'features'], [...d.bodies[i].features, step(mm)]);
   };

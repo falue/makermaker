@@ -2132,10 +2132,10 @@ function thread(shape: Shape3D | null, s: Of<'thread'>, steps = threadSteps(s.d 
 /** `shape` with the hole or shaft of thread `s` at the Ø the thread takes (`boreFor`), cuts 1 mm out of its open end (see `refit`). */
 const fitted = (shape: Shape3D, s: Of<'thread'>) => refit(shape, s, boreFor(s.d, s.pitch, s.inside, s.modeled) / 2, true);
 
-/** `shape` with round face `s` at Ø `s.d` (see `DiameterFeature`). */
+/** `shape` with round face `s` at Ø `s.d` (see `DiameterFeature`; a hole at 0: filled). */
 function diameter(shape: Shape3D | null, s: Of<'diameter'>): Shape3D {
   if (!shape) throw new Error('nothing to resize yet');
-  positive(s.d, 'the diameter');
+  if (!(s.inside && s.d === 0)) positive(s.d, 'the diameter'); // a hole at 0: filled
   return refit(shape, s, s.d / 2, false);
 }
 

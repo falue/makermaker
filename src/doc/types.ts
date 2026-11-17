@@ -203,7 +203,7 @@ export type PushFeature = { id: string; type: 'push'; at: [number, number, numbe
 
 /**
  * A round face (a hole's wall or a shaft's side, `inside`: a hole; body-local axis from `at` along `dir`, `length` long,
- * radius `r` as picked) at Ø `d`: a hole too wide filled, too narrow drilled; a shaft too thick turned down, too thin built up.
+ * radius `r` as picked) at Ø `d`: a hole too wide filled, too narrow drilled (0: filled up); a shaft too thick turned down, too thin built up.
  */
 export type DiameterFeature = { id: string; type: 'diameter'; at: [number, number, number]; dir: [number, number, number]; r: number; length: number; inside: boolean; d: Expr };
 
