@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Dirty glass pane: fingerprint patches, scratches and dust specks, mostly clean between; Overlay lists Splotches and Dirt for any material; Steel mill scale dark blue-grey and metallic in renders, not pale stone; lowering a scanned material's overlay strength keeps its colour (9a4eb01)
 - [ ] ZOO: Birch plywood sheet (pale grain), MDF sheet (even brown), Slate tile (dark blue-grey), Concrete block, Dirty glass pane (smudges matte and grey on clear glass), in the 3D view and a nice render; Overlay offers them for any material (4f4c3b5)
 - [ ] Materials dialog: Overlay lists the scans, Brushed, Brushed with rings, the grids; Strength slider beside it changes it live (also on the Rendering tab); ZOO: Brushed plate straight grooves, Brushed disc rings on top and grooves on its edge, Mill scale block dark blue-grey and blotchy, POM-C block lightly brushed; in renders mill scale and brushed toned down (c155251)
 - [ ] ZOO, Old brass / Old steel blocks: small pits and scratches glint when the view turns, in the 3D view and in a nice render; Brushed plate and disc: deeper grooves, more scratches catching light; the overall look as before (0c4c00f)
