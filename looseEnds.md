@@ -89,6 +89,10 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## Extrude
 - Seen once by hand (2026-11-08): "Extrude: memory access out of bounds" (a WebAssembly error out of the kernel). Steps to reproduce unknown.
 
+## Bake
+- A sketch on a baked body's face goes onto a fixed plane in the body's group: a body a joint moves by itself (not through its group) leaves the sketch behind, as does moving the body by its own position. A `body` frame for fixed planes would keep them on it.
+- Not tried in the app yet (2026-11-17; headless: the STEP round trip of shell front and shell left of hasi kinda works.mmk).
+
 ## Combining shapes
 - Fillets and chamfers on picked edges run before the next join or cut after them (2026-11-12): older files whose picked finish came before such a cut keep that cut sharp. The broken-solid note has not been seen on a real file yet; each step's check is not timed on big bodies.
 - History step panels: Push, Shell, Split, Loft, Sweep, Mirror and Piece only typechecked (the sample has none of those steps). Loft and Sweep keep their shapes (picked again only by a new one); a revolve of a body's own shapes has no pointer turn.
