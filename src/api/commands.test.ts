@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { alignedFrames, placesOf } from '../doc/origins';
 import type { Doc } from '../doc/types';
-import { COMMANDS, describe as tools, fingersFor, fingersScaled, runCommand, shared } from './commands';
+import { COMMANDS, describe as tools, fingersFor, fingersScaled, inSeries, runCommand, shared } from './commands';
 
 const empty = (): Doc => ({ schema: 39, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
 
@@ -71,6 +71,16 @@ describe('commands', () => {
     expect(next.sketches.find((s) => s.id === result)?.plane).toEqual({ kind: 'image', image: 'pic' });
     expect(() => runCommand(doc, 'sketch', { on: 'nope' })).toThrow(/no work plane or picture nope/);
     expect(() => runCommand(doc, 'sketch', {})).toThrow(/"plane" or "on"/);
+  });
+
+  it('renames several alike or as a series, in the order given', () => {
+    const { doc } = script([['box', { length: 1, width: 1, height: 1 }], ['box', { length: 1, width: 1, height: 1 }], ['sketch', { plane: 'xy' }]]);
+    const ids = [doc.sketches[0].id, doc.bodies[1].id, doc.bodies[0].id];
+    const names = (name: string) => { const d = runCommand(doc, 'rename', { ids, name }).doc; return [d.sketches[0].name, d.bodies[1].name, d.bodies[0].name]; };
+    expect(names('Leg 1')).toEqual(['Leg 1', 'Leg 2', 'Leg 3']);
+    expect(names('Side a')).toEqual(['Side a', 'Side b', 'Side c']);
+    expect(names('Shelf')).toEqual(['Shelf', 'Shelf', 'Shelf']);
+    expect(['Leg 09', 'Row Y', 'Row z', 'M3', '0'].map((n) => inSeries(n, 2))).toEqual(['Leg 11', 'Row AA', 'Row ab', 'M3', '2']);
   });
 
   it('says what is wrong with bad input', () => {

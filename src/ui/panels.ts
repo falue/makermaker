@@ -19,6 +19,9 @@ import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type A
 import { REPORTS } from './bugReport';
 import type { Command } from './commandBox';
 import { rocket } from './rocket';
+import { askText } from './ask';
+import { contextMenu, type MenuItem } from './menu';
+import { runCommand } from '../api/commands';
 import { measureWidth, textStyleBar, wordsField } from './textStyle';
 import { restyled, type TextStyle } from '../doc/text';
 
@@ -94,10 +97,10 @@ export interface UIContext {
   foldTool(id: string, fold: boolean): void;
   /** Folds every tool body of body `owner` that can fold. */
   foldAll(owner: string): void;
-  /** Body `id`'s right-click menu at (x, y) (Fold, Unfold, Fold all); false: nothing to offer. */
-  bodyMenu(id: string, x: number, y: number): boolean;
-  /** Sketch `id`'s right-click menu at (x, y): Export as SVG / DXF. */
-  sketchMenu(id: string, x: number, y: number): void;
+  /** Body `id`'s right-click menu at (x, y) (Fold, Unfold, Fold all), `first` on top; false: nothing to offer. */
+  bodyMenu(id: string, x: number, y: number, first?: MenuItem[]): boolean;
+  /** Sketch `id`'s right-click menu at (x, y): Export as SVG / DXF, `first` on top. */
+  sketchMenu(id: string, x: number, y: number, first?: MenuItem[]): void;
   /** Custom section `i`'s turn axis shown in the view (null: none). */
   showSectionAxis(i: number | null): void;
   /** Shows `id`'s row in the left column: its tab, its groups open, scrolled to. */
@@ -484,9 +487,33 @@ const release = () => {
 addEventListener('pointerup', release, { capture: true });
 addEventListener('pointercancel', release, { capture: true });
 
+/** What has a name Rename… changes: bodies, groups, sketches, work planes, images, pages. */
+const named = (doc: Doc) => [...doc.bodies, ...doc.groups, ...doc.sketches, ...doc.planes, ...doc.images, ...(doc.sheets ?? [])];
+
+/**
+ * Row `id`'s Rename…: with more selected along (pages: more open), a dialog gives them all one name, counting on in list
+ * order (see `inSeries`); alone, its name field opens in place.
+ */
+function renameItem(ctx: UIContext, id: string): MenuItem {
+  const chosen = ctx.drawings.pages.includes(id) ? ctx.drawings.pages : ctx.selected;
+  if (!chosen.includes(id) || chosen.length < 2) return { label: 'Rename…', title: 'Click: Edit its name in place (Enter saves it)', run: () => ((renaming = id), renderUI(latest!)) };
+  const names = new Map(named(ctx.doc).map((o) => [o.id, o.name]));
+  // rows shown top to bottom, then the rest of the selection
+  const shown = [...document.querySelectorAll<HTMLElement>('#left .listed[data-id], #left .item[data-id]')].map((r) => r.dataset.id!);
+  const ids = [...new Set([...shown.filter((r) => chosen.includes(r)), ...chosen])].filter((r) => names.has(r));
+  return {
+    label: 'Rename…',
+    title: `Click: Give all ${ids.length} one name (one ending in a number or a single letter counts on, top to bottom)`,
+    run: async () => {
+      const name = (await askText(`Rename ${ids.length}`, 'All get this name. One ending in a number or a single letter after a space counts on, top to bottom: Leg 1, Leg 2 …; Side A, Side B …', names.get(ids[0])!, 'Rename'))?.trim();
+      if (name) latest!.commit(runCommand(latest!.doc, 'rename', { ids, name }).doc);
+    },
+  };
+}
+
 /** Rebuilds all panels, keeping focus and unsaved typing in the active field. */
-/** The right-click menu list rows open (a body's; set with each render). */
-let menuOf: UIContext['bodyMenu'] | null = null;
+/** The right-click menu list rows open (set with each render); false: none. */
+let menuOf: ((id: string, x: number, y: number) => boolean) | null = null;
 let revealOf: UIContext['revealInList'] | null = null;
 /** What the left list was last built from (null: rebuilt at the next render). */
 let leftBuilt: { doc: Doc; key: string } | null = null;
@@ -500,7 +527,13 @@ export function renderUI(ctx: UIContext) {
   if (holding) return void (waiting = ctx);
   waiting = null;
   latest = ctx;
-  menuOf = (id, x, y) => (ctx.doc.sketches.some((s) => s.id === id) ? (ctx.sketchMenu(id, x, y), true) : [...ctx.doc.bodies, ...ctx.doc.groups].some((o) => o.id === id) && ctx.bodyMenu(id, x, y));
+  menuOf = (id, x, y) => {
+    if (!named(ctx.doc).some((o) => o.id === id)) return false;
+    const first = [renameItem(ctx, id)];
+    if (ctx.doc.sketches.some((s) => s.id === id)) ctx.sketchMenu(id, x, y, first);
+    else if (![...ctx.doc.bodies, ...ctx.doc.groups].some((o) => o.id === id) || !ctx.bodyMenu(id, x, y, first)) contextMenu(x, y, first);
+    return true;
+  };
   revealOf = ctx.revealInList;
   const active = document.activeElement as HTMLInputElement | null;
   const path = active?.dataset?.path ?? (renaming ? `list.${renaming}` : undefined); // a name just clicked gets the focus

@@ -53,6 +53,21 @@ function check(name: string, c: Command, args: Args) {
   }
 }
 
+/**
+ * The `i`th name of a series starting at `name`: a last number or single letter (after a space, or all of it) counts on,
+ * zeros kept (Leg 09, Leg 10), letters as columns (Z, AA); any other name stays.
+ */
+export function inSeries(name: string, i: number) {
+  const m = /(?:^|\s)(\d+|[A-Za-z])$/.exec(name);
+  if (!m || !i) return name;
+  const head = name.slice(0, -m[1].length);
+  if (/\d/.test(m[1])) return head + String(Number(m[1]) + i).padStart(m[1].length, '0');
+  const a = m[1] <= 'Z' ? 65 : 97;
+  let s = '';
+  for (let n = m[1].charCodeAt(0) - a + i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(a + ((n - 1) % 26)) + s;
+  return head + s;
+}
+
 const palette = ['#d8c3a0', '#a9c4d8', '#b8cfa1', '#d9a98f', '#c7b3dc', '#e3d48f'];
 
 /** A coat as a body of its own beside body `i`, a skin around it: with its own steps, or `linked`, sharing those of the body and attached to it; the id it got. */
@@ -534,11 +549,15 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   rename: {
-    doc: 'Renames a body, sketch, group, work plane or image.',
-    params: [{ name: 'id', type: 'id', doc: 'what' }, { name: 'name', type: 'string', doc: 'its new name' }],
+    doc: 'Renames bodies, sketches, groups, work planes, images or drawing pages: all alike, or, when the name ends in a number or a single letter after a space, counting on in the order given (Leg 1, Leg 2 …; Side A, Side B …).',
+    params: [{ name: 'ids', type: 'ids', doc: 'what, in order' }, { name: 'name', type: 'string', doc: 'the new name (the first one\'s)' }],
     run: (doc, a) => {
-      const to = <T extends { id: string; name: string }>(o: T) => (o.id === a.id ? { ...o, name: a.name as string } : o);
-      return { doc: { ...doc, bodies: doc.bodies.map(to), sketches: doc.sketches.map(to), groups: doc.groups.map(to), planes: doc.planes.map(to), images: doc.images.map(to) } };
+      const ids = a.ids as string[];
+      const to = <T extends { id: string; name: string }>(o: T) => {
+        const i = ids.indexOf(o.id);
+        return i < 0 ? o : { ...o, name: inSeries(a.name as string, i) };
+      };
+      return { doc: { ...doc, bodies: doc.bodies.map(to), sketches: doc.sketches.map(to), groups: doc.groups.map(to), planes: doc.planes.map(to), images: doc.images.map(to), ...(doc.sheets ? { sheets: doc.sheets.map(to) } : {}) } };
     },
   },
   color: {

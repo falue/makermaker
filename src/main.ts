@@ -6786,11 +6786,11 @@ function foldAll(owner: string) {
 
 /**
  * The right-click menu of body `id` (in the list or the view): Fold for a tool body, Unfold and Fold all for its body,
- * Break links, a new drawing page of it; `usual` (the list's): Duplicate, Show alone, Hide and Delete too. A group's:
+ * Break links, a new drawing page of it; `usual` (the list's): Duplicate, Show alone, Hide and Delete too; `first` on top. A group's:
  * the drawing page only.
  */
-function bodyMenu(id: string, x: number, y: number, usual = false): boolean {
-  const items = bodyItems(id, usual);
+function bodyMenu(id: string, x: number, y: number, usual = false, first: MenuItem[] = []): boolean {
+  const items = [...first, ...bodyItems(id, usual)];
   if (!items.length) return false;
   contextMenu(x, y, items);
   return true;
@@ -6827,9 +6827,9 @@ function bodyItems(id: string, usual = false): MenuItem[] {
   return items;
 }
 
-/** A sketch's right-click menu: its shapes exported as a drawing. */
-function sketchMenu(id: string, x: number, y: number) {
-  contextMenu(x, y, (['svg', 'dxf'] as const).map((format) => ({ label: `Export as ${format.toUpperCase()}`, title: 'Its shapes at 1:1 in mm (construction lines left out)', run: () => exportSketch(id, format) })));
+/** A sketch's right-click menu: `first`, then its shapes exported as a drawing. */
+function sketchMenu(id: string, x: number, y: number, first: MenuItem[] = []) {
+  contextMenu(x, y, [...first, ...(['svg', 'dxf'] as const).map((format) => ({ label: `Export as ${format.toUpperCase()}`, title: 'Its shapes at 1:1 in mm (construction lines left out)', run: () => exportSketch(id, format) }))]);
 }
 
 /** A sketch's shapes as an SVG or DXF file, 1:1 in mm. */
@@ -8516,7 +8516,7 @@ function render() {
     selectStep: (body, feature) => (selectStep(feature ? { body, feature } : null), render()),
     foldTool,
     foldAll,
-    bodyMenu: (id, x, y) => bodyMenu(id, x, y, true),
+    bodyMenu: (id, x, y, first) => bodyMenu(id, x, y, true, first),
     sketchMenu,
     revealInList,
     removeStep: (body, feature) => removeStep({ body, feature }),

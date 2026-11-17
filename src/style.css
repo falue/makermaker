@@ -3323,6 +3323,10 @@ section > h4 .segmented button {
 .settings.ask .box {
   width: min(440px, 94vw);
 }
+.settings.ask input {
+  box-sizing: border-box;
+  width: 100%;
+}
 .settings.ask .answers {
   display: flex;
   justify-content: flex-end;
