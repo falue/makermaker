@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Extra view bar, wide and narrow (4 views in a small popped-out window): one row Ortho | Persp, (+ View), side, style, Live render icon … ⇄, pop out, × at the right; narrow, the right part drops under and stays right; the Live render icon lights blue and shows status and Save while on; ⇄ still marks Ortho / Persp right (1c9cc9b)
 - [ ] In a popped-out window: click a view cube side, Fit, Home, and fling the cube: the camera glides there once and stops (d0bc81d)
 - [ ] In a popped-out window with two views: the pop-out icon (as in the main window) moves one into a new window; popping out the last one closes the old window (be0f913)
 - [ ] Section view: click the grey dot (0) on an axis' slider, main view and an extra view: the nearest handle jumps there and the cut lies at 0 (216640a)
