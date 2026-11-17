@@ -6611,13 +6611,28 @@ function bakeTool() {
  * coordinates; sketches on their faces onto fixed planes where they are now, in the body's group (moving with it).
  */
 async function bake(ids: string[]) {
-  await kernel.idle();
+  const names = history.current.bodies.filter((b) => ids.includes(b.id)).map((b) => b.name);
+  const what = names.length === 1 ? names[0] : `${names.length} bodies`;
+  // the top bar's loader says what it does until it is done
+  let label = `Baking ${what}: waiting for ${names.length === 1 ? 'it' : 'them'} to build…`;
+  const say = (next: string) => (busy.delete(label), busy.add((label = next)), render());
+  say(label);
+  try {
+    await bakeBuilt(ids, what, say);
+  } finally {
+    busy.delete(label);
+    render();
+  }
+}
+
+/** `bake` once its loader shows: waits for only these bodies' builds, then exports and bakes them (`say`: the loader's words). */
+async function bakeBuilt(ids: string[], what: string, say: (label: string) => void) {
+  await kernel.built(ids);
   const doc = history.current;
   const bodies = doc.bodies.filter((b) => ids.includes(b.id));
   const bad = bodies.find((b) => kernelErrors.has(b.id) || !built.has(b.id) || meshOnly(b.id));
   if (bad) return fail(`${bad.name} is not baked: ${kernelErrors.has(bad.id) ? 'a step of it fails, fix that first' : 'it has no solid'}`);
-  const what = bodies.length === 1 ? bodies[0].name : `${bodies.length} bodies`;
-  notify(`Baking ${what}…`);
+  say(`Baking ${what}…`);
   const none = toPlace(new Matrix4());
   const made = await Promise.all(bodies.map((b) => kernel.export('step', [{ name: b.name, color: '#888888', features: built.get(b.id)!, place: none }], false, [b.id])));
   if (history.current !== doc) return fail('The design changed while baking: bake again');

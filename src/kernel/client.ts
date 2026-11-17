@@ -48,6 +48,8 @@ export class Kernel {
   private nextAsk = 0;
   private tolerance = 0.05;
   private idlers: (() => void)[] = [];
+  /** Who waits for certain bodies only to be built (see `built`). */
+  private awaited: { ids: string[]; done: () => void }[] = [];
   /** What each body's solid is, for the checking workers: new with every build sent. */
   private solidKey = new Map<string, string>();
   private nextSolid = 0;
@@ -118,6 +120,7 @@ export class Kernel {
     const done = !this.busy();
     this.onResults(failed, done);
     if (done) this.idlers.splice(0).forEach((go) => go());
+    this.handedOut();
   }
 
   private spawn() {
@@ -159,6 +162,7 @@ export class Kernel {
       const done = data.done && !this.busy();
       this.onResults(results, done);
       if (done) this.idlers.splice(0).forEach((go) => go());
+      this.handedOut();
     };
     this.shards.push(shard);
   }
@@ -188,6 +192,17 @@ export class Kernel {
   /** When all that was sent is built. */
   idle() {
     return new Promise<void>((done) => (this.busy() ? this.idlers.push(done) : done()));
+  }
+
+  /** When bodies `ids` are built (sent or waiting to be: their results handed out); others may still be building. */
+  built(ids: string[]) {
+    return new Promise<void>((done) => (this.awaited.push({ ids, done }), this.handedOut()));
+  }
+
+  /** Waiters of `built` whose bodies are all out now go on. */
+  private handedOut() {
+    const open = (id: string) => this.waiting.has(id) || this.ready.some((r) => r.id === id) || this.shards.some((s) => s.building.has(id) && !s.built.has(id));
+    this.awaited = this.awaited.filter((w) => w.ids.some(open) || (w.done(), false));
   }
 
   /** How closely bodies are meshed for the view (mm); all build anew at the next `build`. */
@@ -363,6 +378,7 @@ export class Kernel {
     const done = !this.busy();
     this.onResults(results, done);
     if (done) this.idlers.splice(0).forEach((go) => go());
+    this.handedOut();
   }
 
   /**
