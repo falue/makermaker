@@ -737,6 +737,8 @@ export interface Doc {
   planes: WorkPlane[];
   images: ImageRef[];
   materials: Material[];
+  /** Surfaces its materials use besides `SURFACES` (imported with them), their pictures as data URLs. */
+  surfaces?: SurfacePictures[];
   photos: PhotoSphere[];
   /** Renders (snapshots and nice ones), newest first. */
   renders: RenderShot[];

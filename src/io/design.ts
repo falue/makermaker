@@ -1,5 +1,6 @@
 import { deflate, deflateSync, strFromU8, strToU8, unzipSync, Zip, type ZipInputFile } from 'fflate';
 import type { Doc } from '../doc/types';
+import { usedSurfaces } from '../doc/materials';
 import { decodeCached, encodeCached, hash, type Cached } from '../kernel/meshCache';
 
 export const EXTENSION = '.mmk';
@@ -69,7 +70,7 @@ export async function pack(doc: Doc, versions: Version[], meshes: Cached[] = [],
       },
       indent,
     );
-  const files: [string, Promise<Packed>][] = [['document.json', deflated(strToU8(json(doc, used, 2)))]];
+  const files: [string, Promise<Packed>][] = [['document.json', deflated(strToU8(json(usedSurfaces(doc), used, 2)))]];
   for (const v of versions) {
     let k = kept.versions.get(v.doc);
     if (!k) {

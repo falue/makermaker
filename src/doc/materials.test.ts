@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { assignMaterial, changeLook, dropMaterial, findMaterial, lookOf, newMaterialFor, plainLook, setLook, STANDARD_MATERIALS, sunDirection, toLook, DEFAULT_LIGHT, effectiveLight, lightDirections } from './materials';
+import { assignMaterial, changeLook, dropMaterial, findMaterial, lookOf, newMaterialFor, plainLook, setLook, STANDARD_MATERIALS, sunDirection, toLook, usedSurfaces, DEFAULT_LIGHT, effectiveLight, lightDirections } from './materials';
 import type { Body, Doc, Group, Material } from './types';
 
 const material = (id: string): Material => ({ ...plainLook('#112233'), id, name: id, bump: 0.75, translucency: 0.25, glow: '#ff0000', glowStrength: 0.5 });
@@ -106,4 +106,12 @@ it('a material goes to the whole linked family: the source and every linked copy
   const fromCopy = assignMaterial(d, ['c1'], 'a');
   expect(fromCopy.bodies.map((b) => b.material)).toEqual(['a', 'a', 'a', undefined]);
   expect(assignMaterial(fromCopy, ['src']).bodies.map((b) => b.material)).toEqual([undefined, undefined, undefined, undefined]);
+});
+
+it('the file keeps only the surfaces of its own its materials use; a body takes its material\'s', () => {
+  const surface = (id: string) => ({ id, name: id, mm: 100, color: 'data:image/png;base64,AA' });
+  const d = { ...doc([], [body({ material: 'm' })]), surfaces: [surface('a'), surface('b'), surface('c')], materials: [{ ...material('m'), surface: 'a', render: { ...plainLook('#ffffff'), surface: 'c' } }] };
+  expect(usedSurfaces(d).surfaces?.map((s) => s.id)).toEqual(['a', 'c']);
+  expect(lookOf(d, d.bodies[0]).surface?.id).toBe('a');
+  expect(usedSurfaces({ ...d, materials: [] }).surfaces).toBeUndefined();
 });

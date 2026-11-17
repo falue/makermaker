@@ -620,11 +620,12 @@ export const COMMANDS: Record<string, Command> = {
       { name: 'glow', type: 'string', doc: '#rrggbb', optional: true },
       { name: 'glowStrength', type: 'number', doc: 'off 0', optional: true },
       { name: 'glowReach', type: 'number', doc: 'how far its glow lights what is around, mm (fading out on the way)', optional: true },
-      { name: 'surface', type: 'enum', values: SURFACES.map((s) => s.id), doc: 'a surface drawn over it: photo scans, brushing (straight, or radial: rings on top and bottom), measuring grids', optional: true },
+      { name: 'surface', type: 'string', doc: `a surface drawn over it: ${SURFACES.map((s) => s.id).join(', ')} (photo scans, brushing straight or radial: rings on top and bottom, measuring grids) or one of the file's own (imported)`, optional: true },
       { name: 'surfaceStrength', type: 'number', doc: 'how much its surface shows, 0 to 1', optional: true },
       { name: 'render', type: 'boolean', doc: 'true: change its look in renders only (it starts as the 3D view\'s look)', optional: true },
     ],
     run: (doc, { ids, render, ...patch }) => {
+      if (patch.surface && ![...SURFACES, ...(doc.surfaces ?? [])].some((s) => s.id === patch.surface)) throw new Error(`look: no surface "${patch.surface}"`);
       let next = changeLook(doc, ids as string[], render ? {} : (patch as Partial<MaterialLook>), newId());
       const id = [...next.bodies, ...next.groups].find((x) => (ids as string[]).includes(x.id))?.material;
       // its render look starts as its look in the 3D view

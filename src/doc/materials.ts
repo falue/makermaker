@@ -156,7 +156,15 @@ export function setLook(doc: Doc, x: Body | Group): MaterialLook | undefined {
   return group && setLook(doc, group);
 }
 
-export const lookOf = (doc: Doc, body: Body): Look => toLook(setLook(doc, body) ?? plainLook(body.color));
+export const lookOf = (doc: Doc, body: Body): Look => toLook(setLook(doc, body) ?? plainLook(body.color), doc.surfaces);
+
+/** The document with only the surfaces of its own its materials use (in the 3D view or in renders). */
+export function usedSurfaces(doc: Doc): Doc {
+  if (!doc.surfaces) return doc;
+  const used = new Set(doc.materials.flatMap((m) => [m.surface, m.render?.surface]));
+  const surfaces = doc.surfaces.filter((s) => used.has(s.id));
+  return { ...doc, surfaces: surfaces.length ? surfaces : undefined };
+}
 
 /** Bodies and groups `ids`, each with `change` applied. */
 function withObjects(doc: Doc, ids: string[], change: <T extends Body | Group>(x: T) => T): Doc {

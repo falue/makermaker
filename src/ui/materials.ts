@@ -1,5 +1,5 @@
 import { GLOW_MAX, STANDARD_SECTIONS, SURFACES, toLook } from '../doc/materials';
-import type { Light, Material, MaterialLook } from '../doc/types';
+import type { Light, Material, MaterialLook, SurfacePictures } from '../doc/types';
 import { MaterialPreview, PREVIEW_SCENE } from '../viewer/preview';
 import { closeButton, deleteButton } from './icons';
 import { pressed } from './keys';
@@ -8,6 +8,8 @@ import { pressed } from './keys';
 export interface MaterialsHost {
   /** The materials saved in the file. */
   saved(): Material[];
+  /** The file's own surfaces (see `Doc.surfaces`). */
+  surfaces(): SurfacePictures[];
   /** What is selected (bodies and groups), as a name; none: only saved materials can be edited. */
   target(): string | null;
   /** How the selection looks now, and its material's id if it has its own. */
@@ -19,8 +21,8 @@ export interface MaterialsHost {
   add(look?: MaterialLook): string;
   edit(id: string, patch: Partial<MaterialLook> | { name: string }, live: boolean): void;
   remove(id: string): void;
-  /** Reads a MaterialX file into the file's materials. */
-  importFile(file: File): Promise<void>;
+  /** Reads MaterialX files (.mtlx, .zip, or a .mtlx with its pictures) into the file's materials. */
+  importFiles(files: File[]): Promise<void>;
   exportFile(): void;
   light(): Light;
 }
@@ -83,7 +85,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
     const look = editedLook();
     if (!look) return;
     const shipped = !editing ? SHIPPED[host.current().material ?? ''] : undefined;
-    preview.show(toLook(look), host.light(), shipped);
+    preview.show(toLook(look, host.surfaces()), host.light(), shipped);
   };
 
   const thumb = (look: MaterialLook) => {
@@ -92,7 +94,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
     const key = JSON.stringify([PREVIEW_SCENE, color, bump, reflection, translucency, glow, glowStrength, surface, surfaceStrength, render, light]);
     const img = make('img', { className: 'mat-thumb', alt: '', ...(cache.get(key) ? { src: cache.get(key) } : {}) }) as HTMLImageElement;
     if (!cache.get(key))
-      void preview.thumbnail(toLook(look), light).then((url) => {
+      void preview.thumbnail(toLook(look, host.surfaces()), light).then((url) => {
         cache.set(key, url);
         img.src = url;
       });
@@ -128,11 +130,10 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
         },
       });
     const saved = host.saved();
-    const importer = make('input', { type: 'file', accept: '.mtlx', hidden: true }) as HTMLInputElement;
+    const importer = make('input', { type: 'file', accept: '.mtlx,.zip,image/*', multiple: true, hidden: true }) as HTMLInputElement;
     importer.onchange = async () => {
-      const file = importer.files?.[0];
-      if (!file) return;
-      await host.importFile(file);
+      if (!importer.files?.length) return;
+      await host.importFiles([...importer.files]);
       drawAll();
     };
     const wanted = search.value.trim().toLowerCase();
@@ -175,8 +176,8 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
           editing = host.add();
           drawAll();
         }),
-        button('Import', 'Add the materials of a MaterialX file (.mtlx)', () => importer.click()),
-        ...(saved.length ? [button('Export', "Save this file's materials as a MaterialX file (.mtlx)", host.exportFile)] : []),
+        button('Import', 'Add materials from MaterialX: a .mtlx, a .zip with its pictures, or a .mtlx and its pictures picked together', () => importer.click()),
+        ...(saved.length ? [button('Export', "Save this file's materials as MaterialX (a .zip with their pictures, if they have any)", host.exportFile)] : []),
         importer,
       ),
     );
@@ -267,7 +268,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
         },
       },
       make('option', { value: '', textContent: 'None', selected: !shown?.surface }),
-      ...SURFACES.map(({ id, name }) => make('option', { value: id, textContent: name, selected: shown?.surface === id })),
+      ...[...SURFACES, ...host.surfaces()].map(({ id, name }) => make('option', { value: id, textContent: name, selected: shown?.surface === id })),
     );
     side.replaceChildren(
       compare,

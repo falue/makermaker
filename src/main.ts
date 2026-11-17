@@ -24,7 +24,7 @@ import { NATIVE, nativeToStep } from './io/native';
 import { addRecent, clearRecent, dropRecent, recentFiles } from './io/recent';
 import { changeLook, DEFAULT_RENDER_LIGHT, dropMaterial, effectiveLight, lookOf, newMaterialFor, plainLook, setLook } from './doc/materials';
 import { dropPhoto, keepPhoto, loadPhotos } from './ui/photolibrary';
-import { fromMtlx, toMtlx } from './io/materials';
+import { packMaterials, readMaterials } from './io/materials';
 import { openMaterials } from './ui/materials';
 import { ASPECTS, shotCamera } from './viewer/render';
 import { emptyDoc, ex, newId, sampleDoc, unturned } from './doc/sample';
@@ -8054,6 +8054,7 @@ function materialsDialog(fresh = false) {
   if (fresh && ids().length) put(newMaterialFor(history.current, ids(), newId()), false);
   openMaterials({
     saved: () => history.current.materials,
+    surfaces: () => history.current.surfaces ?? [],
     target() {
       const list = lookTargets();
       return list.length > 1 ? `${list.length} objects` : (list[0]?.name ?? null);
@@ -8071,15 +8072,26 @@ function materialsDialog(fresh = false) {
     },
     edit: (id, patch, live) => put({ ...history.current, materials: history.current.materials.map((m) => (m.id === id ? { ...m, ...patch } : m)) }, live),
     remove: (id) => commit(dropMaterial(history.current, id)),
-    async importFile(f) {
-      // one that is there already, name and look, comes in once
-      const same = ({ id: _, ...m }: Material) => JSON.stringify(Object.entries(m).sort());
-      const known = new Set(history.current.materials.map(same));
-      const fresh = fromMtlx(await f.text()).filter((m) => !known.has(same(m)));
-      commit({ ...history.current, materials: [...history.current.materials, ...fresh] });
-      notify(`Imported ${fresh.length} new material${fresh.length === 1 ? '' : 's'} from ${f.name}`);
+    async importFiles(files) {
+      try {
+        const doc = history.current;
+        const { materials, surfaces, missing } = await busyWith('Importing materials', () => readMaterials(files, doc.surfaces));
+        // one that is there already, name and look, comes in once
+        const same = ({ id: _, ...m }: Material) => JSON.stringify(Object.entries(m).sort());
+        const known = new Set(doc.materials.map(same));
+        const fresh = materials.filter((m) => !known.has(same(m)));
+        const used = new Set(fresh.map((m) => m.surface));
+        const added = surfaces.filter((s) => used.has(s.id));
+        commit({ ...doc, materials: [...doc.materials, ...fresh], ...(added.length ? { surfaces: [...(doc.surfaces ?? []), ...added] } : {}) });
+        notify(`Imported ${fresh.length} new material${fresh.length === 1 ? '' : 's'}${missing.length ? `; pictures not found: ${missing.join(', ')}` : ''}`, missing.length > 0);
+      } catch (e) {
+        notify(`Material import failed: ${(e as Error).message}`, true);
+      }
     },
-    exportFile: () => download(new Blob([toMtlx(history.current.materials)], { type: 'application/xml' }), `${project()}_materials.mtlx`),
+    async exportFile() {
+      const { blob, ext } = await busyWith('Exporting materials', () => packMaterials(history.current.materials, history.current.surfaces));
+      download(blob, `${project()}_materials.${ext}`);
+    },
     light: renderLight,
   });
 }
