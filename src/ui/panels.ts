@@ -206,7 +206,7 @@ export interface UIContext {
   /** Whether a group is selected (the group tool then ungroups). */
   groupSelected: boolean;
   /** Moves objects before or after another one (into its group), or into a group. */
-  arrange(ids: string[], target: string, where: 'before' | 'after' | 'into'): void;
+  arrange(ids: string[], target: string | null, where: 'before' | 'after' | 'into'): void;
   /** The body shown alone (its eye was ⌘ / Ctrl-clicked), if any. */
   isolated: string | null;
   /** Shows only this body; again (or for the isolated body) shows what was shown before. */
@@ -1122,7 +1122,7 @@ function left(ctx: UIContext): Node[] {
   const eye = (list: 'objects' | 'sketches', id: string, on: boolean) =>
     h('button', { className: 'icon', title: `${on ? 'Hide' : 'Show'} (Shift-click another eye: the same for all rows between)`, innerHTML: icon(on ? 'eye' : 'eyeOff'), onclick: (e) => eyeClick(list, id, !on, e, setShown) });
   // rows can be dragged (with the rest of the selection): the upper or lower half of a row puts them before or after
-  // it (in its group), the middle of a group row into the group, the header to the end of the top level
+  // it (in its group), the middle of a group row into the group, the header or the strip under the rows to the end of the top level
   // (the selection as now: rows stay while only the selection changes, see renderUI)
   const dragged = (id: string) => (latest!.selected.includes(id) ? latest!.selected : [id]);
   const row = (id: string, depth: number, group: boolean, ...cells: HTMLElement[]) => {
@@ -1407,9 +1407,15 @@ function left(ctx: UIContext): Node[] {
   const noPages = doc.sheets?.length ? [] : [h('p', { className: 'hint' }, 'No pages yet: + New page makes an empty one.')];
 
   const none = doc.bodies.length ? [] : [h('p', { className: 'hint' }, 'Draw a shape (R, C, L) to start a body.')];
+  // under the rows: dropped there, objects go to the end of the top level (also below an open group's last row)
+  const end = h('div', { className: 'list-end', title: 'Drop objects here: to the end of the list, outside any group' });
+  const rowsDragged = (e: DragEvent) => e.dataTransfer!.types.includes('text/plain');
+  end.ondragover = (e) => rowsDragged(e) && (e.preventDefault(), end.classList.add('drop'));
+  end.ondragleave = () => end.classList.remove('drop');
+  end.ondrop = (e) => rowsDragged(e) && (e.preventDefault(), end.classList.remove('drop'), ctx.arrange(JSON.parse(e.dataTransfer!.getData('text/plain')), null, 'after'));
   const aidHead = (label: string, list: Node[]) => (list.length ? [h('h4', { className: 'aid-head' }, label), ...list] : []);
   const contents: Record<LeftTab, Node[]> = {
-    objects: [...rows, ...none],
+    objects: [...rows, ...none, ...(rows.length ? [end] : [])],
     aids: [...aidHead('Sketches', sketchRows), ...aidHead('Work planes', planeRows), ...aidHead('Images', imageRows)],
     params: [...params, addParam],
     drawings: [...drawingRows, ...noPages],

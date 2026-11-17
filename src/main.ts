@@ -7107,7 +7107,6 @@ function ungroup() {
   commit({ ...doc, groups: doc.groups.filter((g) => !groups.includes(g)) });
 }
 
-/** Moves objects before or after another one in its list (into that one's group), or into a group; they stay in place. */
 /** Tool bodies dragged in the list: listed there from now on, under their body again if dragged back there (`under`: the body they were dropped by). */
 function listedElsewhere(doc: Doc, ids: string[], under?: string): Doc {
   const owner = ownersOf(doc);
@@ -7129,17 +7128,18 @@ function listedElsewhere(doc: Doc, ids: string[], under?: string): Doc {
   };
 }
 
-function arrange(ids: string[], target: string, where: 'before' | 'after' | 'into') {
-  if (ids.includes(target)) return;
+/** Moves objects before or after another one in its list (into that one's group), or into a group; null: to the end of the top level. They stay in place. */
+function arrange(ids: string[], target: string | null, where: 'before' | 'after' | 'into') {
+  if (target !== null && ids.includes(target)) return;
   const owners = ownersOf(history.current);
-  let doc = listedElsewhere(history.current, ids, owners.get(target) ?? (where === 'after' ? target : undefined));
-  const parent = where === 'into' ? target : (doc.groups.find((g) => g.id === target)?.parent ?? doc.bodies.find((b) => b.id === target)?.group ?? null);
+  let doc = listedElsewhere(history.current, ids, target === null ? undefined : (owners.get(target) ?? (where === 'after' ? target : undefined)));
+  const parent = target === null ? null : where === 'into' ? target : (doc.groups.find((g) => g.id === target)?.parent ?? doc.bodies.find((b) => b.id === target)?.group ?? null);
   doc = movedInto(doc, ids, parent);
   if (where !== 'into') {
     // that level's groups and bodies in their places, the moved ones right before or after the target, numbered anew
     const level = [...doc.groups.filter((g) => g.parent === parent), ...doc.bodies.filter((b) => b.group === parent)].map((o) => o.id).sort((a, b) => rank(doc, a) - rank(doc, b));
     const rest = level.filter((id) => !ids.includes(id));
-    const i = rest.indexOf(target) + (where === 'after' ? 1 : 0);
+    const i = target === null ? rest.length : rest.indexOf(target) + (where === 'after' ? 1 : 0);
     const order = new Map([...rest.slice(0, i), ...level.filter((id) => ids.includes(id)), ...rest.slice(i)].map((id, k) => [id, k]));
     const numbered = <T extends { id: string; order?: number }>(list: T[]) => list.map((o) => (order.has(o.id) ? { ...o, order: order.get(o.id) } : o));
     doc = { ...doc, bodies: numbered(doc.bodies), groups: numbered(doc.groups) };

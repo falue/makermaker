@@ -2032,6 +2032,10 @@ button.primary.wide {
   font-weight: 700;
 }
 
+/* under the object list: room to drop objects to its end */
+.list-end {
+  height: 40px;
+}
 .listed.drop-before {
   box-shadow: inset 0 2px 0 var(--accent);
 }
