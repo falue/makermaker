@@ -167,6 +167,11 @@ export class Kernel {
     return this.waiting.size > 0 || this.ready.length > 0 || this.shards.some((s) => s.building.size);
   }
 
+  /** Something sent is still being worked on: a build, or a question (an export, a measure …). */
+  get working() {
+    return this.busy() || this.asked.size > 0;
+  }
+
   /** Meshes from a design file, used while their key matches (see `cacheKey`). */
   useCache(meshes: Cached[]) {
     for (const m of meshes) this.cache.set(m.key, m);
