@@ -50,7 +50,7 @@ import { extents, meshBody, mtlFiles, mtlPictures, objKind, parse3mf, parseGlb, 
 import { dxfShapes, svgShapes, type Shape2 } from './io/vector';
 import { cutFiles, dxfOf, previewSvg, sheetOf, sketchCuts, svgOf } from './io/cutfile';
 import { bakedAway, coatAsBody, describe as describeCommands, fingersFor, fingersScaled, inSeries, runCommand, shared, type Args } from './api/commands';
-import type { AreaMesh, BuildFeature, CappedEdge, Sweep } from './kernel/build';
+import type { Anchor, AreaMesh, BuildFeature, CappedEdge, Sweep } from './kernel/build';
 import { Kernel } from './kernel/client';
 import { canUseFolders, recall, remember } from './io/scriptFolder';
 import { openVersions, type Picture } from './ui/versions';
@@ -147,6 +147,11 @@ let exprErrors = new Map<string, string>();
 const kernelErrors = new Map<string, { featureId: string; error: string }>();
 /** By body: the step that left its solid broken, or was left out, in the last build, and what to say (it still shows). */
 const brokenSteps = new Map<string, { featureId: string; error: string; left?: true }>();
+/**
+ * By step: picked areas its last build found away from their stored point (`moves`), and its shapes then (`shapes`,
+ * see `stepShapes`): written in once those change, as that step builds anew then anyway (see `reanchored`).
+ */
+const anchors = new Map<string, { shapes: string; moves: Anchor[] }>();
 /** By body: how many separate solids its last build was in. */
 const pieceCounts = new Map<string, number>();
 /** Bodies that cannot be built because of a linked sketch, from the last update. */
@@ -536,8 +541,13 @@ const kernel = new Kernel((results, done) => {
     if ('mesh' in r) {
       kernelErrors.delete(r.id);
       const told = r.mesh.failed ? { featureId: r.mesh.failed.id, error: r.mesh.failed.error, left: true as const } : r.mesh.broken ? { featureId: r.mesh.broken, error: 'it leaves a broken solid, so the steps after it may come out wrong' } : null;
+      if (told && told.featureId !== brokenSteps.get(r.id)?.featureId && told.error.startsWith('a picked area')) notify(`${history.current.bodies.find((b) => b.id === r.id)!.name}: ${told.error}`, true);
       if (told) brokenSteps.set(r.id, told);
       else brokenSteps.delete(r.id);
+      for (const [id, moves] of Object.entries(r.mesh.anchors ?? {})) {
+        const shapes = stepShapes(history.current, id);
+        if (shapes !== undefined) anchors.set(id, { shapes, moves });
+      }
       lostEdges.set(r.id, r.mesh.lostEdges);
       cappedEdges.set(r.id, r.mesh.capped);
       pieceCounts.set(r.id, r.mesh.pieces ?? 1);
@@ -780,8 +790,38 @@ async function reportBug() {
 /** The Shell tool's Wall panel, while open: shows whether the wall fits after each build. */
 let wallCheck: (() => void) | null = null;
 
+/** The shapes step `id` extrudes or turns, as text; none: no such step, or not of picked areas. */
+function stepShapes(doc: Doc, id: string): string | undefined {
+  const f = doc.bodies.flatMap((b) => b.features).find((x) => x.id === id);
+  if (!f || (f.type !== 'extrude' && f.type !== 'revolve') || !f.source.areas) return undefined;
+  const src = f.source;
+  return JSON.stringify(src.kind === 'own' ? src.profiles : doc.sketches.find((s) => s.id === src.sketch)?.shapes.filter((q) => src.shapes.includes(q.id)));
+}
+
+/**
+ * `doc` with the points of `anchors` in, of steps whose shapes changed since: those build anew anyway (written in
+ * earlier, a step would build twice). A point followed from change to change stays in its area.
+ */
+function reanchored(doc: Doc): Doc {
+  let out = doc;
+  for (const [id, { shapes, moves }] of anchors) {
+    const now = stepShapes(out, id);
+    if (now === shapes) continue;
+    anchors.delete(id);
+    if (now === undefined) continue;
+    const i = out.bodies.findIndex((b) => b.features.some((f) => f.id === id));
+    const j = out.bodies[i].features.findIndex((f) => f.id === id);
+    const areas = (out.bodies[i].features[j] as Extract<Feature, { type: 'extrude' }>).source.areas!;
+    const to = (a: Area) => a.at && moves.find((m) => m.from[0] === a.at![0] && m.from[1] === a.at![1])?.to;
+    out = setIn(out, ['bodies', String(i), 'features', String(j), 'source', 'areas'], areas.map((a) => (to(a) ? { ...a, at: to(a)! } : a)));
+  }
+  return out;
+}
+
 /** Resolves expressions, moves bodies, and rebuilds bodies whose features changed and resolved cleanly. */
 function update() {
+  const followed = reanchored(history.current);
+  if (followed !== history.current) history.patch(followed);
   const doc = history.current;
   // the design's fonts: texts drawn again once one has come in
   useFonts(doc.fonts ?? [], () => drawings.changed());
