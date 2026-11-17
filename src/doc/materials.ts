@@ -18,10 +18,10 @@ export interface Look {
 }
 
 /** Every surface a material can have (see `Surface`). */
-export const SURFACES: Surface[] = ['old-brass', 'old-steel', 'mill-scale', 'brushed', 'brushed-radial', 'grid-metric', 'grid-imperial'];
+export const SURFACES: Surface[] = ['old-brass', 'old-steel', 'mill-scale', 'birch-plywood', 'mdf', 'slate', 'concrete', 'grime', 'brushed', 'brushed-radial', 'grid-metric', 'grid-imperial'];
 
 /** Each surface's name, as the materials dialog lists them. */
-export const SURFACE_NAMES: Record<Surface, string> = { 'old-brass': 'Old brass', 'old-steel': 'Old steel (worn)', 'mill-scale': 'Steel mill scale', brushed: 'Brushed', 'brushed-radial': 'Brushed, rings on top and bottom', 'grid-metric': 'Grid 10 × 10 cm, lines every 1 cm', 'grid-imperial': 'Grid 1 × 1 ft, lines every 1 in' };
+export const SURFACE_NAMES: Record<Surface, string> = { 'old-brass': 'Old brass', 'old-steel': 'Old steel (worn)', 'mill-scale': 'Steel mill scale', 'birch-plywood': 'Birch plywood', mdf: 'MDF', slate: 'Slate, dark', concrete: 'Concrete', grime: 'Smudges (over its colour)', brushed: 'Brushed', 'brushed-radial': 'Brushed, rings on top and bottom', 'grid-metric': 'Grid 10 × 10 cm, lines every 1 cm', 'grid-imperial': 'Grid 1 × 1 ft, lines every 1 in' };
 
 /** The strongest glow (`MaterialLook.glowStrength`): 4 times the light of 1 (`glowLight`: 200 ** strength - 1). */
 export const GLOW_MAX = Math.log(4 * 199 + 1) / Math.log(200);
@@ -86,7 +86,11 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
       standard('light-grey', 'Plastic, light grey', '#b9bbbe', { bump: 0.2 }),
       standard('dark-grey', 'Plastic, dark grey', '#3a3b3e', { bump: 0.2 }),
       standard('pom-black', 'POM-C black', '#17171a', { bump: 0.05, surface: 'brushed', surfaceStrength: 0.6 }), // roughness 0.1: 90% shiny, lightly brushed
-      standard('wood', 'Wood', '#a9773f', { bump: 0.65 }),
+      // their colour, shine and dents from photo scans (see src/viewer/surfaces)
+      standard('wood', 'Wood, birch plywood', '#ffffff', { bump: 0.5, surface: 'birch-plywood' }),
+      standard('mdf', 'MDF', '#ffffff', { bump: 0.5, surface: 'mdf' }),
+      standard('slate', 'Slate, dark', '#ffffff', { bump: 0.5, surface: 'slate' }),
+      standard('concrete', 'Concrete', '#ffffff', { bump: 0.5, surface: 'concrete' }),
     ],
   ],
   [
@@ -94,6 +98,7 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
     [
       standard('glass', 'Glass', '#f4f8f8', { bump: 0, translucency: 0.95 }),
       standard('frosted', 'Glass frosted', '#eef3f4', { bump: 0.35, translucency: 0.85 }),
+      standard('dirty-glass', 'Glass, dirty', '#f4f8f8', { bump: 0, translucency: 0.95, surface: 'grime', surfaceStrength: 0.8 }), // clear, smudged here and there
       standard('ghost', 'Ghost', '#ffffff', { bump: 0, translucency: 1 }), // only its edges in the view, clear in renders
       standard('wax', 'Wax', '#f3e6c8', { bump: 0.15, translucency: 0.35 }), // cream, a little see-through and shiny
     ],

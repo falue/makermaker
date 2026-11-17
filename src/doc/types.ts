@@ -356,7 +356,7 @@ export interface Group {
  * radial: rings on the faces looking along the body's Z, around its middle, straight grooves on the others), measuring
  * grids.
  */
-export type Surface = 'old-brass' | 'old-steel' | 'mill-scale' | 'brushed' | 'brushed-radial' | 'grid-metric' | 'grid-imperial';
+export type Surface = 'old-brass' | 'old-steel' | 'mill-scale' | 'birch-plywood' | 'mdf' | 'slate' | 'concrete' | 'grime' | 'brushed' | 'brushed-radial' | 'grid-metric' | 'grid-imperial';
 
 export interface MaterialLook {
   color: string;

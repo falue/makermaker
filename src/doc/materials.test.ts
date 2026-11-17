@@ -29,19 +29,19 @@ it('a group gives its contents a default, the nearest wins, a body its own first
 
 it('every file has the standard materials', () => {
   const d = doc([], [body({ material: 'std-wood' })]);
-  expect(findMaterial(d, 'std-wood')?.name).toBe('Wood');
-  expect(lookOf(d, d.bodies[0]).color).toBe('#a9773f');
-  expect(STANDARD_MATERIALS.map((m) => m.name)).toEqual(['Steel', 'Bronze', 'Brass', 'Old brass', 'Steel, mill scale', 'Brushed aluminium', 'Brushed aluminium, radial', 'Plastic, white', 'Plastic, red', 'Plastic, yellow', 'Plastic, black', 'Plastic, light grey', 'Plastic, dark grey', 'POM-C black', 'Wood', 'Glass', 'Glass frosted', 'Ghost', 'Wax', 'Lamp', 'Amber light', 'LED white', 'LED green', 'LED red', 'LED orange', 'Grid 10 × 10 cm', 'Grid 1 × 1 ft']);
+  expect(findMaterial(d, 'std-wood')?.name).toBe('Wood, birch plywood');
+  expect(lookOf(d, d.bodies[0]).surface).toBe('birch-plywood');
+  expect(STANDARD_MATERIALS.map((m) => m.name)).toEqual(['Steel', 'Bronze', 'Brass', 'Old brass', 'Steel, mill scale', 'Brushed aluminium', 'Brushed aluminium, radial', 'Plastic, white', 'Plastic, red', 'Plastic, yellow', 'Plastic, black', 'Plastic, light grey', 'Plastic, dark grey', 'POM-C black', 'Wood, birch plywood', 'MDF', 'Slate, dark', 'Concrete', 'Glass', 'Glass frosted', 'Glass, dirty', 'Ghost', 'Wax', 'Lamp', 'Amber light', 'LED white', 'LED green', 'LED red', 'LED orange', 'Grid 10 × 10 cm', 'Grid 1 × 1 ft']);
 });
 
 it('changing a standard material makes a copy in the file, under its name; the standard one stays', () => {
   const d = doc([], [{ ...body({ material: 'std-wood' }), name: 'Pin' }]);
   const next = changeLook(d, ['b'], { color: '#010203' }, 'new');
-  expect(next.materials.at(-1)).toMatchObject({ id: 'new', name: 'Wood copy', color: '#010203', bump: 0.65 });
+  expect(next.materials.at(-1)).toMatchObject({ id: 'new', name: 'Wood, birch plywood copy', color: '#010203', bump: 0.5, surface: 'birch-plywood' });
   expect(next.bodies[0].material).toBe('new');
-  expect(findMaterial(next, 'std-wood')?.color).toBe('#a9773f');
+  expect(findMaterial(next, 'std-wood')?.color).toBe('#ffffff');
   const again = changeLook({ ...next, bodies: [{ ...next.bodies[0], material: 'std-wood' }] }, ['b'], { color: '#040506' }, 'newer');
-  expect(again.materials.at(-1)?.name).toBe('Wood copy 2');
+  expect(again.materials.at(-1)?.name).toBe('Wood, birch plywood copy 2');
 });
 
 it('a material of the file is changed, not copied, everywhere it is used', () => {
