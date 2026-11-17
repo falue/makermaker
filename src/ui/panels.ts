@@ -1408,11 +1408,10 @@ function left(ctx: UIContext): Node[] {
 
   const none = doc.bodies.length ? [] : [h('p', { className: 'hint' }, 'Draw a shape (R, C, L) to start a body.')];
   // under the rows: dropped there, objects go to the end of the top level (also below an open group's last row)
-  const end = h('div', { className: 'list-end', title: 'Drop objects here: to the end of the list, outside any group' });
+  const end = h('div', { className: 'list-end' });
   const rowsDragged = (e: DragEvent) => e.dataTransfer!.types.includes('text/plain');
-  end.ondragover = (e) => rowsDragged(e) && (e.preventDefault(), end.classList.add('drop'));
-  end.ondragleave = () => end.classList.remove('drop');
-  end.ondrop = (e) => rowsDragged(e) && (e.preventDefault(), end.classList.remove('drop'), ctx.arrange(JSON.parse(e.dataTransfer!.getData('text/plain')), null, 'after'));
+  end.ondragover = (e) => rowsDragged(e) && e.preventDefault();
+  end.ondrop = (e) => rowsDragged(e) && (e.preventDefault(), ctx.arrange(JSON.parse(e.dataTransfer!.getData('text/plain')), null, 'after'));
   const aidHead = (label: string, list: Node[]) => (list.length ? [h('h4', { className: 'aid-head' }, label), ...list] : []);
   const contents: Record<LeftTab, Node[]> = {
     objects: [...rows, ...none, ...(rows.length ? [end] : [])],
