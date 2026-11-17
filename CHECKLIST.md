@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Baked shell front: Alt-click a hole's wall, E (or E, then click the wall): the size label shows Ø; type 5, Enter: the hole is Ø 5, a Diameter step in Object history (its panel: Ø, was …); a blind hole widened keeps its floor; a shaft pulled out gets thicker (182ceed)
 - [ ] Export shell front (hasi kinda works (speaker fixed)) as STL and as 3MF: the slicer reports at most a few dozen non-manifold edges (the 16 mm fillet's sliver), not 162; shell left: none (21ffd48)
 - [ ] Rebake shell front (with its M3 thread): the top bar shows a loader "Baking shell front: waiting for it to build…", then "Baking shell front…", until "Baked …" (a23cce5)
 - [ ] Modelled M3 thread in shell front: builds in about 20 s (was about a minute), looks the same, no stray edges round it (3c37a7a)
