@@ -27,12 +27,13 @@ export function tipHtml(text: string) {
 /**
  * Hover help (from incase): any element with a title or data-tip shows a styled tooltip (see `tipHtml`) after `delay` ms; hidden
  * while a button is held. Titles move into data-tip on first hover, so the browser's own tooltip never shows.
- * `cursorTip` shows a note that follows the pointer at once (e.g. what a key does now).
+ * `cursorTip` shows a note that follows the pointer at once (e.g. what a key does now). `win`: the window it works in.
  */
-export function installTooltips(delay = 500, within?: () => DOMRect, note: (text: string | null) => void = () => {}) {
-  const tip = Object.assign(document.createElement('div'), { className: 'tooltip', hidden: true });
-  const follow = Object.assign(document.createElement('div'), { className: 'tooltip follow', hidden: true });
-  document.body.append(tip, follow);
+export function installTooltips(delay = 500, within?: () => DOMRect, note: (text: string | null) => void = () => {}, win: Window = window) {
+  const doc = win.document;
+  const tip = Object.assign(doc.createElement('div'), { className: 'tooltip', hidden: true });
+  const follow = Object.assign(doc.createElement('div'), { className: 'tooltip follow', hidden: true });
+  doc.body.append(tip, follow);
   let target: Element | null = null;
   let timer = 0;
   let pointer = { x: 0, y: 0 };
@@ -42,7 +43,7 @@ export function installTooltips(delay = 500, within?: () => DOMRect, note: (text
     // the pointer's note stays inside `within` while the pointer is in it, else in the window
     const area = el === follow ? within?.() : undefined;
     const inside = area && pointer.x >= area.left && pointer.x <= area.right && pointer.y >= area.top && pointer.y <= area.bottom;
-    const [l, t, r, b] = inside ? [area.left, area.top, area.right, area.bottom] : [0, 0, innerWidth, innerHeight];
+    const [l, t, r, b] = inside ? [area.left, area.top, area.right, area.bottom] : [0, 0, win.innerWidth, win.innerHeight];
     el.style.left = `${Math.max(l + 8, Math.min(pointer.x + 14, r - w - 8))}px`;
     el.style.top = `${Math.max(t + 8, pointer.y + 18 + h > b ? pointer.y - h - 10 : pointer.y + 18)}px`;
   };
@@ -57,13 +58,13 @@ export function installTooltips(delay = 500, within?: () => DOMRect, note: (text
     return true;
   };
   const hide = () => {
-    clearTimeout(timer);
+    win.clearTimeout(timer);
     target = null;
     tip.hidden = true;
   };
 
   // before the view's own handlers: a tool asking where the note is gets it at the new pointer
-  addEventListener('pointermove', (e) => {
+  win.addEventListener('pointermove', (e) => {
     pointer = { x: e.clientX, y: e.clientY };
     if (!follow.hidden) place(follow);
     const over = e.buttons ? null : (e.target as Element).closest?.('[data-tip], [title]');
@@ -75,7 +76,7 @@ export function installTooltips(delay = 500, within?: () => DOMRect, note: (text
       hide();
       target = over ?? null;
       if (target)
-        timer = window.setTimeout(() => {
+        timer = win.setTimeout(() => {
           const text = target!.getAttribute('data-tip') ?? '';
           tip.innerHTML = tipHtml(text);
           tip.hidden = !text;
@@ -83,15 +84,15 @@ export function installTooltips(delay = 500, within?: () => DOMRect, note: (text
         }, delay);
     } else if (!tip.hidden && !byButton()) place(tip);
   }, true);
-  addEventListener('pointerdown', hide);
-  document.documentElement.addEventListener('pointerleave', hide);
+  win.addEventListener('pointerdown', hide);
+  doc.documentElement.addEventListener('pointerleave', hide);
 
   return {
     /** A note next to the pointer that follows it, one line each (null: hides it); `more` (other keys) goes to `note`. */
     cursorTip(text: string | null, more: string | null = null) {
       note(more);
       const lines = (text ?? '').split('\n').filter(Boolean);
-      follow.replaceChildren(...lines.map((line) => Object.assign(document.createElement('div'), { innerHTML: caretHtml(line) })));
+      follow.replaceChildren(...lines.map((line) => Object.assign(doc.createElement('div'), { innerHTML: caretHtml(line) })));
       follow.hidden = !lines.length;
       if (lines.length) place(follow);
     },

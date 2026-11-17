@@ -19,6 +19,7 @@ import { anchorAt, angleAt, centreMoved, controlMoved, handlesOf, pointHandles, 
 import { ExtrudeTool, type AreaGroup, type ExtrudeHost, type FaceItem } from './extrude';
 import { FacePullTool, type PullLook } from './faces';
 import { closeButton, icon } from '../ui/icons';
+import { installTooltips } from '../ui/tooltip';
 import { sectionControls } from '../ui/sections';
 import { exploded, explodeDepth, type ExplodeNode } from './explode';
 import { marks } from './marks';
@@ -5654,15 +5655,23 @@ export class Viewer implements ToolView {
     view.controls.addEventListener('start', () => view.live && (view.live.picture.hidden = true));
     el.addEventListener('pointerdown', () => view.live && this.liveView !== view && ((this.liveView = view), view.live.stale && this.restartLive(view)));
     const sides: [ViewKind, string][] = [['3d', '3D'], ['top', 'Top'], ['front', 'Front'], ['right', 'Right'], ['back', 'Back'], ['left', 'Left'], ['bottom', 'Bottom'], ...(look ? [['face', 'Face'] as [ViewKind, string]] : [])];
-    const side = Object.assign(document.createElement('select'), { title: 'Where it looks from' });
+    const side = Object.assign(document.createElement('select'), { className: 'side', title: 'Where it looks from' });
     side.append(...sides.map(([k, name]) => Object.assign(document.createElement('option'), { value: k, textContent: name, selected: k === kind })));
     side.onchange = () => {
       view.kind = side.value as ViewKind;
       cubeWrap.hidden = view.kind !== '3d';
       this.aimView(view, view.kind, look);
     };
-    // its own visual style (its section's copies take it too)
-    const style = this.viewModeSelect(view.mode, (mode) => ((view.mode = mode), section.boxes.length ? rebuild() : this.renderView(view)));
+    // its own visual style (its section's copies take it too), or Live render (path traced, starting again whenever something changes)
+    const style = this.viewModeSelect(view.mode, () => {});
+    style.append(Object.assign(new Option('Live render', 'live'), { title: 'Path traced, starting again whenever the model, the camera or the light changes; Save keeps the picture' }));
+    style.onchange = () => {
+      if (style.value === 'live') return live(true);
+      view.mode = style.value as ViewMode; // first: leaving a live render shows this mode
+      live(false);
+      if (section.boxes.length) rebuild();
+      else this.renderView(view);
+    };
     const button = (text: string, title: string, onclick: () => void) => Object.assign(document.createElement('button'), { textContent: text, title, onclick });
     const projection = Object.assign(document.createElement('span'), { className: 'segmented projection' });
     const pick = (on: boolean) => {
@@ -5684,7 +5693,7 @@ export class Viewer implements ToolView {
     // chosen by hand: it stays when leaving a cube side
     projection.append(button('Ortho', 'Orthographic', () => ((view.autoOrtho = false), pick(true))), button('Persp', 'Perspective', () => ((view.autoOrtho = false), pick(false))));
     projection.firstElementChild!.classList.add('on');
-    // Live render on or off: path traced, starting again whenever something changes; its status (empty: off) and Save beside the window's buttons
+    // a live render's status (empty: none) and Save beside the window's buttons
     const status = Object.assign(document.createElement('span'), { className: 'view-status' });
     const save = button('Save', 'Save current state: the picture as it is now (still rendering: as far as it got) into the renders (once; again: a new version of it) and saved (Downloads or the render folder)', async () => {
       const l = view.live;
@@ -5696,8 +5705,7 @@ export class Viewer implements ToolView {
     });
     save.className = 'primary';
     const live = (on: boolean) => {
-      liveButton.classList.toggle('on', on);
-      liveButton.title = liveTip(on);
+      style.value = on ? 'live' : view.mode;
       el.querySelector<HTMLElement>('.drawer')!.hidden = on; // its section sliders: only for the 3D view
       if (!on) {
         view.live?.picture.remove();
@@ -5714,19 +5722,28 @@ export class Viewer implements ToolView {
       this.liveView = view;
       this.restartLive(view);
     };
-    const liveTip = (on: boolean) => (on ? 'Back to the model as you edit it' : 'Live render: path traced, starting again whenever the model, the camera or the light changes; Save keeps the picture');
-    const liveButton = Object.assign(button('', liveTip(false), () => live(!view.live)), { className: 'icon', innerHTML: icon('renderNice') });
     save.hidden = true;
+    // the cog's floating panel, as the main view's: its visual style or Live render; a press outside closes it
+    const options = Object.assign(document.createElement('div'), { className: 'view-options', hidden: true });
+    const head = Object.assign(document.createElement('div'), { className: 'head' });
+    head.append(Object.assign(document.createElement('strong'), { textContent: 'View' }), closeButton('Close', () => (options.hidden = true)));
+    const styleLabel = Object.assign(document.createElement('label'), { className: 'style' });
+    styleLabel.append('Visual style', style);
+    options.append(head, styleLabel);
+    const cog = Object.assign(button('', 'View options: visual style, live render', () => (options.hidden = !options.hidden)), { className: 'icon cog', innerHTML: icon('settings') });
+    (win ?? window).addEventListener('pointerdown', (e) => !options.hidden && !options.contains(e.target as Node) && !cog.contains(e.target as Node) && (options.hidden = true), { capture: true });
     // one row: left how it looks (a window of its own: + View there too), right what is done with it; narrow: the right part wraps under, still right
     const bar = Object.assign(document.createElement('div'), { className: 'view-bar' });
     const left = Object.assign(document.createElement('span'), { className: 'left' });
-    left.append(projection, ...(win ? [button('+ View', 'Another view in this window: its own camera (Top, Front, … or 3D), the same model', () => this.addView('3d', undefined, undefined, win))] : []), side, style, liveButton);
+    left.append(projection, cog, ...(win ? [button('+ View', 'Another view in this window: its own camera (Top, Front, … or 3D), the same model', () => this.addView('3d', undefined, undefined, win))] : []), side, options);
+    // two buttons alike: swap with the main view, pop out (in a window of its own: only beside another view there, see placeViews)
+    const glyph = (name: string, title: string, onclick: () => void) => Object.assign(button('', title, onclick), { className: 'glyph', innerHTML: icon(name) });
     const right = Object.assign(document.createElement('span'), { className: 'right' });
     right.append(
       status,
       save,
-      button('⇄', 'This view is read only. Click: Edit here: it and the main view swap cameras', () => this.swapView(view)),
-      Object.assign(button('', 'Open this view in a new window (closed with the app)', () => this.popOut(view)), { className: 'icon', innerHTML: icon('popOut') }),
+      glyph('swap', 'Edit here: this view and the main view swap cameras', () => this.swapView(view)),
+      Object.assign(glyph('popOut', 'Open this view in a new window (closed with the app)', () => this.popOut(view)), { className: 'glyph pop-out' }),
       closeButton('Close this view', () => this.closeView(view)),
     );
     bar.append(left, right);
@@ -5944,6 +5961,7 @@ export class Viewer implements ToolView {
 
   /** Puts the views where their window's layout says. */
   private placeViews() {
+    for (const v of this.views) v.el.querySelector<HTMLElement>('.pop-out')!.hidden = !!v.win && this.views.filter((o) => o.win === v.win).length < 2;
     this.placeIn(this.el.parentElement!, [this.el, ...this.views.filter((v) => !v.win).map((v) => v.el)], this.mainPanes);
     for (const [w, at] of this.windows) {
       const els = this.views.filter((v) => v.win === w).map((v) => v.el);
@@ -6047,6 +6065,7 @@ export class Viewer implements ToolView {
     doc.body.append(stage);
     this.windows.set(win, { stage, layout: newViewLayout(), borders: [], n: 0 });
     win.addEventListener('resize', () => this.render()); // its views drawn at their new sizes
+    installTooltips(500, undefined, undefined, win); // the app's tooltips there too
     const saved = this.savedView(view);
     this.closeView(view);
     this.addView(view.kind, view.look, saved, win);
@@ -6099,7 +6118,7 @@ export class Viewer implements ToolView {
     // the view takes the main camera
     view.camera = view.controls.object = here.ortho ? view.ortho : view.persp;
     view.el.querySelectorAll('.projection button').forEach((b, i) => b.classList.toggle('on', (i === 0) === here.ortho));
-    view.el.querySelector('select')!.value = view.kind = '3d'; // the main camera: free
+    view.el.querySelector<HTMLSelectElement>('select.side')!.value = view.kind = '3d'; // the main camera: free
     view.cubeWrap.hidden = false;
     (view.camera as THREE.Camera).position.set(...here.position);
     view.controls.target.set(...here.target);

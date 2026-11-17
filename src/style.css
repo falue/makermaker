@@ -375,11 +375,22 @@ span.error,
 #stage .view-bar .right {
   margin-left: auto;
 }
-/* Live render on */
-#stage .view-bar button.icon.on {
-  color: var(--accent-text);
-  background: var(--accent);
-  border-color: var(--accent);
+/* its cog's panel under the bar, over the view */
+#stage .view-bar .left {
+  position: relative;
+}
+#stage .view-bar .view-options {
+  z-index: 10;
+}
+/* swap and pop out: alike, an icon as tall as the bar's text */
+#stage .view-bar .glyph {
+  min-width: 30px;
+}
+#stage .view-bar .glyph svg {
+  display: block;
+  width: 1.25em;
+  height: 1.25em;
+  margin: auto;
 }
 #stage .view-bar .view-status {
   color: var(--muted);
@@ -3623,6 +3634,7 @@ section > h4 .segmented button {
 }
 
 /* the view options under the cog: grid, origin, visual style */
+#stage .view-bar .cog,
 .overlay .cog {
   align-self: stretch; /* as tall as its neighbours */
   display: flex;
@@ -3631,6 +3643,7 @@ section > h4 .segmented button {
   border-radius: 4px;
   background: var(--panel);
 }
+#stage .view-bar .cog:hover,
 .overlay .cog:hover {
   border-color: var(--muted);
 }
