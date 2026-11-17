@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Object history: a step that fails (or is left out, or leaves a broken solid) has a red dot on the timeline at its left; hovering the row says why; the others stay grey (the selected one blue) (b568eaf)
 - [ ] A modelled thread that cannot be cut: the body stays visible (hole at its size), the thread step's card says "its groove could not be cut … try Pilot"; Bake says a step is left out (e4249e7)
 - [ ] restored hasi: shell front with Cut 2 (INIU Powerbank 2, coated 1 mm): the powerbank's room is cut, no "broken solid" note; other cuts and joins still look as before (d8100f3)
 - [ ] Bake a body: the loader says "…: checking…" before "Baked …"; the body looks the same afterwards (d1184a4)
