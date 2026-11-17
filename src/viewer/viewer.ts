@@ -40,7 +40,7 @@ import { axisHtml, sizeHtml } from '../ui/axes';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
 import type { Settings } from '../ui/settings';
 import { divideMore, edgeKey, FRONT, linePoints, outline, pageSnaps, pictureSnap, pictureSnaps, pixelDist, planeHit, shape2d, sideKey, snapLines, SketchTool, uvOf, type Target, type Tool, type ToolHost, type ToolKind, type ToolMode, type ToolView, type ViewSketch } from './sketch';
-import { picksFace, pressed, role, send, toggles, type ModEvent } from '../ui/keys';
+import { keyOf, keysOf, picksFace, pressed, role, send, toggles, type ModEvent } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -977,13 +977,7 @@ export class Viewer implements ToolView {
       { capture: true, passive: false },
     );
     // the command box's key held: the pointer pans the view under it, with Shift orbits it (no button)
-    addEventListener('pointermove', (e) => {
-      if (!this.navHeld || e.buttons) return;
-      this.navTravel += Math.hypot(e.movementX, e.movementY);
-      document.body.classList.toggle('nav-orbit', e.shiftKey);
-      const at = this.viewAt(e.clientX, e.clientY);
-      if (at && this.navTravel > 4) this.moveFree(at.controls, at.view, e.movementX, e.movementY, e.shiftKey);
-    });
+    addEventListener('pointermove', (e) => this.navMove(e));
     addEventListener('blur', () => this.holdNav(false));
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement || !this.locked) return;
@@ -3884,22 +3878,31 @@ export class Viewer implements ToolView {
     const moved = this.navTravel > 4;
     this.navHeld = on;
     this.navTravel = 0;
-    document.body.classList.toggle('nav-held', on);
-    if (!on) {
-      document.body.classList.remove('nav-orbit');
-      this.stopFreeMove();
+    for (const w of [window, ...this.windows.keys()]) {
+      w.document.body.classList.toggle('nav-held', on);
+      if (!on) w.document.body.classList.remove('nav-orbit');
     }
+    if (!on) this.stopFreeMove();
     return moved;
   }
 
-  /** The view (main: null) whose canvas is at client point (x, y), and its controls. */
-  private viewAt(x: number, y: number) {
+  /** The pointer moved in window `win` while the command box's key is held: the view under it pans, with Shift orbits. */
+  private navMove(e: PointerEvent, win?: Window) {
+    if (!this.navHeld || e.buttons) return;
+    this.navTravel += Math.hypot(e.movementX, e.movementY);
+    (win ?? window).document.body.classList.toggle('nav-orbit', e.shiftKey);
+    const at = this.viewAt(e.clientX, e.clientY, win);
+    if (at && this.navTravel > 4) this.moveFree(at.controls, at.view, e.movementX, e.movementY, e.shiftKey);
+  }
+
+  /** The view (main: null) whose canvas is at client point (x, y) in window `win` (none: the app's), and its controls. */
+  private viewAt(x: number, y: number, win?: Window) {
     const inside = (el: HTMLElement) => {
       const r = el.getBoundingClientRect();
       return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
     };
-    const view = this.views.find((v) => !v.win && inside(v.renderer.domElement));
-    return view ? { controls: view.controls, view } : inside(this.renderer.domElement) ? { controls: this.controls, view: null } : null;
+    const view = this.views.find((v) => v.win === win && inside(v.renderer.domElement));
+    return view ? { controls: view.controls, view } : !win && inside(this.renderer.domElement) ? { controls: this.controls, view: null } : null;
   }
 
   /** Pans `c` by (dx, dy) screen px as a drag would, or orbits it; a side view orbited becomes a 3D view. */
@@ -6058,6 +6061,11 @@ export class Viewer implements ToolView {
     this.windows.set(win, { stage, layout: newViewLayout(), borders: [], n: 0 });
     win.addEventListener('resize', () => this.render()); // its views drawn at their new sizes
     installTooltips(500, undefined, undefined, win); // the app's tooltips there too
+    // the command box's key held there: its views pan, with Shift orbit (the box itself opens only in the app's window)
+    win.addEventListener('keydown', (e) => pressed(e, 'commandBox') && (e.preventDefault(), e.repeat || this.holdNav(true)));
+    win.addEventListener('keyup', (e) => this.navHeld && keyOf(e) === keysOf('commandBox')[0]?.key && (e.preventDefault(), this.holdNav(false)));
+    win.addEventListener('pointermove', (e) => this.navMove(e, win));
+    win.addEventListener('blur', () => this.holdNav(false));
     const saved = this.savedView(view);
     this.closeView(view);
     this.addView(view.kind, view.look, saved, win);
