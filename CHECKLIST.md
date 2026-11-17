@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Section view drawer: a box before X, Y and Z; cut along Z, untick Z: the whole model again, the Z slider faint, the handles where they were; tick: the same cut back (adf3a71)
 - [ ] Origin snap: Distance measure or Move's T near 0, 0, 0: snaps, named "origin"; drawing on a face sketch away from 0, 0, 0: "origin 0, 0, 0" (or "… below") snaps (6ef393c)
 - [x] Right-click a list row (body, group, sketch, work plane, picture, page) → Rename… : its name field opens in place. Select 3 bodies, right-click one → Rename… : a dialog; type "Leg 1", Enter: Leg 1, Leg 2, Leg 3 top to bottom; "Side A" → A, B, C; "Shelf" → all Shelf (bd7068c)
 - [ ] Reload (⌘R) on a saved design while a body builds ("Creating geometry"), the browser asks before leaving; a tool waiting for a click alone does not ask; idle and saved: it reloads at once; 95f27c1 (355e0bf)
