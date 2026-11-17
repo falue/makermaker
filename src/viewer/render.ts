@@ -28,14 +28,6 @@ export function shotCamera(camera: CameraState, aspect = '16:9'): CameraState {
   return { ...camera, size: [Math.round(Math.sqrt((px * a) / b)), Math.round(Math.sqrt((px * b) / a))] };
 }
 
-/** `camera` cut to `aspect` (as `shotCamera`, its height of view kept), as big as fits in its own size: a live render's frame. */
-export function fittedCamera(camera: CameraState, aspect?: string): CameraState {
-  if (!aspect || aspect === 'view') return camera;
-  const [a, b] = aspect.split(':').map(Number);
-  const k = Math.min(camera.size[0] / a, camera.size[1] / b);
-  return { ...camera, size: [Math.round(a * k), Math.round(b * k)] };
-}
-
 /** What a render reports to and asks of whoever watches it. */
 export interface RenderWatch {
   /** The canvas the picture grows on, to preview. */

@@ -8,7 +8,6 @@ import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
 import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, frame, SCALE_BAR } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
-import { shotCamera } from '../viewer/render';
 import type { Body, BooleanOp, Dimension, Doc, Expr, Feature, Group, Joint, LinePen, Material, PageImage, Paper, Profile, RenderTo, SectionMark, Sheet, SheetText, SheetView, TitleBlock, Unit, ViewCut, ViewDir } from '../doc/types';
 import { PENS } from '../io/drawings';
 import { DIM_STYLES, type DimStyle } from '../doc/dims';
@@ -334,8 +333,6 @@ export interface UIContext {
     useView(id: string): void;
     /** Its versions in a gallery. */
     versions(id: string): void;
-    /** Shown in a live render view (its camera and background; Save adds to it). */
-    live(id: string): void;
     /** Where renders are saved (none: Downloads), whether writing there failed, whether this browser can pick folders, whether the document has a file next to which to save. */
     folder: { to: { kind: RenderTo; name: string } | null; lost: boolean; can: boolean; saved: boolean };
     /** Save renders there from now on; `pick`: pick another folder. */
@@ -1498,14 +1495,14 @@ let renderOptions = false;
 
 /**
  * Renders, newest first (snapshots and nice ones), as an overview: each its picture (live while rendering, else its
- * newest result or the thumbnail taken when it was asked for; a click opens it, all its versions and settings), how many
- * versions, one line (number, shape, when or how far) and Render again (Cancel and Save now while rendering) and
- * delete. On top Render this view and Snapshot; the cog shows what holds for all of them: where they are saved,
- * background, light.
+ * newest result or the thumbnail taken when it was asked for; a click opens it: its versions and shape), how many
+ * versions (top right), when it was made or how far it is, and Use view, Render again (Cancel and Save now while
+ * rendering), Delete. On top Snapshot and Render nicely; the cog shows what holds for all of them: where they are
+ * saved, background, light.
  */
 function rendersPanel(ctx: UIContext): Node[] {
   const { doc, renders } = ctx;
-  const shots = doc.renders.map((shot, i) => {
+  const shots = doc.renders.map((shot) => {
     const job = renders.jobs.get(shot.id);
     const picture = job?.canvas ?? h('img', { src: job?.url ?? shot.results[0]?.preview ?? shot.thumbnail, alt: 'Render' });
     picture.style.background = backdropCss(shot.background); // a snapshot is see-through
@@ -1516,34 +1513,35 @@ function rendersPanel(ctx: UIContext): Node[] {
       const [w, hgt] = shot.camera.size;
       Object.assign(picture.style, { aspectRatio: `${a} / ${b}`, objectFit: a / b > w / hgt ? 'contain' : 'cover', [a / b > 16 / 9 ? 'width' : 'height']: '100%' });
     }
+    // its title: when its newest picture was made (a snapshot says so), else where it stands
     const last = shot.results[0];
-    const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const state = !job
+    const when = (at: string) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const title = !job || job.state === 'done'
       ? last
-        ? `${last.nice ? '' : 'Snapshot '}${time(last.at)}`
+        ? `${last.nice ? '' : 'Snapshot · '}${when(last.at)}`
         : 'Not rendered yet'
       : job.state === 'waiting'
         ? 'Waiting'
         : job.state === 'rendering'
-          ? percent(shot.id, job.done)
-          : job.state === 'done'
-            ? time(last?.at ?? shot.at)
-            : job.error ?? 'Failed';
+          ? h('span', {}, 'Rendering ', percent(shot.id, job.done))
+          : job.error ?? 'Failed';
     const busy = job?.state === 'waiting' || job?.state === 'rendering';
     const nice = shot.results.some((r) => r.nice);
-    const small = (name: string, title: string, onclick: () => void) => Object.assign(tool(name, title, onclick), { className: 'icon' });
-    const actions = busy
-      ? [small('stop', 'Cancel this render', () => renders.cancel(shot.id)), ...(job?.state === 'rendering' && job.canvas ? [small('save', 'Save the picture as far as it got (it goes on rendering)', () => renders.saveNow(shot.id))] : [])]
-      : [small('renderNice', nice ? 'Render again with the model as it is now (saves itself)' : 'Render it nicely (saves itself)', () => renders.again(shot.id))];
-    const remove = deleteButton('Delete this render', () => ctx.commit({ ...doc, renders: doc.renders.filter((r) => r !== shot) }));
-    const count = shot.results.length > 1 ? [h('span', { className: 'count', title: `${shot.results.length} versions` }, `×${shot.results.length}`)] : [];
+    const actions = [
+      button('Use view', () => renders.useView(shot.id), 'Turn the 3D view to its camera'),
+      ...(busy
+        ? [button('Cancel', () => renders.cancel(shot.id), 'Stop this render'), ...(job?.state === 'rendering' && job.canvas ? [button('Save now', () => renders.saveNow(shot.id), 'Save the picture as far as it got (it goes on rendering)')] : [])]
+        : [button(nice ? 'Render again' : 'Render nicely', () => renders.again(shot.id), 'Render this view nicely with the model as it is now (saves itself)')]),
+      Object.assign(button('Delete', () => ctx.commit({ ...doc, renders: doc.renders.filter((r) => r !== shot) }), 'Delete this render and its versions here (files already saved stay)'), { className: 'danger' }),
+    ];
+    const count = shot.results.length ? [h('span', { className: 'count', title: `${shot.results.length} version${shot.results.length === 1 ? '' : 's'}` }, String(shot.results.length))] : [];
     const bar = job?.state === 'rendering' ? [h('div', { className: 'track' }, progressEl(h('div', { className: 'fill' }), shot.id, job.done))] : [];
-    const c = shotCamera(shot.camera, shot.aspect);
     return h(
       'section',
       { className: 'render' },
-      h('div', { className: 'picture', title: 'Open it: its versions, shape and camera', onclick: () => renders.versions(shot.id) }, picture, ...count, ...bar),
-      h('div', { className: 'line' }, h('span', { className: 'hint', title: `${c.ortho ? 'Ortho' : `Persp ${Math.round(c.fov)}°`} · ${c.size[0]} × ${c.size[1]} px · made ${new Date(shot.at).toLocaleString()}` }, `#${shot.n ?? doc.renders.length - i} · ${shot.aspect === 'view' ? 'view' : (shot.aspect ?? '16:9')} · `, state), ...actions, remove),
+      h('div', { className: 'picture', title: 'Its versions and shape', onclick: () => renders.versions(shot.id) }, picture, ...count, ...bar),
+      h('strong', { className: 'title' }, title),
+      h('div', { className: 'actions' }, ...actions),
     );
   });
   const options = renderOptions
@@ -1561,7 +1559,7 @@ function rendersPanel(ctx: UIContext): Node[] {
   const cog = Object.assign(tool('settings', 'Where renders are saved, background, light', () => ((renderOptions = !renderOptions), renderUI(ctx))), { className: `icon${renderOptions ? ' on' : ''}` });
   return [
     h('div', { className: 'head' }, h('h3', {}, 'Renders'), cog, closeButton('Close the renders', renders.toggle)),
-    h('div', { className: 'render-shoot' }, h('button', { className: 'primary', onclick: renders.shoot, title: 'Render the view as it is now; renders queue up' }, 'Render this view'), Object.assign(tool('snapshot', 'Snapshot: the view as a PNG at once (transparent background, no grid or selection); it lands here too', ctx.renderImage), { className: 'icon' })),
+    h('div', { className: 'render-shoot' }, button('Snapshot', ctx.renderImage, 'The view as a PNG at once, as it is drawn (transparent background, no grid or selection)'), h('button', { className: 'primary', onclick: renders.shoot, title: 'Render the view nicely (path traced); renders queue up' }, 'Render nicely')),
     ...options,
     ...shots,
   ];

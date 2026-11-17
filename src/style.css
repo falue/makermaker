@@ -1647,7 +1647,7 @@ h3 .kind svg {
   stroke-linejoin: round;
 }
 
-/* the renders panel: its cog after the title, Render this view beside Snapshot, the cog's settings under them */
+/* the renders panel: its cog after the title, Snapshot beside Render nicely, the cog's settings under them */
 .head:has(+ .render-shoot) {
   align-items: center;
 }
@@ -1662,7 +1662,7 @@ h3 .kind svg {
   gap: 6px;
   margin-bottom: 10px;
 }
-.render-shoot .primary {
+.render-shoot > button {
   flex: 1;
 }
 .render-options {
@@ -1694,19 +1694,25 @@ section.render .count {
   color: #fff;
   font-size: 11px;
 }
-section.render .line {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-top: 4px;
+section.render .title {
+  display: block;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
 }
-section.render .line .hint {
-  flex: 1;
+/* its buttons sharing a row equally */
+section.render .actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  margin-top: 6px;
+}
+section.render .actions > button {
   min-width: 0;
+  padding-inline: 4px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
 }
 section.render .picture img,
 section.render .picture canvas {
@@ -3551,10 +3557,6 @@ section > h4 .segmented button {
   from {
     opacity: 0;
   }
-}
-/* cut to a render's Aspect: dark bars beside it, as a viewfinder */
-#stage .view .live.framed {
-  background: rgb(0 0 0 / 0.55);
 }
 
 /* a switch on a row of its own: its name as Dimensions' (left), the box at the right */

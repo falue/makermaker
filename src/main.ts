@@ -8732,7 +8732,6 @@ function render() {
       saveNow: (id) => run(() => saveRenderNow(id)),
       download: downloadRender,
       versions: (id) => run(() => showVersions(id)),
-      live: liveShot,
       folder: { to: renderTarget(), lost: renderFolderLost, can: canUseFolders(), saved: !!file.handle },
       pickFolder: (to, pick) => run(() => pickRenderFolder(to, pick)),
       useView: (id) => {
@@ -9142,21 +9141,16 @@ viewer.liveHost = {
   },
   queueBusy: () => [...jobs.values()].some((j) => j.state === 'rendering'),
   save: saveLive,
-  aspect: (shot) => history.current.renders.find((r) => r.id === shot)?.aspect ?? '16:9',
 };
 
-/** Render `id` again (nicely) with the model as it is now, queued; it saves itself. */
+/** Render `id` again (nicely) with the model as it is now, queued; it saves itself. Its render under way stops first (it would run to its end, then this one). */
 function renderAgain(id: string) {
   void allowRenderFolder();
+  const running = jobs.get(id);
+  if (running?.state === 'rendering') running.cancel = true;
   jobs.set(id, { state: 'waiting', done: 0, again: true });
   render();
   run(renderQueue);
-}
-
-/** Render `id` in a live render view: its camera and background; Save there adds a version to it. */
-function liveShot(id: string) {
-  const shot = history.current.renders.find((r) => r.id === id);
-  if (shot) viewer.showLive(shot.camera, viewer.backdropColours(), id, shot.aspect ?? '16:9');
 }
 
 /** Render nice: a new render of the view, queued. */
@@ -9348,7 +9342,6 @@ async function showVersions(id: string) {
     shape,
     act(nice ? 'Render again' : 'Render nice', 'Render this view nicely with the model as it is now (saves itself)', () => renderAgain(id)),
     act('Use view', 'Turn the 3D view to its camera', () => viewer.setCameraState(shot.camera)),
-    act('Live render', 'See it in a live render view with its camera and background: it renders again whenever something changes, Save there adds a version here', () => liveShot(id)),
     deleteButton('Delete this render', () => (close(), commit({ ...history.current, renders: history.current.renders.filter((r) => r.id !== id) }))),
   ];
   close = openVersions(`Render ${shotNumber(shot)}`, versions, async (v) => download(await (await fetch(await v.url())).blob(), renderName(id, v.at)), () => urls.forEach((u) => URL.revokeObjectURL(u)), tools);

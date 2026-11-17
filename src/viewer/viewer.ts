@@ -31,7 +31,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DEFAULT_LIGHT, lightDirections, plainLook, toLook, type Look } from '../doc/materials';
 import { applyLook, boxUv, glowLight, needsUv, pictureLoaded, renderMaterial, sphereOf } from './look';
 import { loadImage, photoPass, photoTexture } from './photo';
-import { cameraFrom, fittedCamera, pathTraced, tracedScene, type RenderWatch, type TracedScene } from './render';
+import { cameraFrom, pathTraced, tracedScene, type RenderWatch, type TracedScene } from './render';
 import type { Exact, ExactEdge } from '../kernel/exact';
 import { farthestOnPath, nearestOnPath, type EdgePath } from '../kernel/paths';
 import { turnedBox } from './turnedBox';
@@ -169,7 +169,7 @@ type SavedView = Views['views'][number];
  * `shot`: the render Save adds to; `background`: its own (a render's), else the view's; `traced`: the tracer's scene,
  * reused while its `key` (see `liveKey`) holds.
  */
-type LiveRender = { gen: number; timer: number; stale: boolean; key?: string; running?: boolean; traced?: { key: string; scene: TracedScene }; picture: HTMLElement; status: HTMLElement; save: HTMLButtonElement; image?: Blob; shot?: string; background?: Backdrop; aspect?: string };
+type LiveRender = { gen: number; timer: number; stale: boolean; key?: string; running?: boolean; traced?: { key: string; scene: TracedScene }; picture: HTMLElement; status: HTMLElement; save: HTMLButtonElement; image?: Blob; shot?: string };
 
 export interface PickedFace {
   point: THREE.Vector3;
@@ -5613,7 +5613,7 @@ export class Viewer implements ToolView {
   explodeRoot: ExplodeNode | null = null;
 
   /** The light live renders take, and what they need from the app: whether the render queue is busy, keeping a picture. */
-  liveHost: { light: Light; haze: { haze: number; fog: number }; queueBusy(): boolean; save(camera: CameraState, background: Backdrop, image: Blob, shot?: string): string; aspect(shot: string): string } | null = null;
+  liveHost: { light: Light; haze: { haze: number; fog: number }; queueBusy(): boolean; save(camera: CameraState, background: Backdrop, image: Blob, shot?: string): string } | null = null;
   /** The live render view touched last: the only one that renders (the others keep their picture). */
   private liveView: Viewer['views'][number] | null = null;
   /** When the main camera moved last: live renders wait while it moves. */
@@ -5712,7 +5712,7 @@ export class Viewer implements ToolView {
       // done: its picture; still rendering: the canvas it grows on
       const canvas = l.picture.querySelector('canvas');
       const image = l.image ?? (canvas && (await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))));
-      if (image) l.shot = this.liveHost.save(this.viewCamera(view), l.background ?? this.backdropColours(), image, l.shot);
+      if (image) l.shot = this.liveHost.save(this.viewCamera(view), this.backdropColours(), image, l.shot);
     });
     save.className = 'primary';
     const live = (on: boolean) => {
@@ -5844,11 +5844,12 @@ export class Viewer implements ToolView {
 
   /** Something a render shows changed: the live render view touched last starts again (soon while a body is dragged), the others when touched. */
   liveChanged() {
-    for (const v of this.views) if (v.live && this.liveKey(v) + this.liveAspect(v) !== v.live.key) v === this.liveView ? this.restartLive(v, this.drag ? 75 : 400) : (v.live.stale = true);
+    const key = this.liveKey();
+    for (const v of this.views) if (v.live && key !== v.live.key) v === this.liveView ? this.restartLive(v, this.drag ? 75 : 400) : (v.live.stale = true);
   }
 
   /** What a live view's picture is made of besides its camera: it renders again only when this changes. */
-  private liveKey(view: Viewer['views'][number]) {
+  private liveKey() {
     const bodies = [...this.bodies].flatMap(([id, g]) => {
       const solid = g.children[0] as THREE.Mesh | undefined;
       return !solid || this.hidden.has(id) || this.cutters.has(id) ? [] : [[id, solid.geometry.uuid, g.matrixWorld.elements, this.looks.get(id)]];
@@ -5858,36 +5859,12 @@ export class Viewer implements ToolView {
       const { map, opacity } = o.material as THREE.MeshBasicMaterial;
       return [[map?.uuid, opacity, (o.geometry as THREE.PlaneGeometry).parameters, o.matrix.elements]];
     });
-    return JSON.stringify([bodies, images, this.liveHost?.light, this.liveHost?.haze, view.live?.background ?? this.backdropColours()]);
-  }
-
-  /** The Aspect a live view's picture is cut to: its render's, as it is now (none: the whole view). */
-  private liveAspect(view: Viewer['views'][number]) {
-    const l = view.live;
-    return l?.aspect && l.shot && this.liveHost ? this.liveHost.aspect(l.shot) : l?.aspect;
+    return JSON.stringify([bodies, images, this.liveHost?.light, this.liveHost?.haze, this.backdropColours()]);
   }
 
   /** Whether a live render is under way (the render queue waits for it). */
   liveRendering() {
     return this.views.some((v) => v.live?.running);
-  }
-
-  /**
-   * "See in live render": a live render view with `camera` and `background` (the one there, else a new view), Save
-   * adding to render `shot`; its picture cut to `aspect` as the render's, dark bars beside it.
-   */
-  showLive(camera: CameraState, background: Backdrop, shot: string, aspect?: string) {
-    const view = this.views.find((v) => v.live) ?? this.addView('3d');
-    view.setOrtho(camera.ortho);
-    for (const c of [view.ortho, view.persp]) c.position.set(...camera.position);
-    view.controls.target.set(...camera.target);
-    view.height = camera.ortho ? camera.height : view.height;
-    view.ortho.zoom = 1;
-    view.controls.update();
-    view.setLive(true);
-    Object.assign(view.live!, { background, shot, aspect });
-    this.liveView = view;
-    this.restartLive(view);
   }
 
   /** Starts live render view `view` again, a moment after the last change (`ms`), the picture so far shown meanwhile. */
@@ -5896,9 +5873,7 @@ export class Viewer implements ToolView {
     if (!l) return;
     clearTimeout(l.timer);
     const gen = ++l.gen;
-    Object.assign(l, { image: undefined, stale: false, key: this.liveKey(view) + this.liveAspect(view) }); // its Aspect restarts it, the scene stays
-    const framed = this.liveAspect(view);
-    l.picture.classList.toggle('framed', !!framed && framed !== 'view'); // also while it waits
+    Object.assign(l, { image: undefined, stale: false, key: this.liveKey() });
     l.save.hidden = true;
     l.status.textContent = 'Waiting';
     l.timer = window.setTimeout(async () => {
@@ -5916,15 +5891,15 @@ export class Viewer implements ToolView {
       try {
         // the tracer's scene (its BVH) is built again only when the model changed, not for the camera or picture size;
         // exploded as the view shows them (the bodies are taken where they are before its first wait)
-        const key = this.liveKey(view);
+        const key = this.liveKey();
         if (l.traced?.key !== key) {
           l.traced?.scene.dispose();
           l.traced = undefined;
-          const scene = await this.explodedFor(view, () => this.tracedModel(l.background ?? this.backdropColours(), host.light, host.haze));
+          const scene = await this.explodedFor(view, () => this.tracedModel(this.backdropColours(), host.light, host.haze));
           if (!mine()) return scene.dispose();
           l.traced = { key, scene };
         }
-        const image = await this.traceFrom(l.traced.scene, fittedCamera(this.viewCamera(view), this.liveAspect(view)), samples, {
+        const image = await this.traceFrom(l.traced.scene, this.viewCamera(view), samples, {
           show: (canvas) => (first = canvas),
           progress: (done) => {
             if (!mine()) return;
