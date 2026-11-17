@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Regular polygon, mode "centre to a side's middle": the Ø label shows the size across the flats (side middle to opposite side middle); typing 40 makes it 40 across the flats (e01492f)
 - [ ] hasi kinda works (speaker fixed), shell front's bottom: the second "Hole filled" no longer leaves a cylinder sticking out under the shell; the trough is filled flush with the curved bottom (a58191f)
 - [ ] Joints box: drag a joint's slider, type a Now value, play and pause: ⌘Z undoes the last modelling step, not the joint's position, and the joint stays where it is; ⌘⇧Z the same (6f53611)
 - [ ] Alt-click a hole's wall (baked shell front, or any body), Del (or ⌫): the hole is gone, "Hole filled" in Object history; two holes picked with Shift-Alt: both, one undo step; a fillet's face picked: Del still removes the fillet (e7f5c98)
