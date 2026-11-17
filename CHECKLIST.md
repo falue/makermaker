@@ -14,7 +14,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-17
 - [ ] Right-click a list row (body, group, sketch, work plane, picture, page) → Rename… : its name field opens in place. Select 3 bodies, right-click one → Rename… : a dialog; type "Leg 1", Enter: Leg 1, Leg 2, Leg 3 top to bottom; "Side A" → A, B, C; "Shelf" → all Shelf (bd7068c)
-- [ ] Reload (⌘R) on a saved design while a body builds ("Creating geometry"), or while a tool waits for a click: the browser asks before leaving; idle and saved: it reloads at once (355e0bf)
+- [ ] Reload (⌘R) on a saved design while a body builds ("Creating geometry"), the browser asks before leaving; a tool waiting for a click alone does not ask; idle and saved: it reloads at once; 95f27c1 (355e0bf)
 - [ ] Shell a small body with walls too thick (e.g. 20 mm on a 10 mm cube), Enter: the shell goes, the body stays, a red message "Shell left out: …"; a wall that fits stays (4974676)
 - [ ] Body card: a Bake button under Dimensions (a body without sizes: beside its step button); after baking, the Dimensions row shows only Rebake, no "Baked…"; add a fillet, Rebake: one Baked step again (2ba3253)
 - [ ] Boolean tool (join, cut, intersect): the tool bodies do not show up in the list, only as the step in Object history; Unfold there lists one again; Duplicate a body with cuts: the copy's tool bodies are folded too (ad48ad3)
