@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Gradient background, a live render view tilted up or down: the plain view while turning, the render while it grows and the finished render all show the same background; a nice render in the Renders panel too (61f7067)
 - [ ] A live render view: let go after turning: the render fades in over the plain view in about 0.3 s; start turning: it is gone at once (8780c26)
 - [ ] A live render view: drag its view cube: the plain view shows, no render meanwhile, as when orbiting; let go: the render starts at once; click a cube side: it glides with the plain view, renders once there (6860f78)
 - [ ] A live render view: turn it: the plain 3D view (its visual style) shows at once instead of the last render; let go: the render replaces it with its first pass (53d8d49)
