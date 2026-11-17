@@ -2730,7 +2730,7 @@ function joined(shape: Shape3D | null, tool: Shape3D, mode: 'add' | 'cut'): Shap
  * `glue`: a union of two that only touch along faces (much faster then).
  */
 function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'intersect', glue = false): Shape3D {
-  const raw = op === 'union' ? shape.fuse(tool, { simplify: false, optimisation: glue ? 'commonFace' : 'none' }) : op === 'subtract' ? shape.cut(tool, { simplify: false }) : shape.intersect(tool, { simplify: false });
+  const raw = fuzzy(shape, tool, op, glue);
   const merge = new (getOC().ShapeUpgrade_UnifySameDomain)(raw.wrapped, true, true, false);
   try {
     merge.SetLinearTolerance(MERGE.mm);
@@ -2744,6 +2744,31 @@ function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'int
     return raw;
   } finally {
     merge.delete();
+  }
+}
+
+/**
+ * OpenCascade's boolean of `shape` and `tool` with a fuzzy value of 0.01 µm: faces lying on each other a hair apart count
+ * as one. Without it a cut can hand back the body unchanged, with no error (a coated part in the cavity it was cut by,
+ * hasi's powerbank); 0.1 µm on every boolean broke the montage block's coat (2026-11-14). `glue`: they only touch along faces.
+ */
+function fuzzy(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'intersect', glue: boolean): Shape3D {
+  const oc = getOC();
+  const algo = op === 'union' ? new oc.BRepAlgoAPI_Fuse() : op === 'subtract' ? new oc.BRepAlgoAPI_Cut() : new oc.BRepAlgoAPI_Common();
+  const [args, tools] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape()];
+  args.Append(shape.wrapped);
+  tools.Append(tool.wrapped);
+  const progress = new oc.Message_ProgressRange();
+  try {
+    algo.SetArguments(args);
+    algo.SetTools(tools);
+    algo.SetFuzzyValue(1e-5);
+    if (glue) algo.SetGlue(oc.BOPAlgo_GlueEnum.BOPAlgo_GlueShift);
+    algo.Build(progress);
+    if (algo.HasErrors()) throw new Error(`the ${op === 'subtract' ? 'cut' : op === 'union' ? 'join' : 'intersection'} failed`);
+    return owned(algo.Shape());
+  } finally {
+    [algo, args, tools, progress].forEach((x) => x.delete());
   }
 }
 
