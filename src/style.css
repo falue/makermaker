@@ -2032,18 +2032,6 @@ button.primary.wide {
   font-weight: 700;
 }
 
-/* under the object list: the free room down to the column's bottom (40px at least) to drop objects to its end */
-.list-body:has(> .list-end) {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-.list-body:has(> .list-end) > * {
-  flex: none;
-}
-.list-end {
-  flex: 1 0 40px;
-}
 .listed.drop-before {
   box-shadow: inset 0 2px 0 var(--accent);
 }

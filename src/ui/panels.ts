@@ -1122,7 +1122,7 @@ function left(ctx: UIContext): Node[] {
   const eye = (list: 'objects' | 'sketches', id: string, on: boolean) =>
     h('button', { className: 'icon', title: `${on ? 'Hide' : 'Show'} (Shift-click another eye: the same for all rows between)`, innerHTML: icon(on ? 'eye' : 'eyeOff'), onclick: (e) => eyeClick(list, id, !on, e, setShown) });
   // rows can be dragged (with the rest of the selection): the upper or lower half of a row puts them before or after
-  // it (in its group), the middle of a group row into the group, the header or the strip under the rows to the end of the top level
+  // it (in its group), the middle of a group row into the group, the header to the top level, the room under the rows to its end
   // (the selection as now: rows stay while only the selection changes, see renderUI)
   const dragged = (id: string) => (latest!.selected.includes(id) ? latest!.selected : [id]);
   const row = (id: string, depth: number, group: boolean, ...cells: HTMLElement[]) => {
@@ -1407,14 +1407,9 @@ function left(ctx: UIContext): Node[] {
   const noPages = doc.sheets?.length ? [] : [h('p', { className: 'hint' }, 'No pages yet: + New page makes an empty one.')];
 
   const none = doc.bodies.length ? [] : [h('p', { className: 'hint' }, 'Draw a shape (R, C, L) to start a body.')];
-  // under the rows: dropped there, objects go to the end of the top level (also below an open group's last row)
-  const end = h('div', { className: 'list-end' });
-  const rowsDragged = (e: DragEvent) => e.dataTransfer!.types.includes('text/plain');
-  end.ondragover = (e) => rowsDragged(e) && e.preventDefault();
-  end.ondrop = (e) => rowsDragged(e) && (e.preventDefault(), ctx.arrange(JSON.parse(e.dataTransfer!.getData('text/plain')), null, 'after'));
   const aidHead = (label: string, list: Node[]) => (list.length ? [h('h4', { className: 'aid-head' }, label), ...list] : []);
   const contents: Record<LeftTab, Node[]> = {
-    objects: [...rows, ...none, ...(rows.length ? [end] : [])],
+    objects: [...rows, ...none],
     aids: [...aidHead('Sketches', sketchRows), ...aidHead('Work planes', planeRows), ...aidHead('Images', imageRows)],
     params: [...params, addParam],
     drawings: [...drawingRows, ...noPages],
@@ -1464,7 +1459,11 @@ function left(ctx: UIContext): Node[] {
   const exports = leftTab === 'drawings' && doc.sheets?.length
     ? [h('div', { className: 'row page-export' }, formats, h('button', { className: 'primary', title: `Click: Export every page shown (an eye off leaves one out) as ${pageFormat.toUpperCase()}, true size`, onclick: () => ctx.drawings.exportAs(pageFormat) }, 'Export'))]
     : [];
-  return [tabs, h('div', { className: 'list-section' }, head, body, ...exports)];
+  const section = h('div', { className: 'list-section' }, head, body, ...exports);
+  // objects dropped under the rows (a drop no row or the head took): to the end of the top level
+  if (leftTab === 'objects')
+    section.ondrop = (e) => !e.defaultPrevented && e.dataTransfer!.types.includes('text/plain') && (e.preventDefault(), ctx.arrange(JSON.parse(e.dataTransfer!.getData('text/plain')), null, 'after'));
+  return [tabs, section];
 }
 
 function right(ctx: UIContext): Node[] {
