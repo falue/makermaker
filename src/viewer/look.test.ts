@@ -28,4 +28,18 @@ describe('boxUv', () => {
     expect(g.attributes.position.count).toBeGreaterThan(corners);
     expect(g.userData.weld).toHaveLength(g.attributes.position.count);
   });
+
+  it('lays them again in another frame from the mesh as built: it does not grow, its triangles stay', () => {
+    const g = new TeapotGeometry(50, 12);
+    g.deleteAttribute('uv');
+    const [corners, triangles] = [g.attributes.position.count, [...g.index!.array]];
+    boxUv(g);
+    const laid = g.attributes.position.count;
+    const turned = { turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2), at: new THREE.Vector3(10, 0, 0) };
+    for (let i = 0; i < 3; i++) boxUv(g, turned), boxUv(g);
+    expect(g.attributes.position.count).toBe(laid); // the same doubling as the first time, not more
+    const weld = g.userData.weld as Uint32Array;
+    expect([...g.index!.array].map((c) => weld[c])).toEqual(triangles); // each triangle led back: the one it was
+    expect(g.userData.plainCount).toBe(corners);
+  });
 });

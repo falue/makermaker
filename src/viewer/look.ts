@@ -116,16 +116,24 @@ export type SurfaceFrame = { at?: THREE.Vector3; turn: THREE.Quaternion };
  * triangle projected along its own normal's main axis in it (one corner shared by triangles looking along different
  * axes is doubled, so no triangle smears across two projections; `userData.weld`: each corner's original, for what
  * finds neighbours by corners; `surfaceAxis`: that axis; `userData.surfaceSpan`: twice its farthest reach from the
- * frame's middle). Laid in another frame, it starts again from the mesh as it was built (`userData.plain`).
+ * frame's middle). Laid in another frame, it starts again from the mesh as it was built: its first corners (the copies
+ * come after them) and its triangles led back to them by `weld`.
  */
 export function boxUv(geometry: THREE.BufferGeometry, frame?: SurfaceFrame) {
   const key = frame ? `${frame.at?.toArray() ?? 'mid'} ${frame.turn.toArray()}` : 'mid';
   if (geometry.attributes.uv && geometry.userData.uvKey === key) return;
-  const plain = (geometry.userData.plain ??= { index: geometry.index, attributes: { ...geometry.attributes } }) as { index: THREE.BufferAttribute | null; attributes: Record<string, THREE.BufferAttribute> };
-  for (const name of Object.keys(geometry.attributes)) if (!(name in plain.attributes)) geometry.deleteAttribute(name);
-  for (const [name, attr] of Object.entries(plain.attributes)) geometry.setAttribute(name, attr);
-  geometry.setIndex(plain.index);
-  delete geometry.userData.weld;
+  // laid before: back to the mesh as built
+  const welded = geometry.userData.weld as Uint32Array | undefined;
+  if (welded) {
+    const count = geometry.userData.plainCount as number;
+    for (const [name, attr] of Object.entries(geometry.attributes)) geometry.setAttribute(name, new THREE.BufferAttribute(attr.array.slice(0, count * attr.itemSize), attr.itemSize, attr.normalized));
+    geometry.setIndex(geometry.userData.plainIndexed ? new THREE.BufferAttribute(Uint32Array.from(geometry.index!.array, (c) => welded[c]), 1) : null);
+    delete geometry.userData.weld;
+  }
+  geometry.deleteAttribute('uv');
+  geometry.deleteAttribute('surfaceAxis');
+  geometry.userData.plainCount ??= geometry.attributes.position.count;
+  geometry.userData.plainIndexed ??= !!geometry.index;
   geometry.userData.uvKey = key;
   const p = geometry.attributes.position;
   const xyz = p.array;
