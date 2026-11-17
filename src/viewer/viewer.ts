@@ -69,6 +69,8 @@ type Eye = {
   autoOrtho: boolean;
   flat: boolean;
   angledView: THREE.Vector3 | null;
+  /** The window it shows in: an extra view popped out (none: the app's). */
+  win?: Window;
 };
 /** An extra view's own section: its cuts, the group it is drawn in (shown only for that view), its boxes, its sliders' range. */
 type ViewSection = SectionCut & { group: THREE.Group; boxes: Span[][]; bounds?: (box: THREE.Box3) => void };
@@ -554,7 +556,8 @@ export class Viewer implements ToolView {
   private viewHeight = 400; // orthographic frustum height in mm at zoom 1
   private bodies = new Map<string, THREE.Group>();
   private selection: string[] = [];
-  private frame = 0;
+  /** The next paint asked for in each window's next frame (a popped-out view's too: the app's window may be covered); the first one paints. */
+  private frames: [Window, number][] = [];
   private grid = new THREE.Group();
   private dark = matchMedia('(prefers-color-scheme: dark)');
   private pick: THREE.Ray | null = null; // last click, for Tab cycling
@@ -3037,7 +3040,7 @@ export class Viewer implements ToolView {
       eye.height = h0 + (height - h0) * k;
       eye.frustums?.(aspect);
       controls.dispatchEvent({ type: 'change' }); // renders, tools follow
-      if (t < 1) requestAnimationFrame(step);
+      if (t < 1) (eye.win ?? window).requestAnimationFrame(step);
       else controls.update();
     };
     step(start);
@@ -3420,10 +3423,13 @@ export class Viewer implements ToolView {
 
   /** The main view draws in the next frame. */
   private paintSoon() {
-    this.frame ||= requestAnimationFrame(() => {
-      this.frame = 0;
+    if (this.frames.length) return;
+    const paint = () => {
+      for (const [w, id] of this.frames) w.cancelAnimationFrame(id);
+      this.frames = [];
       this.paint();
-    });
+    };
+    this.frames = [window, ...this.views.flatMap((v) => (v.win ? [v.win] : []))].map((w) => [w, w.requestAnimationFrame(paint)]);
   }
 
   /** The origin axes `px` long on screen at any zoom, at the origin (a group's own inside it). */
@@ -3883,7 +3889,7 @@ export class Viewer implements ToolView {
       const r = el.getBoundingClientRect();
       return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
     };
-    const view = this.views.find((v) => inside(v.renderer.domElement));
+    const view = this.views.find((v) => !v.win && inside(v.renderer.domElement));
     return view ? { controls: view.controls, view } : inside(this.renderer.domElement) ? { controls: this.controls, view: null } : null;
   }
 
@@ -5602,10 +5608,11 @@ export class Viewer implements ToolView {
    * fitted to everything shown (`saved`: as it was instead). Its bar: Ortho | Persp; the side, ⇄ (swap it with this
    * view, to edit there); a read only note, close.
    */
-  addView(kind: ViewKind, look?: { n: THREE.Vector3; at: THREE.Vector3 }, saved?: SavedView) {
-    const stage = this.el.parentElement!;
+  addView(kind: ViewKind, look?: { n: THREE.Vector3; at: THREE.Vector3 }, saved?: SavedView, win?: Window) {
+    const stage = win ? win.document.getElementById('stage')! : this.el.parentElement!;
     const el = Object.assign(document.createElement('div'), { className: 'view' });
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true }); // stencil: section caps
+    // its canvas made in the window it shows in; stencil: section caps
+    const renderer = new THREE.WebGLRenderer({ canvas: (win ?? window).document.createElement('canvas'), antialias: true, alpha: true, stencil: true });
     renderer.setPixelRatio(this.renderer.getPixelRatio());
     renderer.localClippingEnabled = true;
     // its own section (sliders only), in a group drawn only for it
@@ -5621,7 +5628,7 @@ export class Viewer implements ToolView {
     const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -50000, 50000);
     const persp = new THREE.PerspectiveCamera(35, 1, 1, 50000);
     for (const c of [ortho, persp]) c.up.set(0, 0, 1);
-    const view: Viewer['views'][number] = { el, renderer, ortho, persp, camera: ortho, controls: new OrbitControls(ortho as THREE.Camera, renderer.domElement), height: 400, kind, look, mode: saved ? viewModeOf(saved.mode) : this.viewMode, setOrtho: (on) => pick(on), live: null, setLive: (on) => live(on), section, size: renderer.domElement, cube: document.createElement('div'), cubeWrap: document.createElement('div'), autoOrtho: false, flat: false, angledView: null, explode: saved?.explode ? structuredClone(saved.explode) : { amount: [0, 0, 0], axis: 2, depth: 1 } };
+    const view: Viewer['views'][number] = { el, renderer, ortho, persp, camera: ortho, controls: new OrbitControls(ortho as THREE.Camera, renderer.domElement), height: 400, kind, look, mode: saved ? viewModeOf(saved.mode) : this.viewMode, setOrtho: (on) => pick(on), live: null, setLive: (on) => live(on), section, size: renderer.domElement, cube: document.createElement('div'), cubeWrap: document.createElement('div'), autoOrtho: false, flat: false, angledView: null, explode: saved?.explode ? structuredClone(saved.explode) : { amount: [0, 0, 0], axis: 2, depth: 1 }, win };
     // a 3D view's own view cube, as the main view's
     const cubeWrap = this.viewCube(view);
     cubeWrap.hidden = kind !== '3d';
@@ -5712,11 +5719,8 @@ export class Viewer implements ToolView {
     right.append(
       Object.assign(status, { textContent: 'read only', title: 'Editing happens in the main view: ⇄ brings this view there' }),
       save,
-      closeButton('Close this view', () => {
-        this.views = this.views.filter((v) => v !== view);
-        this.dropView(view);
-        this.placeViews();
-      }),
+      ...(win ? [] : [Object.assign(button('', 'Click: Open this view in a new window (closed with this one)', () => this.popOut(view)), { className: 'icon', innerHTML: icon('popOut') })]),
+      closeButton('Close this view', () => this.closeView(view)),
     );
     bar.append(projection, middle, right);
     el.append(bar, cubeWrap, renderer.domElement);
@@ -5760,6 +5764,8 @@ export class Viewer implements ToolView {
     el.querySelector('.sections')!.append(axisLabel, tools, track);
     showExplode();
     stage.append(el);
+    // in a window of its own: all of it, drawn again at its new size
+    if (win) Object.assign(el.style, { left: '0', top: '0', width: '100%', height: '100%' }), win.addEventListener('resize', () => this.renderView(view));
     this.views.push(view);
     this.placeViews();
     sliders.bounds(this.lastBounds);
@@ -5786,6 +5792,7 @@ export class Viewer implements ToolView {
     view.controls.dispose();
     view.renderer.dispose();
     view.el.remove();
+    view.win?.close();
     this.buildSection(view.section.group, { sections: { x: [-Infinity, Infinity], y: [-Infinity, Infinity], z: [-Infinity, Infinity] }, inverted: { x: false, y: false, z: false } }, [], view.el); // emptied
     for (const m of view.section.group.userData.retired) m.dispose();
     this.scene.remove(view.section.group);
@@ -5932,7 +5939,8 @@ export class Viewer implements ToolView {
 
   /** Puts the views where the layout says; the borders follow (new ones when their number changed). */
   private placeViews() {
-    const n = this.views.length + 1;
+    const docked = this.views.filter((v) => !v.win);
+    const n = docked.length + 1;
     const stage = this.el.parentElement!;
     const place = (el: HTMLElement, p: { x: number; y: number; w: number; h: number }) => {
       el.style.left = `${p.x * 100}%`;
@@ -5940,7 +5948,7 @@ export class Viewer implements ToolView {
       el.style.width = Number.isNaN(p.w) ? '' : `${p.w * 100}%`;
       el.style.height = Number.isNaN(p.h) ? '' : `${p.h * 100}%`;
     };
-    panes(n, this.viewLayout).forEach((p, i) => place(i ? this.views[i - 1].el : this.el, p));
+    panes(n, this.viewLayout).forEach((p, i) => place(i ? docked[i - 1].el : this.el, p));
     const list = borders(n, this.viewLayout);
     if (list.length !== this.viewBorders.length) {
       for (const b of this.viewBorders) b.remove();
@@ -5965,7 +5973,7 @@ export class Viewer implements ToolView {
     capture(el, down);
     el.classList.add('dragged');
     const box = this.el.parentElement!.getBoundingClientRect();
-    const border = borders(this.views.length + 1, this.viewLayout)[i] as ViewBorder;
+    const border = borders(this.views.filter((v) => !v.win).length + 1, this.viewLayout)[i] as ViewBorder;
     el.onpointermove = (e) => {
       const at = border.kind === 'column' ? (e.clientX - box.left) / box.width : (e.clientY - box.top) / box.height;
       this.viewLayout = dragged(this.viewLayout, border, at);
@@ -5983,11 +5991,56 @@ export class Viewer implements ToolView {
     return {
       camera: this.cameraState(1),
       layout: this.viewLayout,
-      views: this.views.map((v): SavedView => {
-        const cam = v.camera as THREE.OrthographicCamera | THREE.PerspectiveCamera;
-        return { kind: v.kind, mode: v.mode, look: v.look && { n: v.look.n.toArray(), at: v.look.at.toArray() }, ortho: cam === v.ortho, position: cam.position.toArray(), target: v.controls.target.toArray(), height: v.height, zoom: v.ortho.zoom, ...(v.live ? { live: true } : {}), ...(v.section.boxes.length ? { section: { sections: Object.fromEntries(Object.entries(v.section.sections).map(([a, ends]) => [a, ends.map((e) => (Number.isFinite(e) ? e : null))])) as Record<Axis, [number | null, number | null]>, inverted: v.section.inverted } } : {}), ...(v.explode.amount.some(Boolean) ? { explode: v.explode } : {}) };
-      }),
+      views: this.views.map((v) => this.savedView(v)),
     };
+  }
+
+  /** An extra view as its file keeps it. */
+  private savedView(v: Viewer['views'][number]): SavedView {
+    const cam = v.camera as THREE.OrthographicCamera | THREE.PerspectiveCamera;
+    return { kind: v.kind, mode: v.mode, look: v.look && { n: v.look.n.toArray(), at: v.look.at.toArray() }, ortho: cam === v.ortho, position: cam.position.toArray(), target: v.controls.target.toArray(), height: v.height, zoom: v.ortho.zoom, ...(v.live ? { live: true } : {}), ...(v.section.boxes.length ? { section: { sections: Object.fromEntries(Object.entries(v.section.sections).map(([a, ends]) => [a, ends.map((e) => (Number.isFinite(e) ? e : null))])) as Record<Axis, [number | null, number | null]>, inverted: v.section.inverted } } : {}), ...(v.explode.amount.some(Boolean) ? { explode: v.explode } : {}) };
+  }
+
+  /** An extra view closed (a popped-out one: its window too). */
+  private closeView(view: Viewer['views'][number]) {
+    this.views = this.views.filter((v) => v !== view);
+    this.dropView(view);
+    this.placeViews();
+  }
+
+  /**
+   * Extra view `view` into a new window, as it is (camera, style, section, explode); it closes here. Read only as
+   * here; the window closes with the app's, and closing it closes the view. A blocked popup: nothing happens.
+   */
+  private popOut(view: Viewer['views'][number]) {
+    const win = window.open('', '', `popup,width=${view.el.clientWidth},height=${view.el.clientHeight}`);
+    if (!win) return;
+    const doc = win.document;
+    doc.title = `${document.title} · view`;
+    // the app's styles and theme (following it)
+    for (const n of document.head.querySelectorAll<HTMLStyleElement | HTMLLinkElement>('style, link[rel="stylesheet"]'))
+      doc.head.append(n instanceof HTMLLinkElement ? Object.assign(doc.createElement('link'), { rel: 'stylesheet', href: n.href }) : Object.assign(doc.createElement('style'), { textContent: n.textContent }));
+    const theme = () => {
+      const t = document.documentElement.dataset.theme;
+      if (t) doc.documentElement.dataset.theme = t;
+      else delete doc.documentElement.dataset.theme;
+    };
+    theme();
+    const themes = new MutationObserver(theme);
+    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    const stage = Object.assign(doc.createElement('div'), { id: 'stage' });
+    Object.assign(stage.style, { position: 'fixed', inset: '0' });
+    doc.body.append(stage);
+    const saved = this.savedView(view);
+    this.closeView(view);
+    const shown = this.addView(view.kind, view.look, saved, win);
+    const shut = () => win.close();
+    addEventListener('pagehide', shut);
+    win.addEventListener('pagehide', () => {
+      themes.disconnect();
+      removeEventListener('pagehide', shut);
+      if (this.views.includes(shown)) this.closeView(shown);
+    });
   }
 
   /** The views of an opened document (none: the main one alone); false: it had none saved, so the view is free to fit. */
@@ -6579,9 +6632,10 @@ export class Viewer implements ToolView {
     let recent: { t: number; x: number; y: number }[] = []; // the last moves, for the speed at the release
     let spin = 0; // the spin going on (an animation frame), 0: none
     // any press or key stops a spin (a key may move the camera itself: Home, Fit …)
-    const stop = () => (cancelAnimationFrame(spin), (spin = 0));
-    addEventListener('pointerdown', stop, { capture: true });
-    addEventListener('keydown', stop, { capture: true });
+    const win = eye.win ?? window; // the window it shows in
+    const stop = () => (win.cancelAnimationFrame(spin), (spin = 0));
+    win.addEventListener('pointerdown', stop, { capture: true });
+    win.addEventListener('keydown', stop, { capture: true });
     cube.onpointerdown = (e) => {
       start = { x: e.clientX, y: e.clientY };
       [held, turning, recent] = [e.button === 0, false, []];
@@ -6602,19 +6656,19 @@ export class Viewer implements ToolView {
         const slow = (1 - k) ** 3; // eases out to a stop, most of it early
         turnBy(sx * slow * (t - last), sy * slow * (t - last));
         last = t;
-        spin = requestAnimationFrame(step);
+        spin = win.requestAnimationFrame(step);
       };
-      spin = requestAnimationFrame(step);
+      spin = win.requestAnimationFrame(step);
     };
     // a release anywhere ends the drag; a lock Chrome grants only after it (asked for while dragging) ends at once
     const release = (thrown: boolean) => {
       if (thrown && turning) fling();
       [held, turning] = [false, false];
-      if (document.pointerLockElement === cube) document.exitPointerLock();
+      if (win.document.pointerLockElement === cube) win.document.exitPointerLock();
     };
-    addEventListener('pointerup', () => release(true), { capture: true });
-    addEventListener('blur', () => release(false));
-    document.addEventListener('pointerlockchange', () => !held && document.pointerLockElement === cube && document.exitPointerLock());
+    win.addEventListener('pointerup', () => release(true), { capture: true });
+    win.addEventListener('blur', () => release(false));
+    win.document.addEventListener('pointerlockchange', () => !held && win.document.pointerLockElement === cube && win.document.exitPointerLock());
     cube.onpointermove = (e) => {
       if (!held || e.buttons !== 1) return;
       if (!turning) {
@@ -6733,15 +6787,16 @@ export class Viewer implements ToolView {
       if (hit?.face) (end(), done(hit.face.normal.clone(), hit.point));
     };
     const key = (e: KeyboardEvent) => e.key === 'Escape' && end();
+    const win = canvas.ownerDocument.defaultView!; // a popped-out view's: its own window takes the Esc
     const end = () => {
       canvas.classList.remove('drawing');
       canvas.removeEventListener('pointerdown', press);
       canvas.removeEventListener('pointerup', release);
-      removeEventListener('keydown', key);
+      win.removeEventListener('keydown', key);
     };
     canvas.addEventListener('pointerdown', press);
     canvas.addEventListener('pointerup', release);
-    addEventListener('keydown', key);
+    win.addEventListener('keydown', key);
   }
 
   /** Looks at the neighbouring side: the one to the right / left / above / below on screen. */
@@ -6847,14 +6902,14 @@ export class Viewer implements ToolView {
       cam.quaternion.slerpQuaternions(q0, q1, k);
       if (t < 1) {
         controls.dispatchEvent({ type: 'change' }); // renders, tools follow
-        requestAnimationFrame(animate);
+        (eye.win ?? window).requestAnimationFrame(animate);
       } else {
         controls.update();
         // the cube bounces as it settles (CSS `scale` stacks on its transform)
         eye.cube.animate({ scale: [1, 1.12, 0.95, 1.03, 1] }, { duration: 400, easing: 'ease-out' });
       }
     };
-    requestAnimationFrame(animate);
+    (eye.win ?? window).requestAnimationFrame(animate);
   }
 }
 
