@@ -3027,7 +3027,7 @@ export class Viewer implements ToolView {
     const from = cams.map((c) => ({ off: c.position.clone().sub(t0), q: c.quaternion.clone() }));
     const h0 = eye.height / eye.ortho.zoom; // the same picture at zoom 1
     eye.ortho.zoom = 1;
-    const start = performance.now();
+    const start = (eye.win ?? window).performance.now(); // its window's clock: its frames' times count from that window's start
     const step = (now: number) => {
       const t = ms ? Math.min(1, (now - start) / ms) : 1;
       const k = t * t * (3 - 2 * t);
@@ -6660,7 +6660,7 @@ export class Viewer implements ToolView {
     };
     // let go fast: it spins on, slowing down
     const fling = () => {
-      const now = performance.now();
+      const now = win.performance.now(); // as the window's frames and pointer events count
       const moves = recent.filter((m) => now - m.t < recentMs);
       if (!moves.length) return;
       const ms = Math.max(16, now - moves[0].t);
@@ -6910,7 +6910,7 @@ export class Viewer implements ToolView {
     const height = corners.length ? 2 * 1.3 * Math.max(...corners.map((v) => Math.max(Math.abs(v.y), Math.abs(v.x) / aspect))) : 0;
     const h0 = eye.height / eye.ortho.zoom; // the same picture at zoom 1
     if (height > 1e-6) eye.ortho.zoom = 1;
-    const start = performance.now();
+    const start = (eye.win ?? window).performance.now(); // its window's clock: its frames' times count from that window's start
     const animate = (now: number) => {
       const t = Math.min(1, (now - start) / ms);
       const k = t * t * (3 - 2 * t);
