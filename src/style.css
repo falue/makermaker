@@ -366,6 +366,7 @@ span.error,
 #stage .view-bar button.primary {
   padding-block: 2px;
 }
+#stage .view-bar .left,
 #stage .view-bar .middle {
   display: flex;
   align-items: center;

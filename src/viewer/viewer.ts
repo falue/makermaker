@@ -73,6 +73,8 @@ type Eye = {
   win?: Window;
 };
 /** An extra view's own section: its cuts, the group it is drawn in (shown only for that view), its boxes, its sliders' range. */
+/** Views sharing a window: their layout, the borders between them, how many there are. */
+type Panes = { layout: ViewLayout; borders: HTMLElement[]; n: number };
 type ViewSection = SectionCut & { group: THREE.Group; boxes: Span[][]; bounds?: (box: THREE.Box3) => void };
 /** An extra view's explode: how far along each axis (0 to 1), the axis its slider shows, how many levels deep. */
 type ViewExplode = { amount: [number, number, number]; axis: number; depth: number };
@@ -3429,7 +3431,7 @@ export class Viewer implements ToolView {
       this.frames = [];
       this.paint();
     };
-    this.frames = [window, ...this.views.flatMap((v) => (v.win ? [v.win] : []))].map((w) => [w, w.requestAnimationFrame(paint)]);
+    this.frames = [window, ...this.windows.keys()].map((w) => [w, w.requestAnimationFrame(paint)]);
   }
 
   /** The origin axes `px` long on screen at any zoom, at the origin (a group's own inside it). */
@@ -5609,7 +5611,7 @@ export class Viewer implements ToolView {
    * view, to edit there); a read only note, close.
    */
   addView(kind: ViewKind, look?: { n: THREE.Vector3; at: THREE.Vector3 }, saved?: SavedView, win?: Window) {
-    const stage = win ? win.document.getElementById('stage')! : this.el.parentElement!;
+    const stage = win ? this.windows.get(win)!.stage : this.el.parentElement!;
     const el = Object.assign(document.createElement('div'), { className: 'view' });
     // its canvas made in the window it shows in; stencil: section caps
     const renderer = new THREE.WebGLRenderer({ canvas: (win ?? window).document.createElement('canvas'), antialias: true, alpha: true, stencil: true });
@@ -5722,7 +5724,10 @@ export class Viewer implements ToolView {
       ...(win ? [] : [Object.assign(button('', 'Click: Open this view in a new window (closed with this one)', () => this.popOut(view)), { className: 'icon', innerHTML: icon('popOut') })]),
       closeButton('Close this view', () => this.closeView(view)),
     );
-    bar.append(projection, middle, right);
+    // in a window of its own: more views there
+    const left = Object.assign(document.createElement('span'), { className: 'left' });
+    left.append(projection, ...(win ? [button('+ View', 'Another view in this window: its own camera (Top, Front, … or 3D), the same model', () => this.addView('3d', undefined, undefined, win))] : []));
+    bar.append(left, middle, right);
     el.append(bar, cubeWrap, renderer.domElement);
     const rebuild = () => (this.buildViewSection(view), this.renderView(view));
     const sliders = sectionControls(el, (axis, from, to, inverted) => ((section.sections[axis] = [from, to]), (section.inverted[axis] = inverted), rebuild()), undefined, s && section);
@@ -5764,8 +5769,6 @@ export class Viewer implements ToolView {
     el.querySelector('.sections')!.append(axisLabel, tools, track);
     showExplode();
     stage.append(el);
-    // in a window of its own: all of it, drawn again at its new size
-    if (win) Object.assign(el.style, { left: '0', top: '0', width: '100%', height: '100%' }), win.addEventListener('resize', () => this.renderView(view));
     this.views.push(view);
     this.placeViews();
     sliders.bounds(this.lastBounds);
@@ -5792,7 +5795,6 @@ export class Viewer implements ToolView {
     view.controls.dispose();
     view.renderer.dispose();
     view.el.remove();
-    view.win?.close();
     this.buildSection(view.section.group, { sections: { x: [-Infinity, Infinity], y: [-Infinity, Infinity], z: [-Infinity, Infinity] }, inverted: { x: false, y: false, z: false } }, [], view.el); // emptied
     for (const m of view.section.group.userData.retired) m.dispose();
     this.scene.remove(view.section.group);
@@ -5933,50 +5935,58 @@ export class Viewer implements ToolView {
     }, ms);
   }
 
-  /** The borders between the views, by where they lie. */
-  private viewLayout: ViewLayout = newViewLayout();
-  private viewBorders: HTMLElement[] = [];
+  /** The main window's views (the main one first): their layout (saved in the file), its borders and how many views. */
+  private mainPanes: Panes = { layout: newViewLayout(), borders: [], n: 1 };
+  /** The windows views were popped out into: each its stage and its views' layout (not saved). */
+  private windows = new Map<Window, Panes & { stage: HTMLElement }>();
 
-  /** Puts the views where the layout says; the borders follow (new ones when their number changed). */
+  /** Puts the views where their window's layout says. */
   private placeViews() {
-    const docked = this.views.filter((v) => !v.win);
-    const n = docked.length + 1;
-    const stage = this.el.parentElement!;
+    this.placeIn(this.el.parentElement!, [this.el, ...this.views.filter((v) => !v.win).map((v) => v.el)], this.mainPanes);
+    for (const [w, at] of this.windows) {
+      const els = this.views.filter((v) => v.win === w).map((v) => v.el);
+      if (els.length) this.placeIn(at.stage, els, at);
+    }
+    this.render();
+  }
+
+  /** Views `els` on `stage` where layout `at` says; the borders follow (new ones when their number changed). */
+  private placeIn(stage: HTMLElement, els: HTMLElement[], at: Panes) {
+    at.n = els.length;
     const place = (el: HTMLElement, p: { x: number; y: number; w: number; h: number }) => {
       el.style.left = `${p.x * 100}%`;
       el.style.top = `${p.y * 100}%`;
       el.style.width = Number.isNaN(p.w) ? '' : `${p.w * 100}%`;
       el.style.height = Number.isNaN(p.h) ? '' : `${p.h * 100}%`;
     };
-    panes(n, this.viewLayout).forEach((p, i) => place(i ? docked[i - 1].el : this.el, p));
-    const list = borders(n, this.viewLayout);
-    if (list.length !== this.viewBorders.length) {
-      for (const b of this.viewBorders) b.remove();
-      this.viewBorders = list.map((_, i) => {
-        const el = Object.assign(document.createElement('div'), { title: 'Drag to resize the views' });
-        el.onpointerdown = (e) => this.dragViewBorder(e, el, i);
+    panes(at.n, at.layout).forEach((p, i) => place(els[i], p));
+    const list = borders(at.n, at.layout);
+    if (list.length !== at.borders.length) {
+      for (const b of at.borders) b.remove();
+      at.borders = list.map((_, i) => {
+        const el = Object.assign(stage.ownerDocument.createElement('div'), { title: 'Drag to resize the views' });
+        el.onpointerdown = (e) => this.dragViewBorder(e, el, i, stage, at);
         stage.append(el);
         return el;
       });
     }
     list.forEach((b, i) => {
-      const el = this.viewBorders[i];
+      const el = at.borders[i];
       el.className = `view-border ${b.kind}`;
       place(el, b.kind === 'column' ? { x: b.at, y: 0, w: NaN, h: 1 } : { x: b.from, y: b.at, w: b.to - b.from, h: NaN });
     });
-    this.render();
   }
 
-  /** Drags border number `i`: its views change size as it goes; saved when let go. */
-  private dragViewBorder(down: PointerEvent, el: HTMLElement, i: number) {
+  /** Drags border number `i` of layout `at` on `stage`: its views change size as it goes; saved when let go. */
+  private dragViewBorder(down: PointerEvent, el: HTMLElement, i: number, stage: HTMLElement, at: Panes) {
     down.preventDefault();
     capture(el, down);
     el.classList.add('dragged');
-    const box = this.el.parentElement!.getBoundingClientRect();
-    const border = borders(this.views.filter((v) => !v.win).length + 1, this.viewLayout)[i] as ViewBorder;
+    const box = stage.getBoundingClientRect();
+    const border = borders(at.n, at.layout)[i] as ViewBorder;
     el.onpointermove = (e) => {
-      const at = border.kind === 'column' ? (e.clientX - box.left) / box.width : (e.clientY - box.top) / box.height;
-      this.viewLayout = dragged(this.viewLayout, border, at);
+      const to = border.kind === 'column' ? (e.clientX - box.left) / box.width : (e.clientY - box.top) / box.height;
+      at.layout = dragged(at.layout, border, to);
       this.placeViews();
       el.classList.add('dragged');
     };
@@ -5990,7 +6000,7 @@ export class Viewer implements ToolView {
   viewsState(): Views {
     return {
       camera: this.cameraState(1),
-      layout: this.viewLayout,
+      layout: this.mainPanes.layout,
       views: this.views.map((v) => this.savedView(v)),
     };
   }
@@ -6001,16 +6011,17 @@ export class Viewer implements ToolView {
     return { kind: v.kind, mode: v.mode, look: v.look && { n: v.look.n.toArray(), at: v.look.at.toArray() }, ortho: cam === v.ortho, position: cam.position.toArray(), target: v.controls.target.toArray(), height: v.height, zoom: v.ortho.zoom, ...(v.live ? { live: true } : {}), ...(v.section.boxes.length ? { section: { sections: Object.fromEntries(Object.entries(v.section.sections).map(([a, ends]) => [a, ends.map((e) => (Number.isFinite(e) ? e : null))])) as Record<Axis, [number | null, number | null]>, inverted: v.section.inverted } } : {}), ...(v.explode.amount.some(Boolean) ? { explode: v.explode } : {}) };
   }
 
-  /** An extra view closed (a popped-out one: its window too). */
+  /** An extra view closed (the last one of a window of its own: that window too). */
   private closeView(view: Viewer['views'][number]) {
     this.views = this.views.filter((v) => v !== view);
     this.dropView(view);
+    if (view.win && !this.views.some((v) => v.win === view.win)) view.win.close();
     this.placeViews();
   }
 
   /**
    * Extra view `view` into a new window, as it is (camera, style, section, explode); it closes here. Read only as
-   * here; the window closes with the app's, and closing it closes the view. A blocked popup: nothing happens.
+   * here, + View there adds more; the window closes with the app's, and closing it closes its views. A blocked popup: nothing happens.
    */
   private popOut(view: Viewer['views'][number]) {
     const win = window.open('', '', `popup,width=${view.el.clientWidth},height=${view.el.clientHeight}`);
@@ -6031,15 +6042,20 @@ export class Viewer implements ToolView {
     const stage = Object.assign(doc.createElement('div'), { id: 'stage' });
     Object.assign(stage.style, { position: 'fixed', inset: '0' });
     doc.body.append(stage);
+    this.windows.set(win, { stage, layout: newViewLayout(), borders: [], n: 0 });
+    win.addEventListener('resize', () => this.render()); // its views drawn at their new sizes
     const saved = this.savedView(view);
     this.closeView(view);
-    const shown = this.addView(view.kind, view.look, saved, win);
+    this.addView(view.kind, view.look, saved, win);
     const shut = () => win.close();
     addEventListener('pagehide', shut);
     win.addEventListener('pagehide', () => {
       themes.disconnect();
       removeEventListener('pagehide', shut);
-      if (this.views.includes(shown)) this.closeView(shown);
+      this.windows.delete(win);
+      for (const v of this.views.filter((v) => v.win === win)) this.dropView(v);
+      this.views = this.views.filter((v) => v.win !== win);
+      this.placeViews();
     });
   }
 
@@ -6047,7 +6063,9 @@ export class Viewer implements ToolView {
   setViews(state?: Views) {
     for (const v of this.views) this.dropView(v);
     this.views = [];
-    this.viewLayout = state?.layout ?? newViewLayout();
+    for (const w of this.windows.keys()) w.close();
+    this.windows.clear();
+    this.mainPanes.layout = state?.layout ?? newViewLayout();
     for (const v of state?.views ?? []) this.addView(v.kind as ViewKind, v.look && { n: new THREE.Vector3(...v.look.n), at: new THREE.Vector3(...v.look.at) }, v);
     this.placeViews();
     if (state) this.setCameraState(state.camera);
