@@ -351,6 +351,9 @@ export interface Group {
  * is around it, in its colour, like metal; `translucency` runs 0 to 1, `glowStrength` 0 to about 1.26 (4 times the light of 1). `overlay`: a measuring grid on it.
  * `image`: a picture on it (a data URL; an imported texture), tinted by `color`, where a mesh's UVs put it, else every 12 mm.
  */
+/** A surface with pictures of its own (`src/viewer/surfaces`): photo scans, or brushing made in code (radial: around the body's middle). */
+export type Surface = 'old-brass' | 'old-steel' | 'brushed' | 'brushed-radial';
+
 export interface MaterialLook {
   color: string;
   bump: number;
@@ -362,6 +365,8 @@ export interface MaterialLook {
   glowReach?: number;
   overlay?: 'metric' | 'imperial';
   image?: string;
+  /** Its surface's pictures (colour, roughness and metalness, dents; brushed: the direction too) over its own values. */
+  surface?: Surface;
   /** How it looks in renders, when not the same as in the 3D view (its picture stays the one above). */
   render?: Omit<MaterialLook, 'render' | 'image'>;
 }

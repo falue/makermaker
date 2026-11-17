@@ -29,7 +29,7 @@ import { Creases } from './creases';
 import { MeshBVH } from 'three-mesh-bvh';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DEFAULT_LIGHT, lightDirections, plainLook, toLook, type Look } from '../doc/materials';
-import { applyLook, boxUv, glowLight, needsUv, pictureLoaded, renderMaterial, sphereOf } from './look';
+import { anisotropic, applyLook, boxUv, glowLight, needsUv, pictureLoaded, renderMaterial, sphereOf } from './look';
 import { loadImage, photoPass, photoTexture } from './photo';
 import { cameraFrom, pathTraced, tracedScene, type RenderWatch, type TracedScene } from './render';
 import type { Exact, ExactEdge } from '../kernel/exact';
@@ -2682,7 +2682,7 @@ export class Viewer implements ToolView {
     this.owners = new Map(looks.flatMap((l) => (l.owner ? [[l.id, l.owner]] : [])));
     for (const l of looks) {
       this.looks.set(l.id, l.look);
-      applyLook(this.materialOf(l.id), l.look, l.look.metalness > 0 ? this.reflected() : null);
+      applyLook(this.materialOf(l.id, anisotropic(l.look)), l.look, l.look.metalness > 0 ? this.reflected() : null, (this.bodies.get(l.id)?.children[0] as THREE.Mesh | undefined)?.geometry);
       this.dress(l.id);
     }
     this.applySection();
@@ -2872,10 +2872,13 @@ export class Viewer implements ToolView {
     this.renderSketches();
   }
 
-  private materialOf(id: string) {
+  /** A body's material; `physical` (a brushed look: its highlights stretch) made one of three's physical materials, else the cheaper standard one. */
+  private materialOf(id: string, physical?: boolean) {
     let m = this.materials.get(id);
-    if (!m) {
-      m = new THREE.MeshStandardMaterial({ color: 0xd8c3a0, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    if (!m || (physical !== undefined && physical !== m instanceof THREE.MeshPhysicalMaterial)) {
+      const values = { color: 0xd8c3a0, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: m?.side ?? THREE.FrontSide };
+      m?.dispose();
+      m = physical ? new THREE.MeshPhysicalMaterial(values) : new THREE.MeshStandardMaterial(values);
       this.materials.set(id, m);
     }
     return m;
@@ -3172,7 +3175,7 @@ export class Viewer implements ToolView {
       const solid = g.children[0] as THREE.Mesh | undefined;
       if (!solid || this.hidden.has(id) || this.cutters.has(id)) return [];
       const look = this.looks.get(id) ?? toLook(plainLook('#d8c3a0'));
-      const m = new THREE.Mesh(solid.geometry, renderMaterial(look));
+      const m = new THREE.Mesh(solid.geometry, renderMaterial(look, solid.geometry));
       // a glowing one lights what is around: from lamps in a row along its length (one per length as long as it is
       // wide, at most `rowOf`), its light shared among them: a long strip lights as one, not as a ball from its middle
       const lit = look.render ?? look;

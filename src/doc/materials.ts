@@ -1,4 +1,4 @@
-import type { Body, Doc, Group, Light, Material, MaterialLook, RenderLight } from './types';
+import type { Body, Doc, Group, Light, Material, MaterialLook, RenderLight, Surface } from './types';
 
 /** How a body is drawn. `bump`: strength of its bumps, 0 to 1 (`MaterialLook.bump` is the whole slider). */
 export interface Look {
@@ -12,9 +12,13 @@ export interface Look {
   glowReach?: number;
   overlay?: MaterialLook['overlay'];
   image?: string;
+  surface?: MaterialLook['surface'];
   /** In renders, when not the same as in the 3D view. */
   render?: Look;
 }
+
+/** Every surface a material can have (see `Surface`). */
+export const SURFACES: Surface[] = ['old-brass', 'old-steel', 'brushed', 'brushed-radial'];
 
 /** The strongest glow (`MaterialLook.glowStrength`): 4 times the light of 1 (`glowLight`: 200 ** strength - 1). */
 export const GLOW_MAX = Math.log(4 * 199 + 1) / Math.log(200);
@@ -49,6 +53,7 @@ const drawn = (m: MaterialLook): Look => ({
   ...(m.glowReach ? { glowReach: m.glowReach } : {}),
   ...(m.overlay ? { overlay: m.overlay } : {}),
   ...(m.image ? { image: m.image } : {}),
+  ...(m.surface ? { surface: m.surface } : {}),
 });
 
 /** A plain look of a colour: what a body without a material has (roughness 0.5: a little shine). */
@@ -64,6 +69,11 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
       standard('steel', 'Steel', '#565b61', { bump: 0.15, reflection: 1 }),
       standard('bronze', 'Bronze', '#8c6239', { bump: 0.15, reflection: 1 }),
       standard('brass', 'Brass', '#b5a13f', { bump: 0.15, reflection: 1 }),
+      // their colour, shine and dents from their surface's pictures (old ones: photo scans; brushed: made in code)
+      standard('old-brass', 'Old brass', '#ffffff', { bump: 0.5, reflection: 1, surface: 'old-brass' }),
+      standard('old-steel', 'Old steel', '#ffffff', { bump: 0.5, reflection: 1, surface: 'old-steel' }),
+      standard('brushed-aluminium', 'Brushed aluminium', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed' }),
+      standard('brushed-aluminium-radial', 'Brushed aluminium, radial', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed-radial' }),
       standard('white', 'Plastic, white', '#f2f2ee', { bump: 0.2 }),
       standard('red', 'Plastic, red', '#c8322d', { bump: 0.2 }),
       standard('yellow', 'Plastic, yellow', '#e8b818', { bump: 0.2 }),

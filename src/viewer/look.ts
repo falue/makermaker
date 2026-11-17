@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Look } from '../doc/materials';
+import type { Surface } from '../doc/types';
 
 /** The bump pattern repeats every this many mm (bodies carry it, at any zoom the same size). */
 const TILE = 24;
@@ -163,11 +164,14 @@ export function boxUv(geometry: THREE.BufferGeometry) {
   }
   const all = geometry.attributes.position.array;
   const uv = new Float32Array(axisOf.length * 2);
+  // counted from the middle of the body's box (a radial surface circles it)
+  const mid = (geometry.boundingBox ?? (geometry.computeBoundingBox(), geometry.boundingBox!)).getCenter(new THREE.Vector3()).toArray();
   for (let i = 0; i < axisOf.length; i++) {
     // along z: x, y; along y: x, z; along x: y, z
     const axis = axisOf[i] < 0 ? 2 : axisOf[i];
-    uv[i * 2] = all[i * 3 + (axis === 0 ? 1 : 0)] / TILE;
-    uv[i * 2 + 1] = all[i * 3 + (axis === 2 ? 1 : 2)] / TILE;
+    const [a, b] = [axis === 0 ? 1 : 0, axis === 2 ? 1 : 2];
+    uv[i * 2] = (all[i * 3 + a] - mid[a]) / TILE;
+    uv[i * 2 + 1] = (all[i * 3 + b] - mid[b]) / TILE;
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
@@ -206,7 +210,134 @@ function overlayMap(kind: 'metric' | 'imperial') {
 }
 
 /** Whether a look needs a mesh's texture coordinates (`boxUv`). */
-export const needsUv = (l: Look) => l.bump > 0 || !!l.overlay || !!l.image;
+export const needsUv = (l: Look) => l.bump > 0 || !!l.overlay || !!l.image || !!l.surface;
+
+/** Whether a look's highlights stretch across a direction (brushed): it needs three's physical material for that. */
+export const anisotropic = (l: Look) => l.surface === 'brushed' || l.surface === 'brushed-radial';
+
+/** A surface's pictures: colour (`map`), roughness green and metalness blue (`orm`), dents (`normal`); brushed: the direction its highlights stretch (`anisotropy`). */
+type SurfaceMaps = { map?: THREE.Texture; orm?: THREE.Texture; normal: THREE.Texture; anisotropy?: THREE.Texture };
+const surfaces = new Map<string, SurfaceMaps>();
+
+/** The photo scans (ambientCG, CC0; see surfaces/README.md), by file name. */
+const SCANS = import.meta.glob<string>('./surfaces/*.jpg', { query: '?url', import: 'default', eager: true });
+
+/** A repeating surface's size (mm) on a body: a scan's patches and stains, the brushing's grooves. */
+const SURFACE_MM: Record<Exclude<Surface, 'brushed-radial'>, number> = { 'old-brass': 150, 'old-steel': 150, brushed: 30 };
+
+/** A data texture of `n` × `n` RGBA bytes (not colour: values), repeating every `mm` (none: laid over a body, see `surfaceOf`). */
+function valueTexture(data: Uint8Array, n: number, mm?: number) {
+  const t = new THREE.DataTexture(data, n, n);
+  const wrap = mm ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  Object.assign(t, { wrapS: wrap, wrapT: wrap, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true });
+  if (mm) t.repeat.setScalar(TILE / mm);
+  return t;
+}
+
+/** A height field's normals (central differences; `wrap`: repeating, else held at the edges), slopes `k` times its steps. */
+function normalsOf(h: Float32Array, n: number, k: number, wrap: boolean) {
+  const at = (x: number, y: number) => h[(wrap ? (x + n) % n : Math.min(n - 1, Math.max(0, x))) + (wrap ? (y + n) % n : Math.min(n - 1, Math.max(0, y))) * n];
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const i = x + y * n;
+      const sx = -(at(x + 1, y) - at(x - 1, y)) * 0.5 * k;
+      const sy = -(at(x, y + 1) - at(x, y - 1)) * 0.5 * k;
+      const l = 127.5 / Math.sqrt(sx * sx + sy * sy + 1);
+      data.set([127.5 + sx * l, 127.5 + sy * l, 127.5 + l, 255], i * 4);
+    }
+  return data;
+}
+
+/** A seeded random number generator (the same surface every time). */
+const seeded = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+
+/** `n` values, smooth over about `period` steps, repeating: random knots joined by smoothstep. */
+function smoothNoise(random: () => number, n: number, period: number) {
+  const knots = Array.from({ length: Math.max(1, Math.round(n / period)) }, () => random() - 0.5);
+  return Float32Array.from({ length: n }, (_, i) => {
+    const t = (i / n) * knots.length;
+    const [k, f] = [Math.floor(t), t - Math.floor(t)];
+    const s = f * f * (3 - 2 * f);
+    return knots[k % knots.length] * (1 - s) + knots[(k + 1) % knots.length] * s;
+  });
+}
+
+/**
+ * Brushing along x, repeating: fine grooves row by row, their depth wavering along the stroke, wider bands, a few deep
+ * scratches fading in and out; the bands shine a little differently (roughness).
+ */
+function brushed(): SurfaceMaps {
+  const n = 1024;
+  const random = seeded(11);
+  const fine = Float32Array.from({ length: n }, () => random() - 0.5);
+  const phase = Float32Array.from({ length: n }, () => random());
+  const bands = smoothNoise(random, n, 24);
+  const h = new Float32Array(n * n);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) h[x + y * n] = fine[y] * (0.75 + 0.25 * Math.sin(2 * Math.PI * ((3 * x) / n + phase[y]))) + 1.5 * bands[y];
+  for (let s = 0; s < 40; s++) {
+    const [y, from, length, depth] = [Math.floor(random() * n), random() * n, n * (0.2 + random() * 0.6), 1 + 2 * random()];
+    for (let i = 0; i < length; i++) h[Math.floor(from + i) % n + y * n] -= depth * Math.sin((Math.PI * i) / length);
+  }
+  const orm = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) orm.set([255, 255 * (0.85 + 0.3 * bands[y]), 255, 255], (x + y * n) * 4);
+  return { normal: valueTexture(normalsOf(h, n, 0.35, true), n, SURFACE_MM.brushed), orm: valueTexture(orm, n, SURFACE_MM.brushed) };
+}
+
+/**
+ * Brushing in rings around the middle, laid once over a body (see `surfaceOf`): fine rings, their depth wavering around,
+ * wider bands; its highlights stretch outward (`anisotropy`: the outward direction, none at the very middle).
+ */
+function brushedRadial(): SurfaceMaps {
+  const n = 1024;
+  const random = seeded(23);
+  const fine = Float32Array.from({ length: n }, () => random() - 0.5);
+  const phase = Float32Array.from({ length: n }, () => random() * 2 * Math.PI);
+  const bands = smoothNoise(random, n, 20);
+  const h = new Float32Array(n * n);
+  const dirs = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const [dx, dy] = [x + 0.5 - n / 2, y + 0.5 - n / 2];
+      const r = Math.hypot(dx, dy);
+      const ring = Math.min(n - 1, Math.floor(r));
+      h[x + y * n] = fine[ring] * (0.75 + 0.25 * Math.sin(3 * Math.atan2(dy, dx) + phase[ring])) + 1.5 * bands[ring];
+      dirs.set([127.5 + (127.5 * dx) / r, 127.5 + (127.5 * dy) / r, 255 * Math.min(1, r / 16), 255], (x + y * n) * 4);
+    }
+  return { normal: valueTexture(normalsOf(h, n, 0.35, false), n), anisotropy: valueTexture(dirs, n) };
+}
+
+/** A photo scan's pictures, repeating every `SURFACE_MM` mm; the view draws again when each has loaded. */
+function scan(name: 'old-brass' | 'old-steel'): SurfaceMaps {
+  const load = (part: string, colour: boolean) => {
+    const t = new THREE.TextureLoader().load(SCANS[`./surfaces/${name}-${part}.jpg`], () => pictureLoaded.forEach((f) => f()));
+    Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8, colorSpace: colour ? THREE.SRGBColorSpace : THREE.NoColorSpace });
+    t.repeat.setScalar(TILE / SURFACE_MM[name]);
+    return t;
+  };
+  return { map: load('color', true), orm: load('orm', false), normal: load('normal', false) };
+}
+
+/**
+ * Surface `s`'s pictures, made or loaded once; a radial one laid over a body `span` mm big (its own copies, kept per
+ * size), its middle at the body's (see `boxUv`).
+ */
+function surfaceOf(s: Surface, span = 100) {
+  let maps = surfaces.get(s);
+  if (!maps) surfaces.set(s, (maps = s === 'brushed' ? brushed() : s === 'brushed-radial' ? brushedRadial() : scan(s)));
+  if (s !== 'brushed-radial') return maps;
+  const key = `${s} ${span.toFixed(1)}`;
+  let laid = surfaces.get(key);
+  if (!laid) {
+    const fit = (t: THREE.Texture) => Object.assign(t.clone(), { offset: new THREE.Vector2(0.5, 0.5), repeat: new THREE.Vector2(TILE / span, TILE / span) });
+    surfaces.set(key, (laid = { normal: fit(maps.normal), anisotropy: fit(maps.anisotropy!) }));
+  }
+  return laid;
+}
+
+/** How big a body is for a surface laid over it: its box's longest side (mm). */
+const spanOf = (geometry?: THREE.BufferGeometry) => (geometry ? (geometry.boundingBox ?? (geometry.computeBoundingBox(), geometry.boundingBox!)).getSize(new THREE.Vector3()).toArray().reduce((a, b) => Math.max(a, b), 1) : undefined);
 
 const pictures = new Map<string, THREE.Texture>();
 /** Called when a picture has loaded (the view draws again). */
@@ -223,21 +354,34 @@ function pictureMap(url: string) {
   return t;
 }
 
-/** Dresses a body's material in the 3D view; see-through there is plain opacity. `around`: what a reflecting one mirrors. */
-export function applyLook(m: THREE.MeshStandardMaterial, l: Look, around: THREE.Texture | null = null) {
+/**
+ * Dresses a body's material in the 3D view; see-through there is plain opacity. `around`: what a reflecting one
+ * mirrors; `geometry`: the body's (a radial surface is laid over it). A brushed surface stretches its highlights only on
+ * a physical material (see `anisotropic`).
+ */
+export function applyLook(m: THREE.MeshStandardMaterial, l: Look, around: THREE.Texture | null = null, geometry?: THREE.BufferGeometry) {
   m.color.set(l.color);
   m.roughness = l.roughness;
   m.metalness = l.metalness;
   m.emissive.set(l.glow);
   m.emissiveIntensity = l.glowStrength * 10;
-  const [normal, map, transparent] = [l.bump > 0 ? bumpMap() : null, l.image ? pictureMap(l.image) : l.overlay ? overlayMap(l.overlay) : null, l.translucency > 0];
-  if (m.normalMap !== normal || m.map !== map || m.transparent !== transparent || m.envMap !== around) m.needsUpdate = true;
+  const surface = l.surface ? surfaceOf(l.surface, spanOf(geometry)) : null;
+  const normal = surface?.normal ?? (l.bump > 0 ? bumpMap() : null);
+  const map = surface?.map ?? (l.image ? pictureMap(l.image) : l.overlay ? overlayMap(l.overlay) : null);
+  const orm = surface?.orm ?? null;
+  const transparent = l.translucency > 0;
+  const physical = m instanceof THREE.MeshPhysicalMaterial ? m : null;
+  const stretch = physical && surface ? (surface.anisotropy ?? null) : null;
+  if (m.normalMap !== normal || m.map !== map || m.roughnessMap !== orm || m.transparent !== transparent || m.envMap !== around || (physical && physical.anisotropyMap !== stretch)) m.needsUpdate = true;
   m.normalMap = normal;
   m.map = map;
+  m.roughnessMap = m.metalnessMap = orm;
   m.envMap = around;
-  m.normalScale.setScalar(strength(l.bump));
+  m.normalScale.setScalar(surface ? 1 : strength(l.bump));
   m.transparent = transparent;
   m.opacity = 1 - l.translucency;
+  // brushed: the highlight stretches across the grooves (straight ones along x: across them; rings: outward)
+  if (physical) Object.assign(physical, { anisotropy: anisotropic(l) ? 0.8 : 0, anisotropyMap: stretch, anisotropyRotation: l.surface === 'brushed' ? Math.PI / 2 : 0 });
 }
 
 /** A geometry's bounding sphere, worked out when first asked for. */
@@ -260,8 +404,10 @@ export function glowLight(l: Look, radius: number, light = new THREE.PointLight(
  * The look for the path tracer (its own for renders if it has one): light really passes through and bends. A glowing
  * one casts no shadow, so its `glowLight` from inside gets out.
  */
-export function renderMaterial(look: Look) {
+export function renderMaterial(look: Look, geometry?: THREE.BufferGeometry) {
   const l = look.render ?? look;
+  // a surface's pictures (the path tracer has no anisotropy: brushing shows by its grooves alone)
+  const surface = l.surface ? surfaceOf(l.surface, spanOf(geometry)) : null;
   const m = new THREE.MeshPhysicalMaterial({
     color: l.color,
     roughness: l.roughness,
@@ -270,9 +416,11 @@ export function renderMaterial(look: Look) {
     emissiveIntensity: l.glowStrength * 20,
     transmission: l.translucency,
     ior: 1.5,
-    map: l.image ? pictureMap(l.image) : l.overlay ? overlayMap(l.overlay) : null,
-    normalMap: l.bump > 0 ? bumpMap() : null,
-    normalScale: new THREE.Vector2(strength(l.bump), strength(l.bump)),
+    map: surface?.map ?? (l.image ? pictureMap(l.image) : l.overlay ? overlayMap(l.overlay) : null),
+    roughnessMap: surface?.orm ?? null,
+    metalnessMap: surface?.orm ?? null,
+    normalMap: surface?.normal ?? (l.bump > 0 ? bumpMap() : null),
+    normalScale: new THREE.Vector2().setScalar(surface ? 1 : strength(l.bump)),
   });
   return Object.assign(m, { castShadow: !(l.glowStrength > 0) }); // read by the path tracer
 }
