@@ -8110,7 +8110,7 @@ function scheduleAutosave(delay = 1500, every = 5 * 60_000) {
         const last = file.versions.at(-1);
         const changed = doc !== file.saved;
         const versions = changed && (!last || Date.now() - versionDate(last).getTime() > every) ? addVersion(file.versions, doc) : file.versions;
-        await saveFile(pack(withViews(doc), versions, kernel.cached()), file.name, file.handle);
+        await saveFile(await pack(withViews(doc), versions, kernel.cached()), file.name, file.handle);
         file = { ...file, saved: doc, versions, savedAt: new Date() };
         if (drawings.active) drawings.changed(); // {lastSaved}
         if (changed) notify(`Autosaved ${new Date().toLocaleTimeString()}`);
@@ -8171,7 +8171,7 @@ function versionsPanel() {
   // written at once when the file can be written in place, else with the next save
   const writeVersions = (versions: Version[]) => {
     file = { ...file, versions };
-    if (file.handle) void run(() => saveFile(pack(withViews(file.saved), versions, kernel.cached()), file.name, file.handle!));
+    if (file.handle) void run(async () => saveFile(await pack(withViews(file.saved), versions, kernel.cached()), file.name, file.handle!));
   };
   const remove = (v: Version, line: HTMLElement) => {
     if (shown === v) show(null, now);
@@ -9958,7 +9958,7 @@ const withViews = (doc: Doc): Doc => ({ ...doc, views: viewer.viewsState(), open
 async function save(as = false) {
   const doc = history.current;
   const versions = addVersion(file.versions, doc);
-  const saved = await saveFile(pack(withViews(doc), versions, kernel.cached()), file.name, as ? undefined : file.handle);
+  const saved = await saveFile(await pack(withViews(doc), versions, kernel.cached()), file.name, as ? undefined : file.handle);
   if (!saved) return;
   // saved under another name: its picked render folder goes along, its folder if it is still the one it is in
   if (saved.name !== file.name) {

@@ -1,6 +1,6 @@
-import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
+import { deflate, deflateSync, strFromU8, strToU8, unzipSync, Zip, type ZipInputFile } from 'fflate';
 import type { Doc } from '../doc/types';
-import { decodeCached, encodeCached, type Cached } from '../kernel/meshCache';
+import { decodeCached, encodeCached, hash, type Cached } from '../kernel/meshCache';
 
 export const EXTENSION = '.mmk';
 
@@ -18,30 +18,94 @@ export function migrate(raw: unknown): Doc {
   return raw as Doc;
 }
 
+/** A file's bytes deflated, with the CRC and size of what they hold. */
+type Packed = { data: Uint8Array; crc: number; size: number };
+
+const CRC = Int32Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+  return n;
+});
+/** ZIP's CRC-32 of `data`. */
+function crc32(data: Uint8Array) {
+  let c = -1;
+  for (let i = 0; i < data.length; i++) c = CRC[(c ^ data[i]) & 255] ^ (c >>> 8);
+  return ~c >>> 0;
+}
+
+/** `bytes` deflated: small ones at once, big ones in a worker (as fflate's own async zip does). */
+function deflated(bytes: Uint8Array, big = 160_000): Promise<Packed> {
+  const [crc, size] = [crc32(bytes), bytes.length];
+  if (size < big) return Promise.resolve({ data: deflateSync(bytes), crc, size });
+  return new Promise((done, fail) => deflate(bytes, (err, data) => (err ? fail(err) : done({ data, crc, size }))));
+}
+
+/**
+ * What saves deflate once and take again while it stays in the file: long texts (named by their content, so a kept
+ * version still finds them), meshes, versions with the long texts they use.
+ */
+const kept = {
+  blobs: new Map<string, { name: string; packed: Promise<Packed> }>(),
+  meshes: new WeakMap<Cached, Promise<Packed>>(),
+  versions: new WeakMap<Doc, { packed: Promise<Packed>; blobs: string[] }>(),
+};
+
 /**
  * ZIP with document.json, one history snapshot per save (their names in versions.json), blobs/: long texts (imported files, pictures), each stored
  * once however many versions hold it; `{ $blob: name }` stands in for them; meshes/: STEP bodies' meshes (see `Cached`), so opening need not read
- * their files again. `longFrom`: how long is long, in characters.
+ * their files again. `longFrom`: how long is long, in characters. Only document.json is deflated anew each time (see `kept`), big files in workers.
  */
-export function pack(doc: Doc, versions: Version[], meshes: Cached[] = [], longFrom = 1024): Uint8Array {
-  const blobs = new Map<string, string>();
-  const json = (d: Doc, indent?: number) =>
+export async function pack(doc: Doc, versions: Version[], meshes: Cached[] = [], longFrom = 1024): Promise<Uint8Array> {
+  const used = new Set<string>();
+  // `d` as JSON, its long texts as blobs (noted in `into`)
+  const json = (d: Doc, into: Set<string>, indent?: number) =>
     JSON.stringify(
       d,
       (_, v) => {
         if (typeof v !== 'string' || v.length < longFrom) return v;
-        if (!blobs.has(v)) blobs.set(v, String(blobs.size));
-        return { $blob: blobs.get(v) };
+        into.add(v);
+        let b = kept.blobs.get(v);
+        if (!b) kept.blobs.set(v, (b = { name: hash(v), packed: deflated(strToU8(v)) }));
+        return { $blob: b.name };
       },
       indent,
     );
-  const files: Zippable = { 'document.json': strToU8(json(doc, 2)) };
-  for (const v of versions) files[`history/${v.savedAt}.json`] = strToU8(json(v.doc));
+  const files: [string, Promise<Packed>][] = [['document.json', deflated(strToU8(json(doc, used, 2)))]];
+  for (const v of versions) {
+    let k = kept.versions.get(v.doc);
+    if (!k) {
+      const blobs = new Set<string>();
+      k = { packed: deflated(strToU8(json(v.doc, blobs))), blobs: [...blobs] };
+      kept.versions.set(v.doc, k);
+    }
+    for (const b of k.blobs) used.add(b);
+    files.push([`history/${v.savedAt}.json`, k.packed]);
+  }
   const names = Object.fromEntries(versions.flatMap((v) => (v.name ? [[v.savedAt, v.name]] : [])));
-  if (Object.keys(names).length) files['versions.json'] = strToU8(JSON.stringify(names));
-  for (const [text, name] of blobs) files[`blobs/${name}`] = strToU8(text);
-  meshes.forEach((m, i) => (files[`meshes/${i}`] = encodeCached(m)));
-  return zipSync(files);
+  if (Object.keys(names).length) files.push(['versions.json', deflated(strToU8(JSON.stringify(names)))]);
+  for (const text of used) files.push([`blobs/${kept.blobs.get(text)!.name}`, kept.blobs.get(text)!.packed]);
+  meshes.forEach((m, i) => {
+    if (!kept.meshes.has(m)) kept.meshes.set(m, deflated(encodeCached(m)));
+    files.push([`meshes/${i}`, kept.meshes.get(m)!]);
+  });
+  // texts that left the file are not kept
+  for (const text of kept.blobs.keys()) if (!used.has(text)) kept.blobs.delete(text);
+  // zipped in order as each is ready
+  const parts: Uint8Array[] = [];
+  await new Promise<void>((done, fail) => {
+    const zip = new Zip((err, data, final) => (err ? fail(err) : (parts.push(data), final && done())));
+    void (async () => {
+      for (const [filename, packed] of files) {
+        const { data, crc, size } = await packed;
+        const file: ZipInputFile = { filename, size, crc, compression: 8 };
+        zip.add(file);
+        file.ondata!(null, data as Uint8Array<ArrayBuffer>, true);
+      }
+      zip.end();
+    })().catch(fail);
+  });
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  parts.reduce((at, p) => (out.set(p, at), at + p.length), 0);
+  return out;
 }
 
 export function unpack(bytes: Uint8Array): { doc: Doc; versions: Version[]; meshes: Cached[] } {

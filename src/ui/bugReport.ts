@@ -7,7 +7,7 @@ import { comboText, keysOf, pressed } from './keys';
 export type BugHost = {
   view(): Promise<Blob>;
   state(): Record<string, unknown>;
-  design(): Uint8Array;
+  design(): Promise<Uint8Array>;
   /** A note that stays until `unpark` (a click on it: `resume`). */
   park(text: string, resume: () => void): void;
   unpark(): void;
@@ -132,7 +132,7 @@ export async function bugReport(host: BugHost): Promise<string | null> {
       const files: Record<string, Uint8Array> = {
         'report.md': strToU8(summary(text, state, activity, shots.length, attach.checked)),
         'report.json': strToU8(JSON.stringify({ comment: text, state, activity }, null, 2)),
-        ...(attach.checked ? { 'design.mmk': host.design() } : {}),
+        ...(attach.checked ? { 'design.mmk': await host.design() } : {}),
       };
       for (const [i, b] of shots.entries()) files[`shot-${i + 1}.png`] = new Uint8Array(await b.arrayBuffer());
       const name = `${new Date().toISOString().replace(/[:.]/g, '-')}${text ? `-${text.slice(0, 40).replace(/[^\w]+/g, '-').replace(/-+$/, '')}` : ''}`;
