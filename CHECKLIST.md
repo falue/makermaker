@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] hasi new repaired: Body 345 and cable mngmnt build again (Sketch 34's rect shrunk from 30 to 5.2 tall); shrink a rect a line splits after extruding one half: the extrude keeps that half, smaller (5f50d20)
 - [ ] Project in a sketch: double-click a hole's rim or a rounded outline's edge: the whole rim / outline comes as one shape; a box's straight edge: the outline of the face under the pointer; one undo removes it all; a single click still projects one edge (8c8ff80)
 - [ ] Extra view bar, wide and narrow (4 views in a small popped-out window): one row Ortho | Persp, (+ View), side, style, Live render icon … ⇄, pop out, × at the right; narrow, the right part drops under and stays right; the Live render icon lights blue and shows status and Save while on; ⇄ still marks Ortho / Persp right (1c9cc9b)
 - [ ] In a popped-out window: click a view cube side, Fit, Home, and fling the cube: the camera glides there once and stops (d0bc81d)
