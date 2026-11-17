@@ -117,10 +117,13 @@ export async function bugReport(host: BugHost): Promise<string | null> {
     const attach = make('input', { type: 'checkbox', checked: true });
     const withDesign = make('label', { className: 'check', title: 'Off: the report without the design file (smaller; for general notes)' }, attach, 'Attach the design');
     const send = make('button', { textContent: 'Send', className: 'primary', title: 'Click: Save the report (⌘ / Ctrl + Enter)' });
+    // open or put aside: the browser asks before a reload loses it
+    const hold = (e: BeforeUnloadEvent) => (e.preventDefault(), (e.returnValue = ''));
     const end = (to: string | null) => {
       stream?.getTracks().forEach((t) => t.stop());
       dialog.remove();
       removeEventListener('keydown', keys, { capture: true });
+      removeEventListener('beforeunload', hold);
       done(to);
     };
     send.onclick = async () => {
@@ -149,6 +152,7 @@ export async function bugReport(host: BugHost): Promise<string | null> {
     const box: HTMLDivElement = make('div', { className: 'box' }, head, about, comment, strip, make('div', { className: 'answers' }, withDesign, more, send));
     const dialog: HTMLDivElement = make('div', { className: 'settings bug-report' }, box);
     addEventListener('keydown', keys, { capture: true });
+    addEventListener('beforeunload', hold);
     document.body.append(dialog);
     drawShots();
     comment.focus();
