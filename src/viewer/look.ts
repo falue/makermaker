@@ -220,7 +220,7 @@ type SurfaceMaps = { map?: THREE.Texture; orm?: THREE.Texture; normal: THREE.Tex
 const surfaces = new Map<string, SurfaceMaps>();
 
 /** The photo scans (ambientCG, CC0; see surfaces/README.md), by file name. */
-const SCANS = import.meta.glob<string>('./surfaces/*.jpg', { query: '?url', import: 'default', eager: true });
+const SCANS = import.meta.glob<string>('./surfaces/*.{jpg,webp}', { query: '?url', import: 'default', eager: true });
 
 /** A repeating surface's size (mm) on a body: a scan's patches and stains, the brushing's grooves. */
 const SURFACE_MM: Record<Exclude<Surface, 'brushed-radial'>, number> = { 'old-brass': 150, 'old-steel': 150, brushed: 30 };
@@ -263,6 +263,9 @@ function smoothNoise(random: () => number, n: number, period: number) {
   });
 }
 
+/** How steep brushing's grooves are, per step of their heights (deeper: more of them catch the light). */
+const BRUSH_SLOPE = 0.55;
+
 /**
  * Brushing along x, repeating: fine grooves row by row, their depth wavering along the stroke, wider bands, a few deep
  * scratches fading in and out; the bands shine a little differently (roughness).
@@ -276,13 +279,13 @@ function brushed(): SurfaceMaps {
   const h = new Float32Array(n * n);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) h[x + y * n] = fine[y] * (0.75 + 0.25 * Math.sin(2 * Math.PI * ((3 * x) / n + phase[y]))) + 1.5 * bands[y];
-  for (let s = 0; s < 40; s++) {
-    const [y, from, length, depth] = [Math.floor(random() * n), random() * n, n * (0.2 + random() * 0.6), 1 + 2 * random()];
+  for (let s = 0; s < 90; s++) {
+    const [y, from, length, depth] = [Math.floor(random() * n), random() * n, n * (0.2 + random() * 0.6), 1.5 + 3 * random()];
     for (let i = 0; i < length; i++) h[Math.floor(from + i) % n + y * n] -= depth * Math.sin((Math.PI * i) / length);
   }
   const orm = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) orm.set([255, 255 * (0.85 + 0.3 * bands[y]), 255, 255], (x + y * n) * 4);
-  return { normal: valueTexture(normalsOf(h, n, 0.35, true), n, SURFACE_MM.brushed), orm: valueTexture(orm, n, SURFACE_MM.brushed) };
+  return { normal: valueTexture(normalsOf(h, n, BRUSH_SLOPE, true), n, SURFACE_MM.brushed), orm: valueTexture(orm, n, SURFACE_MM.brushed) };
 }
 
 /**
@@ -305,18 +308,18 @@ function brushedRadial(): SurfaceMaps {
       h[x + y * n] = fine[ring] * (0.75 + 0.25 * Math.sin(3 * Math.atan2(dy, dx) + phase[ring])) + 1.5 * bands[ring];
       dirs.set([127.5 + (127.5 * dx) / r, 127.5 + (127.5 * dy) / r, 255 * Math.min(1, r / 16), 255], (x + y * n) * 4);
     }
-  return { normal: valueTexture(normalsOf(h, n, 0.35, false), n), anisotropy: valueTexture(dirs, n) };
+  return { normal: valueTexture(normalsOf(h, n, BRUSH_SLOPE, false), n), anisotropy: valueTexture(dirs, n) };
 }
 
 /** A photo scan's pictures, repeating every `SURFACE_MM` mm; the view draws again when each has loaded. */
 function scan(name: 'old-brass' | 'old-steel'): SurfaceMaps {
-  const load = (part: string, colour: boolean) => {
-    const t = new THREE.TextureLoader().load(SCANS[`./surfaces/${name}-${part}.jpg`], () => pictureLoaded.forEach((f) => f()));
+  const load = (file: string, colour: boolean) => {
+    const t = new THREE.TextureLoader().load(SCANS[`./surfaces/${name}-${file}`], () => pictureLoaded.forEach((f) => f()));
     Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8, colorSpace: colour ? THREE.SRGBColorSpace : THREE.NoColorSpace });
     t.repeat.setScalar(TILE / SURFACE_MM[name]);
     return t;
   };
-  return { map: load('color', true), orm: load('orm', false), normal: load('normal', false) };
+  return { map: load('color.jpg', true), orm: load('orm.jpg', false), normal: load('normal.webp', false) };
 }
 
 /**
