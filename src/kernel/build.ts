@@ -38,6 +38,8 @@ export interface BodyMesh {
   finishes: { feature: string; mid: V3 }[];
   /** The first step that left a broken solid (see `Finishing.broken`). */
   broken?: string;
+  /** The first step left out, and why (see `Finishing.failed`). */
+  failed?: { id: string; error: string };
   /** By finish: how many of its picked edges could not be found any more. */
   lostEdges: Record<string, number>;
   /** By finish: its edges held at the largest size they take (see `Finishing.capped`). */
@@ -65,6 +67,8 @@ export interface Finishing {
   edges: { feature: string; size: number; mid: V3; pts: V3[]; base: number }[];
   /** The first step that left a broken solid from a sound one (OpenCascade does not always fail). */
   broken?: string;
+  /** The first step left out (a modelled thread whose groove fails: the hole only fitted), and why: the body still shows. */
+  failed?: { id: string; error: string };
   /** By finish: how many of its picked edges could not be found any more. */
   lost?: Record<string, number>;
   /** By finish: its edges that could not take its size, each at the largest it takes (`max`), with its faces' normals (as picked edges store them). */
@@ -107,7 +111,7 @@ type Saved = { shape: Shape3D; circles: Circle[]; sound: boolean; early: string[
  */
 const steps = { saved: new Map<string, Saved>(), MOST: 600, reused: 0, oc: null as unknown };
 
-const finishingCopy = (f: Finishing): Finishing => ({ bases: f.bases.map((b) => b.clone()), edges: [...f.edges], broken: f.broken, lost: f.lost && { ...f.lost }, capped: f.capped && { ...f.capped }, steps: f.steps && new Map(f.steps) });
+const finishingCopy = (f: Finishing): Finishing => ({ bases: f.bases.map((b) => b.clone()), edges: [...f.edges], broken: f.broken, failed: f.failed && { ...f.failed }, lost: f.lost && { ...f.lost }, capped: f.capped && { ...f.capped }, steps: f.steps && new Map(f.steps) });
 const dropSaved = (s: Saved) => (s.shape.delete(), s.finishing?.bases.forEach((b) => b.delete()));
 
 /** Forgets every saved state (for tests; a worker keeps them). */
@@ -181,6 +185,8 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
     shape?.delete();
     shape = next;
   };
+  /** A step left out and why, told once (the first). */
+  const leftOut = (id: string) => (error: string) => finishing && (finishing.failed ??= { id, error });
   // unbaked finishes wait (see above; their edges picked on the body before them), except those before a shell, coat
   // or mirror: they run before it, so it hollows or mirrors them too (a mirror: the modeled threads before it too)
   let early = new Set<string>();
@@ -227,7 +233,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
     [sound, early] = [s.sound, new Set(s.early.map(own))];
     if (finishing) {
       const f = finishingCopy(s.finishing!);
-      Object.assign(finishing, { ...f, edges: f.edges.map((e) => ({ ...e, feature: own(e.feature) })), broken: f.broken && own(f.broken), lost: byOwn(f.lost), capped: byOwn(f.capped), steps: f.steps && new Map([...f.steps].map(([k, id]) => [k, own(id)])) });
+      Object.assign(finishing, { ...f, edges: f.edges.map((e) => ({ ...e, feature: own(e.feature) })), broken: f.broken && own(f.broken), failed: f.failed && { ...f.failed, id: own(f.failed.id) }, lost: byOwn(f.lost), capped: byOwn(f.capped), steps: f.steps && new Map([...f.steps].map(([k, id]) => [k, own(id)])) });
     }
     steps.reused++;
   }
@@ -255,7 +261,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
           for (const f of run) early.add(f.id);
         }
         if (s.type === 'mirror') {
-          for (const f of features.slice(0, n)) if (f.type === 'thread' && !early.has(f.id)) apply(f.id, (cur) => thread(cur, f), false), early.add(f.id);
+          for (const f of features.slice(0, n)) if (f.type === 'thread' && !early.has(f.id)) apply(f.id, (cur) => thread(cur, f, leftOut(f.id)), false), early.add(f.id);
           apply(s.id, (cur) => cur!.clone().mirror(s.n, s.o), false, true);
           if (finishing) {
             finishing.bases = finishing.bases.map((b) => b.mirror(s.n, s.o));
@@ -300,7 +306,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
     // threads after the finishes: an edge rule (vertical, top …) would take the groove's hundreds of edges; cosmetic ones are drawn only (`cosmeticOf`)
     for (const [j, s] of tail.entries()) {
       if (features.length + 1 + j <= from) continue;
-      apply(s.id, (cur) => (s.type === 'finish' ? finish(cur, s, circles, finishing) : thread(cur, s as Of<'thread'>)), false);
+      apply(s.id, (cur) => (s.type === 'finish' ? finish(cur, s, circles, finishing) : thread(cur, s as Of<'thread'>, leftOut(s.id))), false);
       save(tailKeys[j]);
     }
   } catch (err) {
@@ -388,6 +394,7 @@ export function meshBody(shape: Shape3D, finishing?: Finishing, tolerance = 0.05
     finishEdges,
     finishFaces,
     ...(finishing?.broken ? { broken: finishing.broken } : {}),
+    ...(finishing?.failed ? { failed: finishing.failed } : {}),
     finishes: finishing?.edges.map(({ feature, mid }) => ({ feature, mid })) ?? [],
     lostEdges: finishing?.lost ?? {},
     capped: finishing?.capped ?? {},
@@ -2137,13 +2144,18 @@ export function cosmeticOf(features: BuildFeature[], steps = 48): Float32Array {
 /** Flat steps per turn for a thread of radius `r` (mm): its facets at most 0.02 mm off round, 12 to 36. */
 const threadSteps = (r: number) => Math.min(36, Math.max(12, Math.ceil(Math.PI * Math.sqrt(r / 0.04))));
 
-function thread(shape: Shape3D | null, s: Of<'thread'>, steps = threadSteps(s.d / 2)): Shape3D {
+/** `shape` with thread `s`; a groove that fails is left out (the hole or shaft only fitted), told to `failed`. */
+function thread(shape: Shape3D | null, s: Of<'thread'>, failed: (error: string) => void, steps = threadSteps(s.d / 2)): Shape3D {
   if (!shape) throw new Error('nothing to thread yet');
   if (!(s.pitch > 0) || !(s.length > 0) || !(s.d > 0)) throw new Error('diameter, pitch and length must be greater than 0');
   const fit = fitted(shape, s);
   if (!s.modeled) return fit; // drawn only (`cosmeticOf`)
   try {
     return grooved(fit, { ...s, r: boreFor(s.d, s.pitch, s.inside, true) / 2 }, steps); // the groove from the hole or shaft as fitted
+  } catch (e) {
+    if (e instanceof WebAssembly.RuntimeError || (e as Error).cause instanceof WebAssembly.RuntimeError) throw e; // a crash: the worker goes
+    failed(`its groove could not be cut (${e instanceof Error ? e.message : 'OpenCascade failed'}), so only the ${s.inside ? 'hole' : 'shaft'} is fitted: try Pilot, or another length`);
+    return fit.clone();
   } finally {
     fit.delete();
   }

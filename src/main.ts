@@ -145,8 +145,8 @@ let solid = new Set<string>();
 let toolMode: 'direct' | 'draw' | 'pull' | 'plane' | null = null;
 let exprErrors = new Map<string, string>();
 const kernelErrors = new Map<string, { featureId: string; error: string }>();
-/** By body: the step that left its solid broken in the last build (it still shows). */
-const brokenSteps = new Map<string, string>();
+/** By body: the step that left its solid broken, or was left out, in the last build, and what to say (it still shows). */
+const brokenSteps = new Map<string, { featureId: string; error: string; left?: true }>();
 /** By body: how many separate solids its last build was in. */
 const pieceCounts = new Map<string, number>();
 /** Bodies that cannot be built because of a linked sketch, from the last update. */
@@ -535,7 +535,8 @@ const kernel = new Kernel((results, done) => {
     if (!here.has(r.id)) continue; // deleted while it was built
     if ('mesh' in r) {
       kernelErrors.delete(r.id);
-      if (r.mesh.broken) brokenSteps.set(r.id, r.mesh.broken);
+      const told = r.mesh.failed ? { featureId: r.mesh.failed.id, error: r.mesh.failed.error, left: true as const } : r.mesh.broken ? { featureId: r.mesh.broken, error: 'it leaves a broken solid, so the steps after it may come out wrong' } : null;
+      if (told) brokenSteps.set(r.id, told);
       else brokenSteps.delete(r.id);
       lostEdges.set(r.id, r.mesh.lostEdges);
       cappedEdges.set(r.id, r.mesh.capped);
@@ -767,7 +768,7 @@ async function reportBug() {
       pointerNote,
       status: status && { text: status, error: statusError },
       buildErrors: [...kernelErrors, ...linkErrors].map(([id, e]) => `${names.get(id) ?? id}: step ${e.featureId}: ${e.error}`),
-      brokenSteps: [...brokenSteps].map(([id, step]) => `${names.get(id) ?? id}: step ${step}`),
+      brokenSteps: [...brokenSteps].map(([id, b]) => `${names.get(id) ?? id}: step ${b.featureId}: ${b.error}`),
       valueErrors: [...exprErrors].map(([path, e]) => `${path}: ${e}`),
       camera: viewer.cameraState(),
       settings,
@@ -6632,8 +6633,8 @@ async function bakeBuilt(ids: string[], what: string, say: (label: string) => vo
   await kernel.built(ids);
   const doc = history.current;
   const bodies = doc.bodies.filter((b) => ids.includes(b.id));
-  const bad = bodies.find((b) => kernelErrors.has(b.id) || !built.has(b.id) || meshOnly(b.id));
-  if (bad) return fail(`${bad.name} is not baked: ${kernelErrors.has(bad.id) ? 'a step of it fails, fix that first' : 'it has no solid'}`);
+  const bad = bodies.find((b) => kernelErrors.has(b.id) || brokenSteps.get(b.id)?.left || !built.has(b.id) || meshOnly(b.id));
+  if (bad) return fail(`${bad.name} is not baked: ${kernelErrors.has(bad.id) ? 'a step of it fails, fix that first' : brokenSteps.get(bad.id)?.left ? 'a step of it is left out (see its card), fix that first' : 'it has no solid'}`);
   say(`Baking ${what}…`);
   const shown = new Map(bodies.map((b) => [b.id, viewer.localBox(b.id)]));
   const none = toPlace(new Matrix4());
@@ -8400,7 +8401,7 @@ function render() {
     doc: cutting ? { ...doc, bodies: doc.bodies.filter((b) => !cutting!.chunks.includes(b.id)) } : doc,
     selected,
     exprErrors,
-    kernelErrors: new Map([...[...brokenSteps].map(([id, featureId]) => [id, { featureId, error: 'it leaves a broken solid, so the steps after it may come out wrong' }] as const), ...kernelErrors, ...linkErrors].filter(([id]) => !cutting || ![...cutting.bodies, ...cutting.chunks].includes(id))),
+    kernelErrors: new Map([...brokenSteps, ...kernelErrors, ...linkErrors].filter(([id]) => !cutting || ![...cutting.bodies, ...cutting.chunks].includes(id))),
     lostEdges: (body, feature) => lostEdges.get(body)?.[feature] ?? 0,
     capped: (body, feature) => cappedEdges.get(body)?.[feature] ?? [],
     splitCapped,
