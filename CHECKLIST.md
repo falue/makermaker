@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] + View, then the pop-out icon beside × in its bar: the view leaves the main window and opens in a new window as it was (camera, style, section); it follows every edit, its cube, Fit, Home and Look at a face work there; × or closing the window ends it; reloading or closing the app closes it too; with the app window fully covered by it, it still follows edits (68e1bfc)
 - [ ] Draw a sketch on a tool body's face (folded into a cut), pull a body from it, Bake the cut body: the sketch stays where it was ("On a fixed plane"), the pulled body still builds; same when deleting a body with a sketch on its face (f03e250)
 - [ ] Object history: a step that fails (or is left out, or leaves a broken solid) has a red dot on the timeline at its left; hovering the row says why; the others stay grey (the selected one blue) (b568eaf)
 - [ ] A modelled thread that cannot be cut: the body stays visible (hole at its size), the thread step's card says "its groove could not be cut … try Pilot"; Bake says a step is left out (e4249e7)
