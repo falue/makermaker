@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] In a pop-out window: hold Space and move the mouse over a view: it pans; with Shift it orbits; letting go there opens nothing; in the main window Space still pans its views and a tap opens the command box (d079dbd)
 - [ ] Extra view bar: "read only" in grey italics in its middle; a view under ~480 px wide leaves it out and the right buttons still sit right (b16fb37)
 - [ ] Extra views (main window, pop-out, a right-click Look at this face in new view): no 3D / Top / … list in the bar; the view cube shows in every one and turns it (47a1a6c)
 - [ ] Extra view (also in a pop-out window): a click on the cog opens a menu of the visual styles and Live render under it, the one shown in blue; picking one sets it, a click elsewhere closes it (e2e194f, 541ea1d)
