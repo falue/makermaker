@@ -22,7 +22,7 @@ import { getIn, paramLookup, resolve, setIn, UNITLESS, type Resolved } from './d
 import { readStep, stepObjects } from './io/step';
 import { NATIVE, nativeToStep } from './io/native';
 import { addRecent, clearRecent, dropRecent, recentFiles } from './io/recent';
-import { changeLook, DEFAULT_RENDER_LIGHT, dropMaterial, effectiveLight, lookOf, newMaterialFor, plainLook, setLook } from './doc/materials';
+import { addMaterials, changeLook, DEFAULT_RENDER_LIGHT, dropMaterial, effectiveLight, lookOf, newMaterialFor, plainLook, setLook } from './doc/materials';
 import { dropPhoto, keepPhoto, loadPhotos } from './ui/photolibrary';
 import { packMaterials, readMaterials } from './io/materials';
 import { openMaterials } from './ui/materials';
@@ -8074,19 +8074,19 @@ function materialsDialog(fresh = false) {
     remove: (id) => commit(dropMaterial(history.current, id)),
     async importFiles(files) {
       try {
-        const doc = history.current;
-        const { materials, surfaces, missing } = await busyWith('Importing materials', () => readMaterials(files, doc.surfaces));
-        // one that is there already, name and look, comes in once
-        const same = ({ id: _, ...m }: Material) => JSON.stringify(Object.entries(m).sort());
-        const known = new Set(doc.materials.map(same));
-        const fresh = materials.filter((m) => !known.has(same(m)));
-        const used = new Set(fresh.map((m) => m.surface));
-        const added = surfaces.filter((s) => used.has(s.id));
-        commit({ ...doc, materials: [...doc.materials, ...fresh], ...(added.length ? { surfaces: [...(doc.surfaces ?? []), ...added] } : {}) });
-        notify(`Imported ${fresh.length} new material${fresh.length === 1 ? '' : 's'}${missing.length ? `; pictures not found: ${missing.join(', ')}` : ''}`, missing.length > 0);
+        const { materials, surfaces, missing } = await busyWith('Importing materials', () => readMaterials(files));
+        const { doc, added } = addMaterials(history.current, materials, surfaces);
+        commit(doc);
+        notify(`Imported ${added} new material${added === 1 ? '' : 's'}${missing.length ? `; pictures not found: ${missing.join(', ')}` : ''}`, missing.length > 0);
       } catch (e) {
         notify(`Material import failed: ${(e as Error).message}`, true);
       }
+    },
+    say: (message, error) => notify(message, error),
+    adopt(material, surfaces) {
+      const { doc, ids } = addMaterials(history.current, [{ ...material, id: newId() }], surfaces);
+      commit(doc);
+      return ids[0];
     },
     async exportFile() {
       const { blob, ext } = await busyWith('Exporting materials', () => packMaterials(history.current.materials, history.current.surfaces));

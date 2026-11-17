@@ -279,9 +279,9 @@ async function joined(parts: [Fed, Blob | undefined][]) {
 /**
  * The materials and their new surfaces in MaterialX files: .mtlx, .zip (a .mtlx with its pictures), or a .mtlx with
  * its pictures picked together. A picture is found by its file name; one not found or not readable is left out
- * (`missing`). `own`: the surfaces the document has (one the same is used again).
+ * (`missing`).
  */
-export async function readMaterials(files: File[], own: SurfacePictures[] = []) {
+export async function readMaterials(files: File[]) {
   const found = new Map<string, Blob>();
   const texts: string[] = [];
   for (const f of files) {
@@ -317,9 +317,8 @@ export async function readMaterials(files: File[], own: SurfacePictures[] = []) 
       materials.push(material);
       continue;
     }
-    const same = (s: SurfacePictures) => s.mm === made.mm && s.color === made.color && s.orm === made.orm && s.normal === made.normal && !!s.over === !!made.over && s.brushed === made.brushed;
-    const kept = [...own, ...surfaces].find(same) ?? (surfaces.push(made), made);
-    materials.push({ ...material, surface: kept.id });
+    surfaces.push(made);
+    materials.push({ ...material, surface: made.id });
   }
   return { materials, surfaces, missing: [...missing] };
 }

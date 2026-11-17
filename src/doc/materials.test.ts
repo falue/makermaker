@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { assignMaterial, changeLook, dropMaterial, findMaterial, lookOf, newMaterialFor, plainLook, setLook, STANDARD_MATERIALS, sunDirection, toLook, usedSurfaces, DEFAULT_LIGHT, effectiveLight, lightDirections } from './materials';
+import { assignMaterial, changeLook, dropMaterial, findMaterial, lookOf, newMaterialFor, plainLook, setLook, STANDARD_MATERIALS, sunDirection, toLook, usedSurfaces, addMaterials, DEFAULT_LIGHT, effectiveLight, lightDirections } from './materials';
 import type { Body, Doc, Group, Material } from './types';
 
 const material = (id: string): Material => ({ ...plainLook('#112233'), id, name: id, bump: 0.75, translucency: 0.25, glow: '#ff0000', glowStrength: 0.5 });
@@ -114,4 +114,15 @@ it('the file keeps only the surfaces of its own its materials use; a body takes 
   expect(usedSurfaces(d).surfaces?.map((s) => s.id)).toEqual(['a', 'c']);
   expect(lookOf(d, d.bodies[0]).surface?.id).toBe('a');
   expect(usedSurfaces({ ...d, materials: [] }).surfaces).toBeUndefined();
+});
+
+it('materials come in once, with their surfaces, reusing the same ones the file has', () => {
+  const surface = (id: string, color = 'data:image/png;base64,AA') => ({ id, name: id, mm: 100, color });
+  const d = { ...doc([], []), surfaces: [surface('mine')] };
+  const incoming = [{ ...material('x'), surface: 'new1' }, { ...material('y'), surface: 'new2' }, material('a')];
+  const { doc: next, ids, added } = addMaterials(d, incoming, [surface('new1'), surface('new2', 'data:image/png;base64,BB'), surface('unused', 'data:x')]);
+  expect(added).toBe(2);
+  expect(ids).toEqual(['x', 'y', 'a']); // 'a' is there already
+  expect(next.surfaces?.map((s) => s.id)).toEqual(['mine', 'new2']);
+  expect(next.materials.find((m) => m.id === 'x')?.surface).toBe('mine');
 });

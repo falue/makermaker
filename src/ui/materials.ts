@@ -1,7 +1,8 @@
 import { GLOW_MAX, STANDARD_SECTIONS, SURFACES, toLook } from '../doc/materials';
 import type { Light, Material, MaterialLook, SurfacePictures } from '../doc/types';
 import { MaterialPreview, PREVIEW_SCENE } from '../viewer/preview';
-import { closeButton, deleteButton } from './icons';
+import { chooseLibrary, libraryFolder, readLibrary, saveToLibrary } from '../io/materialLibrary';
+import { closeButton, deleteButton, icon } from './icons';
 import { pressed } from './keys';
 
 /** What the materials dialog needs of the app. */
@@ -24,6 +25,10 @@ export interface MaterialsHost {
   /** Reads MaterialX files (.mtlx, .zip, or a .mtlx with its pictures) into the file's materials. */
   importFiles(files: File[]): Promise<void>;
   exportFile(): void;
+  /** Copies a material (one of the library's, `surfaces` its surfaces) into the file; its id there. */
+  adopt(material: Material, surfaces: SurfacePictures[]): string;
+  /** Tells the user (`error`: something went wrong). */
+  say(message: string, error?: boolean): void;
   light(): Light;
 }
 
@@ -52,7 +57,9 @@ function thumbnails() {
 /**
  * The materials dialog: the list on the left (a click gives it to what is selected), on the right the teapot and
  * the sliders. On a standard material the first move makes a copy in the file; a material of the file changes,
- * everywhere it is used. ✎ edits a material of the file without selecting it. All live; × or Esc closes.
+ * everywhere it is used. ✎ edits a material of the file without selecting it; its save button puts it into the
+ * library (a folder of MaterialX files, listed under My library: a click copies one into the file). All live; × or
+ * Esc closes.
  */
 export function openMaterials(host: MaterialsHost, startEditing?: string) {
   const make = (tag: string, props: object = {}, ...children: (Node | string)[]) => {
@@ -80,12 +87,35 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
   const compare = make('div', { className: 'mat-compare' }, preview.canvas, preview.viewCanvas, left, right, split);
   const side = make('div', { className: 'mat-edit' });
 
+  /** The library (see materialLibrary.ts): its folder; its materials once it may be read. */
+  let library: { dir: FileSystemDirectoryHandle; materials?: Material[]; surfaces: SurfacePictures[]; failed: string[] } | null = null;
+  /** Reads the library in `dir` (`ask`: for leave to, a click being there). */
+  const openLibrary = async (dir: FileSystemDirectoryHandle, ask: boolean) => {
+    const allowed = (await dir.queryPermission({ mode: 'readwrite' })) === 'granted' || (ask && (await dir.requestPermission({ mode: 'readwrite' })) === 'granted');
+    library = { dir, surfaces: [], failed: [], ...(allowed ? await readLibrary(dir) : {}) };
+    drawList();
+  };
+  void libraryFolder().then((dir) => dir && openLibrary(dir, false));
+  /** The surfaces a shown material may use: the file's and the library's. */
+  const surfaces = () => [...host.surfaces(), ...(library?.surfaces ?? [])];
+  const saveToLib = async (m: Material) => {
+    const dir = library?.dir ?? (await chooseLibrary());
+    if (!dir || (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') return;
+    try {
+      await saveToLibrary(dir, m, host.surfaces());
+      host.say(`Saved ${m.name} into your library (${dir.name})`);
+    } catch (e) {
+      host.say(`Could not save ${m.name} into your library: ${(e as Error).message}`, true);
+    }
+    await openLibrary(dir, false);
+  };
+
   const editedLook = (): MaterialLook | undefined => (editing ? host.saved().find((m) => m.id === editing) : host.target() ? host.current().look : undefined);
   const showPreview = () => {
     const look = editedLook();
     if (!look) return;
     const shipped = !editing ? SHIPPED[host.current().material ?? ''] : undefined;
-    preview.show(toLook(look, host.surfaces()), host.light(), shipped);
+    preview.show(toLook(look, surfaces()), host.light(), shipped);
   };
 
   const thumb = (look: MaterialLook) => {
@@ -94,7 +124,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
     const key = JSON.stringify([PREVIEW_SCENE, color, bump, reflection, translucency, glow, glowStrength, surface, surfaceStrength, render, light]);
     const img = make('img', { className: 'mat-thumb', alt: '', ...(cache.get(key) ? { src: cache.get(key) } : {}) }) as HTMLImageElement;
     if (!cache.get(key))
-      void preview.thumbnail(toLook(look, host.surfaces()), light).then((url) => {
+      void preview.thumbnail(toLook(look, surfaces()), light).then((url) => {
         cache.set(key, url);
         img.src = url;
       });
@@ -103,14 +133,16 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
 
   const drawList = () => {
     const now = host.target() ? host.current() : null;
-    const row = (m: Material, buttons: Node[] = []) =>
+    /** A material's row; `copy`: it is not in the file (the library's), a click copies it in first. */
+    const row = (m: Material, buttons: Node[] = [], copy?: () => string) =>
       make(
         'div',
         {
           className: `mat-row${now?.material === m.id ? ' on' : ''}${editing === m.id ? ' editing' : ''}`,
-          title: host.target() ? `Give ${m.name} to ${host.target()}` : host.saved().includes(m) ? `Edit ${m.name}` : m.name,
+          title: host.target() ? `Give ${m.name} to ${host.target()}` : copy ? `Copy ${m.name} into this file and edit it` : host.saved().includes(m) ? `Edit ${m.name}` : m.name,
           onclick: () => {
-            if (host.target()) (editing = null), host.assign(m.id);
+            if (host.target()) (editing = null), host.assign(copy ? copy() : m.id);
+            else if (copy) editing = copy();
             else if (host.saved().includes(m)) editing = m.id; // nothing selected: a material of the file gets edited
             else return;
             drawAll();
@@ -138,6 +170,17 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
     };
     const wanted = search.value.trim().toLowerCase();
     const matches = (m: Material) => m.name.toLowerCase().includes(wanted);
+    /** The library's rows: its materials, else what it takes to see them. */
+    const libraryRows = (): Node[] => {
+      const hint = (text: string) => make('p', { className: 'hint', textContent: text });
+      if (!library) return wanted ? [] : [make('div', { className: 'mat-actions' }, button('Choose a folder', 'Your own materials, in a folder of MaterialX files: they show here in every design; a material of this file goes in with its save button', () => void chooseLibrary().then((dir) => dir && openLibrary(dir, true))))];
+      const { dir, materials, surfaces: own, failed } = library;
+      if (!materials) return wanted ? [] : [make('div', { className: 'mat-actions' }, button(`Open ${dir.name}`, 'Let this page read your library folder again', () => void openLibrary(dir, true)))];
+      return [
+        ...materials.filter(matches).map((m) => row(m, [], () => host.adopt(m, own))),
+        ...(wanted ? [] : [...(!materials.length ? [hint(`${dir.name} is empty: save a material of this file into it with its save button`)] : []), ...(failed.length ? [hint(`Not readable: ${failed.join(', ')}`)] : [])]),
+      ];
+    };
     /** A section's heading (a click folds it) and its rows; while searching, open, and gone if nothing matches. */
     const section = (name: string, rows: Node[]) => {
       if (wanted && !rows.length) return [];
@@ -156,6 +199,9 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
     list.replaceChildren(
       ...section('In this file', saved.filter(matches).map((m) =>
         row(m, [
+          Object.assign(make('button', { className: 'icon', innerHTML: icon('save'), title: library ? `Save into your library (${library.dir.name}), replacing one of its name` : 'Save into your library: pick its folder first' }), {
+            onclick: (e: Event) => (e.stopPropagation(), void saveToLib(m)),
+          }),
           button('✎', 'Edit this material, for everything using it', () => {
             editing = editing === m.id ? null : m.id;
             drawAll();
@@ -168,6 +214,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
           }),
         ]),
       )),
+      ...section('My library', libraryRows()),
       ...STANDARD_SECTIONS.flatMap(([name, materials]) => section(name, materials.filter(matches).map((m) => row(m)))),
       make(
         'div',
@@ -178,6 +225,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
         }),
         button('Import', 'Add materials from MaterialX: a .mtlx, a .zip with its pictures, or a .mtlx and its pictures picked together', () => importer.click()),
         ...(saved.length ? [button('Export', "Save this file's materials as MaterialX (a .zip with their pictures, if they have any)", host.exportFile)] : []),
+        ...(library ? [button('Library folder', `Your library is ${library.dir.name}: pick another folder`, () => void chooseLibrary().then((dir) => dir && openLibrary(dir, false)))] : []),
         importer,
       ),
     );

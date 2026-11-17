@@ -158,6 +158,33 @@ export function setLook(doc: Doc, x: Body | Group): MaterialLook | undefined {
 
 export const lookOf = (doc: Doc, body: Body): Look => toLook(setLook(doc, body) ?? plainLook(body.color), doc.surfaces);
 
+/**
+ * The document with `materials` added, and the `surfaces` they use (a material or surface it has already, the same,
+ * is not added again: its own is used); `ids`: each material's id in it.
+ */
+export function addMaterials(doc: Doc, materials: Material[], surfaces: SurfacePictures[] = []) {
+  const same = (a: SurfacePictures, b: SurfacePictures) => a.mm === b.mm && a.color === b.color && a.orm === b.orm && a.normal === b.normal && !!a.over === !!b.over && a.brushed === b.brushed;
+  const own = [...(doc.surfaces ?? [])];
+  const surfaceIds = new Map<string, string>();
+  for (const s of surfaces)
+    if (materials.some((m) => m.surface === s.id || m.render?.surface === s.id)) {
+      const kept = own.find((o) => same(o, s));
+      if (kept) surfaceIds.set(s.id, kept.id);
+      else own.push(s);
+    }
+  const moved = (id?: string) => (id && surfaceIds.get(id)) ?? id;
+  const key = ({ id: _, ...m }: Material) => JSON.stringify(Object.entries(m).sort());
+  const known = new Map(doc.materials.map((m) => [key(m), m.id]));
+  const added: Material[] = [];
+  const ids = materials.map((m) => {
+    const here: Material = { ...m, ...(m.surface ? { surface: moved(m.surface) } : {}), ...(m.render?.surface ? { render: { ...m.render, surface: moved(m.render.surface) } } : {}) };
+    const k = key(here);
+    if (!known.has(k)) known.set(k, here.id), added.push(here);
+    return known.get(k)!;
+  });
+  return { doc: { ...doc, materials: [...doc.materials, ...added], ...(own.length ? { surfaces: own } : {}) }, ids, added: added.length };
+}
+
 /** The document with only the surfaces of its own its materials use (in the 3D view or in renders). */
 export function usedSurfaces(doc: Doc): Doc {
   if (!doc.surfaces) return doc;
