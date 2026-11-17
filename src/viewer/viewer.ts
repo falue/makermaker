@@ -35,7 +35,7 @@ import { cameraFrom, fittedCamera, pathTraced, tracedScene, type RenderWatch, ty
 import type { Exact, ExactEdge } from '../kernel/exact';
 import { farthestOnPath, nearestOnPath, type EdgePath } from '../kernel/paths';
 import { turnedBox } from './turnedBox';
-import { backdropCss, drawSky, groundShift, SKIES, twoColours } from './sky';
+import { drawSky, groundShift, SKIES, twoColours } from './sky';
 import { axisHtml, sizeHtml } from '../ui/axes';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
 import type { Settings } from '../ui/settings';
@@ -3204,19 +3204,16 @@ export class Viewer implements ToolView {
     return tracedScene(meshes, background, light, haze, photo);
   }
 
-  /** The camera's tilt and half field of view (ortho: as the perspective camera would see it), for the sky. */
-  private tilt() {
-    const look = this.camera.getWorldDirection(new THREE.Vector3());
-    return { pitch: Math.asin(THREE.MathUtils.clamp(look.z, -1, 1)), tanHalf: Math.tan(THREE.MathUtils.degToRad(this.perspective.fov / 2)) };
-  }
-
-  /** Redraws the gradient background when the camera tilted. */
-  private drawSky() {
+  /** Redraws the gradient background when the camera (`eye`: an extra view's, for its draw) tilted. */
+  private drawSky(eye: Eye = this.main) {
     const backdrop = this.backdropColours();
     if (backdrop.photo) return this.drawPhoto(backdrop.photo.turn);
     if (backdrop.stops.length < 2 || !this.sky.texture) return;
-    const { pitch, tanHalf } = this.tilt();
-    const shift = groundShift(this.camera, this.controls.target);
+    // the camera's tilt and half field of view (ortho: as the perspective camera would see it)
+    const look = eye.camera.getWorldDirection(new THREE.Vector3());
+    const pitch = Math.asin(THREE.MathUtils.clamp(look.z, -1, 1));
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(eye.persp.fov / 2));
+    const shift = groundShift(eye.camera, eye.controls.target);
     const key = `${pitch.toFixed(3)} ${tanHalf} ${shift.toFixed(3)}`;
     if (key === this.sky.drawn) return;
     this.sky.drawn = key;
@@ -5933,7 +5930,6 @@ export class Viewer implements ToolView {
             if (!mine()) return;
             if (first) {
               l.picture.hidden = false;
-              first.style.background = backdropCss(l.background ?? this.backdropColours());
               l.picture.replaceChildren(first);
               first = null;
               l.save.hidden = false; // from its first picture on
@@ -5954,7 +5950,6 @@ export class Viewer implements ToolView {
         l.status.textContent = 'Done';
         l.save.hidden = false;
         const img = Object.assign(document.createElement('img'), { src: URL.createObjectURL(image), alt: 'Live render' });
-        img.style.background = backdropCss(l.background ?? this.backdropColours());
         img.onload = () => URL.revokeObjectURL(img.src);
         l.picture.replaceChildren(img);
       } catch (err) {
@@ -6162,9 +6157,12 @@ export class Viewer implements ToolView {
     view.persp.aspect = aspect;
     fitDepth(view.persp, view.controls.target);
     view.persp.updateProjectionMatrix();
-    // a view has a renderer of its own: the photo's picture is the main view's, and from its camera
+    // a view has a renderer of its own: the photo's picture is the main view's, and from its camera; the gradient
+    // drawn for its own camera (as its renders have it), the main view's again after
     const background = this.scene.background;
     if (this.photo) this.scene.background = new THREE.Color(this.solidGrey());
+    const ownSky = background === this.sky.texture;
+    if (ownSky) this.drawSky(view);
     // its own section instead of the main one's, and its bodies exploded, for this draw
     const swap = (own: boolean) => {
       this.sectionView.visible = !own;
@@ -6188,6 +6186,7 @@ export class Viewer implements ToolView {
     this.turnCube(view.cube, view.camera);
     swap(false);
     this.scene.background = background;
+    if (ownSky) this.drawSky();
   }
 
   /** Runs `draw` with the bodies where extra view `view`'s explode puts them; back where they were after. */

@@ -150,9 +150,15 @@ export async function pathTraced(traced: TracedScene, camera: THREE.Camera, widt
   view.applyMatrix4(turn);
   view.updateMatrixWorld();
   tracer.setCamera(view);
-  // what is shown: a copy after each whole pass (the tracer's canvas fills tile by tile)
+  // the background as the picture gets it (the gradient around the horizon, or the photo), drawn once
+  const under = Object.assign(document.createElement('canvas'), { width, height });
+  const look = camera.getWorldDirection(new THREE.Vector3());
+  if (photo) under.getContext('2d')!.drawImage(photoPicture(photo, camera, width, height), 0, 0);
+  else drawSky(under.getContext('2d')!, width, height, Math.asin(THREE.MathUtils.clamp(look.z, -1, 1)), tanHalf, background, shift);
+  // what is shown: a copy on that background after each whole pass (the tracer's canvas fills tile by tile)
   const shown = Object.assign(document.createElement('canvas'), { width, height });
   const shownG = shown.getContext('2d')!;
+  shownG.drawImage(under, 0, 0);
   watch.show(shown);
   // a rough picture first: a few passes at ¼ and ½ size, then `samples` at full size
   for (const [scale, tiles, passes] of [[0.25, 1, 2], [0.5, 2, 4], [1, 3, samples]]) {
@@ -167,7 +173,7 @@ export async function pathTraced(traced: TracedScene, camera: THREE.Camera, widt
       }
       tracer.renderSample();
       if (Number.isInteger(tracer.samples)) {
-        shownG.clearRect(0, 0, width, height);
+        shownG.drawImage(under, 0, 0);
         shownG.drawImage(renderer.domElement, 0, 0);
       }
       watch.progress(scale < 1 ? 0 : Math.min(1, tracer.samples / samples));
@@ -177,9 +183,7 @@ export async function pathTraced(traced: TracedScene, camera: THREE.Camera, widt
   if (watch.cancelled()) throw new Error('Rendering cancelled');
   const out = Object.assign(document.createElement('canvas'), { width, height });
   const g = out.getContext('2d')!;
-  const look = camera.getWorldDirection(new THREE.Vector3());
-  if (photo) g.drawImage(photoPicture(photo, camera, width, height), 0, 0);
-  else drawSky(g, width, height, Math.asin(THREE.MathUtils.clamp(look.z, -1, 1)), tanHalf, background, shift);
+  g.drawImage(under, 0, 0);
   g.drawImage(renderer.domElement, 0, 0);
   if (haze > 0) {
     // the model in the first third of what is hazed, the fog box left out
