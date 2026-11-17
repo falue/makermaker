@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Bake a body: the loader says "…: checking…" before "Baked …"; the body looks the same afterwards (d1184a4)
 - [ ] Object list, last row inside an open group: drag an object anywhere into the empty room under the rows (down to the column's bottom, no outline): it moves to the very end, outside any group, and stays where it is in the view (0816800, d82e5a5, 214cbe2)
 - [ ] Regular polygon, mode "centre to a side's middle": type 40, Enter: the made polygon is 40 across the flats (its Ø across the corners is larger) (5dcd5e6)
 - [ ] Regular polygon, mode "centre to a side's middle": the Ø label shows the size across the flats (side middle to opposite side middle); typing 40 makes it 40 across the flats (e01492f)
