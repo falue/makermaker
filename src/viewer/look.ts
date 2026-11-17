@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { Look } from '../doc/materials';
-import type { Surface } from '../doc/types';
 
 /** The bump pattern repeats every this many mm (bodies carry it, at any zoom the same size). */
 const TILE = 24;
@@ -112,7 +111,8 @@ function bumpMap() {
 /**
  * Gives a body's mesh texture coordinates in mm / TILE, each triangle projected along its own normal's main axis (one
  * corner shared by triangles looking along different axes is doubled, so no triangle smears across two projections;
- * `userData.weld`: each corner's original, for what finds neighbours by corners).
+ * `userData.weld`: each corner's original, for what finds neighbours by corners; `surfaceAxis`: that axis), counted
+ * from the middle of its box.
  */
 export function boxUv(geometry: THREE.BufferGeometry) {
   if (geometry.attributes.uv) return;
@@ -174,58 +174,122 @@ export function boxUv(geometry: THREE.BufferGeometry) {
     uv[i * 2 + 1] = (all[i * 3 + b] - mid[b]) / TILE;
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  // which axis each corner's triangle looks along (brushed rings on the ones along z, see `ringsOnTop`)
+  geometry.setAttribute('surfaceAxis', new THREE.BufferAttribute(Float32Array.from(axisOf, (a) => (a < 0 ? 2 : a)), 1));
 }
 
 const strength = (bump: number) => bump * 1.5;
 
-const overlays = new Map<string, THREE.CanvasTexture>();
-
-/** A measuring grid as a texture: thick lines every 10 cm (imperial: foot), thin ones every 1 cm (inch), repeating. */
-function overlayMap(kind: 'metric' | 'imperial') {
-  const known = overlays.get(kind);
-  if (known) return known;
-  const { major, minor } = kind === 'metric' ? { major: 100, minor: 10 } : { major: 304.8, minor: 25.4 };
-  const size = 2048;
-  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
-  const g = canvas.getContext('2d')!;
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, size, size);
-  const cells = Math.round(major / minor);
-  g.fillStyle = '#9aa0a8';
-  for (let i = 0; i < cells; i++) {
-    const at = (i / cells) * size;
-    g.fillRect(at, 0, 2, size);
-    g.fillRect(0, at, size, 2);
-  }
-  g.fillStyle = '#1c1c1e';
-  g.fillRect(0, 0, 10, size);
-  g.fillRect(0, 0, size, 10);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 8;
-  map.repeat.setScalar(TILE / major); // texture coordinates count in TILE mm
-  overlays.set(kind, map);
-  return map;
-}
-
 /** Whether a look needs a mesh's texture coordinates (`boxUv`). */
-export const needsUv = (l: Look) => l.bump > 0 || !!l.overlay || !!l.image || !!l.surface;
+export const needsUv = (l: Look) => l.bump > 0 || !!l.image || !!l.surface;
+
+/** How much of a look's surface shows (0 to 1). */
+const strengthOf = (l: Look) => (l.surface ? (l.surfaceStrength ?? 1) : 0);
 
 /** Whether a look's highlights stretch across a direction (brushed): it needs three's physical material for that. */
-export const anisotropic = (l: Look) => l.surface === 'brushed' || l.surface === 'brushed-radial';
-
-/** A surface's pictures: colour (`map`), roughness green and metalness blue (`orm`), dents (`normal`); brushed: the direction its highlights stretch (`anisotropy`). */
-type SurfaceMaps = { map?: THREE.Texture; orm?: THREE.Texture; normal: THREE.Texture; anisotropy?: THREE.Texture };
-const surfaces = new Map<string, SurfaceMaps>();
+export const anisotropic = (l: Look) => (l.surface === 'brushed' || l.surface === 'brushed-radial') && strengthOf(l) > 0;
 
 /** The photo scans (ambientCG, CC0; see surfaces/README.md), by file name. */
 const SCANS = import.meta.glob<string>('./surfaces/*.{jpg,webp}', { query: '?url', import: 'default', eager: true });
 
 /** A repeating surface's size (mm) on a body: a scan's patches and stains, the brushing's grooves. */
-const SURFACE_MM: Record<Exclude<Surface, 'brushed-radial'>, number> = { 'old-brass': 150, 'old-steel': 150, brushed: 30 };
+const SURFACE_MM = { 'old-brass': 150, 'old-steel': 150, 'mill-scale': 150, brushed: 30 };
 
-/** A data texture of `n` × `n` RGBA bytes (not colour: values), repeating every `mm` (none: laid over a body, see `surfaceOf`). */
+/** The surfaces from photo scans. */
+type Scanned = 'old-brass' | 'old-steel' | 'mill-scale';
+const scanned = (s?: string): s is Scanned => s === 'old-brass' || s === 'old-steel' || s === 'mill-scale';
+
+/**
+ * Pictures blended for a strength (and a look's own values), kept for the newest `keep` (the older ones let go of
+ * their memory; three uploads one again if it is still used).
+ */
+const blended = new Map<string, THREE.Texture>();
+function keptBlend(key: string, make: () => THREE.Texture, keep = 32) {
+  let t = blended.get(key);
+  if (t) blended.delete(key);
+  else t = make();
+  blended.set(key, t);
+  for (const [k, old] of blended) {
+    if (blended.size <= keep) break;
+    blended.delete(k);
+    old.dispose();
+  }
+  return t;
+}
+
+/** A canvas texture repeating every `mm` (none: laid over a body); `colour`: its values are colours (sRGB). */
+function canvasTexture(canvas: HTMLCanvasElement, colour: boolean, mm?: number) {
+  const t = new THREE.CanvasTexture(canvas);
+  const wrap = mm ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  Object.assign(t, { wrapS: wrap, wrapT: wrap, anisotropy: 8, colorSpace: colour ? THREE.SRGBColorSpace : THREE.NoColorSpace });
+  if (mm) t.repeat.setScalar(TILE / mm);
+  return t;
+}
+
+/** `picture` (drawn once it has loaded) laid `strength` strong over a canvas of `under` (a CSS colour): each value blended from the one to the other. */
+function over(under: string, picture: CanvasImageSource & { complete?: boolean; naturalWidth?: number }, strength: number, size: number, colour: boolean, mm?: number) {
+  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const g = canvas.getContext('2d')!;
+  const t = canvasTexture(canvas, colour, mm);
+  const draw = () => {
+    g.globalAlpha = 1;
+    g.fillStyle = under;
+    g.fillRect(0, 0, size, size);
+    g.globalAlpha = strength;
+    if (picture.complete !== false && picture.naturalWidth !== 0) g.drawImage(picture, 0, 0, size, size);
+    t.needsUpdate = true;
+  };
+  draw();
+  if (picture instanceof HTMLImageElement && !picture.complete) picture.addEventListener('load', () => (draw(), pictureLoaded.forEach((f) => f())), { once: true });
+  return t;
+}
+
+const scanImages = new Map<string, HTMLImageElement>();
+/** A scan's picture, loaded once. */
+function scanImage(file: string) {
+  let img = scanImages.get(file);
+  if (!img) scanImages.set(file, (img = Object.assign(new Image(), { src: SCANS[`./surfaces/${file}`] })));
+  return img;
+}
+
+const scanNormals = new Map<string, THREE.Texture>();
+/** A scan's dents, repeating; the view draws again once they have loaded. */
+function scanNormal(name: Scanned) {
+  let t = scanNormals.get(name);
+  if (!t) {
+    t = new THREE.TextureLoader().load(SCANS[`./surfaces/${name}-normal.webp`], () => pictureLoaded.forEach((f) => f()));
+    Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8 });
+    t.repeat.setScalar(TILE / SURFACE_MM[name]);
+    scanNormals.set(name, t);
+  }
+  return t;
+}
+
+/** A measuring grid, `strength` strong over white (its colour multiplies it): thick lines every 10 cm (imperial: foot), thin ones every 1 cm (inch), repeating. */
+function gridMap(kind: 'grid-metric' | 'grid-imperial', strength: number) {
+  return keptBlend(`${kind} ${strength}`, () => {
+    const { major, minor } = kind === 'grid-metric' ? { major: 100, minor: 10 } : { major: 304.8, minor: 25.4 };
+    const size = 2048;
+    const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, size, size);
+    g.globalAlpha = strength;
+    const cells = Math.round(major / minor);
+    g.fillStyle = '#9aa0a8';
+    for (let i = 0; i < cells; i++) {
+      const at = (i / cells) * size;
+      g.fillRect(at, 0, 2, size);
+      g.fillRect(0, at, size, 2);
+    }
+    g.fillStyle = '#1c1c1e';
+    g.fillRect(0, 0, 10, size);
+    g.fillRect(0, 0, size, 10);
+    return canvasTexture(canvas, true, major); // texture coordinates count in TILE mm
+  });
+}
+
+/** A data texture of `n` × `n` RGBA bytes (not colour: values), repeating every `mm` (none: laid over a body). */
 function valueTexture(data: Uint8Array, n: number, mm?: number) {
   const t = new THREE.DataTexture(data, n, n);
   const wrap = mm ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
@@ -266,11 +330,14 @@ function smoothNoise(random: () => number, n: number, period: number) {
 /** How steep brushing's grooves are, per step of their heights (deeper: more of them catch the light). */
 const BRUSH_SLOPE = 0.55;
 
+let grooves: { normal: THREE.Texture; shine: HTMLCanvasElement } | null = null;
 /**
- * Brushing along x, repeating: fine grooves row by row, their depth wavering along the stroke, wider bands, a few deep
- * scratches fading in and out; the bands shine a little differently (roughness).
+ * Brushing along x, repeating, made once: fine grooves row by row, their depth wavering along the stroke, wider bands,
+ * deep scratches fading in and out (`normal`); the bands shine a little differently (`shine`: roughness green, a
+ * factor round 1).
  */
-function brushed(): SurfaceMaps {
+function straightGrooves() {
+  if (grooves) return grooves;
   const n = 1024;
   const random = seeded(11);
   const fine = Float32Array.from({ length: n }, () => random() - 0.5);
@@ -283,16 +350,20 @@ function brushed(): SurfaceMaps {
     const [y, from, length, depth] = [Math.floor(random() * n), random() * n, n * (0.2 + random() * 0.6), 1.5 + 3 * random()];
     for (let i = 0; i < length; i++) h[Math.floor(from + i) % n + y * n] -= depth * Math.sin((Math.PI * i) / length);
   }
-  const orm = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) orm.set([255, 255 * (0.85 + 0.3 * bands[y]), 255, 255], (x + y * n) * 4);
-  return { normal: valueTexture(normalsOf(h, n, BRUSH_SLOPE, true), n, SURFACE_MM.brushed), orm: valueTexture(orm, n, SURFACE_MM.brushed) };
+  const shine = Object.assign(document.createElement('canvas'), { width: n, height: n });
+  const pixels = new ImageData(n, n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) pixels.data.set([255, 255 * (0.85 + 0.3 * bands[y]), 255, 255], (x + y * n) * 4);
+  shine.getContext('2d')!.putImageData(pixels, 0, 0);
+  return (grooves = { normal: valueTexture(normalsOf(h, n, BRUSH_SLOPE, true), n, SURFACE_MM.brushed), shine });
 }
 
+let ringMaps: { normal: THREE.Texture; outward: THREE.Texture } | null = null;
 /**
- * Brushing in rings around the middle, laid once over a body (see `surfaceOf`): fine rings, their depth wavering around,
- * wider bands; its highlights stretch outward (`anisotropy`: the outward direction, none at the very middle).
+ * Brushing in rings around the middle, made once, laid over a body (see `rings`): fine rings, their depth wavering
+ * around, wider bands (`normal`); its highlights stretch outward (`outward`: the direction, none at the very middle).
  */
-function brushedRadial(): SurfaceMaps {
+function ringGrooves() {
+  if (ringMaps) return ringMaps;
   const n = 1024;
   const random = seeded(23);
   const fine = Float32Array.from({ length: n }, () => random() - 0.5);
@@ -308,39 +379,80 @@ function brushedRadial(): SurfaceMaps {
       h[x + y * n] = fine[ring] * (0.75 + 0.25 * Math.sin(3 * Math.atan2(dy, dx) + phase[ring])) + 1.5 * bands[ring];
       dirs.set([127.5 + (127.5 * dx) / r, 127.5 + (127.5 * dy) / r, 255 * Math.min(1, r / 16), 255], (x + y * n) * 4);
     }
-  return { normal: valueTexture(normalsOf(h, n, BRUSH_SLOPE, false), n), anisotropy: valueTexture(dirs, n) };
+  return (ringMaps = { normal: valueTexture(normalsOf(h, n, BRUSH_SLOPE, false), n), outward: valueTexture(dirs, n) });
 }
 
-/** A photo scan's pictures, repeating every `SURFACE_MM` mm; the view draws again when each has loaded. */
-function scan(name: 'old-brass' | 'old-steel'): SurfaceMaps {
-  const load = (file: string, colour: boolean) => {
-    const t = new THREE.TextureLoader().load(SCANS[`./surfaces/${name}-${file}`], () => pictureLoaded.forEach((f) => f()));
-    Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8, colorSpace: colour ? THREE.SRGBColorSpace : THREE.NoColorSpace });
-    t.repeat.setScalar(TILE / SURFACE_MM[name]);
-    return t;
-  };
-  return { map: load('color.jpg', true), orm: load('orm.jpg', false), normal: load('normal.webp', false) };
-}
-
-/**
- * Surface `s`'s pictures, made or loaded once; a radial one laid over a body `span` mm big (its own copies, kept per
- * size), its middle at the body's (see `boxUv`).
- */
-function surfaceOf(s: Surface, span = 100) {
-  let maps = surfaces.get(s);
-  if (!maps) surfaces.set(s, (maps = s === 'brushed' ? brushed() : s === 'brushed-radial' ? brushedRadial() : scan(s)));
-  if (s !== 'brushed-radial') return maps;
-  const key = `${s} ${span.toFixed(1)}`;
-  let laid = surfaces.get(key);
+const laidRings = new Map<string, { normal: THREE.Texture; outward: THREE.Texture }>();
+/** The rings laid over a body `span` mm big, their middle at its middle (see `boxUv`): copies kept per size. */
+function rings(span = 100) {
+  const key = span.toFixed(1);
+  let laid = laidRings.get(key);
   if (!laid) {
     const fit = (t: THREE.Texture) => Object.assign(t.clone(), { offset: new THREE.Vector2(0.5, 0.5), repeat: new THREE.Vector2(TILE / span, TILE / span) });
-    surfaces.set(key, (laid = { normal: fit(maps.normal), anisotropy: fit(maps.anisotropy!) }));
+    const { normal, outward } = ringGrooves();
+    laidRings.set(key, (laid = { normal: fit(normal), outward: fit(outward) }));
   }
   return laid;
 }
 
 /** How big a body is for a surface laid over it: its box's longest side (mm). */
 const spanOf = (geometry?: THREE.BufferGeometry) => (geometry ? (geometry.boundingBox ?? (geometry.computeBoundingBox(), geometry.boundingBox!)).getSize(new THREE.Vector3()).toArray().reduce((a, b) => Math.max(a, b), 1) : undefined);
+
+/**
+ * What a look's surface lays on (none: its plain values): colour (`map`), roughness green and metalness blue (`orm`),
+ * dents (`normal`, `normalScale`), the values they go with; brushed: the strength its highlights stretch (radial: the rings too).
+ * Each blended `strength` strong over the look's own: a scan from the look's colour, roughness and metalness to its
+ * own, brushing's shine from 1 (no change) to its bands, a grid from white to its lines; the dents `strength` deep.
+ */
+function layers(l: Look, geometry?: THREE.BufferGeometry) {
+  const s = Math.round(strengthOf(l) * 100) / 100;
+  const hex = (v: number) => Math.round(v * 255);
+  if (scanned(l.surface)) {
+    const name = l.surface;
+    const base = `rgb(255, ${hex(l.roughness)}, ${hex(l.metalness)})`;
+    return {
+      color: '#ffffff',
+      roughness: 1,
+      metalness: 1,
+      map: keptBlend(`${name} colour ${l.color} ${s}`, () => over(l.color, scanImage(`${name}-color.jpg`), s, 1024, true, SURFACE_MM[name])),
+      orm: keptBlend(`${name} orm ${base} ${s}`, () => over(base, scanImage(`${name}-orm.jpg`), s, 1024, false, SURFACE_MM[name])),
+      normal: scanNormal(name),
+      normalScale: s,
+    };
+  }
+  if (l.surface === 'brushed' || l.surface === 'brushed-radial') {
+    const { normal, shine } = straightGrooves();
+    const laid = l.surface === 'brushed-radial' ? rings(spanOf(geometry)) : undefined;
+    return { color: l.color, roughness: l.roughness, metalness: l.metalness, map: l.image ? pictureMap(l.image) : null, orm: keptBlend(`brushed shine ${s}`, () => over('#ffffff', shine, s, 1024, false, SURFACE_MM.brushed)), normal, normalScale: s, rings: laid, stretch: 0.8 * s };
+  }
+  const grid = l.surface === 'grid-metric' || l.surface === 'grid-imperial' ? gridMap(l.surface, s) : null;
+  return { color: l.color, roughness: l.roughness, metalness: l.metalness, map: grid ?? (l.image ? pictureMap(l.image) : null), orm: null, normal: l.bump > 0 ? bumpMap() : null, normalScale: strength(l.bump) };
+}
+
+/**
+ * Brushed in the 3D view: rings on the faces looking along Z (`surfaceAxis` 2, see `boxUv`; the rings' normals in
+ * `ringNormal`, laid as the outward directions are), straight grooves elsewhere, their highlights stretching across
+ * them; `on`: none of this, three's own shader again.
+ */
+function ringsOnTop(m: THREE.MeshPhysicalMaterial, ringNormal: { value: THREE.Texture | null }, on: boolean) {
+  const was = m.userData.rings === true;
+  m.userData.rings = on;
+  if (!on) {
+    if (was) Object.assign(m, { onBeforeCompile: THREE.Material.prototype.onBeforeCompile, customProgramCacheKey: THREE.Material.prototype.customProgramCacheKey, needsUpdate: true });
+    return;
+  }
+  m.userData.ringNormal = ringNormal;
+  if (was) return;
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.ringNormalMap = m.userData.ringNormal;
+    shader.vertexShader = `attribute float surfaceAxis;\nvarying float vSurfaceAxis;\n${shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n\tvSurfaceAxis = surfaceAxis;')}`;
+    shader.fragmentShader = `varying float vSurfaceAxis;\nuniform sampler2D ringNormalMap;\n${shader.fragmentShader
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', '( vSurfaceAxis > 1.5 ? texture2D( ringNormalMap, vAnisotropyMapUv ) : texture2D( normalMap, vNormalMapUv ) )'))
+      .replace('#include <lights_physical_fragment>', THREE.ShaderChunk.lights_physical_fragment.replace('texture2D( anisotropyMap, vAnisotropyMapUv ).rgb', '( vSurfaceAxis > 1.5 ? texture2D( anisotropyMap, vAnisotropyMapUv ).rgb : vec3( 0.5, 1.0, 1.0 ) )'))}`;
+  };
+  m.customProgramCacheKey = () => 'rings on top';
+  m.needsUpdate = true;
+}
 
 const pictures = new Map<string, THREE.Texture>();
 /** Called when a picture has loaded (the view draws again). */
@@ -359,32 +471,32 @@ function pictureMap(url: string) {
 
 /**
  * Dresses a body's material in the 3D view; see-through there is plain opacity. `around`: what a reflecting one
- * mirrors; `geometry`: the body's (a radial surface is laid over it). A brushed surface stretches its highlights only on
- * a physical material (see `anisotropic`).
+ * mirrors; `geometry`: the body's (rings are laid over it). Brushed stretches its highlights only on a physical
+ * material (see `anisotropic`).
  */
 export function applyLook(m: THREE.MeshStandardMaterial, l: Look, around: THREE.Texture | null = null, geometry?: THREE.BufferGeometry) {
-  m.color.set(l.color);
-  m.roughness = l.roughness;
-  m.metalness = l.metalness;
+  const on = layers(l, geometry);
+  m.color.set(on.color);
+  m.roughness = on.roughness;
+  m.metalness = on.metalness;
   m.emissive.set(l.glow);
   m.emissiveIntensity = l.glowStrength * 10;
-  const surface = l.surface ? surfaceOf(l.surface, spanOf(geometry)) : null;
-  const normal = surface?.normal ?? (l.bump > 0 ? bumpMap() : null);
-  const map = surface?.map ?? (l.image ? pictureMap(l.image) : l.overlay ? overlayMap(l.overlay) : null);
-  const orm = surface?.orm ?? null;
   const transparent = l.translucency > 0;
   const physical = m instanceof THREE.MeshPhysicalMaterial ? m : null;
-  const stretch = physical && surface ? (surface.anisotropy ?? null) : null;
-  if (m.normalMap !== normal || m.map !== map || m.roughnessMap !== orm || m.transparent !== transparent || m.envMap !== around || (physical && physical.anisotropyMap !== stretch)) m.needsUpdate = true;
-  m.normalMap = normal;
-  m.map = map;
-  m.roughnessMap = m.metalnessMap = orm;
+  const outward = physical && on.rings ? on.rings.outward : null;
+  if (m.normalMap !== on.normal || m.map !== on.map || m.roughnessMap !== on.orm || m.transparent !== transparent || m.envMap !== around || (physical && physical.anisotropyMap !== outward)) m.needsUpdate = true;
+  m.normalMap = on.normal;
+  m.map = on.map;
+  m.roughnessMap = m.metalnessMap = on.orm;
   m.envMap = around;
-  m.normalScale.setScalar(surface ? 1 : strength(l.bump));
+  m.normalScale.setScalar(on.normalScale);
   m.transparent = transparent;
   m.opacity = 1 - l.translucency;
-  // brushed: the highlight stretches across the grooves (straight ones along x: across them; rings: outward)
-  if (physical) Object.assign(physical, { anisotropy: anisotropic(l) ? 0.8 : 0, anisotropyMap: stretch, anisotropyRotation: l.surface === 'brushed' ? Math.PI / 2 : 0 });
+  if (!physical) return;
+  // brushed: the highlight stretches across the grooves (straight ones along x: turned a quarter; rings: outward, the
+  // straight ones beside them set in the shader)
+  Object.assign(physical, { anisotropy: on.stretch ?? 0, anisotropyMap: outward, anisotropyRotation: on.rings ? 0 : Math.PI / 2 });
+  ringsOnTop(physical, { value: on.rings?.normal ?? null }, !!on.rings);
 }
 
 /** A geometry's bounding sphere, worked out when first asked for. */
@@ -405,27 +517,45 @@ export function glowLight(l: Look, radius: number, light = new THREE.PointLight(
 
 /**
  * The look for the path tracer (its own for renders if it has one): light really passes through and bends. A glowing
- * one casts no shadow, so its `glowLight` from inside gets out.
+ * one casts no shadow, so its `glowLight` from inside gets out. `ringed`: brushed faces looking along Z (see
+ * `renderMesh`). The path tracer has no anisotropy: brushing shows by its grooves alone, so there it is shinier along
+ * them (down to `groove` of its roughness) and its grooves deeper (up to `deeper`): the light spreads across them only.
  */
-export function renderMaterial(look: Look, geometry?: THREE.BufferGeometry) {
+export function renderMaterial(look: Look, geometry?: THREE.BufferGeometry, ringed = false, [groove, deeper] = [0.3, 2.5]) {
   const l = look.render ?? look;
-  // a surface's pictures; the path tracer has no anisotropy: brushing shows by its grooves alone, so there it is shinier
-  // along them (`groove` of its roughness) and its grooves deeper (`deeper`): the light spreads across them only
-  const surface = l.surface ? surfaceOf(l.surface, spanOf(geometry)) : null;
-  const [groove, deeper] = anisotropic(l) ? [0.3, 2.5] : [1, 1];
+  const on = layers(l, geometry);
+  const brushed = anisotropic(l) ? strengthOf(l) : 0;
   const m = new THREE.MeshPhysicalMaterial({
-    color: l.color,
-    roughness: l.roughness * groove,
-    metalness: l.metalness,
+    color: on.color,
+    roughness: on.roughness * (1 - brushed * (1 - groove)),
+    metalness: on.metalness,
     emissive: l.glow,
     emissiveIntensity: l.glowStrength * 20,
     transmission: l.translucency,
     ior: 1.5,
-    map: surface?.map ?? (l.image ? pictureMap(l.image) : l.overlay ? overlayMap(l.overlay) : null),
-    roughnessMap: surface?.orm ?? null,
-    metalnessMap: surface?.orm ?? null,
-    normalMap: surface?.normal ?? (l.bump > 0 ? bumpMap() : null),
-    normalScale: new THREE.Vector2().setScalar(surface ? deeper : strength(l.bump)),
+    map: on.map,
+    roughnessMap: on.orm,
+    metalnessMap: on.orm,
+    normalMap: ringed && on.rings ? on.rings.normal : on.normal,
+    normalScale: new THREE.Vector2().setScalar(on.normalScale * (brushed ? deeper : 1)),
   });
   return Object.assign(m, { castShadow: !(l.glowStrength > 0) }); // read by the path tracer
+}
+
+/** A body's mesh for the path tracer; brushed radial: its faces looking along Z apart, with the rings (see `ringsOnTop`). */
+export function renderMesh(geometry: THREE.BufferGeometry, look: Look) {
+  const mesh = new THREE.Mesh(geometry, renderMaterial(look, geometry));
+  const axis = geometry.attributes.surfaceAxis;
+  if ((look.render ?? look).surface !== 'brushed-radial' || !axis || !geometry.index) return mesh;
+  const index = geometry.index.array;
+  const [sides, tops]: number[][] = [[], []];
+  for (let t = 0; t < index.length; t += 3) (axis.getX(index[t]) > 1.5 ? tops : sides).push(index[t], index[t + 1], index[t + 2]);
+  const part = (list: number[]) => {
+    const g = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(geometry.attributes)) g.setAttribute(name, attr);
+    return g.setIndex(list);
+  };
+  mesh.geometry = part(sides);
+  mesh.add(new THREE.Mesh(part(tops), renderMaterial(look, geometry, true)));
+  return mesh;
 }

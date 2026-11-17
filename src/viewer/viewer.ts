@@ -29,7 +29,7 @@ import { Creases } from './creases';
 import { MeshBVH } from 'three-mesh-bvh';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DEFAULT_LIGHT, lightDirections, plainLook, toLook, type Look } from '../doc/materials';
-import { anisotropic, applyLook, boxUv, glowLight, needsUv, pictureLoaded, renderMaterial, sphereOf } from './look';
+import { anisotropic, applyLook, boxUv, glowLight, needsUv, pictureLoaded, renderMesh, sphereOf } from './look';
 import { loadImage, photoPass, photoTexture } from './photo';
 import { cameraFrom, pathTraced, tracedScene, type RenderWatch, type TracedScene } from './render';
 import type { Exact, ExactEdge } from '../kernel/exact';
@@ -3170,7 +3170,7 @@ export class Viewer implements ToolView {
       const solid = g.children[0] as THREE.Mesh | undefined;
       if (!solid || this.hidden.has(id) || this.cutters.has(id)) return [];
       const look = this.looks.get(id) ?? toLook(plainLook('#d8c3a0'));
-      const m = new THREE.Mesh(solid.geometry, renderMaterial(look, solid.geometry));
+      const m = renderMesh(solid.geometry, look);
       // a glowing one lights what is around: from lamps in a row along its length (one per length as long as it is
       // wide, at most `rowOf`), its light shared among them: a long strip lights as one, not as a ball from its middle
       const lit = look.render ?? look;

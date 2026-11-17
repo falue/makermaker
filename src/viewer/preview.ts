@@ -81,7 +81,7 @@ export class MaterialPreview {
     this.inView.ambient.visible = false;
     this.scene.add(this.inView.ambient, this.lamp, this.teapot, this.sun, side(0, 0, 0, -Math.PI / 2, 0), side(-170, 0, 0, 0, Math.PI / 2), side(0, 0, -130, 0, 0));
     // the tracer takes its textures from the scene once: these wear each of them, hidden under the floor
-    for (const look of [{ overlay: 'metric' }, { overlay: 'imperial' }, { bump: 1 }] as Partial<Look>[]) {
+    for (const look of [{ surface: 'grid-metric' }, { surface: 'grid-imperial' }, { bump: 1 }] as Partial<Look>[]) {
       const carrier = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), renderMaterial({ ...BLANK, ...look }));
       carrier.position.y = -10;
       this.scene.add(carrier);

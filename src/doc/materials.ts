@@ -10,15 +10,18 @@ export interface Look {
   glow: string;
   glowStrength: number;
   glowReach?: number;
-  overlay?: MaterialLook['overlay'];
   image?: string;
   surface?: MaterialLook['surface'];
+  surfaceStrength?: number;
   /** In renders, when not the same as in the 3D view. */
   render?: Look;
 }
 
 /** Every surface a material can have (see `Surface`). */
-export const SURFACES: Surface[] = ['old-brass', 'old-steel', 'brushed', 'brushed-radial'];
+export const SURFACES: Surface[] = ['old-brass', 'old-steel', 'mill-scale', 'brushed', 'brushed-radial', 'grid-metric', 'grid-imperial'];
+
+/** Each surface's name, as the materials dialog lists them. */
+export const SURFACE_NAMES: Record<Surface, string> = { 'old-brass': 'Old brass', 'old-steel': 'Old steel (worn)', 'mill-scale': 'Steel mill scale', brushed: 'Brushed', 'brushed-radial': 'Brushed, rings on top and bottom', 'grid-metric': 'Grid 10 × 10 cm, lines every 1 cm', 'grid-imperial': 'Grid 1 × 1 ft, lines every 1 in' };
 
 /** The strongest glow (`MaterialLook.glowStrength`): 4 times the light of 1 (`glowLight`: 200 ** strength - 1). */
 export const GLOW_MAX = Math.log(4 * 199 + 1) / Math.log(200);
@@ -51,15 +54,17 @@ const drawn = (m: MaterialLook): Look => ({
   glow: m.glow,
   glowStrength: m.glowStrength,
   ...(m.glowReach ? { glowReach: m.glowReach } : {}),
-  ...(m.overlay ? { overlay: m.overlay } : {}),
   ...(m.image ? { image: m.image } : {}),
-  ...(m.surface ? { surface: m.surface } : {}),
+  ...(m.surface ? { surface: m.surface, surfaceStrength: m.surfaceStrength ?? 1 } : {}),
 });
 
 /** A plain look of a colour: what a body without a material has (roughness 0.5: a little shine). */
 export const plainLook = (color: string): MaterialLook => ({ color, bump: 0.25, reflection: 0, translucency: 0, glow: '#ffffff', glowStrength: 0 });
 
 const standard = (id: string, name: string, color: string, look: Partial<MaterialLook> = {}): Material => ({ ...plainLook(color), id: `std-${id}`, name, ...look });
+
+/** `m` with its surface `strength` strong in renders (the path tracer shows it more than the 3D view). */
+const rendered = ({ id, name, ...look }: Material, strength: number): Material => ({ ...look, id, name, render: { ...look, surfaceStrength: strength } });
 
 /** The materials every file has, in the dialog's sections; they are never saved in it. */
 export const STANDARD_SECTIONS: [string, Material[]][] = [
@@ -71,16 +76,16 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
       standard('brass', 'Brass', '#b5a13f', { bump: 0.15, reflection: 1 }),
       // their colour, shine and dents from their surface's pictures (old ones: photo scans; brushed: made in code)
       standard('old-brass', 'Old brass', '#ffffff', { bump: 0.5, reflection: 1, surface: 'old-brass' }),
-      standard('old-steel', 'Old steel', '#ffffff', { bump: 0.5, reflection: 1, surface: 'old-steel' }),
-      standard('brushed-aluminium', 'Brushed aluminium', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed' }),
-      standard('brushed-aluminium-radial', 'Brushed aluminium, radial', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed-radial' }),
+      rendered(standard('mill-scale', 'Steel, mill scale', '#ffffff', { bump: 0.5, reflection: 1, surface: 'mill-scale' }), 0.5),
+      rendered(standard('brushed-aluminium', 'Brushed aluminium', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed' }), 0.7),
+      rendered(standard('brushed-aluminium-radial', 'Brushed aluminium, radial', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed-radial' }), 0.7),
       standard('white', 'Plastic, white', '#f2f2ee', { bump: 0.2 }),
       standard('red', 'Plastic, red', '#c8322d', { bump: 0.2 }),
       standard('yellow', 'Plastic, yellow', '#e8b818', { bump: 0.2 }),
       standard('black', 'Plastic, black', '#1c1c1e', { bump: 0.2 }),
       standard('light-grey', 'Plastic, light grey', '#b9bbbe', { bump: 0.2 }),
       standard('dark-grey', 'Plastic, dark grey', '#3a3b3e', { bump: 0.2 }),
-      standard('pom-black', 'POM-C black', '#17171a', { bump: 0.05 }), // roughness 0.1: 90% shiny
+      standard('pom-black', 'POM-C black', '#17171a', { bump: 0.05, surface: 'brushed', surfaceStrength: 0.6 }), // roughness 0.1: 90% shiny, lightly brushed
       standard('wood', 'Wood', '#a9773f', { bump: 0.65 }),
     ],
   ],
@@ -103,8 +108,8 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
       standard('led-green', 'LED green', '#22c55e', { bump: 0, reflection: 0.85, glow: '#22c55e', glowStrength: 0.05, glowReach: 60 }),
       standard('led-red', 'LED red', '#ef2b2b', { bump: 0, reflection: 0.85, glow: '#ef2b2b', glowStrength: 0.05, glowReach: 60 }),
       standard('led-orange', 'LED orange', '#ff8a1f', { bump: 0, reflection: 0.85, glow: '#ff8a1f', glowStrength: 0.05, glowReach: 60 }),
-      standard('grid-metric', 'Grid 10 × 10 cm', '#808080', { bump: 0.4, overlay: 'metric' }),
-      standard('grid-imperial', 'Grid 1 × 1 ft', '#808080', { bump: 0.4, overlay: 'imperial' }),
+      standard('grid-metric', 'Grid 10 × 10 cm', '#808080', { bump: 0.4, surface: 'grid-metric' }),
+      standard('grid-imperial', 'Grid 1 × 1 ft', '#808080', { bump: 0.4, surface: 'grid-imperial' }),
     ],
   ],
 ];
@@ -158,9 +163,9 @@ function freeName(doc: Doc, name: string) {
 export function newMaterialFor(doc: Doc, ids: string[], id: string, patch: Partial<MaterialLook> = {}): Doc {
   const first = [...doc.bodies, ...doc.groups].find((x) => ids.includes(x.id));
   if (!first) return doc;
-  const { color, bump, reflection, translucency, glow, glowStrength, glowReach, overlay, render } = setLook(doc, first) ?? plainLook('color' in first ? first.color : '#d8c3a0');
+  const { color, bump, reflection, translucency, glow, glowStrength, glowReach, surface, surfaceStrength, render } = setLook(doc, first) ?? plainLook('color' in first ? first.color : '#d8c3a0');
   const source = findMaterial(doc, first.material);
-  const material: Material = { color, bump, reflection, translucency, glow, glowStrength, ...(glowReach ? { glowReach } : {}), ...(overlay ? { overlay } : {}), ...(render ? { render } : {}), ...patch, id, name: freeName(doc, source ? `${source.name} copy` : first.name) };
+  const material: Material = { color, bump, reflection, translucency, glow, glowStrength, ...(glowReach ? { glowReach } : {}), ...(surface ? { surface, ...(surfaceStrength !== undefined ? { surfaceStrength } : {}) } : {}), ...(render ? { render } : {}), ...patch, id, name: freeName(doc, source ? `${source.name} copy` : first.name) };
   return assignMaterial({ ...doc, materials: [...doc.materials, material] }, ids, id);
 }
 

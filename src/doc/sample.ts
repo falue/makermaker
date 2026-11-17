@@ -377,11 +377,12 @@ export function sampleDoc(): Doc {
     { ...solid('Frosted plate', '#ffffff', [160, -60, 0], [rect(40, 40)], 4), material: frosted.id },
     { ...solid('Glowing pin', '#ffffff', [160, 0, 0], [circle(0, 0, 16)], 30), material: glowing.id },
     { ...solid('Rough sheet 6 mm', '#ffffff', [160, 60, 0], [rect(40, 40)], 6), material: rough.id },
-    // the surfaces with pictures of their own: scans, brushing along x, brushing in rings around the disc's middle
+    // the surfaces: scans; brushing, straight and radial (rings on the faces looking along Z, straight grooves on the others), also on POM-C
     { ...solid('Old brass block', '#ffffff', [220, -150, 0], [rect(50, 40)], 20), material: 'std-old-brass' },
-    { ...solid('Old steel block', '#ffffff', [220, -210, 0], [rect(50, 40)], 20), material: 'std-old-steel' },
+    { ...solid('Mill scale block', '#ffffff', [220, -210, 0], [rect(50, 40)], 20), material: 'std-mill-scale' },
     { ...solid('Brushed plate', '#ffffff', [220, -270, 0], [rect(60, 40)], 4), material: 'std-brushed-aluminium' },
-    { ...solid('Radial brushed disc', '#ffffff', [220, -340, 0], [circle(0, 0, 60)], 8), material: 'std-brushed-aluminium-radial' },
+    { ...solid('Brushed disc', '#ffffff', [220, -340, 0], [circle(0, 0, 60)], 8), material: 'std-brushed-aluminium-radial' },
+    { ...solid('POM-C block', '#ffffff', [220, -410, 0], [rect(50, 40)], 20), material: 'std-pom-black' },
   ];
   const outline: Sketch = {
     id: newId(),

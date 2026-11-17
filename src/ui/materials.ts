@@ -1,5 +1,5 @@
-import { GLOW_MAX, STANDARD_SECTIONS, toLook } from '../doc/materials';
-import type { Light, Material, MaterialLook } from '../doc/types';
+import { GLOW_MAX, STANDARD_SECTIONS, SURFACE_NAMES, SURFACES, toLook } from '../doc/materials';
+import type { Light, Material, MaterialLook, Surface } from '../doc/types';
 import { MaterialPreview, PREVIEW_SCENE } from '../viewer/preview';
 import { closeButton, deleteButton } from './icons';
 import { pressed } from './keys';
@@ -88,8 +88,8 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
 
   const thumb = (look: MaterialLook) => {
     const light = host.light();
-    const { color, bump, reflection, translucency, glow, glowStrength, overlay, render } = look;
-    const key = JSON.stringify([PREVIEW_SCENE, color, bump, reflection, translucency, glow, glowStrength, overlay, render, light]);
+    const { color, bump, reflection, translucency, glow, glowStrength, surface, surfaceStrength, render } = look;
+    const key = JSON.stringify([PREVIEW_SCENE, color, bump, reflection, translucency, glow, glowStrength, surface, surfaceStrength, render, light]);
     const img = make('img', { className: 'mat-thumb', alt: '', ...(cache.get(key) ? { src: cache.get(key) } : {}) }) as HTMLImageElement;
     if (!cache.get(key))
       void preview.thumbnail(toLook(look), light).then((url) => {
@@ -206,16 +206,16 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
       type: 'checkbox',
       checked: !look?.render,
       onchange: () => {
-        const { color, bump, reflection, translucency, glow, glowStrength, overlay } = editedLook()!;
+        const { color, bump, reflection, translucency, glow, glowStrength, surface, surfaceStrength } = editedLook()!;
         // its own: a copy of the 3D view's to start from, edited next
-        change({ render: same.checked ? undefined : { color, bump, reflection, translucency, glow, glowStrength, ...(overlay ? { overlay } : {}) } }, false);
+        change({ render: same.checked ? undefined : { color, bump, reflection, translucency, glow, glowStrength, ...(surface ? { surface, surfaceStrength } : {}) } }, false);
         tab = same.checked ? 'view' : 'render';
         drawAll();
       },
     }) as HTMLInputElement;
     const tabButton = (name: typeof tab, label: string) => make('button', { className: tab === name ? 'on' : '', textContent: label, onclick: () => ((tab = name), drawSide()) });
-    const slider = (key: 'bump' | 'reflection' | 'translucency' | 'glowStrength', label: string, title: string, left = '', right = '', max = 1) => {
-      const el = make('input', { type: 'range', min: '0', max: String(max), step: '0.01', value: String(shown![key]), title }) as HTMLInputElement;
+    const slider = (key: 'bump' | 'reflection' | 'translucency' | 'glowStrength' | 'surfaceStrength', label: string, title: string, left = '', right = '', max = 1) => {
+      const el = make('input', { type: 'range', min: '0', max: String(max), step: '0.01', value: String(shown![key] ?? 1), title }) as HTMLInputElement;
       let live = false;
       el.oninput = () => (put({ [key]: +el.value }, live), (live = true));
       el.onchange = () => {
@@ -255,17 +255,19 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
       says(shown!.glowReach);
       return make('div', { className: 'row light', hidden: !shown!.glowStrength }, label, el);
     };
+    // a surface over its own values (scans, brushing, grids), its strength below while it has one
     const overlay = make(
       'select',
       {
-        title: 'Drawn over its colour',
+        title: 'Drawn over its own colour, shine and dents',
         onchange: () => {
-          const v = (overlay as HTMLSelectElement).value;
-          put({ overlay: v === 'metric' || v === 'imperial' ? v : undefined }, false);
-          drawList();
+          const v = (overlay as HTMLSelectElement).value as Surface | '';
+          put({ surface: v || undefined, surfaceStrength: v ? (shown?.surfaceStrength ?? 1) : undefined }, false);
+          drawAll();
         },
       },
-      ...[['', 'None'], ['metric', 'Grid 10 × 10 cm, lines every 1 cm'], ['imperial', 'Grid 1 × 1 ft, lines every 1 in']].map(([value, textContent]) => make('option', { value, textContent, selected: (shown?.overlay ?? '') === value })),
+      make('option', { value: '', textContent: 'None', selected: !shown?.surface }),
+      ...SURFACES.map((value) => make('option', { value, textContent: SURFACE_NAMES[value], selected: shown?.surface === value })),
     );
     side.replaceChildren(
       compare,
@@ -292,6 +294,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
             slider('translucency', 'See-through', 'Solid to clear'),
             ...((r) => [glow(r), r])(reach()),
             make('div', { className: 'row light' }, make('span', { textContent: 'Overlay' }), overlay),
+            ...(shown?.surface ? [slider('surfaceStrength', 'Strength', 'How much the overlay shows over its own values', 'none', 'all')] : []),
           ]),
     );
     placeSplit();

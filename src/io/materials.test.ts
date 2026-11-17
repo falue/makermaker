@@ -4,7 +4,7 @@ import { fromMtlx, toMtlx } from './materials';
 
 it('materials come back from their MaterialX file', () => {
   // and one with all a MaterialX file cannot say: a glow past 100 % with a reach, a picture, a look of its own in renders
-  const odd = { ...STANDARD_MATERIALS[0], id: 'x', name: 'Odd "name" & <co>', glow: '#ff8800', glowStrength: 1.2, glowReach: 250, image: 'data:image/png;base64,iVBORw0KGgo=', render: { color: '#102030', bump: 0.3, reflection: 0.5, translucency: 0, glow: '#ffffff', glowStrength: 0, overlay: 'metric' as const } };
+  const odd = { ...STANDARD_MATERIALS[0], id: 'x', name: 'Odd "name" & <co>', glow: '#ff8800', glowStrength: 1.2, glowReach: 250, image: 'data:image/png;base64,iVBORw0KGgo=', render: { color: '#102030', bump: 0.3, reflection: 0.5, translucency: 0, glow: '#ffffff', glowStrength: 0, surface: 'grid-metric' as const, surfaceStrength: 0.4 } };
   const list = [...STANDARD_MATERIALS, odd];
   const back = fromMtlx(toMtlx(list));
   const noId = ({ id: _, ...m }: (typeof list)[number]) => m;
