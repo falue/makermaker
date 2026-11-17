@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] 3D print export with a big body: while its row says "checking …", Export is greyed out and Enter does nothing; once checked, both export (a4e2fa6)
 - [ ] A popped-out view's bar: + View after Ortho | Persp adds a view in that window (side by side, then a 2 × 2 grid, borders draggable); × on one closes just it, on the last one closes the window; closing the window closes all of them (59ec398)
 - [ ] Extrude on, click a body's face twice quickly without moving: nothing changes (the pull waits, Esc drops it); move the mouse and click: it pulls as before; draw a rectangle and click twice at once: no pull either (c4c8fdb)
 - [ ] + View, then the pop-out icon beside × in its bar: the view leaves the main window and opens in a new window as it was (camera, style, section); it follows every edit, its cube, Fit, Home and Look at a face work there; × or closing the window ends it; reloading or closing the app closes it too; with the app window fully covered by it, it still follows edits (68e1bfc)
