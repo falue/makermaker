@@ -146,7 +146,7 @@ export function pickFont(): Promise<Omit<FontFile, 'id'> | null> {
     const filter = make('input', { className: 'filter', placeholder: 'Filter fonts', spellcheck: false });
     const list = make('div', { className: 'font-list' });
     const file = make('input', { type: 'file', accept: '.ttf,.otf,.ttc', onchange: async () => file.files?.[0] && take(new Uint8Array(await file.files[0].arrayBuffer()), file.files[0].name.replace(/\.\w+$/, '')) });
-    const fromFile = make('button', { textContent: 'From a file…', title: 'Click: Add a TrueType or OpenType font file (.ttf, .otf)', onclick: () => file.click() });
+    const fromFile = make('button', { textContent: 'From a file…', title: 'Add a TrueType or OpenType font file (.ttf, .otf)', onclick: () => file.click() });
     let fonts: LocalFont[] = [];
     const show = () => {
       const q = filter.value.trim().toLowerCase();
@@ -155,12 +155,12 @@ export function pickFont(): Promise<Omit<FontFile, 'id'> | null> {
         return k < 0 ? FIRST.length : k;
       };
       const shown = fonts.filter((f) => !q || f.fullName.toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b) || a.fullName.localeCompare(b.fullName)).slice(0, 300);
-      list.replaceChildren(...shown.map((f) => make('button', { className: 'font-row', textContent: f.fullName, title: `Click: Add ${f.fullName}`, onclick: async () => take(new Uint8Array(await (await f.blob()).arrayBuffer()), f.fullName, f.postscriptName) })));
+      list.replaceChildren(...shown.map((f) => make('button', { className: 'font-row', textContent: f.fullName, title: `Add ${f.fullName}`, onclick: async () => take(new Uint8Array(await (await f.blob()).arrayBuffer()), f.fullName, f.postscriptName) })));
       for (const [k, el] of [...list.children].entries()) (el as HTMLElement).style.fontFamily = `"${shown[k].family}"`;
     };
     filter.oninput = show;
     const query = (window as unknown as { queryLocalFonts?: () => Promise<LocalFont[]> }).queryLocalFonts;
-    const system = make('button', { textContent: 'Fonts of this computer', title: 'Click: List the fonts installed here (the browser asks once)', onclick: async () => {
+    const system = make('button', { textContent: 'Fonts of this computer', title: 'List the fonts installed here (the browser asks once)', onclick: async () => {
       try {
         fonts = await query!();
         system.remove();

@@ -500,14 +500,14 @@ const named = (doc: Doc) => [...doc.bodies, ...doc.groups, ...doc.sketches, ...d
  */
 function renameItem(ctx: UIContext, id: string): MenuItem {
   const chosen = ctx.drawings.pages.includes(id) ? ctx.drawings.pages : ctx.selected;
-  if (!chosen.includes(id) || chosen.length < 2) return { label: 'Rename…', title: 'Click: Edit its name in place (Enter saves it)', run: () => ((renaming = id), renderUI(latest!)) };
+  if (!chosen.includes(id) || chosen.length < 2) return { label: 'Rename…', title: 'Edit its name in place (Enter saves it)', run: () => ((renaming = id), renderUI(latest!)) };
   const names = new Map(named(ctx.doc).map((o) => [o.id, o.name]));
   // rows shown top to bottom, then the rest of the selection
   const shown = [...document.querySelectorAll<HTMLElement>('#left .listed[data-id], #left .item[data-id]')].map((r) => r.dataset.id!);
   const ids = [...new Set([...shown.filter((r) => chosen.includes(r)), ...chosen])].filter((r) => names.has(r));
   return {
     label: 'Rename…',
-    title: `Click: Give all ${ids.length} one name (one ending in a number or a single letter counts on, top to bottom)`,
+    title: `Give all ${ids.length} one name (one ending in a number or a single letter counts on, top to bottom)`,
     run: async () => {
       const name = (await askText(`Rename ${ids.length}`, 'All get this name. One ending in a number or a single letter after a space counts on, top to bottom: Leg 1, Leg 2 …; Side A, Side B …', names.get(ids[0])!, 'Rename'))?.trim();
       if (name) latest!.commit(runCommand(latest!.doc, 'rename', { ids, name }).doc);
@@ -1065,8 +1065,8 @@ function customSections(ctx: UIContext): Node[] {
     const flip = button('⇄', () => set(i, { normal: c.normal.map((v) => -v) as typeof c.normal, offset: { ...c.offset, e: negated }, turn: { e: turnFlipped, u: doc.units } }), 'Keep the other side');
     const drop = deleteButton('Delete this section', () => ctx.commit({ ...doc, sections: doc.sections.filter((_, k) => k !== i) }));
     const turn = exprField(ctx, `sections.${i}.turn`, 'Turn °', true, { value: c.turn ?? { e: '0', u: doc.units }, set: (x, live) => ctx.setValue(['sections', String(i), 'turn'], x, live), error: ctx.exprErrors.get(`sections.${i}.turn`) });
-    const axis = button('Set axis', () => ctx.sectionAxis(i), c.axis ? 'Click: Pick another line for it to turn around' : 'Click: Pick a line for it to turn around (now: a line in its plane)');
-    const ownLine = c.axis ? [closeButton('Click: Turn around its own line in its plane again', () => set(i, { axis: null }))] : [];
+    const axis = button('Set axis', () => ctx.sectionAxis(i), c.axis ? 'Pick another line for it to turn around' : 'Pick a line for it to turn around (now: a line in its plane)');
+    const ownLine = c.axis ? [closeButton('Turn around its own line in its plane again', () => set(i, { axis: null }))] : [];
     // hovered or typed in: what it turns around shows in the view
     const turning = h('div', { className: 'turn' }, turn, axis, ...ownLine);
     const show = (on: boolean) => ctx.showSectionAxis(on ? i : null);
@@ -1170,7 +1170,7 @@ function left(ctx: UIContext): Node[] {
   const fold = ({ id, open }: Row) => {
     if (open === undefined) return [];
     const tools = doc.bodies.find((o) => o.id === id)?.features.filter((f) => f.type === 'boolean' && !f.free && !f.linked).length ?? 0;
-    const title = `Click: ${open ? 'Fold away' : 'Show'} its ${tools} boolean tool bod${tools === 1 ? 'y' : 'ies'}`;
+    const title = `${open ? 'Fold away' : 'Show'} its ${tools} boolean tool bod${tools === 1 ? 'y' : 'ies'}`;
     return [h('button', { className: `icon fold bool${open ? ' open' : ''}`, innerHTML: icon('boolean'), title, onclick: () => ctx.toggleFold(id) })];
   };
   /**
@@ -1235,7 +1235,7 @@ function left(ctx: UIContext): Node[] {
     // listed on its own (Aids) though a body's: a body mark, a click selects that body
     const o = sketchOwner.get(sk.id);
     const owner = depth || !o ? undefined : byId.get(o);
-    const mark = owner ? [h('button', { className: 'icon', innerHTML: icon('body'), title: `Sketch of ${owner.name} · click: select ${owner.name}`, onclick: () => ctx.select(owner.id, false) })] : [];
+    const mark = owner ? [h('button', { className: 'icon', innerHTML: icon('body'), title: `Sketch of ${owner.name} · Select ${owner.name}`, onclick: () => ctx.select(owner.id, false) })] : [];
     const el = h('div', { className: `listed${dimmed(sk.id, 'sketches')}` }, item, marked(mark), eye('sketches', sk.id, sk.visible));
     el.dataset.id = sk.id;
     el.style.paddingLeft = `${depth * 16}px`;
@@ -1270,14 +1270,14 @@ function left(ctx: UIContext): Node[] {
     const own = sketchesBy.get(p.id) ?? [];
     const sketchesOpen = ctx.folded.has(`sketches:${p.id}`) || (!!keep && own.some((k) => matches(k.name)));
     const bools = fold(r); // an owner of tool bodies: the red boolean button folds them
-    const sketch = own.length ? [h('button', { className: `icon sketch-fold${sketchesOpen ? ' open' : ''}`, innerHTML: icon('sketch'), title: `${sketchesOpen ? 'Click: Fold its sketches away' : 'Click: Show its sketches under it'}: ${own.map((q) => q.name).join(', ')}`, onclick: () => ctx.toggleFold(`sketches:${p.id}`) })] : [];
+    const sketch = own.length ? [h('button', { className: `icon sketch-fold${sketchesOpen ? ' open' : ''}`, innerHTML: icon('sketch'), title: `${sketchesOpen ? 'Fold its sketches away' : 'Show its sketches under it'}: ${own.map((q) => q.name).join(', ')}`, onclick: () => ctx.toggleFold(`sketches:${p.id}`) })] : [];
     // a boolean's tool body: the op, and whose
     const user = userOf.get(id);
     const op = user?.features.find((f) => f.type === 'boolean' && f.body === id && !f.linked);
     // a boolean's tool body: the op as a button in the eye's place (whose; a click frees it)
     const tool =
       op?.type === 'boolean'
-        ? h('button', { className: 'icon tool-op', innerHTML: icon(op.op), title: `${{ union: 'Joined to', subtract: 'Cuts', intersect: 'Intersects' }[op.op]} ${user!.name} · click: free it from the boolean`, onclick: () => ctx.commit(freed(doc, id)) })
+        ? h('button', { className: 'icon tool-op', innerHTML: icon(op.op), title: `${{ union: 'Joined to', subtract: 'Cuts', intersect: 'Intersects' }[op.op]} ${user!.name} · Free it from the boolean`, onclick: () => ctx.commit(freed(doc, id)) })
         : look;
     // listed on its own: its eye too (on: its outlines show all the time; off: only while selected)
     const toolEye = op?.type === 'boolean' && op.free ? [look] : [];
@@ -1287,12 +1287,12 @@ function left(ctx: UIContext): Node[] {
     const shares = `Its ${copies.length} linked cop${copies.length === 1 ? 'y shares' : 'ies share'} its steps`;
     const fromMenu = 'right-click: Break links';
     const linked = source
-      ? [h('button', { className: 'icon linked-mark', innerHTML: icon('link'), title: `Linked copy of ${source.name}: it shares its steps (edits on any of them go to all) · click: unlink it (its own steps, on its own in the list)`, onclick: () => ctx.unlinkCopy(p.id) })]
+      ? [h('button', { className: 'icon linked-mark', innerHTML: icon('link'), title: `Linked copy of ${source.name}: it shares its steps (edits on any of them go to all) · Unlink it (its own steps, on its own in the list)`, onclick: () => ctx.unlinkCopy(p.id) })]
       : !copies.length
         ? []
         : r.copies === undefined
           ? [h('span', { className: 'icon linked-mark', innerHTML: icon('link'), title: `${shares} · listed in their own groups · ${fromMenu}` })]
-          : [h('button', { className: 'icon linked-mark', innerHTML: icon('link'), title: `${shares} · click: ${r.copies ? 'Fold them away' : 'Show them under it'} · ${fromMenu}`, onclick: () => ctx.toggleFold(`copies:${p.id}`) })];
+          : [h('button', { className: 'icon linked-mark', innerHTML: icon('link'), title: `${shares} · ${r.copies ? 'Fold them away' : 'Show them under it'} · ${fromMenu}`, onclick: () => ctx.toggleFold(`copies:${p.id}`) })];
     // a finger joint: its button opens its panel
     const finger = p.features.find((f) => f.type === 'fingers');
     const joint = finger ? [h('button', { className: 'icon', innerHTML: icon('fingers'), title: `Finger joint with ${doc.bodies.find((b) => b.id === (finger as { body: string }).body)?.name ?? 'a deleted body'}: click to edit it`, onclick: () => ctx.editFingers(p.id, finger.id) })] : [];
@@ -1360,18 +1360,18 @@ function left(ctx: UIContext): Node[] {
     const unfolded = !ctx.folded.has(`sheet:${s.id}`) || !!filter;
     const chevron = h('span', { className: `fold${unfolded ? ' open' : ''}`, innerHTML: icon('chevron'), title: unfolded ? 'Fold' : 'Unfold', onclick: (e) => (e.stopPropagation(), ctx.toggleFold(`sheet:${s.id}`)) });
     const head = listItem(s.id, `item group${pageOn(s) ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, null, how), chevron, nameOf(s.id, s.name, ['sheets', String(i), 'name'], pageOnly(s)));
-    head.title = 'Click: Open this page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more: set them together)';
-    const look = h('button', { className: 'icon', innerHTML: icon(s.hidden ? 'eyeOff' : 'eye'), title: s.hidden ? 'Click: Put it back into the PDF and the page count' : 'Click: Leave it out of the PDF and the page count', onclick: () => ctx.commit(setIn(doc, ['sheets', String(i), 'hidden'], !s.hidden)) });
-    const add = button('+', () => ctx.drawings.addView(s.id), 'Click: Add a drawing to this page: from the front, the objects and scale of its first drawing (change them on the right)');
-    const page = h('div', { className: `listed${s.hidden ? ' dimmed' : ''}` }, head, add, look, deleteButton(`Click: Delete the page ${s.name} (undo brings it back)`, () => ctx.drawings.remove(s.id)));
+    head.title = 'Open this page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more: set them together)';
+    const look = h('button', { className: 'icon', innerHTML: icon(s.hidden ? 'eyeOff' : 'eye'), title: s.hidden ? 'Put it back into the PDF and the page count' : 'Leave it out of the PDF and the page count', onclick: () => ctx.commit(setIn(doc, ['sheets', String(i), 'hidden'], !s.hidden)) });
+    const add = button('+', () => ctx.drawings.addView(s.id), 'Add a drawing to this page: from the front, the objects and scale of its first drawing (change them on the right)');
+    const page = h('div', { className: `listed${s.hidden ? ' dimmed' : ''}` }, head, add, look, deleteButton(`Delete the page ${s.name} (undo brings it back)`, () => ctx.drawings.remove(s.id)));
     takesDrawings(page, s.id);
     const drawn = (v: SheetView) => {
       const on = ctx.drawings.open === s.id && ctx.drawings.chosen.includes(v.id);
       const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), h('span', { className: 'name', textContent: `${viewName(ctx.doc, v)}${v.orbit[0] || v.orbit[1] ? ' ↻' : ''}${v.perspective ? ' (perspective)' : ''}` }));
-      item.title = 'Click: Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more) · drag onto another page: it moves there (the selected ones with it)';
+      item.title = 'Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more) · drag onto another page: it moves there (the selected ones with it)';
       const lock = v.locked ? [h('span', { className: 'lock-mark', innerHTML: icon('lock'), title: 'Locked: as it was when locked, the model\'s changes not taken' })] : [];
       // its eye: on the page or not (V does the same for the selected ones)
-      const eye = h('button', { className: 'icon', innerHTML: icon(v.hidden ? 'eyeOff' : 'eye'), title: v.hidden ? 'Click: Show it on the page again (V)' : 'Click: Hide it on the page and in the PDF (V)', onclick: (e: MouseEvent) => (e.stopPropagation(), ctx.drawings.hideViews([v.id], !v.hidden)) });
+      const eye = h('button', { className: 'icon', innerHTML: icon(v.hidden ? 'eyeOff' : 'eye'), title: v.hidden ? 'Show it on the page again (V)' : 'Hide it on the page and in the PDF (V)', onclick: (e: MouseEvent) => (e.stopPropagation(), ctx.drawings.hideViews([v.id], !v.hidden)) });
       const el = h('div', { className: `listed${v.hidden ? ' dimmed' : ''}`, draggable: true }, item, marked([h('small', { textContent: scaleText(v.scale) }), ...lock]), eye);
       el.style.paddingLeft = '16px';
       el.ondragstart = (e) => e.dataTransfer!.setData('application/x-drawings', JSON.stringify(on ? ctx.drawings.chosen : [v.id]));
@@ -1389,10 +1389,10 @@ function left(ctx: UIContext): Node[] {
       const chevron = h('span', { className: `fold${open ? ' open' : ''}`, innerHTML: icon('chevron'), title: open ? 'Fold' : 'Unfold', onclick: (e) => (e.stopPropagation(), ctx.toggleFold(key)) });
       const label = `Group ${k + 1} (${[inside.length && `${inside.length} drawing${inside.length > 1 ? 's' : ''}`, others && `${others} more`].filter(Boolean).join(', ')})`;
       const item = listItem(key, `item group${on ? ' selected' : ''}`, () => ctx.drawings.choose(s.id, g), chevron, h('span', { className: 'name', textContent: label }));
-      item.title = 'Click: Select the whole group on the page (⇧⌘G ungroups it)';
+      item.title = 'Select the whole group on the page (⇧⌘G ungroups it)';
       // its eye: all its drawings on the page or none
       const hidden = inside.length > 0 && inside.every((v) => v.hidden);
-      const eye = inside.length ? [h('button', { className: 'icon', innerHTML: icon(hidden ? 'eyeOff' : 'eye'), title: hidden ? 'Click: Show its drawings on the page again' : 'Click: Hide its drawings on the page and in the PDF', onclick: (e: MouseEvent) => (e.stopPropagation(), ctx.drawings.hideViews(inside.map((v) => v.id), !hidden)) })] : [];
+      const eye = inside.length ? [h('button', { className: 'icon', innerHTML: icon(hidden ? 'eyeOff' : 'eye'), title: hidden ? 'Show its drawings on the page again' : 'Hide its drawings on the page and in the PDF', onclick: (e: MouseEvent) => (e.stopPropagation(), ctx.drawings.hideViews(inside.map((v) => v.id), !hidden)) })] : [];
       const row = h('div', { className: `listed${hidden ? ' dimmed' : ''}` }, item, ...eye);
       row.style.paddingLeft = '16px';
       return [row, ...(open ? inside.map((v) => {
@@ -1427,7 +1427,7 @@ function left(ctx: UIContext): Node[] {
     { className: 'tabs' },
     // a handle: its icon and count (the name on hover), room for more tabs
     ...LEFT_TABS.map(([t, label, kind]) => {
-      const b = h('button', { className: t === leftTab ? 'on' : '', title: `${label} (${counts[t]}) · click: show them`, onclick: () => t !== leftTab && (showTab(t), renderUI(latest!)) }, h('span', { className: 'kind', innerHTML: icon(kind) }), h('small', {}, String(counts[t])));
+      const b = h('button', { className: t === leftTab ? 'on' : '', title: `${label} (${counts[t]}) · Show them`, onclick: () => t !== leftTab && (showTab(t), renderUI(latest!)) }, h('span', { className: 'kind', innerHTML: icon(kind) }), h('small', {}, String(counts[t])));
       b.dataset.tab = t;
       return b;
     }),
@@ -1442,7 +1442,7 @@ function left(ctx: UIContext): Node[] {
   };
   const hides = leftTab === 'objects' ? 'objects' : leftTab === 'aids' ? 'sketches' : null;
   const all = hides ? [h('button', { className: 'icon', innerHTML: icon(ctx.hideAll[hides] ? 'eyeOff' : 'eye'), title: ctx.hideAll[hides] ? 'Show them again as they were' : `Hide all ${hides} for now (each eye stays as it is)`, onclick: () => ctx.toggleHideAll(hides) })] : [];
-  const newPage = leftTab === 'drawings' ? [Object.assign(button('+ New page', ctx.drawings.addEmpty, 'Click: A new empty page (as the last one looks); drag objects onto it or use + on a page for drawings'), { className: 'primary new-page' })] : [];
+  const newPage = leftTab === 'drawings' ? [Object.assign(button('+ New page', ctx.drawings.addEmpty, 'A new empty page (as the last one looks); drag objects onto it or use + on a page for drawings'), { className: 'primary new-page' })] : [];
   const head = h('div', { className: 'tree-head' }, find, ...all, ...newPage);
   // dropped on the head: objects to the top level
   if (leftTab === 'objects') {
@@ -1454,10 +1454,10 @@ function left(ctx: UIContext): Node[] {
   body.dataset.list = leftTab;
   // Drawings: at the bottom the format (PDF, DXF, SVG) and Export: every page shown
   const formats = h('span', { className: 'segmented' }, ...(['pdf', 'dxf', 'svg'] as const).map((f) =>
-    h('button', { className: f === pageFormat ? 'on' : '', title: `Click: Export as ${f.toUpperCase()}${f === 'pdf' ? ' (all pages in one file)' : ' (a file per page, several in a ZIP)'}`, onclick: () => ((pageFormat = f), localStorage.setItem('makermaker.pageFormat', f), renderUI(latest!)) }, f.toUpperCase()),
+    h('button', { className: f === pageFormat ? 'on' : '', title: `Export as ${f.toUpperCase()}${f === 'pdf' ? ' (all pages in one file)' : ' (a file per page, several in a ZIP)'}`, onclick: () => ((pageFormat = f), localStorage.setItem('makermaker.pageFormat', f), renderUI(latest!)) }, f.toUpperCase()),
   ));
   const exports = leftTab === 'drawings' && doc.sheets?.length
-    ? [h('div', { className: 'row page-export' }, formats, h('button', { className: 'primary', title: `Click: Export every page shown (an eye off leaves one out) as ${pageFormat.toUpperCase()}, true size`, onclick: () => ctx.drawings.exportAs(pageFormat) }, 'Export'))]
+    ? [h('div', { className: 'row page-export' }, formats, h('button', { className: 'primary', title: `Export every page shown (an eye off leaves one out) as ${pageFormat.toUpperCase()}, true size`, onclick: () => ctx.drawings.exportAs(pageFormat) }, 'Export'))]
     : [];
   const section = h('div', { className: 'list-section' }, head, body, ...exports);
   // objects dropped under the rows (a drop no row or the head took): to the end of the top level
@@ -1546,7 +1546,7 @@ function rendersPanel(ctx: UIContext): Node[] {
     return h(
       'section',
       { className: 'render' },
-      h('div', { className: 'picture', title: 'Click: Versions', onclick: () => renders.versions(shot.id) }, picture),
+      h('div', { className: 'picture', title: 'Versions', onclick: () => renders.versions(shot.id) }, picture),
       ...bar,
       ...(older.length ? [h('div', { className: 'older' }, ...older)] : []),
       h('div', { className: 'listed' }, h('strong', {}, state), remove),
@@ -1721,7 +1721,7 @@ function blockPanel(ctx: UIContext, b: TitleBlock): Node[] {
   return [
     h('div', { className: 'head' }, input(`blocks.${b.id}.name`, b.name, (name) => save({ ...b, name }))),
     h('div', { className: 'row' }, size(0), size(1)),
-    ...(preset ? [h('div', { className: 'row' }, button('As built in', () => ctx.commit({ ...ctx.doc, titleBlocks: (ctx.doc.titleBlocks ?? []).filter((x) => x.id !== b.id), sketches: ctx.doc.sketches.filter((x) => !(x.plane.kind === 'sheet' && x.plane.sheet === b.id)) }), 'Click: This preset as built in again (your changes go; undo brings them back)'))] : []),
+    ...(preset ? [h('div', { className: 'row' }, button('As built in', () => ctx.commit({ ...ctx.doc, titleBlocks: (ctx.doc.titleBlocks ?? []).filter((x) => x.id !== b.id), sketches: ctx.doc.sketches.filter((x) => !(x.plane.kind === 'sheet' && x.plane.sheet === b.id)) }), 'This preset as built in again (your changes go; undo brings them back)'))] : []),
     h('p', { className: 'hint' }, "Editing the title block: every page using it shows the changes. Draw its lines with the drawing tools, place texts with the Text tool, drop pictures onto it. In its texts {title}, {scale}, {sheet}, {sheets}, {date}, {documentName} (the file's name) and {lastSaved} fill in; any other {variable} is a value each page types. ✓ goes back to the page."),
   ];
 }
@@ -1748,7 +1748,7 @@ function linePanel(ctx: UIContext, k: number, part: 'side' | 'float'): Node[] {
   const swatch = h('input', { type: 'color', value: color, className: 'color', title: 'Its colour', onchange: () => set({ color: swatch.value }) });
   const dash = same((p) => p.dash ?? 'solid');
   const DASHES = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted', dashdot: 'Dash-dot' } as const;
-  const dashes = h('span', { className: 'segmented' }, ...(Object.keys(DASHES) as (keyof typeof DASHES)[]).map((d) => h('button', { className: dash === d ? 'on' : '', title: `Click: ${DASHES[d]}`, onclick: () => set({ dash: d === 'solid' ? undefined : d }) }, DASHES[d])));
+  const dashes = h('span', { className: 'segmented' }, ...(Object.keys(DASHES) as (keyof typeof DASHES)[]).map((d) => h('button', { className: dash === d ? 'on' : '', title: `${DASHES[d]}`, onclick: () => set({ dash: d === 'solid' ? undefined : d }) }, DASHES[d])));
   const open = shapes.filter((q) => q.kind === 'line');
   if (part === 'side')
     return [
@@ -1794,7 +1794,7 @@ function styleField(now: DimStyle | undefined | null, inherited: DimStyle, above
 /** Dimensions selected on a page: what the round ones show (Ø or R), how the linear ones measure, their decimals, delete. */
 function dimPanel(ctx: UIContext, s: Sheet, dims: Dimension[], part: 'side' | 'float'): Node[] {
   const switches = <K extends string>(label: string, of: Dimension[], key: 'kind' | 'dir', options: [K, string, string][]) =>
-    of.length ? [h('div', { className: 'row' }, h('span', {}, label), h('span', { className: 'segmented' }, ...options.map(([k, text, title]) => h('button', { className: of.every((d) => d[key] === k) ? 'on' : '', title: `Click: ${title}`, onclick: () => ctx.drawings.setDims(of.map((d) => d.id), (d) => ({ ...d, [key]: k })) }, text))))] : [];
+    of.length ? [h('div', { className: 'row' }, h('span', {}, label), h('span', { className: 'segmented' }, ...options.map(([k, text, title]) => h('button', { className: of.every((d) => d[key] === k) ? 'on' : '', title: `${title}`, onclick: () => ctx.drawings.setDims(of.map((d) => d.id), (d) => ({ ...d, [key]: k })) }, text))))] : [];
   const one = dims.length === 1;
   if (part === 'side')
     return [
@@ -1871,7 +1871,7 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
     ctx.commit({ ...doc, titleBlocks: [...(doc.titleBlocks ?? []), made], sheets: (doc.sheets ?? []).map((s) => (ids.includes(s.id) ? { ...s, titleBlock: made.id } : s)) });
     ctx.drawings.editBlock(made.id);
   });
-  const edit = Object.assign(button('✎', () => block && ctx.drawings.editBlock(block), block ? 'Click: Edit this title block, as in a sketch: its lines and texts (a new {variable} in a text becomes a value here)' : 'The pages have different title blocks'), { disabled: !block });
+  const edit = Object.assign(button('✎', () => block && ctx.drawings.editBlock(block), block ? 'Edit this title block, as in a sketch: its lines and texts (a new {variable} in a text becomes a value here)' : 'The pages have different title blocks'), { disabled: !block });
   // one made in the design (not a preset): deleted, its pages back on ISO 7200
   const mine = block && !(block in PRESETS) ? titleBlockOf(doc, block) : null;
   const own = mine && deleteButton(`Delete the title block ${mine.name}; pages with it get ISO 7200 (undo brings it back)`, () => ctx.commit({ ...doc, titleBlocks: (doc.titleBlocks ?? []).filter((b) => b.id !== mine.id), sheets: (doc.sheets ?? []).map((s) => (s.titleBlock === mine.id ? { ...s, titleBlock: 'iso' } : s)) }));
@@ -1923,13 +1923,13 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
   });
   Object.assign(scale, { placeholder: 'mixed', title: 'Scale: type any (1:2, 2:1, 1:3 …), Enter keeps it, or pick one with the arrow; dragging a corner of a drawing on the page changes it too (Shift: the standard ones). Each drawing has its own.' });
   // the standard scales (ISO 5455) behind its arrow; a pick sets it at once
-  const scales = h('select', { className: 'scale-pick', title: 'Click: Pick a standard scale', onchange: () => setScale(SCALES[+scales.value]) }, h('option', { value: '', hidden: true, selected: true }), ...SCALES.map((k, n) => h('option', { value: String(n) }, scaleText(k))));
+  const scales = h('select', { className: 'scale-pick', title: 'Pick a standard scale', onchange: () => setScale(SCALES[+scales.value]) }, h('option', { value: '', hidden: true, selected: true }), ...SCALES.map((k, n) => h('option', { value: String(n) }, scaleText(k))));
   // the objects, as the Objects tab lists them (no tool bodies): the eye shows or hides each in these drawings
   const tools = ownersOf(doc);
   const names = new Map([...doc.bodies, ...doc.groups].map((o) => [o.id, o.name]));
   const objects = tree(doc, ctx.folded).filter((r) => !tools.has(r.id)).map((r) => {
     const on = same((v) => showsIn(doc, v, r.id));
-    const eye = h('button', { className: 'icon', disabled: locked, innerHTML: icon(on === undefined ? 'eyeFaded' : on ? 'eye' : 'eyeOff'), title: on ? 'Click: Hide it in this drawing' : 'Click: Show it in this drawing', onclick: () => setViews((v) => ({ ...withShown(doc, v, r.id, !on), ...ctx.drawings.keepFrame(v.id) })) });
+    const eye = h('button', { className: 'icon', disabled: locked, innerHTML: icon(on === undefined ? 'eyeFaded' : on ? 'eye' : 'eyeOff'), title: on ? 'Hide it in this drawing' : 'Show it in this drawing', onclick: () => setViews((v) => ({ ...withShown(doc, v, r.id, !on), ...ctx.drawings.keepFrame(v.id) })) });
     const el = h('div', { className: 'listed' }, h('span', { className: `name${r.kind === 'group' ? ' group' : ''}` }, names.get(r.id) ?? ''), eye);
     el.style.paddingLeft = `${r.depth * 16}px`;
     return el;
@@ -1941,7 +1941,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
     h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${viewName(doc, views[0])} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale, scales)),
     h('div', { className: 'row' }, decimalsField(ctx, `sheets.${i}.decimals`, views.every((v) => v.decimals === views[0].decimals) ? views[0].decimals : null, s.decimals ?? doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => setViews((v) => ({ ...v, decimals })), "Decimal places its dimensions show (empty: its page's)"), styleField(views.every((v) => v.dimStyle === views[0].dimStyle) ? views[0].dimStyle : null, s.dimStyle ?? doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'its page', (dimStyle) => setViews((v) => ({ ...v, dimStyle })))),
-    h('div', { className: 'row' }, button('Automatic dimensions', () => ctx.drawings.autoDimensions(ids), `Click: Add ${views.length === 1 ? 'its' : 'each one\'s'} automatic dimensions again: width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`)),
+    h('div', { className: 'row' }, button('Automatic dimensions', () => ctx.drawings.autoDimensions(ids), `Add ${views.length === 1 ? 'its' : 'each one\'s'} automatic dimensions again: width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`)),
     ...(views.every((v) => v.detail)
       ? [
           toggleRow('Line to it', 'A line from its circle on the drawing it shows again to it', same((v) => v.detail!.link), (link) => setViews((v) => ({ ...v, detail: { ...v.detail!, link } }))),
@@ -1960,16 +1960,16 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
     toggleRow('Perspective', 'On: seen in perspective (the eye twice its size away); off: straight on (orthographic), as drawings usually are', same((v) => v.perspective), (on) => setViews((v) => ({ ...v, perspective: on })), locked),
     // turned by its blue point on the page: how far, and back
     ...(views.some((v) => v.orbit[0] || v.orbit[1])
-      ? [h('div', { className: 'row' }, h('span', { className: 'hint' }, views.length === 1 ? `Turned ↻ ${views[0].orbit[0]}°  ↕ ${views[0].orbit[1]}°` : 'Turned'), Object.assign(button('Straight', () => setViews((v) => ({ ...v, orbit: [0, 0] })), 'Click: Seen straight from where it is set again'), { disabled: locked }))]
+      ? [h('div', { className: 'row' }, h('span', { className: 'hint' }, views.length === 1 ? `Turned ↻ ${views[0].orbit[0]}°  ↕ ${views[0].orbit[1]}°` : 'Turned'), Object.assign(button('Straight', () => setViews((v) => ({ ...v, orbit: [0, 0] })), 'Seen straight from where it is set again'), { disabled: locked }))]
       : [h('p', { className: 'hint' }, 'Drag its blue point on the page to turn it.')]),
     toggleRow('Locked', 'On: it stays as it is now, the model\'s changes not taken (its view and objects then cannot change). Off: it follows the model.', same((v) => !!v.locked), (on) => ctx.drawings.lock(ids, on)),
     toggleRow('New objects show', 'Objects made later (and those not set below) show in it', same((v) => v.fresh), (on) => setViews((v) => ({ ...v, fresh: on })), locked),
     ...((doc.sheets ?? []).length > 1 ? [h('div', { className: 'row' }, h('span', {}, 'On page'), select(s.id, Object.fromEntries(doc.sheets!.map((x) => [x.id, x.name])), (to) => ctx.drawings.moveViews(ids, to)))] : []),
     h('h3', {}, 'Section and joints'),
     h('p', { className: 'hint' }, `${views.some((v) => JSON.stringify(v.cut) !== JSON.stringify(NO_CUT)) ? 'Cut by its own section. ' : ''}${views.some((v) => Object.keys(v.joints).length) ? 'Its own joint positions. ' : ''}The Section view and Joint animation drawers at the bottom of the view set ${views.length > 1 ? 'these drawings' : 'this drawing'} (nothing selected: all on the page); cut faces are hatched.`),
-    h('div', { className: 'row' }, Object.assign(button('As the model', () => setViews((v) => ({ ...v, cut: NO_CUT, joints: {} })), 'Click: No section of its own, the joints where the model has them'), { disabled: locked })),
+    h('div', { className: 'row' }, Object.assign(button('As the model', () => setViews((v) => ({ ...v, cut: NO_CUT, joints: {} })), 'No section of its own, the joints where the model has them'), { disabled: locked })),
     // the objects folded away at first (a long list)
-    h('h3', { className: 'fold-head', title: objectsOpen ? 'Click: Fold the objects away' : 'Click: Show the objects, each with an eye', onclick: () => ((objectsOpen = !objectsOpen), renderUI(latest!)) }, h('span', { className: `fold${objectsOpen ? ' open' : ''}`, innerHTML: icon('chevron') }), `Objects displayed ${displayed}/${bodies.length}`),
+    h('h3', { className: 'fold-head', title: objectsOpen ? 'Fold the objects away' : 'Show the objects, each with an eye', onclick: () => ((objectsOpen = !objectsOpen), renderUI(latest!)) }, h('span', { className: `fold${objectsOpen ? ' open' : ''}`, innerHTML: icon('chevron') }), `Objects displayed ${displayed}/${bodies.length}`),
     ...(objectsOpen ? objects : []),
     h('p', { className: 'hint' }, `${views.length > 1 ? 'Each change goes to all selected drawings. ' : ''}The eye shows or hides an object in ${views.length > 1 ? 'them' : 'it'} (a group: all inside it). Shift or ⌘ / Ctrl click in the Drawings tab or on the page selects more.`),
   ];
@@ -2019,7 +2019,7 @@ function selectionPanel(ctx: UIContext): Node[] {
           'div',
           { className: 'row' },
           h('span', { className: 'hint' }, `A tool body of ${user.name}`),
-          button('Fold', () => ctx.foldTool(body.id, true), `Click: Fold it into ${user.name}'s step: it leaves the list, nothing is lost (History unfolds it)`),
+          button('Fold', () => ctx.foldTool(body.id, true), `Fold it into ${user.name}'s step: it leaves the list, nothing is lost (History unfolds it)`),
           button('Free from boolean', () => ctx.commit(freed(ctx.doc, body.id)), 'Remove the booleans that use it: it becomes a normal body again'),
         ),
       ]
@@ -2047,9 +2047,9 @@ function selectionPanel(ctx: UIContext): Node[] {
   const first = steps.features[0];
   // Bake, or Rebake once baked (the same: all its steps into one stored solid)
   const baked = first?.type === 'step' && first.source === 'baked';
-  const bake = button(baked ? 'Rebake' : 'Bake', ctx.bakeTool, `Click: ${baked ? 'Rebake' : 'Bake'} it: its steps become one stored solid, nothing left to rebuild or fail; its tool bodies go (Undo brings it all back)`);
+  const bake = button(baked ? 'Rebake' : 'Bake', ctx.bakeTool, `${baked ? 'Rebake' : 'Bake'} it: its steps become one stored solid, nothing left to rebuild or fail; its tool bodies go (Undo brings it all back)`);
   // a first step with no Dimensions: a button to its panel (a baked one has nothing to edit)
-  const firstRow = first && h('div', { className: 'placing dimensions' }, h('span', {}, 'Dimensions'), ...(baked ? [] : [button(`${stepName(steps, first)}…`, () => (ctx.selectStep(body.id, first.id), ctx.editStep(body.id, first.id)), 'Click: Edit it in its panel')]), bake);
+  const firstRow = first && h('div', { className: 'placing dimensions' }, h('span', {}, 'Dimensions'), ...(baked ? [] : [button(`${stepName(steps, first)}…`, () => (ctx.selectStep(body.id, first.id), ctx.editStep(body.id, first.id)), 'Edit it in its panel')]), bake);
   return [
     h('div', { className: 'head' }, input(`${at}.name`, body.name, (name) => setBody({ ...body, name })), deleteButton('Delete the body (with its cutters)', ctx.remove)),
     ...freeing,
@@ -2092,7 +2092,7 @@ function shapeField(ctx: UIContext, path: string, field: ShapeField, label: stri
 function toolsRow(ctx: UIContext, body: Body): Node[] {
   const tools = [...ownersOf(ctx.doc)].filter(([t, o]) => o === body.id && !ctx.doc.bodies.find((b) => b.id === t)?.folded);
   if (!tools.length) return [];
-  return [h('div', { className: 'row toggle' }, h('span', {}, `Tool bodies (${tools.length} listed)`), button('Fold all', () => ctx.foldAll(body.id), 'Click: Fold its tool bodies into their steps: they leave the list, nothing is lost (Object history or right-click unfolds them)'))];
+  return [h('div', { className: 'row toggle' }, h('span', {}, `Tool bodies (${tools.length} listed)`), button('Fold all', () => ctx.foldAll(body.id), 'Fold its tool bodies into their steps: they leave the list, nothing is lost (Object history or right-click unfolds them)'))];
 }
 
 /** A body's one shape its first step extrudes (its own, or its sketch's) and where it is; null: none such. */
@@ -2139,7 +2139,7 @@ function finishRows(ctx: UIContext, steps: Body, k: number, setSteps: (b: Body) 
   // a new one takes edges no other has yet (top, vertical, bottom, then all)
   const taken = new Set(list.map(({ f }) => f.edges));
   const edges = (['top', 'vertical', 'bottom', 'all'] as const).find((r) => !taken.has(r)) ?? 'top';
-  const add = h('button', { className: 'wide', onclick: () => setSteps({ ...steps, features: [...steps.features, { ...(newFinish(ctx.doc.units) as Extract<Feature, { type: 'finish' }>), edges }] }), title: 'Click: Add a fillet on edges no other has yet (a size below 0 makes it a chamfer)' }, '+ Fillets and chamfers…');
+  const add = h('button', { className: 'wide', onclick: () => setSteps({ ...steps, features: [...steps.features, { ...(newFinish(ctx.doc.units) as Extract<Feature, { type: 'finish' }>), edges }] }), title: 'Add a fillet on edges no other has yet (a size below 0 makes it a chamfer)' }, '+ Fillets and chamfers…');
   return [
     h(
       'section',
@@ -2147,7 +2147,7 @@ function finishRows(ctx: UIContext, steps: Body, k: number, setSteps: (b: Body) 
       add,
       ...list.flatMap(({ f, j }) => {
         const setFeature = (next: Feature) => setSteps({ ...steps, features: steps.features.map((x) => (x === f ? next : x)) });
-        const remove = deleteButton('Click: Remove it', () => setSteps({ ...steps, features: steps.features.filter((x) => x !== f) }));
+        const remove = deleteButton('Remove it', () => setSteps({ ...steps, features: steps.features.filter((x) => x !== f) }));
         return finishParts(ctx, steps, f, `bodies.${k}.features.${j}`, setFeature, remove);
       }),
     ),
@@ -2162,7 +2162,7 @@ function finishRows(ctx: UIContext, steps: Body, k: number, setSteps: (b: Body) 
 function history(ctx: UIContext, body: Body, setBody: (b: Body) => void, shown = body.id, title = 'Object history', fixed = true): HTMLElement {
   const key = `history:${body.id}`; // in `folded`: open
   const open = ctx.folded.has(key) || body.features.some((f) => f.id === ctx.selectedStep);
-  const head = h('button', { className: `history-head${open ? ' open' : ''}`, title: open ? 'Click: Fold its steps away' : 'Click: Show its steps in order', onclick: () => ctx.toggleFold(key), innerHTML: icon('chevron') }, `${title} (${body.features.length} steps)`);
+  const head = h('button', { className: `history-head${open ? ' open' : ''}`, title: open ? 'Fold its steps away' : 'Show its steps in order', onclick: () => ctx.toggleFold(key), innerHTML: icon('chevron') }, `${title} (${body.features.length} steps)`);
   if (!open) return h('section', { className: 'history' }, head);
   let dragged = -1;
   const movable = (j: number) => !fixed || j > 0;
@@ -2175,10 +2175,10 @@ function history(ctx: UIContext, body: Body, setBody: (b: Body) => void, shown =
   const rows = body.features.map((f, j) => {
     const on = f.id === ctx.selectedStep;
     // lit on the body selected (a linked copy: not its source)
-    const name = h('button', { className: `item${on ? ' on' : ''}`, title: 'Click: Edit it in its panel (its faces lit)', onclick: () => (ctx.selectStep(shown, f.id), ctx.editStep(shown, f.id)) }, stepName(body, f));
+    const name = h('button', { className: `item${on ? ' on' : ''}`, title: 'Edit it in its panel (its faces lit)', onclick: () => (ctx.selectStep(shown, f.id), ctx.editStep(shown, f.id)) }, stepName(body, f));
     const tool = f.type === 'boolean' ? ctx.doc.bodies.find((b) => b.id === f.body) : undefined;
-    const fold = tool ? [button(tool.folded ? 'Unfold' : 'Fold', () => ctx.foldTool(tool.id, !tool.folded), tool.folded ? 'Click: List its tool body again, as an object of its own' : 'Click: Fold its tool body into this step: it leaves the list, nothing is lost')] : [];
-    const drop = movable(j) ? [deleteButton('Click: Delete this step', () => ctx.removeStep(shown, f.id))] : [];
+    const fold = tool ? [button(tool.folded ? 'Unfold' : 'Fold', () => ctx.foldTool(tool.id, !tool.folded), tool.folded ? 'List its tool body again, as an object of its own' : 'Fold its tool body into this step: it leaves the list, nothing is lost')] : [];
+    const drop = movable(j) ? [deleteButton('Delete this step', () => ctx.removeStep(shown, f.id))] : [];
     return h('div', { className: `history-row${f.id === failed ? ' failed' : ''}`, title: f.id === failed ? `${stepName(body, f)}: ${ctx.kernelErrors.get(shown)!.error}` : '', draggable: movable(j), ondragstart: () => (dragged = j), ondragover: (e) => movable(j) && e.preventDefault(), ondrop: () => dragged >= 0 && movable(dragged) && movable(j) && dragged !== j && move(dragged, j) }, name, ...fold, ...drop);
   });
   return h('section', { className: 'history' }, head, ...rows);
@@ -2220,7 +2220,7 @@ function groupPanel(ctx: UIContext, i: number): Node[] {
   const origin = select(g.origin.kind, { parent: "Parent's origin", custom: 'Custom origin' }, (kind) =>
     kind === 'custom' ? ctx.pickOrigin(g.id) : ctx.moveOrigin(g.id, setIn(ctx.doc, ['groups', String(i), 'origin'], { kind })),
   );
-  const repick = h('button', { className: 'icon', innerHTML: icon('target'), title: 'Click: pick the origin in the view (a face: Z out of it); the contents stay', onclick: () => ctx.pickOrigin(g.id) });
+  const repick = h('button', { className: 'icon', innerHTML: icon('target'), title: 'Pick the origin in the view (a face: Z out of it); the contents stay', onclick: () => ctx.pickOrigin(g.id) });
   const align = h('button', { textContent: 'Align…', title: "Align origins: turn this group's origin and those inside it to the drawing's axes or a picked origin; nothing moves", onclick: () => ctx.alignOrigins(g.id) });
   const keeping: UIContext = { ...ctx, setValue: (path, value, live) => ctx.moveOrigin(g.id, setIn(ctx.doc, path, value), live) }; // its fields move only the origin
   return [
@@ -2315,7 +2315,7 @@ function sketchPanel(ctx: UIContext, k: number): Node[] {
   ];
   // all of them, sub-groups open as folded; the selected ones with their fields
   const shapes = level(null, 0);
-  const exporting: HTMLButtonElement = tool('export', 'Click: Export its shapes as SVG or DXF, 1:1 in mm', () => {
+  const exporting: HTMLButtonElement = tool('export', 'Export its shapes as SVG or DXF, 1:1 in mm', () => {
     const r = exporting.getBoundingClientRect();
     ctx.sketchMenu(s.id, r.left, r.bottom);
   });
@@ -2488,8 +2488,8 @@ function placing(ctx: UIContext, at: string, body?: Body) {
     };
     return exprField(ctx, path, label, raw, { value: ex(fmt(+now[i].toFixed(4))), set });
   };
-  const pick = body ? [h('button', { className: 'icon', innerHTML: icon('target'), title: body.origin ? 'Click: Pick its origin again in the view; the body stays' : 'Click: Pick an origin of its own in the view (Position and Rotation then show and set it); the body stays', onclick: () => ctx.pickOrigin(body.id) })] : [];
-  const drop = body?.origin ? [closeButton('Click: No origin of its own: Position and Rotation show its place again; the body stays', () => { const { origin: _, ...rest } = body; ctx.setValue(['bodies', String(k)], rest); })] : [];
+  const pick = body ? [h('button', { className: 'icon', innerHTML: icon('target'), title: body.origin ? 'Pick its origin again in the view; the body stays' : 'Pick an origin of its own in the view (Position and Rotation then show and set it); the body stays', onclick: () => ctx.pickOrigin(body.id) })] : [];
+  const drop = body?.origin ? [closeButton('No origin of its own: Position and Rotation show its place again; the body stays', () => { const { origin: _, ...rest } = body; ctx.setValue(['bodies', String(k)], rest); })] : [];
   return h(
     'div',
     { className: 'placing' },
@@ -2526,19 +2526,19 @@ function finishParts(ctx: UIContext, body: Body, feature: Extract<Feature, { typ
           'button',
           {
             className: `bake${feature.baked ? ' on' : ''}`,
-            title: feature.baked ? 'Baked: stays where it is, so later cuts go through it. Click: Unbake it (it finishes later cuts again)' : 'Click: Bake it: later cuts go through it instead of being finished too',
+            title: feature.baked ? 'Unbake it: later cuts are finished on it again (baked, it stays as it is and later cuts go through it)' : 'Bake it: later cuts go through it instead of being finished too',
             onclick: () => setFeature({ ...feature, baked: !feature.baked }),
           },
           feature.baked ? 'Baked' : 'Bake',
         );
-  const on = feature.enabled ? [] : [h('input', { type: 'checkbox', checked: false, title: 'Click: Switch it on again', onchange: () => setFeature({ ...feature, enabled: true }) })];
+  const on = feature.enabled ? [] : [h('input', { type: 'checkbox', checked: false, title: 'Switch it on again', onchange: () => setFeature({ ...feature, enabled: true }) })];
   return [
     h('div', { className: 'row finish' }, ...on, exprField(ctx, `${at}.size`, feature.mode === 'fillet' ? 'Radius' : 'Chamfer', false, { value: feature.size, set: (x, live) => ctx.setFinishSize(`${at}.size`.split('.'), x, feature.mode, live), error: ctx.exprErrors.get(`${at}.size`) }), edges, ...(bake ? [bake] : []), remove),
-    ...(feature.skip.length ? [h('div', { className: 'listed' }, h('span', { className: 'hint' }, `${feature.skip.length} edge${feature.skip.length > 1 ? 's' : ''} left out`), button('Restore', () => setFeature({ ...feature, skip: [] }), 'Click: Finish the left-out edges again'))] : []),
+    ...(feature.skip.length ? [h('div', { className: 'listed' }, h('span', { className: 'hint' }, `${feature.skip.length} edge${feature.skip.length > 1 ? 's' : ''} left out`), button('Restore', () => setFeature({ ...feature, skip: [] }), 'Finish the left-out edges again'))] : []),
     ...(lost ? [h('p', { className: 'error', title: COPY_TIP }, `${lost} of ${picked} picked edges ${lost > 1 ? 'are' : 'is'} gone: an edit changed ${lost > 1 ? 'them' : 'it'} too much. Pick ${lost > 1 ? 'them' : 'it'} again.`)] : []),
     // edges that cannot take the size: held at the largest they take (orange on the body)
     ...(held.length
-      ? [h('div', { className: 'listed capped' }, h('span', { className: 'hint' }, `${held.length} edge${held.length > 1 ? 's' : ''} held at ${heldAt} mm, the most ${held.length > 1 ? 'they take' : 'it takes'}`), button('Split off', () => ctx.splitCapped(body.id, feature.id), `Click: Give ${held.length > 1 ? 'them a step' : 'it a step'} of ${held.length > 1 ? 'their' : 'its'} own at that size, to change apart`))]
+      ? [h('div', { className: 'listed capped' }, h('span', { className: 'hint' }, `${held.length} edge${held.length > 1 ? 's' : ''} held at ${heldAt} mm, the most ${held.length > 1 ? 'they take' : 'it takes'}`), button('Split off', () => ctx.splitCapped(body.id, feature.id), `Give ${held.length > 1 ? 'them a step' : 'it a step'} of ${held.length > 1 ? 'their' : 'its'} own at that size, to change apart`))]
       : []),
   ];
 }

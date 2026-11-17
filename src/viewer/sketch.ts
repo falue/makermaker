@@ -1146,7 +1146,7 @@ export class SketchTool implements Tool {
 
   private hoverHint(target?: Target) {
     if (this.ballMode()) return this.ballHint();
-    if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Click: Open this sketch' : `Click ${target ? target.name : 'a top face or empty space'} to draw on it`} · [Esc] Abort`;
+    if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Open this sketch' : `Click ${target ? target.name : 'a top face or empty space'} to draw on it`} · [Esc] Abort`;
     if (this.kind === 'text') return `${this.drawMode()?.id === 'label' ? 'Click what the label points at, then where its text goes' : 'Click where a new text goes'} (it snaps as the drawing tools do), type it, Enter keeps it; the tool goes on · [Alt] or the button again: ${this.drawMode()?.id === 'label' ? 'Text' : 'Label'} · [Esc] stops`;
     const m = this.drawMode();
     const how = this.kind === 'line' ? ({ polygon: 'Click points', bezier: 'Click points, drag to pull handles', arc: 'Click a start and an end, then the bulge' }[m?.id ?? ''] ?? 'Click two points') : m?.lines ? 'Click a line' : m && m.clicks > 2 ? 'Click three times' : 'Drag (or click twice)';
@@ -1579,7 +1579,7 @@ export class SketchTool implements Tool {
         this.tangentOn = { curve: round.curve, line: u.line };
         this.snapped = v3(toWorld(t.frame, ...uv));
         this.snapLine = u.line;
-        this.snapWhat = `on ${round.name} · Click: a tangent from it`;
+        this.snapWhat = `on ${round.name} · A tangent from it`;
         this.snapPoint = this.snapSeg = this.snapKey = this.onGuide = null;
         return uv;
       }
@@ -2275,7 +2275,7 @@ export class SketchTool implements Tool {
     this.spaceBox.hidden = !t || !this.angled(t);
     const angles = ph.kind === 'polygon' && !ph.arc && !ph.held && !this.snapKey ?`Angle steps ${SketchTool.angleStep}° · hold Shift to snap · ${comboText(keysOf('moreSnaps')[0])} finer, ${comboText(keysOf('fewerSnaps')[0])} coarser` : null;
     // pulling: while aiming what the pointer reaches (what T does is in the size label)
-    const pulling = ph.kind === 'pull' && this.reaching && [this.aimed, 'Click: its distance goes into the size'].filter(Boolean).join('\n');
+    const pulling = ph.kind === 'pull' && this.reaching && [this.aimed, 'Its distance goes into the size'].filter(Boolean).join('\n');
     // at the pointer what it measures and is on; other keys with the tool's hint
     this.host.cursorTip(ph.kind === 'pull' ? pulling || null : [sideLength, ph.kind === 'polygon' && this.sliding(ph) && 'Tangent', this.snapWhat, split, this.nothingToSplit && 'No line here to split: put the pointer on one'].filter(Boolean).join('\n') || null, [tangentKey, more, cycleHint, fix, axes, base, angles].filter(Boolean).join(' · ') || null);
     if (ph.kind === 'polygon' && !ph.arc && !ph.held && (this.shiftHeld || performance.now() < this.raysUntil)) this.angleRays(ph);
@@ -2552,7 +2552,7 @@ function bisector([a1, b1]: [UV, UV], [a2, b2]: [UV, UV], p: UV): { o: UV; v: UV
 /** What the line tool says while drawing, by its mode. */
 function lineHint(mode?: string) {
   const end = '[Alt] or [L] next mode · a click on the start closes it · [Enter], [Esc] or double-click finishes · [Backspace] removes the last';
-  if (mode === 'bezier') return `Click: a smooth point, drag: pull its handles · [Shift] handle in angle steps, [Ctrl] precise · ${end}`;
+  if (mode === 'bezier') return `A smooth point, drag: pull its handles · [Shift] handle in angle steps, [Ctrl] precise · ${end}`;
   if (mode === 'arc') return `Click the arc's end, or type its diameter · [Tab] its angle, [Enter] · [Shift] angle steps · ${end}`;
   const how = 'or type a length · [Tab] the angle, [Enter] · [Shift] angle steps, [Ctrl] precise (near a circle or curve: tangent to it) · [B] on a line: measure the angle from it';
   return mode === 'polygon' ? `Click the next point, ${how} · ${end}` : `Click the end point, ${how} · [Alt] or [L] next mode · [Esc] Abort`;

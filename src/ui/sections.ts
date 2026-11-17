@@ -59,7 +59,7 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
       set(axis, ...(on.checked ? cut : ([-Infinity, Infinity] as const)), on.checked && inverted);
     };
     // off: nothing cut along it, the handles kept for switching it on again
-    const on = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, title: `Click: ${axis.toUpperCase()} cut off for a while (the handles stay) · again: on`, onchange: () => (slider.classList.toggle('off', !on.checked), (on.title = `Click: ${axis.toUpperCase()} cut ${on.checked ? 'off for a while (the handles stay)' : 'on again'}`), update()) });
+    const on = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, title: `${axis.toUpperCase()} cut off for a while (the handles stay) · again: on`, onchange: () => (slider.classList.toggle('off', !on.checked), (on.title = `${axis.toUpperCase()} cut ${on.checked ? 'off for a while (the handles stay)' : 'on again'}`), update()) });
     spans.push((box) => {
       if (!Number.isFinite(box.min[axis])) return;
       span = [Math.min(box.min[axis], ...cut.filter(Number.isFinite)), Math.max(box.max[axis], ...cut.filter(Number.isFinite))];
@@ -94,7 +94,7 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
     };
     slider.ondblclick = reset;
     const tools = document.createElement('span');
-    tools.append(Object.assign(button('', 'Click: Show the whole range again', reset), { innerHTML: icon('undo') }), invert);
+    tools.append(Object.assign(button('', 'Show the whole range again', reset), { innerHTML: icon('undo') }), invert);
     const label = Object.assign(document.createElement('label'), { title: tips[axis][0], className: `axis-${axis}` });
     label.append(on, axis.toUpperCase());
     panel.append(label, tools, slider);

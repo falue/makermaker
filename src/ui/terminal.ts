@@ -57,7 +57,7 @@ export function pythonTerminal(parent: HTMLElement, tabs: HTMLElement, api: Term
   const output = Object.assign(document.createElement('pre'), { className: 'terminal-out' });
   const prompt = Object.assign(document.createElement('span'), { className: 'terminal-prompt', textContent: '>>>' });
   const line = Object.assign(document.createElement('div'), { className: 'terminal-line' });
-  const stopButton = Object.assign(document.createElement('button'), { className: 'icon', innerHTML: icon('stop'), title: 'Click: Stop Python (Ctrl C): nothing changes, its variables are gone', hidden: true, onclick: () => stop() });
+  const stopButton = Object.assign(document.createElement('button'), { className: 'icon', innerHTML: icon('stop'), title: 'Stop Python (Ctrl C): nothing changes, its variables are gone', hidden: true, onclick: () => stop() });
   line.append(prompt, stopButton);
   const scroll = Object.assign(document.createElement('div'), { className: 'terminal-scroll', onclick: () => getSelection()?.isCollapsed && input?.focus() });
   scroll.append(output, line);
@@ -104,7 +104,7 @@ export function pythonTerminal(parent: HTMLElement, tabs: HTMLElement, api: Term
     main.hidden = scriptsBorder.hidden = !!panes.closed && !open;
     side.style.flex = main.hidden ? '1' : `0 1 ${panes.scripts ?? 220}px`;
     promptButton.classList.toggle('on', !scroll.hidden);
-    promptButton.title = open ? 'Click: Close the script, open the Python prompt' : panes.closed ? 'Click: Open the Python prompt' : 'Click: Close the Python prompt: scripts stay';
+    promptButton.title = open ? 'Close the script, open the Python prompt' : panes.closed ? 'Open the Python prompt' : 'Close the Python prompt: scripts stay';
   };
   const showPrompt = (show: boolean) => {
     panes.closed = !show;
@@ -560,8 +560,8 @@ export function pythonTerminal(parent: HTMLElement, tabs: HTMLElement, api: Term
       Object.assign(document.createElement('div'), { className: 'script-choose' }),
     ].map((el, k) => {
       if (k) el.append(
-        Object.assign(document.createElement('button'), { textContent: waiting ? `Open "${waiting.name}"` : 'Choose a folder', title: waiting ? 'Click: Allow this folder again' : 'Click: Pick a folder: all its .py files show here', onclick: () => void needFolder() }),
-        Object.assign(document.createElement('button'), { textContent: 'Choose .py files', title: 'Click: Pick .py files: they show here, edits go into them', onclick: () => void pickFiles() }),
+        Object.assign(document.createElement('button'), { textContent: waiting ? `Open "${waiting.name}"` : 'Choose a folder', title: waiting ? 'Allow this folder again' : 'Pick a folder: all its .py files show here', onclick: () => void needFolder() }),
+        Object.assign(document.createElement('button'), { textContent: 'Choose .py files', title: 'Pick .py files: they show here, edits go into them', onclick: () => void pickFiles() }),
       );
       return el;
     });
@@ -588,14 +588,14 @@ export function pythonTerminal(parent: HTMLElement, tabs: HTMLElement, api: Term
       return b;
     }));
     folderButton.hidden = filesButton.hidden = !canUseFolders();
-    folderButton.title = dir ? `Scripts folder: ${dir.name} · Click: Choose another` : waiting ? `Click: Open "${waiting.name}" again` : 'Click: Choose a folder for the scripts';
+    folderButton.title = dir ? `Scripts folder: ${dir.name} · Choose another` : waiting ? `Open "${waiting.name}" again` : 'Choose a folder for the scripts';
     newButton.hidden = !dir;
     list.replaceChildren(
       ...scripts.filter((s) => tabOf(s) === shown).map((s) => {
         const label = Object.assign(document.createElement('span'), { className: 'script-name', textContent: s.name });
         const row = Object.assign(document.createElement('div'), {
           className: 'script-row',
-          title: s.locked ? 'Click: Allow this file again' : `Click: Edit${s.file ? ` ${s.file.name}` : ''} · double-click: Rename`,
+          title: s.locked ? 'Allow this file again' : `Edit${s.file ? ` ${s.file.name}` : ''} · double-click: Rename`,
           onclick: () => void (s.locked ? unlock(s, open) : open(s)),
           ondblclick: () => !s.locked && renameIn(s, label),
         });
@@ -610,7 +610,7 @@ export function pythonTerminal(parent: HTMLElement, tabs: HTMLElement, api: Term
             Object.assign(document.createElement('a'), { href: url, download: `${s.name}.py` }).click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
           }))]),
-          ...(s.example ? [] : [deleteButton(s.file ? 'Click: Take it off the list: the file stays (Undo comes in its place)' : 'Click: Delete the file (Undo comes in its place)', stop(async () => {
+          ...(s.example ? [] : [deleteButton(s.file ? 'Take it off the list: the file stays (Undo comes in its place)' : 'Delete the file (Undo comes in its place)', stop(async () => {
             if (current === s) open(null);
             await flush();
             if (s.file) await rememberFiles((links = links.filter((h) => h !== s.file)));
@@ -619,7 +619,7 @@ export function pythonTerminal(parent: HTMLElement, tabs: HTMLElement, api: Term
             const gone = Object.assign(document.createElement('div'), { className: 'script-row gone' });
             gone.append(Object.assign(document.createElement('span'), { className: 'script-name', textContent: `${s.name} deleted` }), Object.assign(document.createElement('button'), {
               textContent: 'Undo',
-              title: 'Click: Bring it back',
+              title: 'Bring it back',
               onclick: async () => {
                 if (s.file) await rememberFiles((links = [...links, s.file]));
                 else await writeScript(dir!, s).catch(failed);
@@ -651,7 +651,7 @@ export function pythonTerminal(parent: HTMLElement, tabs: HTMLElement, api: Term
     })();
   };
   const folderButton = button('open', '', () => void (waiting && !dir ? reopen() : choose()));
-  const filesButton = button('import', 'Click: Pick .py files for this list, edits go into them (or drop files or a folder here)', () => void pickFiles());
+  const filesButton = button('import', 'Pick .py files for this list, edits go into them (or drop files or a folder here)', () => void pickFiles());
   const promptButton = button('terminal', '', () => {
     if (editor.hidden) return showPrompt(!!panes.closed);
     panes.closed = false;
@@ -659,7 +659,7 @@ export function pythonTerminal(parent: HTMLElement, tabs: HTMLElement, api: Term
     open(null);
   });
   // a new script is a file in the folder: only with one
-  const newButton = button('new', 'Click: New script in the folder', async () => {
+  const newButton = button('new', 'New script in the folder', async () => {
     const s: Script = { name: freeName('New script'), text: '' };
     await writeScript(dir!, s).catch(failed);
     scripts.push(s);

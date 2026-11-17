@@ -91,11 +91,11 @@ export async function bugReport(host: BugHost): Promise<string | null> {
         ...shots.map((b, i) => {
           const img = make('img', { src: URL.createObjectURL(b), alt: `Screenshot ${i + 1}` });
           img.onload = () => URL.revokeObjectURL(img.src);
-          return make('div', { className: 'shot' }, img, closeButton('Click: Leave this screenshot out', () => (shots.splice(i, 1), drawShots())));
+          return make('div', { className: 'shot' }, img, closeButton('Leave this screenshot out', () => (shots.splice(i, 1), drawShots())));
         }),
       );
     const key = comboText(keysOf('reportBug')[0]);
-    const more = make('button', { textContent: '+ Screenshot', title: `Click: Put the report aside: move the view or use a tool, then ${key} takes the whole tab and brings the report back (the browser asks to share the tab the first time)` });
+    const more = make('button', { textContent: '+ Screenshot', title: `Put the report aside: move the view or use a tool, then ${key} takes the whole tab and brings the report back (the browser asks to share the tab the first time)` });
     more.onclick = async () => {
       try {
         stream ??= await navigator.mediaDevices.getDisplayMedia({ video: true, preferCurrentTab: true } as DisplayMediaStreamOptions);
@@ -116,7 +116,7 @@ export async function bugReport(host: BugHost): Promise<string | null> {
     };
     const attach = make('input', { type: 'checkbox', checked: true });
     const withDesign = make('label', { className: 'check', title: 'Off: the report without the design file (smaller; for general notes)' }, attach, 'Attach the design');
-    const send = make('button', { textContent: 'Send', className: 'primary', title: 'Click: Save the report (⌘ / Ctrl + Enter)' });
+    const send = make('button', { textContent: 'Send', className: 'primary', title: 'Save the report (⌘ / Ctrl + Enter)' });
     // open or put aside: the browser asks before a reload loses it
     const hold = (e: BeforeUnloadEvent) => (e.preventDefault(), (e.returnValue = ''));
     const end = (to: string | null) => {

@@ -336,7 +336,7 @@ export function drawingsUI(host: DrawingsHost) {
   const empty = Object.assign(document.createElement('div'), { className: 'drawings-empty' });
   empty.append(
     Object.assign(document.createElement('p'), { textContent: 'No pages yet' }),
-    Object.assign(document.createElement('button'), { className: 'primary', textContent: 'New page', title: 'Click: A page of the selected objects (else all shown), its drawings placed by themselves', onclick: () => add() }),
+    Object.assign(document.createElement('button'), { className: 'primary', textContent: 'New page', title: 'A page of the selected objects (else all shown), its drawings placed by themselves', onclick: () => add() }),
   );
   /** Views by what they depend on (see `project`), asked once. */
   const lines = new Map<string, ViewDrawing | Promise<ViewDrawing>>();

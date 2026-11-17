@@ -476,7 +476,7 @@ export class ExtrudeTool implements Tool {
     // pulled faces show in the model itself
     this.view.markFaces(p ? [] : this.faces, hover && 'face' in hover ? hover.face : null);
     // pulling: while aiming what the pointer reaches (what T does is in the size label)
-    const pulling = p && this.reaching && [this.aimed, 'Click: its distance goes into the size'].filter(Boolean).join('\n');
+    const pulling = p && this.reaching && [this.aimed, 'Its distance goes into the size'].filter(Boolean).join('\n');
     this.host.cursorTip(p ? pulling || null : this.count() ? 'Hit Enter to start extruding' : null);
     this.labels.replaceChildren();
     if (p) {

@@ -23,7 +23,7 @@ export function openVersions(title: string, versions: Picture[], save: (v: Pictu
     for (const v of versions.slice(shown, (shown += page))) {
       const img = make('img', { alt: when(v) }) as HTMLImageElement;
       void v.url().then((src) => (img.src = src));
-      gallery.append(make('figure', { title: 'Click: show it large', onclick: () => large(v, img.src) }, img, make('figcaption', {}, when(v))));
+      gallery.append(make('figure', { title: 'Show it large', onclick: () => large(v, img.src) }, img, make('figcaption', {}, when(v))));
     }
     more.hidden = shown >= versions.length;
   };

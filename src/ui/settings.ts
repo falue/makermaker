@@ -115,7 +115,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
         if (Math.abs(+slider.value) < snap) slider.value = '0'; // 1: as they come
         put(10 ** +slider.value);
       };
-      const reset = make('button', { className: 'icon', innerHTML: icon('undo'), title: 'Click: Back to 1 (as it comes)', onclick: () => ((slider.value = '0'), put(1)) });
+      const reset = make('button', { className: 'icon', innerHTML: icon('undo'), title: 'Back to 1 (as it comes)', onclick: () => ((slider.value = '0'), put(1)) });
       return make('div', { className: 'row light' }, make('span', {}, label), slider, value, reset);
     };
     return [

@@ -3669,7 +3669,7 @@ export class Viewer implements ToolView {
   /** Bodies hovered in the list: outlined orange (a temporary mark). */
   private hovered: string[] = [];
   /** At the view's edge, pointing to what is hovered in the list (else the selection) when it lies outside the view; a click centres it. */
-  private offscreen = Object.assign(document.createElement('div'), { className: 'offscreen', hidden: true, innerHTML: icon('offscreen'), title: 'Click: into the middle of the view', onclick: () => {
+  private offscreen = Object.assign(document.createElement('div'), { className: 'offscreen', hidden: true, innerHTML: icon('offscreen'), title: 'Into the middle of the view', onclick: () => {
       const at = this.arrowAt();
       if (at) this.centreOn(at);
     } });
@@ -5562,7 +5562,7 @@ export class Viewer implements ToolView {
     const head = Object.assign(document.createElement('div'), { className: 'head' });
     head.append(Object.assign(document.createElement('strong'), { textContent: 'View' }), closeButton('Close', () => (options.hidden = true)));
     options.append(head, toggle('Grid', 'Show or hide the ground grid', this.grid), toggle('Origin', 'Show or hide the origin axes', this.axes), style);
-    const cog = Object.assign(button('', 'Click: View options: grid, origin, visual style', () => (options.hidden = !options.hidden)), { className: 'icon cog', innerHTML: icon('settings') });
+    const cog = Object.assign(button('', 'View options: grid, origin, visual style', () => (options.hidden = !options.hidden)), { className: 'icon cog', innerHTML: icon('settings') });
     // a press outside it closes it (the cog toggles it itself)
     addEventListener('pointerdown', (e) => !options.hidden && !options.contains(e.target as Node) && !cog.contains(e.target as Node) && (options.hidden = true), { capture: true });
     bar.append(this.projection, cog, more, options);
@@ -5714,7 +5714,7 @@ export class Viewer implements ToolView {
       this.liveView = view;
       this.restartLive(view);
     };
-    const liveTip = (on: boolean) => (on ? 'Click: Back to the model as you edit it' : 'Click: Live render: path traced, starting again whenever the model, the camera or the light changes; Save keeps the picture');
+    const liveTip = (on: boolean) => (on ? 'Back to the model as you edit it' : 'Live render: path traced, starting again whenever the model, the camera or the light changes; Save keeps the picture');
     const liveButton = Object.assign(button('', liveTip(false), () => live(!view.live)), { className: 'icon', innerHTML: icon('renderNice') });
     save.hidden = true;
     // one row: left how it looks (a window of its own: + View there too), right what is done with it; narrow: the right part wraps under, still right
@@ -5726,7 +5726,7 @@ export class Viewer implements ToolView {
       status,
       save,
       button('⇄', 'This view is read only. Click: Edit here: it and the main view swap cameras', () => this.swapView(view)),
-      Object.assign(button('', 'Click: Open this view in a new window (closed with the app)', () => this.popOut(view)), { className: 'icon', innerHTML: icon('popOut') }),
+      Object.assign(button('', 'Open this view in a new window (closed with the app)', () => this.popOut(view)), { className: 'icon', innerHTML: icon('popOut') }),
       closeButton('Close this view', () => this.closeView(view)),
     );
     bar.append(left, right);
@@ -5747,9 +5747,9 @@ export class Viewer implements ToolView {
     const showExplode = () => {
       const a = 'XYZ'[ex.axis];
       const next = 'XYZ'[(ex.axis + 1) % 3];
-      Object.assign(axisLabel, { innerHTML: `Explode <span class="axis-${a.toLowerCase()}">${a}</span>`, title: `Click: Explode along ${next} instead (each axis keeps how far it is exploded)` });
+      Object.assign(axisLabel, { innerHTML: `Explode <span class="axis-${a.toLowerCase()}">${a}</span>`, title: `Explode along ${next} instead (each axis keeps how far it is exploded)` });
       const most = this.explodeRoot ? explodeDepth(this.explodeRoot) : 1;
-      Object.assign(depth, { textContent: String(ex.depth), title: ex.depth < most ? `Depth ${ex.depth} of ${most} · Click: One level deeper (the groups' contents move apart too)` : `Depth ${ex.depth} of ${most} · Click: Back to the top level only` });
+      Object.assign(depth, { textContent: String(ex.depth), title: ex.depth < most ? `Depth ${ex.depth} of ${most} · One level deeper (the groups' contents move apart too)` : `Depth ${ex.depth} of ${most} · Back to the top level only` });
       amount.value = String(Math.round(ex.amount[ex.axis] * 1000));
       track.style.setProperty('--from', '0');
       track.style.setProperty('--to', String(ex.amount[ex.axis]));
@@ -5765,7 +5765,7 @@ export class Viewer implements ToolView {
       amount.value = String(Math.round(Math.max(0, Math.min(1, (e.clientX - r.left - 7) / (r.width - 14))) * 1000));
       slid();
     };
-    const reset = Object.assign(document.createElement('button'), { className: 'icon', innerHTML: icon('undo'), title: 'Click: Put everything back on all three axes (the depth stays)', onclick: () => ((ex.amount = [0, 0, 0]), showExplode(), redraw()) });
+    const reset = Object.assign(document.createElement('button'), { className: 'icon', innerHTML: icon('undo'), title: 'Put everything back on all three axes (the depth stays)', onclick: () => ((ex.amount = [0, 0, 0]), showExplode(), redraw()) });
     const tools = document.createElement('span');
     tools.append(reset, depth);
     el.querySelector('.sections')!.append(axisLabel, tools, track);
