@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Section view: click the grey dot (0) on an axis' slider, main view and an extra view: the nearest handle jumps there and the cut lies at 0 (216640a)
 - [ ] Export a big body as STL / 3MF / STEP, a laser sheet, an unwrap with its key, and drawing pages as PDF: the top bar shows "Exporting …" with its loader until the file comes (0539f7a)
 - [ ] hasi new repaired, shell back 2 2: its fillet (3 mm, held at 2.625) builds in about 2 minutes, not 3; changing something and back builds in seconds to a minute, not 10 minutes (1b80fbb)
 - [ ] 3D print export with a big body: while its row says "checking …", Export is greyed out and Enter does nothing; once checked, both export (a4e2fa6)
