@@ -3660,7 +3660,7 @@ section > h4 .segmented button {
   background: var(--selected);
 }
 
-/* the view options under the cog: grid, origin, visual style */
+/* the view options under the cog: grid, origin, visual style; .cog also the bordered look of the new-window button beside + View */
 #stage .view-bar .cog,
 .overlay .cog {
   align-self: stretch; /* as tall as its neighbours */

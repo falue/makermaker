@@ -5569,7 +5569,12 @@ export class Viewer implements ToolView {
     const cog = Object.assign(button('', 'View options: grid, origin, visual style', () => (options.hidden = !options.hidden)), { className: 'icon cog', innerHTML: icon('settings') });
     // a press outside it closes it (the cog toggles it itself)
     addEventListener('pointerdown', (e) => !options.hidden && !options.contains(e.target as Node) && !cog.contains(e.target as Node) && (options.hidden = true), { capture: true });
-    bar.append(this.projection, cog, more, options);
+    // a new view straight in a window of its own, as big as this view
+    const apart = Object.assign(button('', 'Another view, in a new window of its own (closed with the app)', () => {
+      const win = this.openWindow(this.el.clientWidth, this.el.clientHeight);
+      if (win) this.addView('3d', undefined, undefined, win);
+    }), { className: 'icon cog', innerHTML: icon('popOut') });
+    bar.append(this.projection, cog, more, apart, options);
     return bar;
   }
 
@@ -6034,14 +6039,23 @@ export class Viewer implements ToolView {
     this.placeViews();
   }
 
-  /**
-   * Extra view `view` into a new window, as it is (camera, style, section, explode); it closes here (a window left
-   * without views closes). Read only as here, + View there adds more; the window closes with the app's, and closing it
-   * closes its views. Opened by the window clicked in (another one may count it as unasked); blocked: nothing happens.
-   */
+  /** Extra view `view` into a new window, as it is (camera, style, section, explode); it closes here (a window left without views closes). */
   private popOut(view: Viewer['views'][number]) {
-    const win = (view.win ?? window).open('', '', `popup,width=${view.el.clientWidth},height=${view.el.clientHeight}`);
+    const win = this.openWindow(view.el.clientWidth, view.el.clientHeight, view.win);
     if (!win) return;
+    const saved = this.savedView(view);
+    this.closeView(view);
+    this.addView(view.kind, view.look, saved, win);
+  }
+
+  /**
+   * A new window `w` × `h` px for extra views, empty: read only as here, + View there adds more; it closes with the
+   * app's, and closing it closes its views. Opened by the window clicked in (`from`; another one may count it as
+   * unasked); blocked: null.
+   */
+  private openWindow(w: number, h: number, from: Window = window) {
+    const win = from.open('', '', `popup,width=${w},height=${h}`);
+    if (!win) return null;
     const doc = win.document;
     doc.title = `${document.title} · view`;
     // the app's styles and theme (following it)
@@ -6066,9 +6080,6 @@ export class Viewer implements ToolView {
     win.addEventListener('keyup', (e) => this.navHeld && keyOf(e) === keysOf('commandBox')[0]?.key && (e.preventDefault(), this.holdNav(false)));
     win.addEventListener('pointermove', (e) => this.navMove(e, win));
     win.addEventListener('blur', () => this.holdNav(false));
-    const saved = this.savedView(view);
-    this.closeView(view);
-    this.addView(view.kind, view.look, saved, win);
     const shut = () => win.close();
     addEventListener('pagehide', shut);
     win.addEventListener('pagehide', () => {
@@ -6079,6 +6090,7 @@ export class Viewer implements ToolView {
       this.views = this.views.filter((v) => v.win !== win);
       this.placeViews();
     });
+    return win;
   }
 
   /** The views of an opened document (none: the main one alone); false: it had none saved, so the view is free to fit. */
