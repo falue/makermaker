@@ -7,7 +7,7 @@ export type Picture = { at: Date; nice: boolean; url(): Promise<string> };
 /**
  * A render's versions in a dialog, newest first: a 2-column gallery that loads more while it scrolls, `tools` (its
  * settings and actions) above it. A click shows one large with Download (`save`); Esc or × goes back from there, else
- * closes it (`closed`: done with the pictures). Its close, for the tools.
+ * closes it (`closed`: done with the pictures); a click on the large one shows the next, round and round. Its close, for the tools.
  */
 export function openVersions(title: string, versions: Picture[], save: (v: Picture) => void, closed: () => void, tools: HTMLElement[] = [], page = 10) {
   const make = (tag: string, props: object = {}, ...children: (Node | string)[]) => {
@@ -31,9 +31,13 @@ export function openVersions(title: string, versions: Picture[], save: (v: Pictu
   // the end of the list in sight: the next page
   const watch = new IntersectionObserver((seen) => seen.some((s) => s.isIntersecting) && shown < versions.length && next(), { root: body });
   let open: HTMLElement | null = null;
+  // one shown large; a click on it shows the next (after the last: the first)
   const large = (v: Picture, src: string) => {
-    open = make('div', { className: 'large' }, make('img', { src, alt: when(v) }), make('div', { className: 'row' }, make('span', { className: 'hint' }, when(v)), make('button', { textContent: 'Download', onclick: () => save(v) }), make('button', { textContent: 'Back', onclick: back })));
-    body.replaceWith(open);
+    const after = versions[(versions.indexOf(v) + 1) % versions.length];
+    const img = make('img', { src, alt: when(v), ...(after !== v ? { className: 'next', title: 'Next version', onclick: () => void after.url().then((next) => large(after, next)) } : {}) });
+    const shown = make('div', { className: 'large' }, img, make('div', { className: 'row' }, make('span', { className: 'hint' }, when(v)), make('button', { textContent: 'Download', onclick: () => save(v) }), make('button', { textContent: 'Back', onclick: back })));
+    (open ?? body).replaceWith(shown);
+    open = shown;
   };
   const back = () => (open?.replaceWith(body), (open = null));
   const close = () => {

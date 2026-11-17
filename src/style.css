@@ -3513,6 +3513,9 @@ section > h4 .segmented button {
   max-height: 68vh;
   object-fit: contain;
 }
+.versions .large img.next {
+  cursor: pointer;
+}
 .versions .large .row {
   align-items: center;
   margin-top: 8px;
