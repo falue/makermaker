@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] A modelled thread that cannot be cut: the body stays visible (hole at its size), the thread step's card says "its groove could not be cut … try Pilot"; Bake says a step is left out (e4249e7)
 - [ ] restored hasi: shell front with Cut 2 (INIU Powerbank 2, coated 1 mm): the powerbank's room is cut, no "broken solid" note; other cuts and joins still look as before (d8100f3)
 - [ ] Bake a body: the loader says "…: checking…" before "Baked …"; the body looks the same afterwards (d1184a4)
 - [ ] Object list, last row inside an open group: drag an object anywhere into the empty room under the rows (down to the column's bottom, no outline): it moves to the very end, outside any group, and stays where it is in the view (0816800, d82e5a5, 214cbe2)
