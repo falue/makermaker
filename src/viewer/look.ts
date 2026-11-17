@@ -406,11 +406,13 @@ export function glowLight(l: Look, radius: number, light = new THREE.PointLight(
  */
 export function renderMaterial(look: Look, geometry?: THREE.BufferGeometry) {
   const l = look.render ?? look;
-  // a surface's pictures (the path tracer has no anisotropy: brushing shows by its grooves alone)
+  // a surface's pictures; the path tracer has no anisotropy: brushing shows by its grooves alone, so there it is shinier
+  // along them (`groove` of its roughness) and its grooves deeper (`deeper`): the light spreads across them only
   const surface = l.surface ? surfaceOf(l.surface, spanOf(geometry)) : null;
+  const [groove, deeper] = anisotropic(l) ? [0.3, 2.5] : [1, 1];
   const m = new THREE.MeshPhysicalMaterial({
     color: l.color,
-    roughness: l.roughness,
+    roughness: l.roughness * groove,
     metalness: l.metalness,
     emissive: l.glow,
     emissiveIntensity: l.glowStrength * 20,
@@ -420,7 +422,7 @@ export function renderMaterial(look: Look, geometry?: THREE.BufferGeometry) {
     roughnessMap: surface?.orm ?? null,
     metalnessMap: surface?.orm ?? null,
     normalMap: surface?.normal ?? (l.bump > 0 ? bumpMap() : null),
-    normalScale: new THREE.Vector2().setScalar(surface ? 1 : strength(l.bump)),
+    normalScale: new THREE.Vector2().setScalar(surface ? deeper : strength(l.bump)),
   });
   return Object.assign(m, { castShadow: !(l.glowStrength > 0) }); // read by the path tracer
 }
