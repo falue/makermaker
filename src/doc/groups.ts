@@ -207,3 +207,19 @@ export const freed = (doc: Doc, tool: string): Doc => ({
   }),
 });
 
+/** Why tool body `id` cannot fold into its body's step (null: it can): what needs it as an object of its own. */
+export function whyNotFold(doc: Doc, id: string): string | null {
+  const owner = ownersOf(doc).get(id);
+  const tool = doc.bodies.find((b) => b.id === id);
+  const op = doc.bodies.find((b) => b.id === owner)?.features.find((f) => f.type === 'boolean' && f.body === id);
+  if (!tool || !owner || op?.type !== 'boolean') return 'only a tool body of a boolean folds into it';
+  if (doc.joints.some((j) => j.parent === id || j.children.includes(id))) return 'it is in a joint';
+  if (op.along) return 'it cuts along a joint';
+  if (doc.bodies.some((b) => b.link === id)) return 'linked copies follow its steps';
+  return null;
+}
+
+/** `doc` with tool bodies `ids` folded into their body's boolean step, those that can (see `whyNotFold`). */
+export function withToolsFolded(doc: Doc, ids: string[]): Doc {
+  return { ...doc, bodies: doc.bodies.map((b) => (ids.includes(b.id) && !whyNotFold(doc, b.id) ? { ...b, folded: true } : b)) };
+}

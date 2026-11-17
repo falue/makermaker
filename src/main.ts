@@ -30,7 +30,7 @@ import { shotCamera } from './viewer/render';
 import { emptyDoc, ex, newId, sampleDoc, unturned } from './doc/sample';
 import { faceAt, pushed, sideFrame } from './doc/pull';
 import { alignedFrames, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, toPlace, turnOf } from './doc/origins';
-import { builtFrom, carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, within } from './doc/groups';
+import { builtFrom, carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, whyNotFold, within, withToolsFolded } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature, TitleBlock, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
@@ -1437,7 +1437,7 @@ function applyBoolean(op: BooleanOp) {
     return { ...b, features: [...b.features, ...tools.map((body): Feature => ({ id: newId(), type: 'boolean', op, body }))] };
   });
   [selected, shapeSel] = [[target], []];
-  commit({ ...doc, bodies });
+  commit(withToolsFolded({ ...doc, bodies }, tools));
   // what came apart: a body per piece, in the same undo step
   void kernel.idle().then(() => {
     const { doc: next, made } = apart(history.current, [target]);
@@ -6756,18 +6756,6 @@ function removeStep({ feature }: { body: string; feature: string }) {
   commit(tool?.folded ? { ...free, bodies: free.bodies.filter((b) => b.id !== step.body) } : free);
 }
 
-/** Why tool body `id` cannot fold into its body's step (null: it can): what needs it as an object of its own. */
-function whyNotFold(doc: Doc, id: string): string | null {
-  const owner = ownersOf(doc).get(id);
-  const tool = doc.bodies.find((b) => b.id === id);
-  const op = doc.bodies.find((b) => b.id === owner)?.features.find((f) => f.type === 'boolean' && f.body === id);
-  if (!tool || !owner || op?.type !== 'boolean') return 'only a tool body of a boolean folds into it';
-  if (doc.joints.some((j) => j.parent === id || j.children.includes(id))) return 'it is in a joint';
-  if (op.along) return 'it cuts along a joint';
-  if (doc.bodies.some((b) => b.link === id)) return 'linked copies follow its steps';
-  return null;
-}
-
 /** Folds all tool bodies of `owner` that can fold (one step); a note names those that stay listed and why. */
 function foldAll(owner: string) {
   let doc = history.current;
@@ -8231,7 +8219,7 @@ function withOwnTools(doc: Doc, ids: string[]): Doc {
       if (!src || !by || !place) return f;
       const m = at.clone().multiply(by.clone().invert().multiply(place));
       const [copy] = copiesOf([src], [], '', false, doc).bodies;
-      bodies.push({ ...copy, group: b.group, ...placementIn(new Matrix4(), m) });
+      bodies.push({ ...copy, group: b.group, folded: true, ...placementIn(new Matrix4(), m) });
       local.set(copy.id, m);
       todo.push(copy.id);
       return { ...f, body: copy.id };

@@ -47,7 +47,7 @@ describe('commands', () => {
     expect(plate.name).toBe('Plate');
     expect(plate.features.map((f) => f.type)).toEqual(['extrude', 'boolean', 'extrude', 'finish']);
     expect(plate.position[0].e).toBe('10');
-    expect(doc.bodies.find((b) => b.id === results[4])!.visible).toBe(true); // a cutter stays shown (as red outlines)
+    expect(doc.bodies.find((b) => b.id === results[4])!.folded).toBe(true); // folded into the plate's step, not listed
     expect(doc.params.$ply.e).toBe('4mm');
     const listed = runCommand(doc, 'list').result as { bodies: { name: string }[] };
     expect(listed.bodies.map((b) => b.name)).toEqual(['Plate', 'Body 2']);

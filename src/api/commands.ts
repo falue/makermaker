@@ -1,5 +1,5 @@
 import { assignMaterial, changeLook, findMaterial } from '../doc/materials';
-import { listedAfter, ownersOf, sourceSketch, unlinkedFrom } from '../doc/groups';
+import { listedAfter, ownersOf, sourceSketch, unlinkedFrom, withToolsFolded } from '../doc/groups';
 import { BASE } from '../doc/frames';
 import { ballAcross, ballOnFour, ballOnThree, ballsInCorner } from '../viewer/shapes';
 import { attach, jointsWithout } from '../doc/joints';
@@ -410,7 +410,7 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   boolean: {
-    doc: 'Joins, cuts or intersects: `target` keeps the result, `tools` become its tool bodies (cutters stay as red outlines, the others hide).',
+    doc: 'Joins, cuts or intersects: `target` keeps the result, `tools` become its tool bodies, folded into its steps (not listed; unfolding lists them again).',
     params: [{ name: 'op', type: 'enum', values: ['union', 'subtract', 'intersect'], doc: 'join, cut or intersect' }, { name: 'target', type: 'id', doc: 'the body that keeps the result' }, { name: 'tools', type: 'ids', doc: 'the bodies it is joined with, cut by or intersected with' }],
     run: (doc, a) => {
       const i = bodyOf(doc, a.target);
@@ -420,7 +420,7 @@ export const COMMANDS: Record<string, Command> = {
       const bodies = doc.bodies.map((b, k) =>
         tools.includes(b.id) ? { ...b, visible: op === 'subtract' } : k === i ? { ...b, features: [...b.features, ...tools.map((body): Feature => ({ id: newId(), type: 'boolean', op, body }))] } : b,
       );
-      return { doc: { ...doc, bodies } };
+      return { doc: withToolsFolded({ ...doc, bodies }, tools) };
     },
   },
   fillet: {
