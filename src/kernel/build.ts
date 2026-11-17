@@ -1,4 +1,4 @@
-import { assembleWire, basicFaceExtrusion, cast, makeBox, makeCompound, makeVertex, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeCircle, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
+import { assembleWire, basicFaceExtrusion, cast, makeBox, makeCompound, makeVertex, draw, drawCircle, drawRectangle, FaceFinder, makeBSplineApproximation, makeCircle, makeFace, measureVolume, makeLine, revolution, getOC, importSTEP, makeCylinder, makePolygon, makeSolid, makeSphere, measureArea, measureShapeVolumeProperties, Vector, Plane, Sketch, Sketches, Transformation, type Drawing, type Edge, type Face as BRepFace, type Shape3D } from 'replicad';
 import { add, cross, cutPlane, dot, extent, frames, norm, scale, stepsOn, sub, toWorld, type Frame, type Place } from '../doc/frames';
 import type { AnyShape, DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
@@ -2008,6 +2008,26 @@ function gap(p: Vector | V3, shape: { wrapped: TopoDS_Shape }): number {
   return d;
 }
 
+/** The distance between point `p` and `shape`, and the nearest point on it. */
+function nearest(p: Vector, shape: { wrapped: TopoDS_Shape }): [number, Vector] {
+  const oc = getOC();
+  const point = makeVertex(p.toTuple());
+  const tool = new oc.BRepExtrema_DistShapeShape();
+  tool.LoadS1(point.wrapped);
+  tool.LoadS2(shape.wrapped);
+  tool.Perform();
+  try {
+    if (!tool.IsDone() || tool.NbSolution() < 1) return [Infinity, p];
+    const q = tool.PointOnShape2(1);
+    const at = new Vector([q.X(), q.Y(), q.Z()]);
+    q.delete();
+    return [tool.Value(), at];
+  } finally {
+    tool.delete();
+    point.delete();
+  }
+}
+
 /** The curved face of `shape` with point `p` on it or `t` out from it (the nearest), if any. */
 function curvedAt(shape: Shape3D, p: V3, t: number): BRepFace | undefined {
   const far = (f: BRepFace) => {
@@ -2165,7 +2185,62 @@ function refit(shape: Shape3D, s: { at: [number, number, number]; dir: [number, 
   };
   const adds = s.inside ? want < s.r : want > s.r;
   const tool = s.inside ? (adds ? tube(want, s.r + 0.05, false) : open ? tube(0, want, true) : tube(s.r - 0.05, want, false)) : adds ? tube(s.r - 0.05, want, false) : tube(want, s.r + 0.05, open);
-  return joined(shape, tool, adds ? 'add' : 'cut');
+  return joined(shape, adds ? trimmed(shape, tool, s, dir, want) : tool, adds ? 'add' : 'cut');
+}
+
+/**
+ * `tool`, what fills round face `s`'s hole (or builds up its shaft) to radius `want`, cut back to the surfaces its rims lie
+ * on, each run on past its edges: a hole opening into a slanted or curved face is filled up to that face, not past it.
+ * As it is when the face or its neighbours are not found or the split fails. `tool` is used up when it is replaced.
+ */
+function trimmed(shape: Shape3D, tool: Shape3D, s: { at: V3; r: number; length: number }, dir: V3, want: number): Shape3D {
+  const oc = getOC();
+  const axis = new Vector(dir);
+  const off = (p: Vector) => p.sub(new Vector(s.at)).sub(axis.multiply(p.sub(new Vector(s.at)).dot(axis))); // from the axis to p
+  const walls = shape.faces.filter((f) => {
+    if (f.geomType !== 'CYLINDRE') return false;
+    const surface = new oc.BRepAdaptor_Surface(f.wrapped, false);
+    const cyl = surface.Cylinder();
+    const ax = cyl.Axis();
+    const [o, d] = [ax.Location(), ax.Direction()];
+    const same = Math.abs(cyl.Radius() - s.r) < 0.01 && Math.abs(Math.abs(d.X() * dir[0] + d.Y() * dir[1] + d.Z() * dir[2]) - 1) < 1e-5 && off(new Vector([o.X(), o.Y(), o.Z()])).Length < 0.01; // as picked from the mesh
+    [o, d, ax, cyl, surface].forEach((x) => x.delete());
+    // its middle along this face's length (not another round face on the same axis)
+    const t = f.pointOnSurface(0.5, 0.5).sub(new Vector(s.at)).dot(axis);
+    return same && t > 0 && t < s.length;
+  });
+  if (!walls.length) return tool;
+  const boxes = walls.map((w) => w.boundingBox.bounds);
+  const [lo, hi] = [0, 1].map((k) => [0, 1, 2].map((i) => (k ? Math.max : Math.min)(...boxes.map((b) => b[k][i]))));
+  const near = (f: BRepFace) => {
+    const [a, b] = f.boundingBox.bounds;
+    return a.every((v, i) => v <= hi[i] + 1e-3) && b.every((v, i) => v >= lo[i] - 1e-3);
+  };
+  const rims = shape.faces.filter((f) => near(f) && !walls.some((w) => w.isSame(f)) && f.edges.some((e) => walls.some((w) => w.edges.some((g) => g.isSame(e)))));
+  if (!rims.length) return tool;
+  const [args, tools] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape()];
+  args.Append(tool.wrapped);
+  const blades = rims.map((f) => extended(f, 2 * Math.max(want, s.r) + 1));
+  for (const b of blades) tools.Append(b.wrapped);
+  const splitter = new oc.BRepAlgoAPI_Splitter();
+  splitter.SetArguments(args);
+  splitter.SetTools(tools);
+  splitter.Build();
+  const parts = splitter.HasErrors() ? [] : owned(splitter.Shape()).solids;
+  [splitter, args, tools, ...blades].forEach((x) => x.delete());
+  // a piece past the nearest rim face's outside would stick out of the body: it goes
+  const inside = (part: Shape3D) => {
+    const props = measureShapeVolumeProperties(part);
+    const c = new Vector(props.centerOfMass);
+    props.delete();
+    const [, at, face] = rims.map((f) => [...nearest(c, f), f] as const).reduce((x, y) => (y[0] < x[0] ? y : x));
+    return c.sub(at).dot(face.normalAt(at)) < 0;
+  };
+  const keep = parts.filter(inside);
+  for (const x of parts) if (!keep.includes(x)) x.delete();
+  if (!keep.length || keep.length === parts.length) return keep.forEach((x) => x.delete()), tool;
+  tool.delete();
+  return keep.length === 1 ? keep[0] : (makeCompound(keep) as unknown as Shape3D);
 }
 
 /** `shape` with the thread's groove cut in (ISO basic profile, flat faces, `steps` per turn, one pitch past both ends). */

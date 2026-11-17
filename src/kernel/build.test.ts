@@ -1208,4 +1208,8 @@ it('a Diameter step: a hole drilled wider or filled narrower, a blind one keepin
   expect(volume([...plate, at(4, -20, 0, 3, 8)]) - v0).toBeCloseTo(ring(2, 3, 8), 2); // blind: narrower
   expect(v0 - volume([...plate, at(8, -20, 0, 3, 8)])).toBeCloseTo(ring(3, 4, 8), 2); // blind: wider, as deep as before
   expect(volume([...plate, at(0, 20, 10, 2.5, 20), at(0, -20, 0, 3, 8)])).toBeCloseTo(measureVolume(buildBody([base(80, 20)])), 2); // at 0: filled up
+  // a hole coming out of a slanted top: filled up to that top, nothing past it
+  const slant = { id: 's', type: 'split', cutter: { kind: 'plane', o: [0, 0, 15], x: [1, 0, 0], n: [0, 0.5, Math.sqrt(3) / 2], turn: 0, axis: null, offset: 0 }, side: -1 } as BuildFeature;
+  const top = 15 - Math.tan(Math.PI / 6) * 7.5; // the hole's wall reaches up to here
+  expect(volume([base(80, 20), slant, hole, at(0, 20, 10, 2.5, top)])).toBeCloseTo(volume([base(80, 20), slant]), 2);
 });
