@@ -12,6 +12,9 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ## Commits to check
 
+### 2026-11-18
+- [ ] Materials dialog, Export: a .zip (materials.mtlx and pictures) when a material has an overlay, a .mtlx otherwise; Import that .zip into another file: the materials come back with their overlays and strengths (built-in overlays as themselves, own ones listed in Overlay under the material's name); Import also takes a .mtlx picked together with its pictures, and a downloaded MaterialX zip (e.g. ambientCG); a missing picture is named in the notice (f6f034b)
+
 ### 2026-11-17
 - [ ] One body with an overlay (Brushed disc, Birch plywood sheet) selected: two buttons beside its material list; place: hover faces, the body shows the overlay laid there (disc: rings move onto the face pointed at), click keeps it; turn: grain / grooves a quarter turn; both in the command box; undo puts it back (e834733)
 - [ ] Dirty glass pane: fingerprint patches, scratches and dust specks, mostly clean between; Overlay lists Splotches and Dirt for any material; Steel mill scale dark blue-grey and metallic in renders, not pale stone; lowering a scanned material's overlay strength keeps its colour (9a4eb01)
