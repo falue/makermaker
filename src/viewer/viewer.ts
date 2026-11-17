@@ -5723,19 +5723,13 @@ export class Viewer implements ToolView {
       this.restartLive(view);
     };
     save.hidden = true;
-    // the cog's floating panel, as the main view's: its visual style or Live render; a press outside closes it
-    const options = Object.assign(document.createElement('div'), { className: 'view-options', hidden: true });
-    const head = Object.assign(document.createElement('div'), { className: 'head' });
-    head.append(Object.assign(document.createElement('strong'), { textContent: 'View' }), closeButton('Close', () => (options.hidden = true)));
-    const styleLabel = Object.assign(document.createElement('label'), { className: 'style' });
-    styleLabel.append('Visual style', style);
-    options.append(head, styleLabel);
-    const cog = Object.assign(button('', 'View options: visual style, live render', () => (options.hidden = !options.hidden)), { className: 'icon cog', innerHTML: icon('settings') });
-    (win ?? window).addEventListener('pointerdown', (e) => !options.hidden && !options.contains(e.target as Node) && !cog.contains(e.target as Node) && (options.hidden = true), { capture: true });
+    // the cog opens the visual styles' list at once (the list lies unseen over it)
+    const cog = Object.assign(document.createElement('span'), { className: 'cog', innerHTML: icon('settings'), title: 'Visual style or live render' });
+    cog.append(style);
     // one row: left how it looks (a window of its own: + View there too), right what is done with it; narrow: the right part wraps under, still right
     const bar = Object.assign(document.createElement('div'), { className: 'view-bar' });
     const left = Object.assign(document.createElement('span'), { className: 'left' });
-    left.append(projection, cog, ...(win ? [button('+ View', 'Another view in this window: its own camera (Top, Front, … or 3D), the same model', () => this.addView('3d', undefined, undefined, win))] : []), side, options);
+    left.append(projection, cog, ...(win ? [button('+ View', 'Another view in this window: its own camera (Top, Front, … or 3D), the same model', () => this.addView('3d', undefined, undefined, win))] : []), side);
     // two buttons alike: swap with the main view, pop out (in a window of its own: only beside another view there, see placeViews)
     const glyph = (name: string, title: string, onclick: () => void) => Object.assign(button('', title, onclick), { className: 'glyph', innerHTML: icon(name) });
     const right = Object.assign(document.createElement('span'), { className: 'right' });
