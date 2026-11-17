@@ -2004,14 +2004,17 @@ function selectionPanel(ctx: UIContext): Node[] {
       ];
   const shape = dimensions(ctx, steps, si);
   const first = steps.features[0];
-  // a first step with no Dimensions: a button to its panel
-  const firstRow = first && h('div', { className: 'placing dimensions' }, h('span', {}, 'Dimensions'), button(`${stepName(steps, first)}…`, () => (ctx.selectStep(body.id, first.id), ctx.editStep(body.id, first.id)), 'Click: Edit it in its panel'));
+  // Bake, or Rebake once baked (the same: all its steps into one stored solid)
+  const baked = first?.type === 'step' && first.source === 'baked';
+  const bake = button(baked ? 'Rebake' : 'Bake', ctx.bakeTool, `Click: ${baked ? 'Rebake' : 'Bake'} it: its steps become one stored solid, nothing left to rebuild or fail; its tool bodies go (Undo brings it all back)`);
+  // a first step with no Dimensions: a button to its panel (a baked one has nothing to edit)
+  const firstRow = first && h('div', { className: 'placing dimensions' }, h('span', {}, 'Dimensions'), ...(baked ? [] : [button(`${stepName(steps, first)}…`, () => (ctx.selectStep(body.id, first.id), ctx.editStep(body.id, first.id)), 'Click: Edit it in its panel')]), bake);
   return [
     h('div', { className: 'head' }, input(`${at}.name`, body.name, (name) => setBody({ ...body, name })), deleteButton('Delete the body (with its cutters)', ctx.remove)),
     ...freeing,
     ...linkedNote(ctx, body),
-    // its first step as Dimensions (else a button to its panel)
-    ...[shape ?? firstRow].filter((x): x is HTMLElement => !!x),
+    // its first step as Dimensions, Bake under them (else a button to its panel, and Bake)
+    ...(shape ? [shape, h('div', { className: 'placing' }, h('span'), bake)] : firstRow ? [firstRow] : []),
     placing(ctx, at),
     ...(failure ? [h('p', { className: 'error', title: COPY_TIP }, `${stepName(steps, steps.features.find((f) => f.id === failure.featureId) ?? steps.features[0])}: ${failure.error}`)] : []),
     ...finishRows(ctx, steps, si, setSteps),
