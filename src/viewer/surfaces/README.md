@@ -13,9 +13,9 @@ metallic-roughness layout:
 | `old-steel-*` | ambientCG, Metal 054 A (1K JPG), https://ambientcg.com/a/Metal054A | CC0 1.0 |
 | `mill-scale-*` | ambientCG, Metal 046 B (1K JPG), https://ambientcg.com/a/Metal046B | CC0 1.0 |
 | `birch-plywood-*` | Poly Haven, Plywood (1K JPG), https://polyhaven.com/a/plywood; colour made pale and warm (birch) | CC0 1.0 |
-| `mdf-*` | ambientCG, Cardboard 004 (1K JPG), https://ambientcg.com/a/Cardboard004; colour made MDF brown | CC0 1.0 |
+| `mdf-*` | made, not scanned: an even brown with soft blotches, fine speckle and darker fibre bits, roughness about 0.6, a faint grain (seamless value noise; scans of MDF were not to be found, cardboard had flutes and stains) | — |
 | `slate-*` | ambientCG, Rock 041 (1K JPG, 2:1 stacked to a square), https://ambientcg.com/a/Rock041; colour made dark blue-grey | CC0 1.0 |
-| `concrete-*` | ambientCG, Concrete 036 (1K JPG), https://ambientcg.com/a/Concrete036 | CC0 1.0 |
+| `concrete-*` | ambientCG, Concrete 042 A (1K JPG), https://ambientcg.com/a/Concrete042A | CC0 1.0 |
 | `grime-*` | ambientCG, Surface Imperfections 013 (1K JPG), https://ambientcg.com/a/SurfaceImperfections013: colour and roughness from its smudge mask (grey and matte where smudged), its normals as they are | CC0 1.0 |
 
 Made from the downloads: the colour recompressed (JPEG 85), roughness and metalness packed into one picture (JPEG 90),
