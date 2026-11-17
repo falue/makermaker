@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Picked areas follow their shapes: extrude one half of a rect a line splits, then shrink the rect in a few steps: the half stays, smaller; move the line off the rect: that area is left out, red dot on the step, a red note in the top bar, the body still shows (61e1604, db49b71)
 - [ ] Four views (main window, and a pop-out with four): drag the left column's row border: the right one stays; drag it near the right one: it snaps in line (e02849e)
 - [ ] In a pop-out window: hold Space and move the mouse over a view: it pans; with Shift it orbits; letting go there opens nothing; in the main window Space still pans its views and a tap opens the command box (d079dbd)
 - [ ] Extra view bar: "read only" in grey italics in its middle; a view under ~480 px wide leaves it out and the right buttons still sit right (b16fb37)
