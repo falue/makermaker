@@ -6635,6 +6635,7 @@ async function bakeBuilt(ids: string[], what: string, say: (label: string) => vo
   const bad = bodies.find((b) => kernelErrors.has(b.id) || !built.has(b.id) || meshOnly(b.id));
   if (bad) return fail(`${bad.name} is not baked: ${kernelErrors.has(bad.id) ? 'a step of it fails, fix that first' : 'it has no solid'}`);
   say(`Baking ${what}…`);
+  const shown = new Map(bodies.map((b) => [b.id, viewer.localBox(b.id)]));
   const none = toPlace(new Matrix4());
   const made = await Promise.all(bodies.map((b) => kernel.export('step', [{ name: b.name, color: '#888888', features: built.get(b.id)!, place: none }], false, [b.id])));
   if (history.current !== doc) return fail('The design changed while baking: bake again');
@@ -6653,6 +6654,18 @@ async function bakeBuilt(ids: string[], what: string, say: (label: string) => vo
   const count = history.current.bodies.length;
   cad.run('bake', { solids: Object.fromEntries(bodies.map((b, k) => [b.id, new TextDecoder().decode(made[k].files[0].data)])), planes });
   const tools = count - history.current.bodies.length;
+  // the stored solids built again must be what was shown, or the bake goes again
+  const baked = history.current;
+  say(`Baking ${what}: checking…`);
+  await kernel.built(ids);
+  const same = (a: Box3 | null | undefined, b: Box3 | null) => !a || (!!b && a.min.distanceTo(b.min) + a.max.distanceTo(b.max) < 0.1 + 1e-3 * a.min.distanceTo(a.max));
+  const off = bodies.filter((b) => kernelErrors.has(b.id) || !same(shown.get(b.id), viewer.localBox(b.id)));
+  if (off.length) {
+    const names = off.map((b) => b.name).join(', ');
+    if (history.current !== baked) return fail(`Baked ${names} came out different from what was shown: Undo to get the steps back`);
+    undo();
+    return fail(`Not baked: ${names} would have come out different from what was shown; the steps stay`);
+  }
   notify(`Baked ${what}: one solid each now${tools ? `; ${tools} tool bod${tools === 1 ? 'y' : 'ies'} deleted` : ''} (Undo brings it all back)`);
 }
 

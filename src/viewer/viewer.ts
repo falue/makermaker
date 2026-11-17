@@ -2553,6 +2553,14 @@ export class Viewer implements ToolView {
   /** How many bodies show each of those (freed at none). */
   private geometryUsers = new Map<THREE.BufferGeometry, number>();
 
+  /** Body `id`'s shown solid's box in its own coordinates; null: none shown. */
+  localBox(id: string): THREE.Box3 | null {
+    const solid = this.bodies.get(id)?.children[0];
+    if (!(solid instanceof THREE.Mesh)) return null;
+    solid.geometry.computeBoundingBox();
+    return solid.geometry.boundingBox!.clone();
+  }
+
   setBody(id: string, mesh: BodyMesh) {
     const group = this.group(id);
     this.disposeChildren(group);
