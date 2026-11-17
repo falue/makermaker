@@ -189,7 +189,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
   const before = (is: (s: BuildFeature) => boolean) => new Set(features.flatMap((s, n) => (is(s) ? features.slice(0, n).map((f) => f.id) : [])));
   const [shelled, mirrored] = [before(takesFinishes), before((s) => s.type === 'mirror')];
   const unbaked = (s: BuildFeature): s is Of<'finish'> => s.type === 'finish' && s.enabled && !s.baked && !shelled.has(s.id);
-  const waits = (s: BuildFeature) => s.type === 'push' || s.type === 'draft' || (s.type === 'finish' && !(s.enabled && s.baked));
+  const waits = (s: BuildFeature) => s.type === 'push' || s.type === 'diameter' || s.type === 'draft' || (s.type === 'finish' && !(s.enabled && s.baked));
   // picked edges' finishes with another step to come: they run before it, one run (`queue`) at a time
   const inline = new Set(features.flatMap((s, n) => (unbaked(s) && typeof s.edges === 'object' && features.slice(n + 1).some((f) => !waits(f)) ? [s.id] : [])));
   const late = (s: BuildFeature) => (unbaked(s) && !inline.has(s.id)) || (s.type === 'thread' && !mirrored.has(s.id));
@@ -282,6 +282,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
         }
         if (s.type === 'bulge') apply(s.id, (cur) => bulge(cur, s));
         if (s.type === 'push') apply(s.id, (cur) => push(cur, s));
+        if (s.type === 'diameter') apply(s.id, (cur) => diameter(cur, s));
         if (s.type === 'draft' && s.angle) apply(s.id, (cur) => draft(cur, s)); // 0: as if it were not there
         if (s.type === 'fingers') {
           const before = features.slice(0, n).filter((f) => f.type !== 'fingers');
@@ -2128,13 +2129,23 @@ function thread(shape: Shape3D | null, s: Of<'thread'>, steps = threadSteps(s.d 
   }
 }
 
+/** `shape` with the hole or shaft of thread `s` at the Ø the thread takes (`boreFor`), cuts 1 mm out of its open end (see `refit`). */
+const fitted = (shape: Shape3D, s: Of<'thread'>) => refit(shape, s, boreFor(s.d, s.pitch, s.inside, s.modeled) / 2, true);
+
+/** `shape` with round face `s` at Ø `s.d` (see `DiameterFeature`). */
+function diameter(shape: Shape3D | null, s: Of<'diameter'>): Shape3D {
+  if (!shape) throw new Error('nothing to resize yet');
+  positive(s.d, 'the diameter');
+  return refit(shape, s, s.d / 2, false);
+}
+
 /**
- * `shape` with the hole or shaft of thread `s` (its face `r` when the thread was made) at the Ø the thread takes
- * (`boreFor`) where it runs, whatever made it: a hole too wide filled, too narrow drilled; a shaft too thick turned
- * down, too thin built up. Tools reach 0.05 mm into the wall (no faces lying on each other), cuts 1 mm out of its open end.
+ * `shape` with round face `s` (a hole's wall or a shaft's side, radius `s.r`, from `at` along `dir`, `length` long) at
+ * radius `want`, whatever made it: a hole too wide filled, too narrow drilled; a shaft too thick turned down, too thin
+ * built up. Tools reach 0.05 mm into the wall (no faces lying on each other); `open`: cuts also 1 mm out of its start
+ * (a thread's open end) and a hole drilled as a rod, else only the ring between its wall and `want` (a blind hole's floor stays).
  */
-function fitted(shape: Shape3D, s: Of<'thread'>): Shape3D {
-  const want = boreFor(s.d, s.pitch, s.inside, s.modeled) / 2;
+function refit(shape: Shape3D, s: { at: [number, number, number]; dir: [number, number, number]; r: number; length: number; inside: boolean }, want: number, open: boolean): Shape3D {
   if (Math.abs(want - s.r) < 1e-6) return shape.clone();
   const n = Math.hypot(...s.dir);
   const dir = s.dir.map((v) => v / n) as [number, number, number];
@@ -2153,7 +2164,7 @@ function fitted(shape: Shape3D, s: Of<'thread'>): Shape3D {
     }
   };
   const adds = s.inside ? want < s.r : want > s.r;
-  const tool = s.inside ? (adds ? tube(want, s.r + 0.05, false) : tube(0, want, true)) : adds ? tube(s.r - 0.05, want, false) : tube(want, s.r + 0.05, true);
+  const tool = s.inside ? (adds ? tube(want, s.r + 0.05, false) : open ? tube(0, want, true) : tube(s.r - 0.05, want, false)) : adds ? tube(s.r - 0.05, want, false) : tube(want, s.r + 0.05, open);
   return joined(shape, tool, adds ? 'add' : 'cut');
 }
 

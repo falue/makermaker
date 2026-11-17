@@ -4124,6 +4124,8 @@ function editStep(body: string, id: string) {
       return coatPanel(body, id);
     case 'push':
       return stepPanel(id, `Push / pull: how far the face moves out (negative: in)${end}`, [{ key: 'distance', label: 'Distance', title: 'Distance: how far the face moves out (negative: in)' }]);
+    case 'diameter':
+      return stepPanel(id, `Diameter: the ${f.inside ? 'hole' : 'shaft'}'s new Ø${end}`, [{ key: 'd', label: 'Ø', title: `Ø: the ${f.inside ? 'hole' : 'shaft'}'s new diameter (it was ${fmt(2 * f.r)} mm)` }]);
     case 'shell':
       return stepPanel(id, `Shell: the wall thickness · T: to a point${end}`, [{ key: 'thickness', label: 'Wall', reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], { extra: () => [panelNote(f.open.length ? `${f.open.length} face${f.open.length === 1 ? '' : 's'} open` : 'closed, hollow inside')] });
     case 'sphere':
@@ -7598,10 +7600,17 @@ function movedEdges(doc: Doc, i: number, at: V3, n: V3, mm: number, tol = 0.01):
 
 /** How pulling a face (`face`) by mm changes the document, edges aside (see `facePull`); null: it cannot be pulled. */
 function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undefined, pl: Place): ((d: Doc, mm: number) => Doc) | null {
-  // any other flat face: a Push / pull step of its own (in the steps it belongs to: a linked copy's source's)
+  // any other flat face: a Push / pull step of its own (in the steps it belongs to: a linked copy's source's); a round
+  // one a Diameter step (pulled out of a hole: smaller, out of a shaft: bigger)
   const push = () => {
-    if (face.round || face.finish) return null;
+    if (face.finish) return null;
     const [i, id] = [stepsOf(doc, face.body), newId()];
+    const round = face.round;
+    if (round) {
+      const [at, dir] = [unplaced(pl, round.at.toArray()), unplaced(pl, round.dir.toArray(), true)];
+      const step = (mm: number): Feature => ({ id, type: 'diameter', at, dir, r: round.r, length: round.length, inside: !round.shaft, d: len(2 * Math.max(0.01, round.r + (round.shaft ? mm : -mm))) });
+      return (d: Doc, mm: number) => setIn(d, ['bodies', String(i), 'features'], [...d.bodies[i].features, step(mm)]);
+    }
     const step = (mm: number): Feature => ({ id, type: 'push', at: unplaced(pl, face.point.toArray()), n: unplaced(pl, face.n.toArray(), true), distance: len(mm) });
     return (d: Doc, mm: number) => setIn(d, ['bodies', String(i), 'features'], [...d.bodies[i].features, step(mm)]);
   };
@@ -7697,7 +7706,7 @@ async function startExtrude(start: { faces?: FaceItem[]; sketch?: string; shapes
   const run = extrudeRun;
   const groups = await Promise.all(viewer.sketches.map(async (s) => ({ target: targetOf(s), areas: await areasOf(s), picked: new Set<number>() })));
   if (run !== extrudeRun) return; // another tool started meanwhile
-  const notPulled = 'Only flat faces can be pushed or pulled (a round one: Bulge it)';
+  const notPulled = "This face is not pushed or pulled (a fillet's or chamfer's: drag it for its size)";
   const accept = (f: FaceItem) => !!facePull(history.current, f) || (fail(notPulled), false);
   // the faces pull live: from the document before, as built then
   let pulls: { before: Doc; by: ((d: Doc, mm: number) => Doc)[] } | null = null;

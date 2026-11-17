@@ -202,6 +202,12 @@ export type FingersFeature = { id: string; type: 'fingers'; body: string; count:
 export type PushFeature = { id: string; type: 'push'; at: [number, number, number]; n: [number, number, number]; distance: Expr };
 
 /**
+ * A round face (a hole's wall or a shaft's side, `inside`: a hole; body-local axis from `at` along `dir`, `length` long,
+ * radius `r` as picked) at Ø `d`: a hole too wide filled, too narrow drilled; a shaft too thick turned down, too thin built up.
+ */
+export type DiameterFeature = { id: string; type: 'diameter'; at: [number, number, number]; dir: [number, number, number]; r: number; length: number; inside: boolean; d: Expr };
+
+/**
  * A flat face (body point `at` on it, outward normal `n`, body-local) drafted: turned `angle` degrees about its hinge
  * (a line in its plane from `axis.at` along `axis.dir`), its far side inward (negative: outward).
  */
@@ -232,6 +238,7 @@ export type Feature =
   | ThreadFeature
   | BulgeFeature
   | PushFeature
+  | DiameterFeature
   | DraftFeature
   | FingersFeature
   | PieceFeature;
@@ -281,7 +288,7 @@ export type LoftIn = { id: string; type: 'loft'; sections: { frame: Omit<FramePl
 export type SweepIn = { id: string; type: 'sweep'; profile: Profile; path: { frame: Omit<FramePlane, 'kind'>; profile: Profile } };
 /** A bulge with sketch shapes on their frame (body-local), as the kernel builds it. */
 export type BulgeIn = Omit<BulgeFeature, 'on'> & { on: Exclude<BulgeFeature['on'], { kind: 'sketch' }> | { kind: 'frame'; frame: Omit<FramePlane, 'kind'>; profiles: Profile[] } };
-export type BuildIn = ExtrudeIn | SphereFeature | FinishFeature | StepFeature | SplitIn | RevolveIn | LoftIn | SweepIn | ShellFeature | CoatFeature | MirrorFeature | ThreadFeature | BulgeIn | PushFeature | DraftFeature | PieceFeature;
+export type BuildIn = ExtrudeIn | SphereFeature | FinishFeature | StepFeature | SplitIn | RevolveIn | LoftIn | SweepIn | ShellFeature | CoatFeature | MirrorFeature | ThreadFeature | BulgeIn | PushFeature | DiameterFeature | DraftFeature | PieceFeature;
 
 export interface Body {
   id: string;

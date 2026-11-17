@@ -1196,3 +1196,15 @@ it('a baked body (its solid as STEP, read back as one step) is the same solid', 
   expect(measureVolume(back)).toBeCloseTo(measureVolume(solid), 6);
   expect(back.faces.length).toBe(solid.faces.length);
 });
+
+it('a Diameter step: a hole drilled wider or filled narrower, a blind one keeping its floor', () => {
+  const blind: BuildFeature = { id: 'b', type: 'extrude', plane: ground, profiles: [{ id: 'c2', kind: 'circle', x: -20, y: 0, d: 6 }], depth: 8, mode: 'cut', through: false };
+  const plate = [base(80, 20), hole, blind];
+  const at = (d: number, x: number, y: number, r: number, length: number): BuildFeature => ({ id: `d${d}${x}`, type: 'diameter', at: [x, y, 0], dir: [0, 0, 1], r, length, inside: true, d });
+  const volume = (fs: BuildFeature[]) => measureVolume(buildBody(fs));
+  const v0 = volume(plate);
+  const ring = (a: number, b: number, h: number) => Math.PI * (b * b - a * a) * h;
+  expect(v0 - volume([...plate, at(9, 20, 10, 2.5, 20)])).toBeCloseTo(ring(2.5, 4.5, 20), 2); // through: wider
+  expect(volume([...plate, at(4, -20, 0, 3, 8)]) - v0).toBeCloseTo(ring(2, 3, 8), 2); // blind: narrower
+  expect(v0 - volume([...plate, at(8, -20, 0, 3, 8)])).toBeCloseTo(ring(3, 4, 8), 2); // blind: wider, as deep as before
+});
