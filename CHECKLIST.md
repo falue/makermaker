@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Project in a sketch: double-click a hole's rim or a rounded outline's edge: the whole rim / outline comes as one shape; a box's straight edge: the outline of the face under the pointer; one undo removes it all; a single click still projects one edge (8c8ff80)
 - [ ] Extra view bar, wide and narrow (4 views in a small popped-out window): one row Ortho | Persp, (+ View), side, style, Live render icon … ⇄, pop out, × at the right; narrow, the right part drops under and stays right; the Live render icon lights blue and shows status and Save while on; ⇄ still marks Ortho / Persp right (1c9cc9b)
 - [ ] In a popped-out window: click a view cube side, Fit, Home, and fling the cube: the camera glides there once and stops (d0bc81d)
 - [ ] In a popped-out window with two views: the pop-out icon (as in the main window) moves one into a new window; popping out the last one closes the old window (be0f913)
