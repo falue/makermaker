@@ -8792,6 +8792,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     render();
   };
   const go = () => {
+    if (checking) return;
     const chosen = bodies.filter((b) => on.has(b.id));
     if (kind === 'unwrap' && !unwrappedSheet(chosen).length) return fail(chosen.some((b) => !unwraps.has(b.id)) ? 'Still unwrapping: a moment' : 'Nothing unwrapped to export');
     close();
@@ -8819,8 +8820,9 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     if (pressed(e, 'confirm')) go();
     else close();
   };
-  // the checks for printing, filled in when they come
+  // the checks for printing, filled in when they come; until then no export
   const checks = new Map<string, PrintCheck>();
+  let checking = kind === 'print';
   // the bodies unwrapped, filled in when they come; their pieces numbered across the sheet (one alone: not), each named after its body
   const unwraps = new Map<string, Unwrapped>();
   // a hollow body's side picked in its row (first: the kernel's choice); the stretch typed below (%; none: no gores);
@@ -8994,7 +8996,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const stretchLabel = scrubbed(stretch, Object.assign(document.createElement('span'), { textContent: 'Max stretch', title: stretch.title }), 'mm', 0.1); // per cent, 0.1 per px
     foot.append(
       ...(kind === 'laser' ? [cell(kerfLabel, kerf)] : []),
-      ...(kind === 'unwrap' ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' })), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', `Export the ones switched on (Enter)${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary' }));
+      ...(kind === 'unwrap' ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' })), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', checking ? 'Checking the bodies first: a moment' : `Export the ones switched on (Enter)${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary', disabled: checking }));
     const typing = box.querySelector<HTMLInputElement>('input.stretch');
     const caret = typing && typing === document.activeElement ? typing.selectionStart : null;
     box.replaceChildren(head, Object.assign(document.createElement('h4'), { className: 'export-sub', textContent: 'Available objects' }), Object.assign(document.createElement('div'), { className: 'export-rows' }), foot);
@@ -9017,9 +9019,13 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   render();
   addEventListener('keydown', keys, { capture: true });
   if (kind === 'print') {
-    const results = await kernel.check(bodies.map((b) => ({ name: b.id, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id) })), bodies.map((b) => b.id));
-    for (const r of results) checks.set(r.name, r);
-    if (box.isConnected) draw();
+    try {
+      const results = await kernel.check(bodies.map((b) => ({ name: b.id, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id) })), bodies.map((b) => b.id));
+      for (const r of results) checks.set(r.name, r);
+    } finally {
+      checking = false; // failed too: exporting is not held up
+      if (box.isConnected) draw();
+    }
   }
 }
 
