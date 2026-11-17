@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Shell a small body with walls too thick (e.g. 20 mm on a 10 mm cube), Enter: the shell goes, the body stays, a red message "Shell left out: …"; a wall that fits stays (4974676)
 - [ ] Body card: a Bake button under Dimensions (a body without sizes: beside its step button); after baking, the Dimensions row shows only Rebake, no "Baked…"; add a fillet, Rebake: one Baked step again (2ba3253)
 - [ ] Boolean tool (join, cut, intersect): the tool bodies do not show up in the list, only as the step in Object history; Unfold there lists one again; Duplicate a body with cuts: the copy's tool bodies are folded too (ad48ad3)
 - [ ] Bake shell front: its tool bodies vanish from the list (none appear as objects), the electronics part it cuts with clearance stays, the other pieces still cut; Undo brings the tools back (2990400)
