@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] ZOO, Old brass / Old steel blocks: small pits and scratches glint when the view turns, in the 3D view and in a nice render; Brushed plate and disc: deeper grooves, more scratches catching light; the overall look as before (0c4c00f)
 - [ ] Extra views (beside the main view and popped out): Steel, Brass, the brushed aluminiums look as bright as in the main view, not nearly black (9592f09)
 - [ ] A nice render of the Brushed plate and the Radial brushed disc: the plate's grooves and the disc's rings show (68411d2)
 - [ ] ZOO: Old brass block, Old steel block, Brushed plate, Radial brushed disc: brass patchy, steel worn grey, the plate's fine grooves up close, the disc's highlight a line outward that turns with the view; the same four in a nice render (no stretched highlight there, the grooves only); other materials look as before (40b4028)
