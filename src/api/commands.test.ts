@@ -283,4 +283,27 @@ describe('set-origin keeps free sketches with the group', () => {
     const moved = runCommand(turned, 'move', { ids: ['g'], by: [0, 0, 5] }).doc;
     expect(round(worldOf(moved))).toEqual([[0, 0, 7], [0, 0, 1]]); // along with the group
   });
+
+  it('bakes: one stored solid, tools no longer used hidden and listed, sketches on its faces on their fixed plane', () => {
+    const { doc, results } = script([
+      ['box', { length: 20, width: 20, height: 10 }],
+      ['box', { length: 5, width: 5, height: 20 }],
+      ['box', { length: 5, width: 5, height: 20 }],
+      ['box', { length: 30, width: 30, height: 5 }],
+      ['boolean', (r) => ({ op: 'subtract', target: r[0], tools: [r[1], r[2]] })],
+      ['boolean', (r) => ({ op: 'subtract', target: r[3], tools: [r[2]] })],
+    ]);
+    const [a, t1, t2] = results as string[];
+    const folded = { ...doc, bodies: doc.bodies.map((b) => (b.id === t1 ? { ...b, folded: true } : b)) };
+    const plane = { kind: 'plane', o: [0, 0, 10], x: [1, 0, 0], y: [0, 1, 0], n: [0, 0, 1] } as const;
+    const onFace = { ...folded, sketches: [{ id: 's', name: 'S', group: null, plane: { kind: 'cap', body: a, feature: 'x' }, shapes: [], groups: [], visible: true }] } as unknown as Doc;
+    const out = runCommand(onFace, 'bake', { solids: { [a]: 'STEP' }, planes: { s: plane } }).doc;
+    const of = (id: string) => out.bodies.find((b) => b.id === id)!;
+    expect(of(a).features).toMatchObject([{ type: 'step', source: 'baked', data: 'STEP' }]);
+    expect(of(a).link).toBeNull();
+    expect([of(t1).visible, of(t1).folded]).toEqual([false, undefined]);
+    expect(of(t2).visible).toBe(true); // still cuts the other body
+    expect(out.sketches[0].plane).toEqual(plane);
+  });
 });
+

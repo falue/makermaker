@@ -2481,6 +2481,7 @@ function stepName(body: Body, f: Feature): string {
   if (f.type === 'extrude') return n === 1 ? 'Extrude' : `${f.mode === 'cut' ? 'Cut' : 'Join'} ${n}`;
   if (f.type === 'finish') return f.mode === 'fillet' ? 'Fillet' : 'Chamfer';
   if (f.type === 'boolean') return `${{ union: 'Join', subtract: 'Cut', intersect: 'Intersect' }[f.op]} ${n}`;
+  if (f.type === 'step' && f.source === 'baked') return 'Baked';
   return f.type[0].toUpperCase() + f.type.slice(1);
 }
 

@@ -85,6 +85,7 @@ export const KEYS = {
   fixGuide: { chapter: 'Drawing aids', name: 'Fix guide line', order: 77, default: [{ key: 'g' }], hint: 'Drawing, pointer on a point: X and Y guides through it (again: they go). Drawing, pointer on a guide line (or the line it extends): it stays until G again or sketch mode ends' },
   toObject: { chapter: 'Shape', name: 'To object', order: 78, default: [{ key: 't' }], hint: 'Pulling (before typing a size): click a corner, edge or face, the pull reaches it' },
   measureValue: { chapter: 'Shape', name: 'Distance measure', order: 78.5, default: [{ key: 'd' }], hint: 'Open the Distance measure tool, again: close it. Where T (to object) works: it opens, what you were doing waits; its Use puts the value measured at the cursor, to go on typing, or press T or this again' },
+  bake: { chapter: 'Shape', name: 'Bake', order: 79, default: [], hint: 'The selected bodies (else the one clicked next) become one stored solid each: their steps go, so nothing is rebuilt or can fail; unused tool bodies stay hidden (no key by default; also right-click on a body)' },
   pullPicked: { chapter: 'Shape', name: 'Pull picked areas', order: 74, default: [{ key: 'e' }], hint: 'Picking areas: pull the picked ones (as Confirm does)' },
 } satisfies Record<string, Binding>;
 

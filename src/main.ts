@@ -263,7 +263,7 @@ let extruding: ExtrudeTool | null = null;
 /** Counts tool starts: an extrude tool still loading its areas sees whether another tool started meanwhile. */
 let extrudeRun = 0;
 /** A tool picked before its objects: its toolbar name, and what clicking a body does (Enter applies booleans). */
-let pending: { tool: 'boolean' | 'delete' | 'duplicate' | 'hide' | 'group' | 'move' | 'cut' | 'joint' | 'shell' | 'pattern'; pick(id: string, how: Pick): void; apply?(): void } | null = null;
+let pending: { tool: 'boolean' | 'delete' | 'duplicate' | 'hide' | 'bake' | 'group' | 'move' | 'cut' | 'joint' | 'shell' | 'pattern'; pick(id: string, how: Pick): void; apply?(): void } | null = null;
 /** On only for a design saved to a file (a new one starts with it off; an opened one as last switched). */
 let autosave = false;
 let autosaveTimer = 0;
@@ -4135,7 +4135,7 @@ function editStep(body: string, id: string) {
     case 'mesh':
       return stepPanel(id, `Mesh: its scale${end}`, [{ key: 'scale', label: 'Scale', raw: true }], { extra: () => [panelNote(`Imported from ${f.source}: a mesh, no CAD operations on it yet`)] });
     case 'step':
-      return stepPanel(id, `STEP solid${end}`, [], { extra: () => [panelNote(`Imported from ${f.source}`)] });
+      return stepPanel(id, `STEP solid${end}`, [], { extra: () => [panelNote(f.source === 'baked' ? 'Baked: its steps made into this one solid' : `Imported from ${f.source}`)] });
     case 'revolve':
       return revolveEdit(id);
     case 'extrude':
@@ -6572,7 +6572,7 @@ function animate(now: number) {
 }
 
 /** Tool first: the next clicked body gets `act`. */
-function pickFor(tool: 'delete' | 'duplicate' | 'hide', act: () => void) {
+function pickFor(tool: 'delete' | 'duplicate' | 'hide' | 'bake', act: () => void) {
   pending = {
     tool,
     pick(id) {
@@ -6581,8 +6581,49 @@ function pickFor(tool: 'delete' | 'duplicate' | 'hide', act: () => void) {
       act();
     },
   };
-  toolHint = `Click a body or sketch to ${tool} it · [Esc] Abort`;
+  toolHint = `Click ${tool === 'bake' ? 'a body' : 'a body or sketch'} to ${tool} it · [Esc] Abort`;
   render();
+}
+
+/** Bake (right-click on a body, command box): the selected bodies (a group: its bodies), else the one clicked next (see `bake`). */
+function bakeTool() {
+  const doc = history.current;
+  const ids = contents(doc, selected).filter((id) => doc.bodies.some((b) => b.id === id));
+  if (!ids.length) return pickFor('bake', bakeTool);
+  void bake(ids);
+}
+
+/**
+ * Bodies `ids` baked, one undo step (the `bake` command): each one's solid from the kernel as STEP, in its own
+ * coordinates; sketches on their faces onto fixed planes where they are now, in the body's group (moving with it).
+ */
+async function bake(ids: string[]) {
+  await kernel.idle();
+  const doc = history.current;
+  const bodies = doc.bodies.filter((b) => ids.includes(b.id));
+  const bad = bodies.find((b) => kernelErrors.has(b.id) || !built.has(b.id) || meshOnly(b.id));
+  if (bad) return fail(`${bad.name} is not baked: ${kernelErrors.has(bad.id) ? 'a step of it fails, fix that first' : 'it has no solid'}`);
+  const what = bodies.length === 1 ? bodies[0].name : `${bodies.length} bodies`;
+  notify(`Baking ${what}…`);
+  const none = toPlace(new Matrix4());
+  const made = await Promise.all(bodies.map((b) => kernel.export('step', [{ name: b.name, color: '#888888', features: built.get(b.id)!, place: none }], false, [b.id])));
+  if (history.current !== doc) return fail('The design changed while baking: bake again');
+  const failed = bodies.filter((_, k) => !made[k].files.length);
+  if (failed.length) return fail(`Not baked: the kernel could not make ${failed.map((b) => b.name).join(', ')}`);
+  const planes: Record<string, SketchPlacement> = {};
+  for (const s of doc.sketches) {
+    const p = s.plane;
+    if ((p.kind !== 'cap' && p.kind !== 'side') || !ids.includes(p.body)) continue;
+    const w = frameOf(p as Resolved<SketchPlacement>);
+    if (!w) return fail(`Not baked: where ${s.name} lies is not built yet`);
+    const group = doc.bodies.find((b) => b.id === p.body)!.group;
+    const at = group ? placeFrame(toPlace(groupPlace(group)), w, true) : w;
+    planes[s.id] = { kind: 'plane', o: at.o, x: at.x, y: at.y, n: at.n, ...(group ? { group } : {}) };
+  }
+  const shown = history.current.bodies.filter((b) => b.visible).length;
+  cad.run('bake', { solids: Object.fromEntries(bodies.map((b, k) => [b.id, new TextDecoder().decode(made[k].files[0].data)])), planes });
+  const tools = shown - history.current.bodies.filter((b) => b.visible).length;
+  notify(`Baked ${what}: one solid each now${tools ? `; ${tools} tool bod${tools === 1 ? 'y' : 'ies'} hidden` : ''} (Undo brings the steps back)`);
 }
 
 function cancelPending() {
@@ -6775,7 +6816,7 @@ function bodyItems(id: string, usual = false): MenuItem[] {
     if (!selected.includes(id)) (selected = [id]), showSelection();
     act();
   };
-  items.push(page);
+  items.push(page, { label: 'Bake', title: 'Click: Bake it: its steps become one stored solid, nothing left to rebuild or fail; unused tool bodies stay hidden (Undo brings the steps back)', run: on(bakeTool) });
   if (usual) items.push(
     { label: 'Duplicate', title: 'Copy it in place: the move fields open to type where the copy goes', run: on(duplicate) },
     { label: isolated?.body === id ? 'Show all again' : 'Show alone', title: isolated?.body === id ? 'Show what was shown before' : 'Hide all else', run: () => isolate(id) },
@@ -9847,6 +9888,7 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'rotate')) rotateTool();
   else if (pressed(e, 'joint')) jointTool();
   else if (pressed(e, 'loft')) loftTool();
+  else if (pressed(e, 'bake')) bakeTool();
   else if (pressed(e, 'project')) projectTool();
   else if (pressed(e, 'sketch')) startNewSketch();
   else if (sketching && pressed(e, 'deselect')) sketchPath.length ? ((sketchPath = sketchPath.slice(0, -1)), (shapeSel = []), showSelection()) : exitSketch(); // up one sub-group, else out

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
-import { basicFaceExtrusion, draw, drawRectangle, drawRoundedRectangle, makeBox, makePolygon, makeSphere, measureVolume, setOC, Vector, type Shape3D } from 'replicad';
+import { basicFaceExtrusion, draw, exportSTEP, drawRectangle, drawRoundedRectangle, makeBox, makePolygon, makeSphere, measureVolume, setOC, Vector, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STILL } from '../doc/frames';
-import { areasOf, buildBody, FeatureError, forgetSteps, offsetShape, hollowedByOffset, meshBody, stepsReused, type BooleanBuild, type BuildFeature, type Finishing } from './build';
+import { areasOf, buildBody, FeatureError, forgetSteps, loadImports, offsetShape, hollowedByOffset, meshBody, stepsReused, type BooleanBuild, type BuildFeature, type Finishing } from './build';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 
@@ -1185,4 +1185,14 @@ describe('which step made a face', () => {
     // the plate's 6 sides less the pushed one; the hole's one wall; the pushed face
     expect([count('base'), count('h1'), count('p'), count('m')]).toEqual([5, 1, 1, 0]);
   });
+});
+
+it('a baked body (its solid as STEP, read back as one step) is the same solid', async () => {
+  const solid = buildBody([base(80), hole, corners]);
+  const data = await (await exportSTEP([{ shape: solid, name: 'b', color: '#888888' }], { unit: 'mm' })).text();
+  const step = { id: 'baked', type: 'step', source: 'baked', data } as BuildFeature;
+  await loadImports([step]);
+  const back = buildBody([step]);
+  expect(measureVolume(back)).toBeCloseTo(measureVolume(solid), 6);
+  expect(back.faces.length).toBe(solid.faces.length);
 });

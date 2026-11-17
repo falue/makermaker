@@ -480,6 +480,11 @@ export const COMMANDS: Record<string, Command> = {
       return { doc: withBody(doc, i, { ...doc.bodies[i], features: doc.bodies[i].features.map((x, k) => (k === j ? f : x)) }) };
     },
   },
+  bake: {
+    doc: "Bakes bodies: each one's steps become one stored solid (STEP text, in the body's coordinates). Tool bodies no longer used stay as hidden bodies of their own; sketches on its faces go onto the fixed planes given.",
+    params: [{ name: 'solids', type: 'values', doc: '{body id: STEP text, …}' }, { name: 'planes', type: 'values', doc: '{sketch id: its fixed plane (a SketchPlacement of kind plane), …}', optional: true }],
+    run: (doc, a) => ({ doc: baked(doc, a.solids as Record<string, string>, (a.planes ?? {}) as Record<string, SketchPlacement>) }),
+  },
   group: {
     doc: 'Puts bodies and sketches into a new group (they stay where they are).',
     params: [{ name: 'ids', type: 'ids', doc: 'what goes in' }, named],
@@ -598,6 +603,21 @@ function withValue<T>(o: T, path: string[], v: unknown, units: Unit): T {
   const expr = !rest.length && (now === undefined || (!!now && typeof now === 'object' && 'e' in now)) && (typeof v === 'number' || typeof v === 'string');
   const next = rest.length ? withValue(now, rest, v, units) : expr ? { e: typeof v === 'number' ? String(+v.toFixed(6)) : v, u: (now as Expr | undefined)?.u ?? units } : v;
   return (Array.isArray(o) ? o.map((x, n) => (n === +k ? next : x)) : { ...o, [k]: next }) as T;
+}
+
+/** `doc` with the bodies of `solids` baked (see the `bake` command); sketches of `planes` moved onto their plane. */
+export function baked(doc: Doc, solids: Record<string, string>, planes: Record<string, SketchPlacement>): Doc {
+  for (const id of Object.keys(solids)) bodyOf(doc, id);
+  const toolsOf = (b: Body) => b.features.flatMap((f) => (f.type === 'boolean' || f.type === 'fingers' ? [f.body] : []));
+  const once = doc.bodies.map((b): Body => (b.id in solids ? { ...b, link: null, features: [{ id: newId(), type: 'step', source: 'baked', data: solids[b.id] }] } : b));
+  const freed = new Set(doc.bodies.filter((b) => b.id in solids).flatMap(toolsOf));
+  for (const id of once.flatMap(toolsOf)) freed.delete(id);
+  const bodies = once.map((b): Body => {
+    if (!freed.has(b.id)) return b;
+    const { folded: _, ...rest } = b;
+    return { ...rest, visible: false };
+  });
+  return { ...doc, bodies, sketches: doc.sketches.map((s) => (planes[s.id] ? { ...s, plane: planes[s.id] } : s)) };
 }
 
 /** A fillet or chamfer by rule on a body. */
