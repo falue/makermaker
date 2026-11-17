@@ -5660,7 +5660,7 @@ export class Viewer implements ToolView {
     // a live view turned or moved: the plain view shows meanwhile, nothing renders while it is held; the render starts
     // `settle` ms after the camera's last move (let go, glides and the cube's turns ended), its first pass then in place
     let held = false;
-    const settle = 300;
+    const settle = 150;
     view.controls.addEventListener('start', () => ((held = true), view.live && (view.live.picture.hidden = true)));
     view.controls.addEventListener('end', () => ((held = false), view.live && this.restartLive(view, settle)));
     view.controls.addEventListener('change', () => {
