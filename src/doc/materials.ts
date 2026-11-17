@@ -1,4 +1,4 @@
-import type { Body, Doc, Group, Light, Material, MaterialLook, RenderLight, Surface } from './types';
+import type { Body, Doc, Group, Light, Material, MaterialLook, RenderLight, SurfacePictures } from './types';
 
 /** How a body is drawn. `bump`: strength of its bumps, 0 to 1 (`MaterialLook.bump` is the whole slider). */
 export interface Look {
@@ -11,17 +11,38 @@ export interface Look {
   glowStrength: number;
   glowReach?: number;
   image?: string;
-  surface?: MaterialLook['surface'];
+  surface?: SurfacePictures;
   surfaceStrength?: number;
   /** In renders, when not the same as in the 3D view. */
   render?: Look;
 }
 
-/** Every surface a material can have (see `Surface`). */
-export const SURFACES: Surface[] = ['old-brass', 'old-steel', 'mill-scale', 'birch-plywood', 'mdf', 'slate', 'concrete', 'splotches', 'dirt', 'brushed', 'brushed-radial', 'grid-metric', 'grid-imperial'];
+/** The surfaces' pictures shipped with the app, by path. */
+const FILES = import.meta.glob<string>('../viewer/surfaces/*.{jpg,png,webp}', { query: '?url', import: 'default', eager: true });
 
-/** Each surface's name, as the materials dialog lists them. */
-export const SURFACE_NAMES: Record<Surface, string> = { 'old-brass': 'Old brass', 'old-steel': 'Old steel (worn)', 'mill-scale': 'Steel mill scale', 'birch-plywood': 'Birch plywood', mdf: 'MDF', slate: 'Slate, dark', concrete: 'Concrete', splotches: 'Splotches (over its colour)', dirt: 'Dirt: fingerprints, scratches, dust (over its colour)', brushed: 'Brushed', 'brushed-radial': 'Brushed, rings on top and bottom', 'grid-metric': 'Grid 10 × 10 cm, lines every 1 cm', 'grid-imperial': 'Grid 1 × 1 ft, lines every 1 in' };
+/** A surface picture's url: a file shipped with the app by its name (see `SurfacePictures`), else itself (a data URL). */
+export const pictureUrl = (p: string) => FILES[`../viewer/surfaces/${p}`] ?? p;
+
+/** A photo scan's surface (`over`: darkening a material's own colour): its three pictures, named after it. */
+const scan = (id: string, name: string, mm: number, over = false): SurfacePictures => ({ id, name, mm, color: `${id}-color.jpg`, orm: `${id}-orm.jpg`, normal: `${id}-normal.webp`, ...(over ? { over } : {}) });
+const brushed = { mm: 30, orm: 'brushed-orm.webp', normal: 'brushed-normal.webp' };
+
+/** The surfaces every file has (see src/viewer/surfaces). */
+export const SURFACES: SurfacePictures[] = [
+  scan('old-brass', 'Old brass', 150),
+  scan('old-steel', 'Old steel (worn)', 150),
+  scan('mill-scale', 'Steel mill scale', 150),
+  scan('birch-plywood', 'Birch plywood', 500),
+  scan('mdf', 'MDF', 300),
+  scan('slate', 'Slate, dark', 400),
+  scan('concrete', 'Concrete', 600),
+  scan('splotches', 'Splotches (over its colour)', 300, true),
+  scan('dirt', 'Dirt: fingerprints, scratches, dust (over its colour)', 80, true),
+  { id: 'brushed', name: 'Brushed', ...brushed, brushed: 'straight' },
+  { id: 'brushed-radial', name: 'Brushed, rings on top and bottom', ...brushed, brushed: 'radial' },
+  { id: 'grid-metric', name: 'Grid 10 × 10 cm, lines every 1 cm', mm: 100, color: 'grid-metric-color.png', over: true },
+  { id: 'grid-imperial', name: 'Grid 1 × 1 ft, lines every 1 in', mm: 304.8, color: 'grid-imperial-color.png', over: true },
+];
 
 /** The strongest glow (`MaterialLook.glowStrength`): 4 times the light of 1 (`glowLight`: 200 ** strength - 1). */
 export const GLOW_MAX = Math.log(4 * 199 + 1) / Math.log(200);
@@ -40,12 +61,16 @@ export function lightDirections(l: Light, toCamera: [number, number, number]) {
   return { sun: sunDirection(l.followCamera ? { ...l, sunAround: around } : l), camera: toCamera };
 }
 
-/** Mirror to matte over the slider's first half, matte to bumpy over the second. */
-export function toLook({ render, ...m }: MaterialLook): Look {
+/** Mirror to matte over the slider's first half, matte to bumpy over the second; its surface one of `SURFACES` or `own`. */
+export function toLook({ render, ...m }: MaterialLook, own: SurfacePictures[] = []): Look {
+  const drawn = (m: MaterialLook): Look => {
+    const surface = m.surface ? (SURFACES.find((s) => s.id === m.surface) ?? own.find((s) => s.id === m.surface)) : undefined;
+    return { ...values(m), ...(surface ? { surface, surfaceStrength: m.surfaceStrength ?? 1 } : {}) };
+  };
   return { ...drawn(m), ...(render ? { render: drawn({ ...m, ...render }) } : {}) };
 }
 
-const drawn = (m: MaterialLook): Look => ({
+const values = (m: MaterialLook): Look => ({
   color: m.color,
   roughness: Math.min(1, m.bump * 2),
   bump: Math.max(0, m.bump * 2 - 1),
@@ -55,7 +80,6 @@ const drawn = (m: MaterialLook): Look => ({
   glowStrength: m.glowStrength,
   ...(m.glowReach ? { glowReach: m.glowReach } : {}),
   ...(m.image ? { image: m.image } : {}),
-  ...(m.surface ? { surface: m.surface, surfaceStrength: m.surfaceStrength ?? 1 } : {}),
 });
 
 /** A plain look of a colour: what a body without a material has (roughness 0.5: a little shine). */

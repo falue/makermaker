@@ -30,7 +30,7 @@ it('a group gives its contents a default, the nearest wins, a body its own first
 it('every file has the standard materials', () => {
   const d = doc([], [body({ material: 'std-wood' })]);
   expect(findMaterial(d, 'std-wood')?.name).toBe('Wood, birch plywood');
-  expect(lookOf(d, d.bodies[0]).surface).toBe('birch-plywood');
+  expect(lookOf(d, d.bodies[0]).surface?.id).toBe('birch-plywood');
   expect(STANDARD_MATERIALS.map((m) => m.name)).toEqual(['Steel', 'Bronze', 'Brass', 'Old brass', 'Steel, mill scale', 'Brushed aluminium', 'Brushed aluminium, radial', 'Plastic, white', 'Plastic, red', 'Plastic, yellow', 'Plastic, black', 'Plastic, light grey', 'Plastic, dark grey', 'POM-C black', 'Wood, birch plywood', 'MDF', 'Slate, dark', 'Concrete', 'Glass', 'Glass frosted', 'Glass, dirty', 'Ghost', 'Wax', 'Lamp', 'Amber light', 'LED white', 'LED green', 'LED red', 'LED orange', 'Grid 10 × 10 cm', 'Grid 1 × 1 ft']);
 });
 

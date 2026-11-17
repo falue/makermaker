@@ -1,11 +1,12 @@
 # Surfaces
 
-Pictures for the materials' surfaces (`Surface` in `src/doc/types.ts`, laid on in `src/viewer/look.ts`), PBR in glTF's
-metallic-roughness layout:
+Pictures for the materials' surfaces (`SURFACES` in `src/doc/materials.ts`, laid on in `src/viewer/look.ts`), PBR in
+glTF's metallic-roughness layout:
 
 - `*-color.jpg`: base colour (sRGB)
 - `*-orm.jpg`: red 1, green roughness, blue metalness (linear)
 - `*-normal.webp`: normals, OpenGL (green up), lossless
+- `*-color.png`: grids, base colour (sRGB)
 
 | File | Source | Licence |
 | --- | --- | --- |
@@ -17,9 +18,9 @@ metallic-roughness layout:
 | `slate-*` | ambientCG, Rock 041 (1K JPG, 2:1 stacked to a square), https://ambientcg.com/a/Rock041; colour made dark blue-grey | CC0 1.0 |
 | `concrete-*` | ambientCG, Concrete 042 A (1K JPG), https://ambientcg.com/a/Concrete042A | CC0 1.0 |
 | `splotches-*` | ambientCG, Surface Imperfections 013 (1K JPG), https://ambientcg.com/a/SurfaceImperfections013: colour and roughness from its smudge mask (grey and matte where smudged), its normals as they are | CC0 1.0 |
+| `bumps-normal.webp`, `brushed-*`, `rings-*`, `grid-*` | made by `scripts/bake-surfaces.ts`: fine bumps (fractal noise, the default dents of a bumpy material), brushing (grooves along x and their shine, a roughness factor; rings around the middle and `rings-outward`, the direction their highlights stretch: red x, green y, blue strength), measuring grids | — |
 | `dirt-*` | ambientCG, Fingerprints 002, Scratches 001, Surface Imperfections 014 (1K JPG): their masks mixed (fingerprints in a few patches, the brightest scratches in others, sparse dust specks, a faint haze; seamless), colour grey and roughness up to 0.95 where dirty, a faint relief | CC0 1.0 |
 
 Made from the downloads: the colour recompressed (JPEG 85), roughness and metalness packed into one picture (JPEG 90),
 the normals worked out anew from the scans' height pictures (Displacement), repeating, their slopes 0.12 on average
-(the scans' own normals are nearly flat: the dents would catch no light), stored lossless. The brushed surfaces have no pictures: `brushed` and `brushedRadial` in
-look.ts make them.
+(the scans' own normals are nearly flat: the dents would catch no light), stored lossless.

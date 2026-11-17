@@ -620,7 +620,7 @@ export const COMMANDS: Record<string, Command> = {
       { name: 'glow', type: 'string', doc: '#rrggbb', optional: true },
       { name: 'glowStrength', type: 'number', doc: 'off 0', optional: true },
       { name: 'glowReach', type: 'number', doc: 'how far its glow lights what is around, mm (fading out on the way)', optional: true },
-      { name: 'surface', type: 'enum', values: SURFACES, doc: 'a surface drawn over it: photo scans, brushing (straight, or radial: rings on top and bottom), measuring grids', optional: true },
+      { name: 'surface', type: 'enum', values: SURFACES.map((s) => s.id), doc: 'a surface drawn over it: photo scans, brushing (straight, or radial: rings on top and bottom), measuring grids', optional: true },
       { name: 'surfaceStrength', type: 'number', doc: 'how much its surface shows, 0 to 1', optional: true },
       { name: 'render', type: 'boolean', doc: 'true: change its look in renders only (it starts as the 3D view\'s look)', optional: true },
     ],

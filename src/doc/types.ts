@@ -352,17 +352,27 @@ export interface Group {
 }
 
 /**
- * What a surface looks like. `bump`: mirror (0) over matte (0.5) to bumpy (1); `reflection`: how much it mirrors what
- * is around it, in its colour, like metal; `translucency` runs 0 to 1, `glowStrength` 0 to about 1.26 (4 times the light of 1). `overlay`: a measuring grid on it.
- * `image`: a picture on it (a data URL; an imported texture), tinted by `color`, where a mesh's UVs put it, else every 12 mm.
+ * Pictures laid over a material's own values (see `MaterialLook.surface`), each a file shipped with the app
+ * (src/viewer/surfaces) by its name, or a data URL. `mm`: they repeat every this many mm. `orm`: roughness green,
+ * metalness blue. `over`: its colour darkens the material's own (dirt, grids) instead of being one of its own.
+ * `brushed`: its `orm` scales the material's roughness and metalness, highlights stretch across x; radial: rings on
+ * the faces along z.
  */
-/**
- * A surface drawn over a material (`src/viewer/surfaces`): photo scans, brushing made in code (straight grooves;
- * radial: rings on the faces looking along the body's Z, around its middle, straight grooves on the others), measuring
- * grids.
- */
-export type Surface = 'old-brass' | 'old-steel' | 'mill-scale' | 'birch-plywood' | 'mdf' | 'slate' | 'concrete' | 'splotches' | 'dirt' | 'brushed' | 'brushed-radial' | 'grid-metric' | 'grid-imperial';
+export interface SurfacePictures {
+  id: string;
+  name: string;
+  mm: number;
+  color?: string;
+  orm?: string;
+  normal?: string;
+  over?: boolean;
+  brushed?: 'straight' | 'radial';
+}
 
+/**
+ * What a surface looks like. `bump`: mirror (0) over matte (0.5) to bumpy (1); `reflection`: how much it mirrors what
+ * is around it, in its colour, like metal; `translucency` runs 0 to 1, `glowStrength` 0 to about 1.26 (4 times the light of 1).
+ */
 export interface MaterialLook {
   color: string;
   bump: number;
@@ -372,9 +382,10 @@ export interface MaterialLook {
   glowStrength: number;
   /** How far (mm) its glow lights the bodies around it, fading out on the way; none: no limit. */
   glowReach?: number;
+  /** A picture on it (a data URL; an imported mesh's texture), tinted by its colour. */
   image?: string;
-  /** Its surface's pictures (colour, roughness and metalness, dents; brushed: the direction too) over its own values. */
-  surface?: Surface;
+  /** Its surface (`SurfacePictures.id`) over its own values. */
+  surface?: string;
   /** How much its surface shows (0 to 1, over its own values); none: all of it. */
   surfaceStrength?: number;
   /** How it looks in renders, when not the same as in the 3D view (its picture stays the one above). */

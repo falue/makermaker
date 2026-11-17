@@ -1,5 +1,5 @@
 import { newId } from '../doc/sample';
-import type { Material, Surface } from '../doc/types';
+import type { Material } from '../doc/types';
 import { GLOW_MAX, plainLook, SURFACES } from '../doc/materials';
 
 /** Materials as a MaterialX file (standard_surface); what it cannot say (name, bump, glow reach, picture, surface and its strength, render look) goes in `makermaker_` attributes. */
@@ -61,7 +61,7 @@ export function fromMtlx(text: string): Material[] {
       glowStrength: number('emission', 0, GLOW_MAX),
       ...(reach > 0 ? { glowReach: reach } : {}),
       ...(image ? { image: unescape(image) } : {}),
-      ...(SURFACES.includes(surface as Surface) ? { surface: surface as Surface } : {}),
+      ...(SURFACES.some((s) => s.id === surface) ? { surface } : {}),
       ...(Number.isNaN(strength) ? {} : { surfaceStrength: Math.min(1, Math.max(0, strength)) }),
       ...(render ? { render: JSON.parse(unescape(render)) as Material['render'] } : {}),
     } satisfies Material;

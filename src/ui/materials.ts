@@ -1,5 +1,5 @@
-import { GLOW_MAX, STANDARD_SECTIONS, SURFACE_NAMES, SURFACES, toLook } from '../doc/materials';
-import type { Light, Material, MaterialLook, Surface } from '../doc/types';
+import { GLOW_MAX, STANDARD_SECTIONS, SURFACES, toLook } from '../doc/materials';
+import type { Light, Material, MaterialLook } from '../doc/types';
 import { MaterialPreview, PREVIEW_SCENE } from '../viewer/preview';
 import { closeButton, deleteButton } from './icons';
 import { pressed } from './keys';
@@ -261,13 +261,13 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
       {
         title: 'Drawn over its own colour, shine and dents',
         onchange: () => {
-          const v = (overlay as HTMLSelectElement).value as Surface | '';
+          const v = (overlay as HTMLSelectElement).value;
           put({ surface: v || undefined, surfaceStrength: v ? (shown?.surfaceStrength ?? 1) : undefined }, false);
           drawAll();
         },
       },
       make('option', { value: '', textContent: 'None', selected: !shown?.surface }),
-      ...SURFACES.map((value) => make('option', { value, textContent: SURFACE_NAMES[value], selected: shown?.surface === value })),
+      ...SURFACES.map(({ id, name }) => make('option', { value: id, textContent: name, selected: shown?.surface === id })),
     );
     side.replaceChildren(
       compare,
