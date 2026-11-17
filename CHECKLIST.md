@@ -12,6 +12,9 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ## Commits to check
 
+### 2026-11-17
+- [ ] Bake: right-click a body → Bake (or Space → Bake, or nothing selected then click a body): it turns into one Baked step, looks the same, tool bodies only it used are hidden but listed, a sketch on its face stays where it was; Undo brings the steps back (fa08372)
+
 ### 2026-11-16
 - [ ] Thread: the hole or shaft fits the thread wherever it came from (c1d9b97) · check: hasi, shell left 2's M12 now shows its thread; a thread in a hole cut by another body, Pilot and Modelled; a thread on a too thick shaft
 - [ ] Kernel: a change redoes only the steps from it on; pieces, copies and tool bodies build shared first steps once (d9972d9, 7baeafa) · check: hasi, change shell left 2's last push (about half the time, the thread is most of it); split a body into pieces (the pieces come fast); fillets, mirrors and threads still look right
