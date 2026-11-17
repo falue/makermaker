@@ -6001,7 +6001,7 @@ export class Viewer implements ToolView {
     const border = borders(at.n, at.layout)[i] as ViewBorder;
     el.onpointermove = (e) => {
       const to = border.kind === 'column' ? (e.clientX - box.left) / box.width : (e.clientY - box.top) / box.height;
-      at.layout = dragged(at.layout, border, to);
+      at.layout = dragged(at.layout, border, to, at.n, 8 / box.height); // a row border: lined up with the other column's within 8 px
       this.placeViews();
       el.classList.add('dragged');
     };

@@ -744,7 +744,7 @@ export interface Doc {
 /** The main camera, the extra views beside it (each: from where, its visual style, its camera, its own section: null ends open, its explode) and where their borders lie. */
 export interface Views {
   camera: CameraState;
-  layout: { x: number; rows: Record<number, number[]> };
+  layout: { x: number; rows: Record<string, number[]> };
   views: { kind: string; mode: string; look?: { n: [number, number, number]; at: [number, number, number] }; ortho: boolean; position: [number, number, number]; target: [number, number, number]; height: number; zoom: number; live?: boolean; section?: { sections: Record<'x' | 'y' | 'z', [number | null, number | null]>; inverted: Record<'x' | 'y' | 'z', boolean> }; explode?: { amount: [number, number, number]; axis: number; depth: number } }[];
 }
 
