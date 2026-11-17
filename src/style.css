@@ -3505,9 +3505,18 @@ section > h4 .segmented button {
   max-width: 100%;
   max-height: 100%;
 }
-/* hidden (turned, waiting for its first pass): the plain view shows (its display above would keep it) */
+/* hidden (turned, waiting for its first pass): the plain view shows at once (its display above would keep it); shown
+   again with a render's first pass: fades in (the animation runs each time it comes back from display: none) */
 #stage .view .live[hidden] {
   display: none;
+}
+#stage .view .live {
+  animation: live-in 0.3s ease-out;
+}
+@keyframes live-in {
+  from {
+    opacity: 0;
+  }
 }
 /* cut to a render's Aspect: dark bars beside it, as a viewfinder */
 #stage .view .live.framed {
