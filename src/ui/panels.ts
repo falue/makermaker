@@ -185,6 +185,10 @@ export interface UIContext {
   moveOrigin(group: string, next: Doc, live?: boolean): void;
   /** Picks a group's origin in the view (a face: Z out of it), its contents staying where they are. */
   pickOrigin(group: string): void;
+  /** Body `id`'s overlay laid by its middle and turn picked in the view (a live preview meanwhile). */
+  placeSurface(id: string): void;
+  /** Body `id`'s overlay turned a quarter around its middle. */
+  spinSurface(id: string): void;
   /** Align origins for the group and those inside it (see main's `alignOriginsPanel`). */
   alignOrigins(group: string): void;
   /** An attach ends: its objects move on their own. */
@@ -954,6 +958,12 @@ export function commands(): Command[] {
   for (const select of document.querySelectorAll<HTMLSelectElement>('select[data-command]'))
     for (const o of select.options)
       if (!o.selected) out.set(`choice ${select.dataset.command} ${o.value}`, { name: o.text, hint: `${select.dataset.command} · ${o.title}`, run: () => ((select.value = o.value), select.dispatchEvent(new Event('change'))) });
+  // one selected body's overlay (otherwise its material row's buttons)
+  const placed = latest.selected.length === 1 ? latest.doc.bodies.find((b) => b.id === latest!.selected[0]) : undefined;
+  if (placed && lookOf(latest.doc, placed).surface) {
+    out.set('place overlay', { name: 'Place overlay', hint: `Where ${placed.name}'s overlay lies: click its middle (a face: grain and rings on it)`, run: () => latest!.placeSurface(placed.id) });
+    out.set('turn overlay', { name: 'Turn overlay 90°', hint: `${placed.name}'s overlay a quarter around its middle`, run: () => latest!.spinSurface(placed.id) });
+  }
   // a drawing page (otherwise only + in the Drawings tab and an object's right-click)
   out.set('new page', { name: 'New drawing page', hint: 'A page of the selected objects (else all shown), its drawings placed by themselves; drawing mode opens on it', run: latest.drawings.add });
   // the selected drawings' automatic dimensions again (otherwise their settings' button)
@@ -1606,7 +1616,15 @@ function materialRows(ctx: UIContext, ids: string[], inherited: string, lead: HT
   // the same chapters, in the same order, as the materials dialog
   const list = h('select', { title: 'Its material' }, option('', inherited), ...chapter('In this file', doc.materials), ...STANDARD_SECTIONS.flatMap(([name, materials]) => chapter(name, materials)), option('new', '+ New…'));
   list.onchange = () => (list.value === 'new' ? ctx.openMaterials(true) : ctx.setMaterialOf(ids, list.value || undefined));
-  return [...(heading ? [h('h3', {}, 'Material')] : []), h('div', { className: 'row material' }, ...lead, list, tool('material', 'Edit material…', () => ctx.openMaterials()))];
+  // one body whose material has an overlay: where it lies (picked in the view), and a quarter turn
+  const body = ids.length === 1 ? doc.bodies.find((b) => b.id === ids[0]) : undefined;
+  const placing = body && lookOf(doc, body).surface
+    ? [
+        Object.assign(tool('target', 'Place its overlay: click where its middle goes (a face: grain and rings lie on it); it shows on the body while you point', () => ctx.placeSurface(body.id)), { className: 'icon' }),
+        Object.assign(tool('rotate', 'Turn its overlay a quarter around its middle (grain and grooves across)', () => ctx.spinSurface(body.id)), { className: 'icon' }),
+      ]
+    : [];
+  return [...(heading ? [h('h3', {}, 'Material')] : []), h('div', { className: 'row material' }, ...lead, list, ...placing, tool('material', 'Edit material…', () => ctx.openMaterials()))];
 }
 
 /** An image's card: name, Delete; width (mm), opacity, a colour shown transparent (and how far off still counts), Calibrate. */

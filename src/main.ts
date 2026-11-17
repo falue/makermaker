@@ -1101,7 +1101,7 @@ function update() {
     if (j.kind !== 'attach') viewer.jointed.push({ from: p, to: c });
     else for (const id of [...p, ...c]) viewer.carried.set(id, [...(viewer.carried.get(id) ?? []), ...[...p, ...c].filter((x) => x !== id)]);
   }
-  viewer.setLooks(doc.bodies.map((b) => ({ ...b, look: lookOf(doc, b), visible: b.visible && !hideAll.objects && shownIn(b.group) && !drawings.active, owner: owner.get(b.id), cutter: owner.has(b.id), outlined: !b.folded && b.visible && !hideAll.objects && shownIn(b.group) && doc.bodies.some((o) => o.features.some((f) => f.type === 'boolean' && f.body === b.id && f.free)) })));
+  viewer.setLooks(doc.bodies.map((b) => ({ ...b, surfaceAt: surfaceFrame(b), look: lookOf(doc, b), visible: b.visible && !hideAll.objects && shownIn(b.group) && !drawings.active, owner: owner.get(b.id), cutter: owner.has(b.id), outlined: !b.folded && b.visible && !hideAll.objects && shownIn(b.group) && doc.bodies.some((o) => o.features.some((f) => f.type === 'boolean' && f.body === b.id && f.free)) })));
   selectInView(doc);
   viewer.setSketches(shown, activeSketch(), shapeSel);
   const drawn = shown.find((s) => s.id === sketching);
@@ -1123,6 +1123,9 @@ function update() {
   drawings.changed();
   render();
 }
+
+/** Where body `b`'s overlay lies, as the viewer takes it (none: the middle of its box, unturned). */
+const surfaceFrame = (b: Body) => b.surfaceAt && { at: b.surfaceAt.at && new Vector3(...b.surfaceAt.at), turn: turnOf({ rx: b.surfaceAt.turn[0], ry: b.surfaceAt.turn[1], rz: b.surfaceAt.turn[2] }) };
 
 /** `next` as the design now, one undo step (`join`: into the last one). */
 function commit(next: Doc, join = false) {
@@ -7026,6 +7029,33 @@ function pickOrigin(id: string) {
   });
 }
 
+/**
+ * Lays body `id`'s overlay (see the `place-surface` command): its middle and turn picked in the view as an origin is
+ * (a face: Z out of it, so rings and grain lie on it), the body showing it laid so while the pointer moves. Nothing moves.
+ */
+function placeSurface(id: string) {
+  const b = history.current.bodies.find((x) => x.id === id);
+  if (!b) return;
+  const place = bodyPlaces.get(id) ?? new Matrix4();
+  const turn = new Quaternion().setFromRotationMatrix(place).multiply(surfaceFrame(b)?.turn ?? new Quaternion());
+  const local = (m: Matrix4) => {
+    const [at, q] = [new Vector3(), new Quaternion()];
+    place.clone().invert().multiply(m).decompose(at, q, new Vector3());
+    return { at, turn: q };
+  };
+  pickFrame(
+    turn,
+    `Overlay of ${b.name}: click where its middle goes · a face: there, its rings and grain on that face · a corner, centre or edge: there, turned as it is · [Esc] Abort`,
+    (m) => {
+      viewer.previewSurface(id, null);
+      if (!m) return;
+      const { at, turn: t } = placementOf(m);
+      commit(runCommand(history.current, 'place-surface', { id, at, turn: [t.rx, t.ry, t.rz] }).doc);
+    },
+    (m) => viewer.previewSurface(id, m ? local(m) : null),
+  );
+}
+
 /** Origin (edit bar): the selected body or group gets its origin picked in the view (see `pickOrigin`); none selected: the body clicked next. */
 function originTool() {
   const doc = history.current;
@@ -7037,9 +7067,10 @@ function originTool() {
 
 /**
  * A frame picked in the view, its axes shown where it would go: a corner, centre or point: there, turned as `turn`; a
- * point on a face: Z out of the face, X as near `turn`'s X as it allows. `done` gets it with what was clicked (null: none).
+ * point on a face: Z out of the face, X as near `turn`'s X as it allows. `done` gets it with what was clicked (null: none);
+ * `preview` gets it while the pointer moves (null: off anything).
  */
-function pickFrame(turn: Quaternion, hint: string, done: (m: Matrix4 | null, what: string) => void) {
+function pickFrame(turn: Quaternion, hint: string, done: (m: Matrix4 | null, what: string) => void, preview?: (m: Matrix4 | null) => void) {
   toolHint = hint;
   render();
   const placedAt = (at: Vector3, out: Vector3 | null) => {
@@ -7055,7 +7086,9 @@ function pickFrame(turn: Quaternion, hint: string, done: (m: Matrix4 | null, wha
   };
   viewer.aiming = (a) => {
     tips.cursorTip(a ? `${a.what}\nThe origin` : null);
-    viewer.previewOrigin(a ? placedAt(a.at, a.what === 'on face' ? viewer.faceOutHere() : null) : null);
+    const m = a ? placedAt(a.at, a.what === 'on face' ? viewer.faceOutHere() : null) : null;
+    viewer.previewOrigin(m);
+    preview?.(m);
   };
   viewer.aiming(viewer.aimHere());
   viewer.pickFace((face) => {
@@ -8608,6 +8641,8 @@ function render() {
     },
     moveOrigin,
     pickOrigin,
+    placeSurface,
+    spinSurface: (id) => commit(runCommand(history.current, 'place-surface', { id, spin: 90 }).doc),
     alignOrigins: (id) => alignOriginsPanel([id]),
     editJoint: (id) => (history.current.joints.find((j) => j.id === id)?.kind === 'attach' ? attachPanel(id) : jointPanel(id, false)),
     moveJointEnd(id, from, to) {

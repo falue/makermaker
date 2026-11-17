@@ -315,6 +315,11 @@ export interface Body {
   order?: number;
   /** Its material (none: its group's, else its own colour). */
   material?: string;
+  /**
+   * Where its material's overlay lies (body coordinates, as `origin`): its middle (the rings' too; none: the middle
+   * of its box), its X along grain and grooves, its Z the rings' axis. None: the middle of its box, unturned.
+   */
+  surfaceAt?: { at?: [number, number, number]; turn: [number, number, number] };
 }
 
 /** Custom section plane (world coordinates): keeps the side `normal` points to, cut at `origin` moved `offset` along it, turned `turn` degrees around `axis` (none: a line in the plane through that point). */

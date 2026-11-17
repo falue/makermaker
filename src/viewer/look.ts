@@ -108,16 +108,39 @@ function bumpMap() {
   return pattern;
 }
 
+/** Where a surface lies on a body (body coordinates): its middle (none: the middle of its box) and its turn. */
+export type SurfaceFrame = { at?: THREE.Vector3; turn: THREE.Quaternion };
+
 /**
- * Gives a body's mesh texture coordinates in mm / TILE, each triangle projected along its own normal's main axis (one
- * corner shared by triangles looking along different axes is doubled, so no triangle smears across two projections;
- * `userData.weld`: each corner's original, for what finds neighbours by corners; `surfaceAxis`: that axis), counted
- * from the middle of its box.
+ * Gives a body's mesh texture coordinates in mm / TILE, laid in `frame` (none: the middle of its box, unturned): each
+ * triangle projected along its own normal's main axis in it (one corner shared by triangles looking along different
+ * axes is doubled, so no triangle smears across two projections; `userData.weld`: each corner's original, for what
+ * finds neighbours by corners; `surfaceAxis`: that axis; `userData.surfaceSpan`: twice its farthest reach from the
+ * frame's middle). Laid in another frame, it starts again from the mesh as it was built (`userData.plain`).
  */
-export function boxUv(geometry: THREE.BufferGeometry) {
-  if (geometry.attributes.uv) return;
+export function boxUv(geometry: THREE.BufferGeometry, frame?: SurfaceFrame) {
+  const key = frame ? `${frame.at?.toArray() ?? 'mid'} ${frame.turn.toArray()}` : 'mid';
+  if (geometry.attributes.uv && geometry.userData.uvKey === key) return;
+  const plain = (geometry.userData.plain ??= { index: geometry.index, attributes: { ...geometry.attributes } }) as { index: THREE.BufferAttribute | null; attributes: Record<string, THREE.BufferAttribute> };
+  for (const name of Object.keys(geometry.attributes)) if (!(name in plain.attributes)) geometry.deleteAttribute(name);
+  for (const [name, attr] of Object.entries(plain.attributes)) geometry.setAttribute(name, attr);
+  geometry.setIndex(plain.index);
+  delete geometry.userData.weld;
+  geometry.userData.uvKey = key;
   const p = geometry.attributes.position;
   const xyz = p.array;
+  // the corners in the frame's coordinates
+  const at = frame?.at ?? (geometry.boundingBox ?? (geometry.computeBoundingBox(), geometry.boundingBox!)).getCenter(new THREE.Vector3());
+  const back = (frame?.turn ?? new THREE.Quaternion()).clone().invert();
+  const local = new Float32Array(p.count * 3);
+  const v = new THREE.Vector3();
+  let reach = 0;
+  for (let i = 0; i < p.count; i++) {
+    v.set(xyz[i * 3] - at.x, xyz[i * 3 + 1] - at.y, xyz[i * 3 + 2] - at.z).applyQuaternion(back);
+    local.set([v.x, v.y, v.z], i * 3);
+    reach = Math.max(reach, Math.abs(v.x), Math.abs(v.y), Math.abs(v.z));
+  }
+  geometry.userData.surfaceSpan = Math.max(1, 2 * reach);
   const index = geometry.index?.array ?? Uint32Array.from({ length: p.count }, (_, i) => i);
   const weld: number[] = Array.from({ length: p.count }, (_, i) => i);
   const axisOf: number[] = Array.from({ length: p.count }, () => -1); // grows with the copies
@@ -127,29 +150,29 @@ export function boxUv(geometry: THREE.BufferGeometry) {
     const o = index[t] * 3;
     const q = index[t + 1] * 3;
     const r = index[t + 2] * 3;
-    const ux = xyz[q] - xyz[o];
-    const uy = xyz[q + 1] - xyz[o + 1];
-    const uz = xyz[q + 2] - xyz[o + 2];
-    const vx = xyz[r] - xyz[o];
-    const vy = xyz[r + 1] - xyz[o + 1];
-    const vz = xyz[r + 2] - xyz[o + 2];
+    const ux = local[q] - local[o];
+    const uy = local[q + 1] - local[o + 1];
+    const uz = local[q + 2] - local[o + 2];
+    const vx = local[r] - local[o];
+    const vy = local[r + 1] - local[o + 1];
+    const vz = local[r + 2] - local[o + 2];
     const x = Math.abs(uy * vz - uz * vy);
     const y = Math.abs(uz * vx - ux * vz);
     const z = Math.abs(ux * vy - uy * vx);
     const axis = z >= x && z >= y ? 2 : y >= x ? 1 : 0;
     for (let k = 0; k < 3; k++) {
-      const v = index[t + k];
-      if (axisOf[v] < 0 || axisOf[v] === axis) {
-        axisOf[v] = axis;
-        out[t + k] = v;
+      const c = index[t + k];
+      if (axisOf[c] < 0 || axisOf[c] === axis) {
+        axisOf[c] = axis;
+        out[t + k] = c;
         continue;
       }
-      let copy = copies.get(v * 3 + axis);
-      if (copy === undefined) copies.set(v * 3 + axis, (copy = weld.push(v) - 1));
+      let copy = copies.get(c * 3 + axis);
+      if (copy === undefined) copies.set(c * 3 + axis, (copy = weld.push(c) - 1));
       out[t + k] = copy;
     }
   }
-  for (const [key, copy] of copies) axisOf[copy] = key % 3;
+  for (const [k, copy] of copies) axisOf[copy] = k % 3;
   // the copies appended: every attribute of the corner they double
   if (copies.size) {
     for (const [name, attr] of Object.entries(geometry.attributes) as [string, THREE.BufferAttribute][]) {
@@ -162,19 +185,16 @@ export function boxUv(geometry: THREE.BufferGeometry) {
     geometry.setIndex(new THREE.BufferAttribute(out, 1));
     geometry.userData.weld = Uint32Array.from(weld);
   }
-  const all = geometry.attributes.position.array;
   const uv = new Float32Array(axisOf.length * 2);
-  // counted from the middle of the body's box (a radial surface circles it)
-  const mid = (geometry.boundingBox ?? (geometry.computeBoundingBox(), geometry.boundingBox!)).getCenter(new THREE.Vector3()).toArray();
   for (let i = 0; i < axisOf.length; i++) {
-    // along z: x, y; along y: x, z; along x: y, z
+    // along z: x, y; along y: x, z; along x: y, z (of the frame)
     const axis = axisOf[i] < 0 ? 2 : axisOf[i];
     const [a, b] = [axis === 0 ? 1 : 0, axis === 2 ? 1 : 2];
-    uv[i * 2] = (all[i * 3 + a] - mid[a]) / TILE;
-    uv[i * 2 + 1] = (all[i * 3 + b] - mid[b]) / TILE;
+    uv[i * 2] = local[weld[i] * 3 + a] / TILE;
+    uv[i * 2 + 1] = local[weld[i] * 3 + b] / TILE;
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  // which axis each corner's triangle looks along (brushed rings on the ones along z, see `ringsOnTop`)
+  // which axis each corner's triangle looks along (brushed rings on the ones along the frame's z, see `ringsOnTop`)
   geometry.setAttribute('surfaceAxis', new THREE.BufferAttribute(Float32Array.from(axisOf, (a) => (a < 0 ? 2 : a)), 1));
 }
 
@@ -395,8 +415,8 @@ function rings(span = 100) {
   return laid;
 }
 
-/** How big a body is for a surface laid over it: its box's longest side (mm). */
-const spanOf = (geometry?: THREE.BufferGeometry) => (geometry ? (geometry.boundingBox ?? (geometry.computeBoundingBox(), geometry.boundingBox!)).getSize(new THREE.Vector3()).toArray().reduce((a, b) => Math.max(a, b), 1) : undefined);
+/** How big a body is for a surface laid over it: twice its farthest reach from the surface's middle (see `boxUv`), mm. */
+const spanOf = (geometry?: THREE.BufferGeometry) => geometry?.userData.surfaceSpan as number | undefined;
 
 /**
  * What a look's surface lays on (none: its plain values): colour (`map`), roughness green and metalness blue (`orm`),

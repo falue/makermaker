@@ -3,7 +3,7 @@ import { listedAfter, ownersOf, sourceSketch, unlinkedFrom, withToolsFolded } fr
 import { BASE } from '../doc/frames';
 import { ballAcross, ballOnFour, ballOnThree, ballsInCorner } from '../viewer/shapes';
 import { attach, jointsWithout } from '../doc/joints';
-import { Matrix4, Vector3 } from 'three';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import { alignedFrames, alignOrigins, bodyOrigin, originTo, placementOf, placesOf, turnOf } from '../doc/origins';
 import { ex, newId, unturned } from '../doc/sample';
 import { UNITS } from '../doc/expr';
@@ -392,6 +392,32 @@ export const COMMANDS: Record<string, Command> = {
       const { at, turn } = placementOf(world.clone().invert().multiply(to));
       const r = (v: number) => +v.toFixed(6);
       return { doc: withBody(doc, k, { ...doc.bodies[k], origin: { at: at.map(r) as [number, number, number], turn: [r(turn.rx), r(turn.ry), r(turn.rz)] } }) };
+    },
+  },
+  'place-surface': {
+    doc: "Lays a body's overlay (its material's surface: grain, grooves, rings, a scan): its middle at a point of the world, turned as given (rings around its Z, grain and grooves along its X); `spin` turns it on around its own Z after that. Nothing moves.",
+    params: [
+      { name: 'id', type: 'id', doc: 'the body' },
+      { name: 'at', type: 'point3', doc: 'its middle, [x, y, z] mm in the world (left out: where it is)', optional: true },
+      { name: 'turn', type: 'point3', doc: 'its turn in the world, degrees around X, then Y, then Z (left out: as it is)', optional: true },
+      { name: 'spin', type: 'number', doc: 'degrees more around its own Z', optional: true },
+    ],
+    run: (doc, a) => {
+      const k = doc.bodies.findIndex((b) => b.id === a.id);
+      if (k < 0) throw new Error(`${String(a.id)} is not a body`);
+      const b = doc.bodies[k];
+      const world = placesOf(doc).world.get(b.id) ?? new Matrix4();
+      let at = b.surfaceAt?.at;
+      const q = b.surfaceAt ? turnOf({ rx: b.surfaceAt.turn[0], ry: b.surfaceAt.turn[1], rz: b.surfaceAt.turn[2] }) : new Quaternion();
+      if (a.at !== undefined) at = new Vector3(...xyz(a.at)).applyMatrix4(world.clone().invert()).toArray();
+      if (a.turn !== undefined) {
+        const [rx, ry, rz] = xyz(a.turn);
+        q.copy(new Quaternion().setFromRotationMatrix(world).invert().multiply(turnOf({ rx, ry, rz })));
+      }
+      if (a.spin) q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (num(a.spin) * Math.PI) / 180));
+      const { turn } = placementOf(new Matrix4().makeRotationFromQuaternion(q));
+      const r = (v: number) => +v.toFixed(6);
+      return { doc: withBody(doc, k, { ...b, surfaceAt: { ...(at ? { at: at.map(r) as [number, number, number] } : {}), turn: [r(turn.rx), r(turn.ry), r(turn.rz)] } }) };
     },
   },
   'align-origins': {

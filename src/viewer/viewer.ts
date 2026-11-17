@@ -29,7 +29,7 @@ import { Creases } from './creases';
 import { MeshBVH } from 'three-mesh-bvh';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DEFAULT_LIGHT, lightDirections, plainLook, toLook, type Look } from '../doc/materials';
-import { anisotropic, applyLook, boxUv, glowLight, needsUv, pictureLoaded, renderMesh, sphereOf } from './look';
+import { anisotropic, applyLook, boxUv, glowLight, needsUv, pictureLoaded, renderMesh, sphereOf, type SurfaceFrame } from './look';
 import { loadImage, photoPass, photoTexture } from './photo';
 import { cameraFrom, pathTraced, tracedScene, type RenderWatch, type TracedScene } from './render';
 import type { Exact, ExactEdge } from '../kernel/exact';
@@ -2674,7 +2674,8 @@ export class Viewer implements ToolView {
 
   /** Colour and visibility per body; hidden bodies are not drawn, picked or snapped to (but still built). */
   /** `cutter`: a boolean's tool body, drawn as red outlines (shown while selected even when hidden: join / intersect tools). */
-  setLooks(looks: { id: string; look: Look; visible: boolean; cutter: boolean; outlined?: boolean; owner?: string }[]) {
+  setLooks(looks: { id: string; look: Look; visible: boolean; cutter: boolean; outlined?: boolean; owner?: string; surfaceAt?: SurfaceFrame }[]) {
+    this.surfaceAt = new Map(looks.flatMap((l) => (l.surfaceAt ? [[l.id, l.surfaceAt]] : [])));
     this.outlinedCutters = new Set(looks.filter((l) => l.outlined).map((l) => l.id));
     this.looksHidden = new Set(looks.filter((l) => !l.visible).map((l) => l.id));
     this.cutters = new Set(looks.filter((l) => l.cutter).map((l) => l.id));
@@ -2682,10 +2683,32 @@ export class Viewer implements ToolView {
     this.owners = new Map(looks.flatMap((l) => (l.owner ? [[l.id, l.owner]] : [])));
     for (const l of looks) {
       this.looks.set(l.id, l.look);
-      applyLook(this.materialOf(l.id, anisotropic(l.look)), l.look, l.look.metalness > 0 ? this.reflected() : null, (this.bodies.get(l.id)?.children[0] as THREE.Mesh | undefined)?.geometry);
-      this.dress(l.id);
+      this.lay(l.id);
     }
     this.applySection();
+  }
+
+  /** Where each body's overlay lies (none: the middle of its box, unturned); `surfacePreview`: one being placed. */
+  private surfaceAt = new Map<string, SurfaceFrame>();
+  private surfacePreview: { id: string; at: SurfaceFrame } | null = null;
+
+  /** Body `id`'s overlay laid as it would be at `at` (body coordinates) while it is being placed; null: as it is again. */
+  previewSurface(id: string, at: SurfaceFrame | null) {
+    const was = this.surfacePreview?.id;
+    this.surfacePreview = at ? { id, at } : null;
+    for (const body of new Set([id, was ?? id])) this.lay(body);
+    if (this.boxes.length) this.applySection(false);
+    this.render();
+  }
+
+  /** Body `id` dressed in its look: its texture coordinates laid first (its overlay's place, see `boxUv`), then its material. */
+  private lay(id: string) {
+    const look = this.looks.get(id);
+    const geometry = (this.bodies.get(id)?.children[0] as THREE.Mesh | undefined)?.geometry;
+    if (!look) return;
+    if (geometry && needsUv(look)) boxUv(geometry, this.surfacePreview?.id === id ? this.surfacePreview.at : this.surfaceAt.get(id));
+    applyLook(this.materialOf(id, anisotropic(look)), look, look.metalness > 0 ? this.reflected() : null, geometry);
+    this.dress(id);
   }
 
   /** What metal mirrors in this view: a neutral room, made when first needed. */
@@ -2721,7 +2744,7 @@ export class Viewer implements ToolView {
     const [solid, lines] = this.bodies.get(id)?.children ?? [];
     if (!solid) return;
     const look = this.looks.get(id);
-    if (look && needsUv(look)) boxUv((solid as THREE.Mesh).geometry);
+    if (look && needsUv(look)) boxUv((solid as THREE.Mesh).geometry, this.surfacePreview?.id === id ? this.surfacePreview.at : this.surfaceAt.get(id));
     const { cutter, dropped, missed, faded, around } = this.fill(id);
     // reduced opacity (and the cut tool): see-through bodies hide each other, their depth drawn before the see-through
     // colours (sections and picking skip it); x-ray shows what lies inside

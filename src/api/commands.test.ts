@@ -272,6 +272,20 @@ describe('sphere-planes', () => {
   });
 });
 
+describe('place-surface', () => {
+  it("lays a body's overlay in its own coordinates: a quarter turn keeps its middle, a point of the world lands in the body", () => {
+    const { doc, results } = script([['box', { length: 20, width: 20, height: 10, at: [100, 0, 0] }]]);
+    const id = results[0] as string;
+    const spun = runCommand(doc, 'place-surface', { id, spin: 90 }).doc;
+    expect(spun.bodies[0].surfaceAt).toEqual({ turn: [0, 0, 90] }); // no point: the middle of its box
+    const twice = runCommand(spun, 'place-surface', { id, spin: 90 }).doc;
+    expect(twice.bodies[0].surfaceAt!.turn.map((v) => Math.abs(Math.round(v)))).toEqual([0, 0, 180]);
+    const placed = runCommand(doc, 'place-surface', { id, at: [105, 2, 10], turn: [90, 0, 0] }).doc;
+    expect(placed.bodies[0].surfaceAt).toEqual({ at: [5, 2, 10], turn: [90, 0, 0] });
+    expect(() => runCommand(doc, 'place-surface', { id: 'nope', spin: 90 })).toThrow('not a body');
+  });
+});
+
 describe('set-origin keeps free sketches with the group', () => {
   it('writes a base-plane sketch as a plane in the new origin, which then moves with the group', async () => {
     const { placeFrame } = await import('../doc/frames');
