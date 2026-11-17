@@ -5721,7 +5721,7 @@ export class Viewer implements ToolView {
     right.append(
       Object.assign(status, { textContent: 'read only', title: 'Editing happens in the main view: ⇄ brings this view there' }),
       save,
-      ...(win ? [] : [Object.assign(button('', 'Click: Open this view in a new window (closed with this one)', () => this.popOut(view)), { className: 'icon', innerHTML: icon('popOut') })]),
+      Object.assign(button('', 'Click: Open this view in a new window (closed with the app)', () => this.popOut(view)), { className: 'icon', innerHTML: icon('popOut') }),
       closeButton('Close this view', () => this.closeView(view)),
     );
     // in a window of its own: more views there
@@ -6020,11 +6020,12 @@ export class Viewer implements ToolView {
   }
 
   /**
-   * Extra view `view` into a new window, as it is (camera, style, section, explode); it closes here. Read only as
-   * here, + View there adds more; the window closes with the app's, and closing it closes its views. A blocked popup: nothing happens.
+   * Extra view `view` into a new window, as it is (camera, style, section, explode); it closes here (a window left
+   * without views closes). Read only as here, + View there adds more; the window closes with the app's, and closing it
+   * closes its views. Opened by the window clicked in (another one may count it as unasked); blocked: nothing happens.
    */
   private popOut(view: Viewer['views'][number]) {
-    const win = window.open('', '', `popup,width=${view.el.clientWidth},height=${view.el.clientHeight}`);
+    const win = (view.win ?? window).open('', '', `popup,width=${view.el.clientWidth},height=${view.el.clientHeight}`);
     if (!win) return;
     const doc = win.document;
     doc.title = `${document.title} · view`;
