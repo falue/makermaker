@@ -4316,11 +4316,24 @@ function offsetTool() {
       problem.hidden = e?.featureId !== shellId;
       problem.textContent = e?.error ?? '';
     };
-    valuePanel([{ label: 'Wall', value: fmt(2 / UNITS[u]), reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], ([t]) => (history.replace(setIn(history.current, [...path, 'thickness'], { e: t, u })), update()), (ok) => ((wallCheck = null), ok ? render() : undo()), 'Shell: the wall thickness · type or scrub it · [Enter] Finalize · [Esc] Abort', [problem]);
+    valuePanel([{ label: 'Wall', value: fmt(2 / UNITS[u]), reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], ([t]) => (history.replace(setIn(history.current, [...path, 'thickness'], { e: t, u })), update()), (ok) => ((wallCheck = null), ok ? void dropFailedShell(body, shellId) : undo()), 'Shell: the wall thickness · type or scrub it · [Enter] Finalize · [Esc] Abort', [problem]);
     wallCheck();
   };
   addEventListener('keydown', keys, { capture: true });
   next();
+}
+
+/** A finalized shell `shellId` of `body` that fails once built goes again (the body stays as it was), saying why. */
+async function dropFailedShell(body: string, shellId: string) {
+  const at = history.current;
+  render();
+  await kernel.idle();
+  const e = kernelErrors.get(body);
+  if (e?.featureId !== shellId) return;
+  // still right after it: the whole shell undone; else its step taken out
+  if (history.current === at) undo();
+  else commit({ ...history.current, bodies: history.current.bodies.map((b) => (b.features.some((f) => f.id === shellId) ? { ...b, features: b.features.filter((f) => f.id !== shellId) } : b)) });
+  fail(`Shell left out: ${e.error}`);
 }
 
 /** The Interference and clearance panel at work: everything see-through; a change to the design checks again. */
