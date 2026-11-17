@@ -2052,8 +2052,8 @@ export class SketchTool implements Tool {
       this.phase = { kind: 'hover' };
       return this.host.done({ target: ph.target, sphere: { center, d: profile.d, typed: a }, depth: 0 });
     }
-    // typed sizes stay as typed (a tangent circle's is its radius: its diameter is worked out)
-    this.drawn(ph.target, { profile, typed: profile.kind === 'rect' ? { w: a, h: b } : this.drawMode(ph)?.id === 'tangent' ? {} : { d: a } });
+    // typed sizes stay as typed (a tangent circle's is its radius, a polygon's from a side its size across the flats: the diameter is worked out)
+    this.drawn(ph.target, { profile, typed: profile.kind === 'rect' ? { w: a, h: b } : ['tangent', 'side'].includes(this.drawMode(ph)?.id ?? '') ? {} : { d: a } });
   }
 
   /** The line closed on its start: a shape to pull. */
