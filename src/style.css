@@ -349,7 +349,7 @@ span.error,
   width: 100%;
   height: 1px;
 }
-/* a narrow view: its bar wraps onto a second row */
+/* an extra view's bar: how it looks left, what is done with it right; narrow: the right part wraps under, still right */
 #stage .view-bar {
   display: flex;
   flex-wrap: wrap;
@@ -367,18 +367,21 @@ span.error,
   padding-block: 2px;
 }
 #stage .view-bar .left,
-#stage .view-bar .middle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
 #stage .view-bar .right {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-#stage .view-bar .read-only {
-  font-style: italic;
+#stage .view-bar .right {
+  margin-left: auto;
+}
+/* Live render on */
+#stage .view-bar button.icon.on {
+  color: var(--accent-text);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+#stage .view-bar .view-status {
   color: var(--muted);
   white-space: nowrap;
 }
