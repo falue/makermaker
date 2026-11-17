@@ -1,5 +1,5 @@
 import { assignMaterial, changeLook, findMaterial } from '../doc/materials';
-import { listedAfter, ownersOf, sourceSketch } from '../doc/groups';
+import { listedAfter, ownersOf, sourceSketch, unlinkedFrom } from '../doc/groups';
 import { BASE } from '../doc/frames';
 import { ballAcross, ballOnFour, ballOnThree, ballsInCorner } from '../viewer/shapes';
 import { attach, jointsWithout } from '../doc/joints';
@@ -481,7 +481,7 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   bake: {
-    doc: "Bakes bodies: each one's steps become one stored solid (STEP text, in the body's coordinates). Tool bodies no longer used stay as hidden bodies of their own; sketches on its faces go onto the fixed planes given.",
+    doc: "Bakes bodies: each one's steps become one stored solid (STEP text, in the body's coordinates). Tool bodies no longer used are deleted (theirs too; a linked cut's or finger joint's other body stays); sketches on its faces go onto the fixed planes given.",
     params: [{ name: 'solids', type: 'values', doc: '{body id: STEP text, …}' }, { name: 'planes', type: 'values', doc: '{sketch id: its fixed plane (a SketchPlacement of kind plane), …}', optional: true }],
     run: (doc, a) => ({ doc: baked(doc, a.solids as Record<string, string>, (a.planes ?? {}) as Record<string, SketchPlacement>) }),
   },
@@ -608,16 +608,20 @@ function withValue<T>(o: T, path: string[], v: unknown, units: Unit): T {
 /** `doc` with the bodies of `solids` baked (see the `bake` command); sketches of `planes` moved onto their plane. */
 export function baked(doc: Doc, solids: Record<string, string>, planes: Record<string, SketchPlacement>): Doc {
   for (const id of Object.keys(solids)) bodyOf(doc, id);
-  const toolsOf = (b: Body) => b.features.flatMap((f) => (f.type === 'boolean' || f.type === 'fingers' ? [f.body] : []));
+  // tool bodies: plain (not linked) booleans' other bodies; any boolean or finger joint uses its other body
+  const toolsOf = (b: Body) => b.features.flatMap((f) => (f.type === 'boolean' && !f.linked ? [f.body] : []));
+  const uses = (b: Body) => b.features.flatMap((f) => (f.type === 'boolean' || f.type === 'fingers' ? [f.body] : []));
   const once = doc.bodies.map((b): Body => (b.id in solids ? { ...b, link: null, features: [{ id: newId(), type: 'step', source: 'baked', data: solids[b.id] }] } : b));
-  const freed = new Set(doc.bodies.filter((b) => b.id in solids).flatMap(toolsOf));
-  for (const id of once.flatMap(toolsOf)) freed.delete(id);
-  const bodies = once.map((b): Body => {
-    if (!freed.has(b.id)) return b;
-    const { folded: _, ...rest } = b;
-    return { ...rest, visible: false };
-  });
-  return { ...doc, bodies, sketches: doc.sketches.map((s) => (planes[s.id] ? { ...s, plane: planes[s.id] } : s)) };
+  // tool bodies nothing uses any more go, then theirs
+  const gone = new Set<string>();
+  for (let next = doc.bodies.filter((b) => b.id in solids).flatMap(toolsOf); next.length; ) {
+    const used = new Set(once.filter((b) => !gone.has(b.id)).flatMap(uses));
+    const drop = next.filter((id) => !used.has(id) && !(id in solids) && !gone.has(id));
+    for (const id of drop) gone.add(id);
+    next = once.filter((b) => drop.includes(b.id)).flatMap(toolsOf);
+  }
+  const left = unlinkedFrom({ ...doc, bodies: once }, gone);
+  return { ...left, bodies: left.bodies.filter((b) => !gone.has(b.id)), joints: jointsWithout(doc.joints, gone), sketches: doc.sketches.map((s) => (planes[s.id] ? { ...s, plane: planes[s.id] } : s)) };
 }
 
 /** A fillet or chamfer by rule on a body. */

@@ -6620,10 +6620,10 @@ async function bake(ids: string[]) {
     const at = group ? placeFrame(toPlace(groupPlace(group)), w, true) : w;
     planes[s.id] = { kind: 'plane', o: at.o, x: at.x, y: at.y, n: at.n, ...(group ? { group } : {}) };
   }
-  const shown = history.current.bodies.filter((b) => b.visible).length;
+  const count = history.current.bodies.length;
   cad.run('bake', { solids: Object.fromEntries(bodies.map((b, k) => [b.id, new TextDecoder().decode(made[k].files[0].data)])), planes });
-  const tools = shown - history.current.bodies.filter((b) => b.visible).length;
-  notify(`Baked ${what}: one solid each now${tools ? `; ${tools} tool bod${tools === 1 ? 'y' : 'ies'} hidden` : ''} (Undo brings the steps back)`);
+  const tools = count - history.current.bodies.length;
+  notify(`Baked ${what}: one solid each now${tools ? `; ${tools} tool bod${tools === 1 ? 'y' : 'ies'} deleted` : ''} (Undo brings it all back)`);
 }
 
 function cancelPending() {
@@ -6816,7 +6816,7 @@ function bodyItems(id: string, usual = false): MenuItem[] {
     if (!selected.includes(id)) (selected = [id]), showSelection();
     act();
   };
-  items.push(page, { label: 'Bake', title: 'Click: Bake it: its steps become one stored solid, nothing left to rebuild or fail; unused tool bodies stay hidden (Undo brings the steps back)', run: on(bakeTool) });
+  items.push(page, { label: 'Bake', title: 'Click: Bake it: its steps become one stored solid, nothing left to rebuild or fail; its tool bodies go (Undo brings it all back)', run: on(bakeTool) });
   if (usual) items.push(
     { label: 'Duplicate', title: 'Copy it in place: the move fields open to type where the copy goes', run: on(duplicate) },
     { label: isolated?.body === id ? 'Show all again' : 'Show alone', title: isolated?.body === id ? 'Show what was shown before' : 'Hide all else', run: () => isolate(id) },

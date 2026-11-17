@@ -861,7 +861,7 @@ function editbar(ctx: UIContext): Node[] {
     tool('pattern', 'Pattern: copies of the selected bodies in a grid (counts, gap or overall size, a turn per copy) or around an axis (count, angle); in a sketch: of its shapes, the copies following them (shapes of one pattern selected: change it)', ctx.patternTool),
     tool('mirror', 'Mirror: selected bodies (or the ones clicked next, Enter) across a face clicked next (empty space: the base plane facing you): mirrored copies', ctx.mirrorTool),
     tool('thread', 'Thread: a round face of a hole or a shaft (Alt-picked, or clicked next): a thread cut into it (Modelled), or a pilot hole at tap-drill size with the thread only drawn (Pilot; a shaft: Plain), its size by the face\'s Ø first; the hole or shaft is resized to fit it', ctx.threadTool),
-    tool('bake', 'Bake: the selected bodies (else the one clicked next) become one stored solid each; their steps go, nothing left to rebuild or fail; unused tool bodies stay hidden', ctx.bakeTool),
+    tool('bake', 'Bake: the selected bodies (else the one clicked next) become one stored solid each; their steps go, nothing left to rebuild or fail; their tool bodies go', ctx.bakeTool),
     h('hr'),
     tool('move', 'Move (M): type distances along X, Y and Z (Tab: the next); the selection, or what is clicked next', ctx.moveTool, on('move')),
     tool('rotate', 'Rotate (W): turn the selection (or what is clicked next) around an axis clicked next: an edge, line, circle or point', ctx.rotateTool),
