@@ -6435,7 +6435,7 @@ function jointRow(j: Joint) {
   const doc = history.current;
   const [lo, hi] = jointRange(j);
   const at = (id: string) => history.current.joints.findIndex((x) => x.id === id);
-  /** Where it is now, written (one undo step per drag or typing); it stops playing. */
+  /** Where it is now, written (no undo step; on a page: the drawings', one undo step per drag); it stops playing. */
   let dragging = false;
   const setValue = (text: string) => {
     if (drawings.open) {
@@ -6447,9 +6447,7 @@ function jointRow(j: Joint) {
     }
     playing.delete(j.id);
     const k = at(j.id);
-    const next = setIn(history.current, ['joints', String(k)], { ...history.current.joints[k], value: { e: text, u: turns(j) ? 'mm' : doc.units } });
-    if (dragging) history.replace(next);
-    else history.push(next), (dragging = true);
+    history.patch(setIn(history.current, ['joints', String(k)], { ...history.current.joints[k], value: { e: text, u: turns(j) ? 'mm' : doc.units } }));
     update();
     showHinge(history.current.joints.find((x) => x.id === j.id)!, jointValue(history.current.joints.find((x) => x.id === j.id)!, paramLookup(history.current.params)));
   };
@@ -6501,7 +6499,7 @@ function start(id: string, keep = true) {
   render();
 }
 
-/** Stops joint `id` where it is now: that is where it stays (one undo step). */
+/** Stops joint `id` where it is now: that is where it stays (no undo step). */
 function pause(id: string, at?: number) {
   const p = playing.get(id);
   playing.delete(id);
@@ -6510,7 +6508,9 @@ function pause(id: string, at?: number) {
   if (!p || k < 0) return render();
   const j = doc.joints[k];
   const v = at ?? eased(j, p.phase);
-  commit(setIn(doc, ['joints', String(k), 'value'], { e: fmt(turns(j) ? v : v / UNITS[doc.units]), u: turns(j) ? 'mm' : doc.units }));
+  history.patch(setIn(doc, ['joints', String(k), 'value'], { e: fmt(turns(j) ? v : v / UNITS[doc.units]), u: turns(j) ? 'mm' : doc.units }));
+  update();
+  clashAgain?.();
 }
 
 /** Where a joint is at `phase` (0 min, 1 max, 2 min again), easing in and out; a revolve: at its phase, its angle. */
@@ -9876,7 +9876,14 @@ async function openDesign() {
 }
 
 function undo(redo = false) {
-  if (redo ? history.redo() : history.undo()) update();
+  const was = history.current;
+  if (!(redo ? history.redo() : history.undo())) return;
+  // where the joints stand is no undo step: they stay there
+  const at = new Map(was.joints.map((j) => [j.id, j.value]));
+  const doc = history.current;
+  const joints = doc.joints.map((j) => (at.has(j.id) && at.get(j.id) !== j.value ? { ...j, value: at.get(j.id)! } : j));
+  if (joints.some((j, i) => j !== doc.joints[i])) history.patch({ ...doc, joints });
+  update();
 }
 
 /** The document as its file keeps it: with how it is looked at now (no undo step: looking around changes nothing). */

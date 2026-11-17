@@ -29,6 +29,11 @@ export class History<T> {
     this.future = [];
   }
 
+  /** Replaces the current state, undo and redo kept (what is no undo step, such as where joints stand). */
+  patch(next: T) {
+    this.current = this.settled(next, this.current);
+  }
+
   undo() {
     const prev = this.past.pop();
     if (prev === undefined) return false;
