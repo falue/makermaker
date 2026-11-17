@@ -42,6 +42,8 @@ export interface BodyMesh {
   failed?: { id: string; error: string };
   /** By finish: how many of its picked edges could not be found any more. */
   lostEdges: Record<string, number>;
+  /** By step: picked areas found away from their stored point (see `Finishing.anchors`). */
+  anchors?: Record<string, Anchor[]>;
   /** By finish: its edges held at the largest size they take (see `Finishing.capped`). */
   capped: Record<string, CappedEdge[]>;
   /** Per B-rep face: the step that made it ('': not known; a body of one step: none). */
@@ -71,11 +73,16 @@ export interface Finishing {
   failed?: { id: string; error: string };
   /** By finish: how many of its picked edges could not be found any more. */
   lost?: Record<string, number>;
+  /** By step: picked areas its point no longer lies in, each with the point of the area taken instead. */
+  anchors?: Record<string, Anchor[]>;
   /** By finish: its edges that could not take its size, each at the largest it takes (`max`), with its faces' normals (as picked edges store them). */
   capped?: Record<string, CappedEdge[]>;
   /** By surface (`surfaceKey`) of the solid so far: the step that made it, the first one it has been on since (not kept for one step, or too many faces). */
   steps?: Map<string, string>;
 }
+
+/** A picked area's stored point (`from`) and the point of the area taken for it (`to`). */
+export type Anchor = { from: [number, number]; to: [number, number] };
 
 /** A finished edge held at the largest size it takes (`max`, mm): its line before the finish and its faces' normals there. */
 export type CappedEdge = { pts: V3[]; normals: V3[]; max: number };
@@ -111,7 +118,7 @@ type Saved = { shape: Shape3D; circles: Circle[]; sound: boolean; early: string[
  */
 const steps = { saved: new Map<string, Saved>(), MOST: 600, reused: 0, oc: null as unknown };
 
-const finishingCopy = (f: Finishing): Finishing => ({ bases: f.bases.map((b) => b.clone()), edges: [...f.edges], broken: f.broken, failed: f.failed && { ...f.failed }, lost: f.lost && { ...f.lost }, capped: f.capped && { ...f.capped }, steps: f.steps && new Map(f.steps) });
+const finishingCopy = (f: Finishing): Finishing => ({ bases: f.bases.map((b) => b.clone()), edges: [...f.edges], broken: f.broken, failed: f.failed && { ...f.failed }, lost: f.lost && { ...f.lost }, anchors: f.anchors && { ...f.anchors }, capped: f.capped && { ...f.capped }, steps: f.steps && new Map(f.steps) });
 const dropSaved = (s: Saved) => (s.shape.delete(), s.finishing?.bases.forEach((b) => b.delete()));
 
 /** Forgets every saved state (for tests; a worker keeps them). */
@@ -187,6 +194,13 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
   };
   /** A step left out and why, told once (the first). */
   const leftOut = (id: string) => (error: string) => finishing && (finishing.failed ??= { id, error });
+  // a picked area away from its point: the area taken instead, or none (left out)
+  const missed = (id: string) => (from: [number, number], to: [number, number] | null) => {
+    if (!finishing) return;
+    if (!to) return void leftOut(id)('a picked area is no longer closed by its lines: left out');
+    const all = (finishing.anchors ??= {});
+    all[id] = [...(all[id] ?? []), { from, to }];
+  };
   // unbaked finishes wait (see above; their edges picked on the body before them), except those before a shell, coat
   // or mirror: they run before it, so it hollows or mirrors them too (a mirror: the modeled threads before it too)
   let early = new Set<string>();
@@ -233,7 +247,7 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
     [sound, early] = [s.sound, new Set(s.early.map(own))];
     if (finishing) {
       const f = finishingCopy(s.finishing!);
-      Object.assign(finishing, { ...f, edges: f.edges.map((e) => ({ ...e, feature: own(e.feature) })), broken: f.broken && own(f.broken), failed: f.failed && { ...f.failed, id: own(f.failed.id) }, lost: byOwn(f.lost), capped: byOwn(f.capped), steps: f.steps && new Map([...f.steps].map(([k, id]) => [k, own(id)])) });
+      Object.assign(finishing, { ...f, edges: f.edges.map((e) => ({ ...e, feature: own(e.feature) })), broken: f.broken && own(f.broken), failed: f.failed && { ...f.failed, id: own(f.failed.id) }, lost: byOwn(f.lost), anchors: byOwn(f.anchors), capped: byOwn(f.capped), steps: f.steps && new Map([...f.steps].map(([k, id]) => [k, own(id)])) });
     }
     steps.reused++;
   }
@@ -270,12 +284,12 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
             finishing.edges = finishing.edges.map((e) => ({ ...e, pts: e.pts.map(across) }));
           }
         }
-        if (s.type === 'extrude') apply(s.id, (cur) => extrude(cur, s, plan.get(s.id), circles));
+        if (s.type === 'extrude') apply(s.id, (cur) => extrude(cur, s, plan.get(s.id), circles, missed(s.id)));
         if (s.type === 'sphere') apply(s.id, (cur) => sphere(cur, s));
         if (s.type === 'step') apply(s.id, (cur) => step(cur, s));
         if (s.type === 'boolean') apply(s.id, (cur) => boolean(cur, s));
         if (s.type === 'split') apply(s.id, (cur) => split(cur, s));
-        if (s.type === 'revolve') apply(s.id, (cur) => revolve(cur, s, plan.get(s.id)));
+        if (s.type === 'revolve') apply(s.id, (cur) => revolve(cur, s, plan.get(s.id), missed(s.id)));
         if (s.type === 'loft') apply(s.id, (cur) => loft(cur, s));
         if (s.type === 'sweep') apply(s.id, (cur) => sweep(cur, s));
         if (s.type === 'shell' || s.type === 'coat') {
@@ -397,6 +411,7 @@ export function meshBody(shape: Shape3D, finishing?: Finishing, tolerance = 0.05
     ...(finishing?.failed ? { failed: finishing.failed } : {}),
     finishes: finishing?.edges.map(({ feature, mid }) => ({ feature, mid })) ?? [],
     lostEdges: finishing?.lost ?? {},
+    ...(finishing?.anchors ? { anchors: finishing.anchors } : {}),
     capped: finishing?.capped ?? {},
     ...(finishing?.steps ? { steps: stepsOf(shape, m.faceGroups, finishing.steps) } : {}),
     pieces: shape.solids.length,
@@ -641,9 +656,9 @@ function lineFacesExact(ps: Resolved<Profile>[]): { faces: { face: BRepFace; tri
 /**
  * The picked areas as faces on frame `f` moved `offset` along its normal, exact: overlapping shapes' areas from their
  * drawings, areas lines close from `lineFacesExact` (the one around each area's point). Each a face of its own: they
- * are joined as solids (`madeOf`).
+ * are joined as solids (`madeOf`). `missed`: told of each area its point no longer lies in.
  */
-function areaFaces(ps: Resolved<Profile>[], areas: Area[], f: Frame, offset = 0): BRepFace[] {
+function areaFaces(ps: Resolved<Profile>[], areas: Area[], f: Frame, offset = 0, missed?: Missed): BRepFace[] {
   const byId = new Map(ps.map((p) => [p.id, p]));
   const place = new Transformation().coordSystemChange({ origin: add(f.o, scale(f.n, offset)), zDir: f.n, xDir: f.x }, 'reference');
   let lined: ReturnType<typeof lineFacesExact>['faces'] | null = null;
@@ -656,16 +671,21 @@ function areaFaces(ps: Resolved<Profile>[], areas: Area[], f: Frame, offset = 0)
       return a.piece && all.length > 1 ? [pieceAt(all, a.piece)] : all;
     }
     lined ??= lineFacesExact(ps).faces;
+    const hit = lined.find((x) => inTris(x.tris, a.at!));
+    if (hit) return [hit.face];
+    // none there (its shapes moved or changed size): the nearest one inside the same shapes; none: left out
     const [u, v] = a.at;
-    // none there (its shapes moved or changed size): the nearest one inside the same shapes
     const like = lined.filter((x) => x.in.length === a.in.length && a.in.every((id) => x.in.includes(id)));
-    const hit = lined.find((x) => inTris(x.tris, a.at!)) ?? like.sort((x, y) => Math.hypot(x.at[0] - u, x.at[1] - v) - Math.hypot(y.at[0] - u, y.at[1] - v))[0];
-    if (!hit) throw new Error('a picked area is no longer closed by its lines');
-    return [hit.face];
+    const near = like.sort((x, y) => Math.hypot(x.at[0] - u, x.at[1] - v) - Math.hypot(y.at[0] - u, y.at[1] - v))[0];
+    missed?.(a.at, near?.at ?? null);
+    return near ? [near.face] : [];
   });
-  if (!faces.length) throw new Error('the picked areas are empty');
+  if (!faces.length) throw new Error(areas.every((a) => a.at) ? 'its picked areas are no longer closed by their lines' : 'the picked areas are empty');
   return [...new Set(faces)].map((face) => owned<BRepFace>(place.transform(face.wrapped)));
 }
+
+/** Told of a picked area its point no longer lies in: the point of the area taken instead, or null (left out). */
+type Missed = (from: [number, number], to: [number, number] | null) => void;
 
 /** `make` of each one (the picked areas' faces, or all the shapes as one drawing), joined. */
 function madeOf<T>(ds: T[], make: (d: T) => Shape3D): Shape3D {
@@ -876,7 +896,7 @@ function sphere(shape: Shape3D | null, s: Of<'sphere'>): Shape3D {
   }
 }
 
-function extrude(shape: Shape3D | null, s: Of<'extrude'>, f: Frame | undefined, circles: Circle[]): Shape3D {
+function extrude(shape: Shape3D | null, s: Of<'extrude'>, f: Frame | undefined, circles: Circle[], missed?: Missed): Shape3D {
   if (!f) throw new Error('sketch plane lost: the face it was on is gone');
   if (!shape && s.mode === 'cut') throw new Error('nothing to cut yet');
   if (!s.profiles.length) throw new Error('no profile to extrude');
@@ -886,14 +906,14 @@ function extrude(shape: Shape3D | null, s: Of<'extrude'>, f: Frame | undefined, 
   const far = box ? Math.hypot(box.width, box.height, box.depth) + Math.hypot(...f.o) + 1 : 0;
   const [from, to] = s.through ? [-far, far] : extent(s.depth, s.back);
   const tool = s.areas
-    ? madeOf(areaFaces(s.profiles, s.areas, f, from), (face) => basicFaceExtrusion(face, new Vector(scale(f.n, to - from))) as Shape3D)
+    ? madeOf(areaFaces(s.profiles, s.areas, f, from, missed), (face) => basicFaceExtrusion(face, new Vector(scale(f.n, to - from))) as Shape3D)
     : madeOf([combine(s.profiles)], (d) => d.sketchOnPlane(new Plane(add(f.o, scale(f.n, from)), f.x, f.n)).extrude(to - from) as Shape3D);
   for (const p of s.profiles) addCircles(p, f, circles);
   return joined(shape, tool, s.mode);
 }
 
 /** Shapes turned around their axis (in their plane), joined to or cut from the body. */
-function revolve(shape: Shape3D | null, s: Of<'revolve'>, f: Frame | undefined): Shape3D {
+function revolve(shape: Shape3D | null, s: Of<'revolve'>, f: Frame | undefined, missed?: Missed): Shape3D {
   if (!f) throw new Error('sketch plane lost: the face it was on is gone');
   if (!shape && s.mode === 'cut') throw new Error('nothing to cut yet');
   if (!s.profiles.length) throw new Error('no profile to revolve');
@@ -901,7 +921,7 @@ function revolve(shape: Shape3D | null, s: Of<'revolve'>, f: Frame | undefined):
   const dir = add(scale(f.x, s.axis.dir[0]), scale(f.y, s.axis.dir[1]));
   const [origin, angle] = [toWorld(f, ...s.axis.at), Math.max(-360, Math.min(360, s.angle))];
   const tool = s.areas
-    ? madeOf(areaFaces(s.profiles, s.areas, f), (face) => revolution(face, origin, dir, angle) as Shape3D)
+    ? madeOf(areaFaces(s.profiles, s.areas, f, 0, missed), (face) => revolution(face, origin, dir, angle) as Shape3D)
     : madeOf([combine(s.profiles)], (d) => d.sketchOnPlane(new Plane(f.o, f.x, f.n)).revolve(dir, { origin, angle }) as Shape3D);
   return joined(shape, tool, s.mode);
 }

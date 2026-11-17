@@ -603,6 +603,21 @@ describe('buildBody', () => {
     body.done();
   });
 
+  it('tells the area taken for a missed point, and leaves out one with none like it', () => {
+    const line = { id: 'e', kind: 'line' as const, pts: [[-15, 0], [15, 0]] as [number, number][] };
+    const rect = { id: 'r', kind: 'rect' as const, x: 0, y: 0, w: 20, h: 6, r: 0, rot: 0 };
+    const areas = [{ in: ['r'], out: [], at: [0, 8] as [number, number] }, { in: ['gone'], out: [], at: [0, -20] as [number, number] }];
+    const finishing: Finishing = { bases: [], edges: [] };
+    const shape = buildBody([{ id: 'x', type: 'extrude', plane: ground, profiles: [rect, line], areas, depth: 5, mode: 'add', through: false } as BuildFeature], finishing);
+    expect(shape.boundingBox.height).toBeCloseTo(3, 3);
+    shape.delete();
+    const [moved] = finishing.anchors!.x;
+    expect(moved.from).toEqual([0, 8]);
+    expect(moved.to[1]).toBeGreaterThan(0);
+    expect(moved.to[1]).toBeLessThan(3);
+    expect(finishing.failed).toEqual({ id: 'x', error: 'a picked area is no longer closed by its lines: left out' });
+  });
+
   it('splits a rectangle a circle cuts in two into its pieces, and extrudes one alone', () => {
     const rect = { id: 'r', kind: 'rect' as const, x: 0, y: 0, w: 40, h: 10, r: 0, rot: 0 };
     const circle = { id: 'c', kind: 'circle' as const, x: 0, y: 0, d: 20 };
