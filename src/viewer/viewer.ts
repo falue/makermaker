@@ -5662,12 +5662,16 @@ export class Viewer implements ToolView {
       cubeWrap.hidden = view.kind !== '3d';
       this.aimView(view, view.kind, look);
     };
-    // its own visual style (its section's copies take it too), or Live render (path traced, starting again whenever something changes)
-    const style = this.viewModeSelect(view.mode, () => {});
-    style.append(Object.assign(new Option('Live render', 'live'), { title: 'Path traced, starting again whenever the model, the camera or the light changes; Save keeps the picture' }));
-    style.onchange = () => {
-      if (style.value === 'live') return live(true);
-      view.mode = style.value as ViewMode; // first: leaving a live render shows this mode
+    // its own visual style (its section's copies take it too), or Live render (path traced, starting again whenever
+    // something changes): a menu under the cog, the one shown marked
+    const styles: [string, string, string][] = [...VIEW_MODES, ['live', 'Live render', 'Live render: path traced, starting again whenever the model, the camera or the light changes; Save keeps the picture']];
+    const menu = Object.assign(document.createElement('div'), { className: 'flyout menu down view-styles', hidden: true });
+    const items = styles.map(([m, text, title]) => Object.assign(document.createElement('button'), { className: 'menu-item', textContent: text, title, onclick: () => ((menu.hidden = true), setStyle(m)) }));
+    menu.append(...items);
+    const mark = () => items.forEach((b, i) => b.classList.toggle('on', styles[i][0] === (view.live ? 'live' : view.mode)));
+    const setStyle = (m: string) => {
+      if (m === 'live') return live(true);
+      view.mode = m as ViewMode; // first: leaving a live render shows this mode
       live(false);
       if (section.boxes.length) rebuild();
       else this.renderView(view);
@@ -5705,7 +5709,6 @@ export class Viewer implements ToolView {
     });
     save.className = 'primary';
     const live = (on: boolean) => {
-      style.value = on ? 'live' : view.mode;
       el.querySelector<HTMLElement>('.drawer')!.hidden = on; // its section sliders: only for the 3D view
       if (!on) {
         view.live?.picture.remove();
@@ -5714,18 +5717,21 @@ export class Viewer implements ToolView {
         if (this.liveView === view) this.liveView = null;
         status.textContent = '';
         save.hidden = true;
-        return;
+        return mark();
       }
       if (view.live) return;
       view.live = { gen: 0, timer: 0, stale: false, picture: Object.assign(document.createElement('div'), { className: 'live' }), status, save };
       el.append(view.live.picture);
       this.liveView = view;
       this.restartLive(view);
+      mark();
     };
     save.hidden = true;
-    // the cog opens the visual styles' list at once (the list lies unseen over it)
-    const cog = Object.assign(document.createElement('span'), { className: 'cog', innerHTML: icon('settings'), title: 'Visual style or live render' });
-    cog.append(style);
+    // the cog opens the styles' menu under it; a press elsewhere closes it
+    mark();
+    const cog = Object.assign(document.createElement('span'), { className: 'flyout-at' });
+    cog.append(Object.assign(button('', 'Visual style or live render', () => (menu.hidden = !menu.hidden)), { className: 'icon cog', innerHTML: icon('settings') }), menu);
+    (win ?? window).addEventListener('pointerdown', (e) => !menu.hidden && !cog.contains(e.target as Node) && (menu.hidden = true), { capture: true });
     // one row: left how it looks (a window of its own: + View there too), right what is done with it; narrow: the right part wraps under, still right
     const bar = Object.assign(document.createElement('div'), { className: 'view-bar' });
     const left = Object.assign(document.createElement('span'), { className: 'left' });

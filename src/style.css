@@ -375,22 +375,16 @@ span.error,
 #stage .view-bar .right {
   margin-left: auto;
 }
-/* its cog: the visual styles' list over it, unseen, opens with a click on it */
-#stage .view-bar .cog {
-  position: relative;
-  padding: 0 6px;
-  color: var(--muted);
+/* its cog's menu of visual styles: under it, over the view, the one shown marked */
+#stage .view-bar .view-styles {
+  z-index: 10;
+  min-width: 0;
 }
-#stage .view-bar .cog svg {
-  width: 14px;
-  height: 14px;
+#stage .view-bar .view-styles[hidden] {
+  display: none;
 }
-#stage .view-bar .cog select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
+#stage .view-bar .view-styles .menu-item.on {
+  color: var(--accent);
 }
 /* swap and pop out: alike, an icon as tall as the bar's text */
 #stage .view-bar .glyph {
