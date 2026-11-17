@@ -2113,7 +2113,10 @@ export function cosmeticOf(features: BuildFeature[], steps = 48): Float32Array {
  * opening just past the surface. It runs along a helix one pitch past both ends, built from flat faces, `steps` per turn
  * (OpenCascade's booleans with swept helical surfaces fail now and then), along Z, then turned and moved onto the axis.
  */
-function thread(shape: Shape3D | null, s: Of<'thread'>, steps = 36): Shape3D {
+/** Flat steps per turn for a thread of radius `r` (mm): its facets at most 0.02 mm off round, 12 to 36. */
+const threadSteps = (r: number) => Math.min(36, Math.max(12, Math.ceil(Math.PI * Math.sqrt(r / 0.04))));
+
+function thread(shape: Shape3D | null, s: Of<'thread'>, steps = threadSteps(s.d / 2)): Shape3D {
   if (!shape) throw new Error('nothing to thread yet');
   if (!(s.pitch > 0) || !(s.length > 0) || !(s.d > 0)) throw new Error('diameter, pitch and length must be greater than 0');
   const fit = fitted(shape, s);
@@ -2185,7 +2188,20 @@ function grooved(shape: Shape3D, s: Of<'thread'>, steps: number): Shape3D {
   const axis: P3 = [-s.dir[1], s.dir[0], 0]; // Z × dir
   const angle = (Math.acos(Math.max(-1, Math.min(1, s.dir[2] / Math.hypot(...s.dir)))) * 180) / Math.PI;
   const turned = Math.hypot(...axis) > 1e-9 ? groove.rotate(angle, [0, 0, 0], axis) : s.dir[2] < 0 ? groove.rotate(180, [0, 0, 0], [1, 0, 0]) : groove;
-  return joined(shape, turned.translate(...s.at), 'cut');
+  const tool = turned.translate(...s.at);
+  // cut only the piece of the body in a box round the groove, then glue it back in: its thousands of faces meet a few
+  // faces, not all the body's (an M3 in an 823-face shell: 20 s, cut whole 30 s)
+  const [lo, hi] = tool.boundingBox.bounds;
+  const box = makeBox(lo.map((v) => v - 0.5) as V3, hi.map((v) => v + 0.5) as V3) as unknown as Shape3D;
+  let near: Shape3D | undefined, far: Shape3D | undefined, cut: Shape3D | undefined;
+  try {
+    near = shape.clone().intersect(box, { simplify: false });
+    far = shape.clone().cut(box, { simplify: false });
+    cut = joined(near, tool, 'cut');
+    return combined(far, cut, 'union', true);
+  } finally {
+    for (const x of [box, near, far, cut]) x?.delete();
+  }
 }
 
 /** A bulge's height (0 to 1) from its rim (`t` 0) to its peak (1) for fullness `k`: 0 soft, 1 straight, 2 a quarter ellipse, more flatter topped. */
@@ -2625,9 +2641,10 @@ function joined(shape: Shape3D | null, tool: Shape3D, mode: 'add' | 'cut'): Shap
  * `shape` joined with, cut by or intersected with `tool`, its faces merged afterwards where they lie in one surface,
  * also when float noise left them a hair apart (`MERGE`), so no stray edge stays. Merging can fail where the operation
  * itself worked (a modelled thread's many faces beside a ball's cut), or drop a face and break the solid: then unmerged.
+ * `glue`: a union of two that only touch along faces (much faster then).
  */
-function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'intersect'): Shape3D {
-  const raw = op === 'union' ? shape.fuse(tool, { simplify: false }) : op === 'subtract' ? shape.cut(tool, { simplify: false }) : shape.intersect(tool, { simplify: false });
+function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'intersect', glue = false): Shape3D {
+  const raw = op === 'union' ? shape.fuse(tool, { simplify: false, optimisation: glue ? 'commonFace' : 'none' }) : op === 'subtract' ? shape.cut(tool, { simplify: false }) : shape.intersect(tool, { simplify: false });
   const merge = new (getOC().ShapeUpgrade_UnifySameDomain)(raw.wrapped, true, true, false);
   try {
     merge.SetLinearTolerance(MERGE.mm);
