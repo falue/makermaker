@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Materials dialog: Overlay lists the scans, Brushed, Brushed with rings, the grids; Strength slider beside it changes it live (also on the Rendering tab); ZOO: Brushed plate straight grooves, Brushed disc rings on top and grooves on its edge, Mill scale block dark blue-grey and blotchy, POM-C block lightly brushed; in renders mill scale and brushed toned down (c155251)
 - [ ] ZOO, Old brass / Old steel blocks: small pits and scratches glint when the view turns, in the 3D view and in a nice render; Brushed plate and disc: deeper grooves, more scratches catching light; the overall look as before (0c4c00f)
 - [ ] Extra views (beside the main view and popped out): Steel, Brass, the brushed aluminiums look as bright as in the main view, not nearly black (9592f09)
 - [ ] A nice render of the Brushed plate and the Radial brushed disc: the plate's grooves and the disc's rings show (68411d2)
