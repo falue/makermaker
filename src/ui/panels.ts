@@ -2171,6 +2171,7 @@ function history(ctx: UIContext, body: Body, setBody: (b: Body) => void, shown =
     list.splice(to, 0, ...list.splice(from, 1));
     setBody({ ...body, features: list });
   };
+  const failed = ctx.kernelErrors.get(shown)?.featureId; // its timeline dot red
   const rows = body.features.map((f, j) => {
     const on = f.id === ctx.selectedStep;
     // lit on the body selected (a linked copy: not its source)
@@ -2178,7 +2179,7 @@ function history(ctx: UIContext, body: Body, setBody: (b: Body) => void, shown =
     const tool = f.type === 'boolean' ? ctx.doc.bodies.find((b) => b.id === f.body) : undefined;
     const fold = tool ? [button(tool.folded ? 'Unfold' : 'Fold', () => ctx.foldTool(tool.id, !tool.folded), tool.folded ? 'Click: List its tool body again, as an object of its own' : 'Click: Fold its tool body into this step: it leaves the list, nothing is lost')] : [];
     const drop = movable(j) ? [deleteButton('Click: Delete this step', () => ctx.removeStep(shown, f.id))] : [];
-    return h('div', { className: 'history-row', draggable: movable(j), ondragstart: () => (dragged = j), ondragover: (e) => movable(j) && e.preventDefault(), ondrop: () => dragged >= 0 && movable(dragged) && movable(j) && dragged !== j && move(dragged, j) }, name, ...fold, ...drop);
+    return h('div', { className: `history-row${f.id === failed ? ' failed' : ''}`, title: f.id === failed ? `${stepName(body, f)}: ${ctx.kernelErrors.get(shown)!.error}` : '', draggable: movable(j), ondragstart: () => (dragged = j), ondragover: (e) => movable(j) && e.preventDefault(), ondrop: () => dragged >= 0 && movable(dragged) && movable(j) && dragged !== j && move(dragged, j) }, name, ...fold, ...drop);
   });
   return h('section', { className: 'history' }, head, ...rows);
 }

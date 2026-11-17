@@ -3568,6 +3568,11 @@ section > h4 .segmented button {
   border-color: var(--accent);
   background: var(--accent);
 }
+/* the step that fails (or is left out, or leaves a broken solid): a red dot */
+.history > .history-row.failed::after {
+  border-color: var(--error);
+  background: var(--error);
+}
 .history-row .item:not(.on) {
   border-color: transparent;
   background: none;
