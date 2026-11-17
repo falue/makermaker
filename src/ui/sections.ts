@@ -4,7 +4,8 @@ import { icon } from './icons';
 
 /**
  * Section panel (a drawer at the bottom left of the 3D view), as in incase: per axis a two-handle slider for the shown range,
- * reset and invert (show only what is outside the handles); double-click a slider to reset it. Below: custom
+ * reset and invert (show only what is outside the handles); double-click a slider to reset it. A box before each axis
+ * switches its cut off for a while (the handles stay where they are). Below: custom
  * sections (rows rendered into #custom-sections by the panels) and a button that starts a new one.
  * Cuts are world positions (mm, ±Infinity: open): they stay where they are when bodies change; the sliders span the
  * bodies and the cuts (`bounds`). No `add`: no custom sections (an extra view's panel); `start`: the cuts it starts with.
@@ -54,8 +55,11 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
         const snap = span[0] < 0 && span[1] > 0 && Math.abs(v - z) <= reach && (moved === from ? z <= other : z >= other);
         cut[moved === from ? 0 : 1] = snap ? 0 : v === 0 ? -Infinity : v === 1000 ? Infinity : span[0] + (v / 1000) * (span[1] - span[0]);
       }
-      set(axis, ...cut, show());
+      const inverted = show();
+      set(axis, ...(on.checked ? cut : ([-Infinity, Infinity] as const)), on.checked && inverted);
     };
+    // off: nothing cut along it, the handles kept for switching it on again
+    const on = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, title: `Click: ${axis.toUpperCase()} cut off for a while (the handles stay) · again: on`, onchange: () => (slider.classList.toggle('off', !on.checked), (on.title = `Click: ${axis.toUpperCase()} cut ${on.checked ? 'off for a while (the handles stay)' : 'on again'}`), update()) });
     spans.push((box) => {
       if (!Number.isFinite(box.min[axis])) return;
       span = [Math.min(box.min[axis], ...cut.filter(Number.isFinite)), Math.max(box.max[axis], ...cut.filter(Number.isFinite))];
@@ -91,7 +95,9 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
     slider.ondblclick = reset;
     const tools = document.createElement('span');
     tools.append(Object.assign(button('', 'Click: Show the whole range again', reset), { innerHTML: icon('undo') }), invert);
-    panel.append(Object.assign(document.createElement('span'), { textContent: axis.toUpperCase(), title: tips[axis][0], className: `axis-${axis}` }), tools, slider);
+    const label = Object.assign(document.createElement('label'), { title: tips[axis][0], className: `axis-${axis}` });
+    label.append(on, axis.toUpperCase());
+    panel.append(label, tools, slider);
   }
   const more = Object.assign(document.createElement('button'), { textContent: '+ Section', title: 'A section parallel to a face you click: slanted planes too', onclick: add });
   if (add) panel.append(Object.assign(document.createElement('div'), { id: 'custom-sections' }), more);

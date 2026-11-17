@@ -998,6 +998,15 @@ body.scrubbing * {
   opacity: 0.4;
   cursor: default;
 }
+/* an axis' on/off box before its letter; off: its slider faint, nothing cut */
+.sections > label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dual.off {
+  opacity: 0.4;
+}
 .dual {
   position: relative;
   width: 160px;
