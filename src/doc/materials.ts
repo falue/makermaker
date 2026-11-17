@@ -18,10 +18,10 @@ export interface Look {
 }
 
 /** Every surface a material can have (see `Surface`). */
-export const SURFACES: Surface[] = ['old-brass', 'old-steel', 'mill-scale', 'birch-plywood', 'mdf', 'slate', 'concrete', 'grime', 'brushed', 'brushed-radial', 'grid-metric', 'grid-imperial'];
+export const SURFACES: Surface[] = ['old-brass', 'old-steel', 'mill-scale', 'birch-plywood', 'mdf', 'slate', 'concrete', 'splotches', 'dirt', 'brushed', 'brushed-radial', 'grid-metric', 'grid-imperial'];
 
 /** Each surface's name, as the materials dialog lists them. */
-export const SURFACE_NAMES: Record<Surface, string> = { 'old-brass': 'Old brass', 'old-steel': 'Old steel (worn)', 'mill-scale': 'Steel mill scale', 'birch-plywood': 'Birch plywood', mdf: 'MDF', slate: 'Slate, dark', concrete: 'Concrete', grime: 'Smudges (over its colour)', brushed: 'Brushed', 'brushed-radial': 'Brushed, rings on top and bottom', 'grid-metric': 'Grid 10 × 10 cm, lines every 1 cm', 'grid-imperial': 'Grid 1 × 1 ft, lines every 1 in' };
+export const SURFACE_NAMES: Record<Surface, string> = { 'old-brass': 'Old brass', 'old-steel': 'Old steel (worn)', 'mill-scale': 'Steel mill scale', 'birch-plywood': 'Birch plywood', mdf: 'MDF', slate: 'Slate, dark', concrete: 'Concrete', splotches: 'Splotches (over its colour)', dirt: 'Dirt: fingerprints, scratches, dust (over its colour)', brushed: 'Brushed', 'brushed-radial': 'Brushed, rings on top and bottom', 'grid-metric': 'Grid 10 × 10 cm, lines every 1 cm', 'grid-imperial': 'Grid 1 × 1 ft, lines every 1 in' };
 
 /** The strongest glow (`MaterialLook.glowStrength`): 4 times the light of 1 (`glowLight`: 200 ** strength - 1). */
 export const GLOW_MAX = Math.log(4 * 199 + 1) / Math.log(200);
@@ -75,8 +75,8 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
       standard('bronze', 'Bronze', '#8c6239', { bump: 0.15, reflection: 1 }),
       standard('brass', 'Brass', '#b5a13f', { bump: 0.15, reflection: 1 }),
       // their colour, shine and dents from their surface's pictures (old ones: photo scans; brushed: made in code)
-      standard('old-brass', 'Old brass', '#ffffff', { bump: 0.5, reflection: 1, surface: 'old-brass' }),
-      rendered(standard('mill-scale', 'Steel, mill scale', '#ffffff', { bump: 0.5, reflection: 1, surface: 'mill-scale' }), 0.5),
+      standard('old-brass', 'Old brass', '#f9df99', { bump: 0.14, reflection: 1, surface: 'old-brass' }),
+      rendered(standard('mill-scale', 'Steel, mill scale', '#3d4148', { bump: 0.18, reflection: 0.82, surface: 'mill-scale' }), 0.5),
       rendered(standard('brushed-aluminium', 'Brushed aluminium', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed' }), 0.7),
       rendered(standard('brushed-aluminium-radial', 'Brushed aluminium, radial', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed-radial' }), 0.7),
       standard('white', 'Plastic, white', '#f2f2ee', { bump: 0.2 }),
@@ -86,11 +86,12 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
       standard('light-grey', 'Plastic, light grey', '#b9bbbe', { bump: 0.2 }),
       standard('dark-grey', 'Plastic, dark grey', '#3a3b3e', { bump: 0.2 }),
       standard('pom-black', 'POM-C black', '#17171a', { bump: 0.05, surface: 'brushed', surfaceStrength: 0.6 }), // roughness 0.1: 90% shiny, lightly brushed
-      // their colour, shine and dents from photo scans (see src/viewer/surfaces)
-      standard('wood', 'Wood, birch plywood', '#ffffff', { bump: 0.5, surface: 'birch-plywood' }),
-      standard('mdf', 'MDF', '#ffffff', { bump: 0.5, surface: 'mdf' }),
-      standard('slate', 'Slate, dark', '#ffffff', { bump: 0.5, surface: 'slate' }),
-      standard('concrete', 'Concrete', '#ffffff', { bump: 0.5, surface: 'concrete' }),
+      // their colour, shine and dents from photo scans (see src/viewer/surfaces), their own values the scan's average:
+      // a weaker overlay calms it instead of washing it out
+      standard('wood', 'Wood, birch plywood', '#baa98e', { bump: 0.37, surface: 'birch-plywood' }),
+      standard('mdf', 'MDF', '#af895f', { bump: 0.31, surface: 'mdf' }),
+      standard('slate', 'Slate, dark', '#434445', { bump: 0.3, surface: 'slate' }),
+      standard('concrete', 'Concrete', '#615d59', { bump: 0.35, surface: 'concrete' }),
     ],
   ],
   [
@@ -98,7 +99,7 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
     [
       standard('glass', 'Glass', '#f4f8f8', { bump: 0, translucency: 0.95 }),
       standard('frosted', 'Glass frosted', '#eef3f4', { bump: 0.35, translucency: 0.85 }),
-      standard('dirty-glass', 'Glass, dirty', '#f4f8f8', { bump: 0, translucency: 0.95, surface: 'grime', surfaceStrength: 0.8 }), // clear, smudged here and there
+      standard('dirty-glass', 'Glass, dirty', '#f4f8f8', { bump: 0, translucency: 0.95, surface: 'dirt' }), // clear, fingerprints, scratches and dust here and there
       standard('ghost', 'Ghost', '#ffffff', { bump: 0, translucency: 1 }), // only its edges in the view, clear in renders
       standard('wax', 'Wax', '#f3e6c8', { bump: 0.15, translucency: 0.35 }), // cream, a little see-through and shiny
     ],

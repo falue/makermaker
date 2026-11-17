@@ -37,9 +37,9 @@ it('every file has the standard materials', () => {
 it('changing a standard material makes a copy in the file, under its name; the standard one stays', () => {
   const d = doc([], [{ ...body({ material: 'std-wood' }), name: 'Pin' }]);
   const next = changeLook(d, ['b'], { color: '#010203' }, 'new');
-  expect(next.materials.at(-1)).toMatchObject({ id: 'new', name: 'Wood, birch plywood copy', color: '#010203', bump: 0.5, surface: 'birch-plywood' });
+  expect(next.materials.at(-1)).toMatchObject({ id: 'new', name: 'Wood, birch plywood copy', color: '#010203', bump: 0.37, surface: 'birch-plywood' });
   expect(next.bodies[0].material).toBe('new');
-  expect(findMaterial(next, 'std-wood')?.color).toBe('#ffffff');
+  expect(findMaterial(next, 'std-wood')?.color).toBe('#baa98e');
   const again = changeLook({ ...next, bodies: [{ ...next.bodies[0], material: 'std-wood' }] }, ['b'], { color: '#040506' }, 'newer');
   expect(again.materials.at(-1)?.name).toBe('Wood, birch plywood copy 2');
 });

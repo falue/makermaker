@@ -193,10 +193,10 @@ export const anisotropic = (l: Look) => (l.surface === 'brushed' || l.surface ==
 const SCANS = import.meta.glob<string>('./surfaces/*.{jpg,webp}', { query: '?url', import: 'default', eager: true });
 
 /** A repeating surface's size (mm) on a body: a scan's patches and stains, the brushing's grooves. */
-const SURFACE_MM = { 'old-brass': 150, 'old-steel': 150, 'mill-scale': 150, 'birch-plywood': 500, mdf: 300, slate: 400, concrete: 600, grime: 300, brushed: 30 };
+const SURFACE_MM = { 'old-brass': 150, 'old-steel': 150, 'mill-scale': 150, 'birch-plywood': 500, mdf: 300, slate: 400, concrete: 600, splotches: 300, dirt: 80, brushed: 30 };
 
 /** The surfaces from photo scans. */
-type Scanned = 'old-brass' | 'old-steel' | 'mill-scale' | 'birch-plywood' | 'mdf' | 'slate' | 'concrete' | 'grime';
+type Scanned = 'old-brass' | 'old-steel' | 'mill-scale' | 'birch-plywood' | 'mdf' | 'slate' | 'concrete' | 'splotches' | 'dirt';
 const scanned = (s?: string): s is Scanned => !!s && s in SURFACE_MM && s !== 'brushed';
 
 /**
@@ -402,7 +402,7 @@ const spanOf = (geometry?: THREE.BufferGeometry) => (geometry ? (geometry.boundi
  * What a look's surface lays on (none: its plain values): colour (`map`), roughness green and metalness blue (`orm`),
  * dents (`normal`, `normalScale`), the values they go with; brushed: the strength its highlights stretch (radial: the rings too).
  * Each blended `strength` strong over the look's own: a scan from the look's colour, roughness and metalness to its
- * own (smudges: from white, over its colour), brushing's shine from 1 (no change) to its bands, a grid from white to
+ * own (splotches and dirt: from white, over its colour), brushing's shine from 1 (no change) to its bands, a grid from white to
  * its lines; the dents `strength` deep.
  */
 function layers(l: Look, geometry?: THREE.BufferGeometry) {
@@ -411,8 +411,8 @@ function layers(l: Look, geometry?: THREE.BufferGeometry) {
   if (scanned(l.surface)) {
     const name = l.surface;
     const base = `rgb(255, ${hex(l.roughness)}, ${hex(l.metalness)})`;
-    // smudges darken its own colour where they are (from white); the others are a colour of their own
-    const smudges = name === 'grime';
+    // splotches and dirt darken its own colour where they are (from white); the others are a colour of their own
+    const smudges = name === 'splotches' || name === 'dirt';
     return {
       color: smudges ? l.color : '#ffffff',
       roughness: 1,
