@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Boolean tool (join, cut, intersect): the tool bodies do not show up in the list, only as the step in Object history; Unfold there lists one again; Duplicate a body with cuts: the copy's tool bodies are folded too (ad48ad3)
 - [ ] Bake shell front: its tool bodies vanish from the list (none appear as objects), the electronics part it cuts with clearance stays, the other pieces still cut; Undo brings the tools back (2990400)
 - [ ] Bake button in the right edit bar after Thread (faint steps → block icon): with a body selected it bakes it, with none it asks for a click; Space → Bake still one entry (3bf8ec9)
 - [ ] Bake: right-click a body → Bake (or Space → Bake, or nothing selected then click a body): it turns into one Baked step, looks the same, tool bodies only it used are hidden but listed, a sketch on its face stays where it was; Undo brings the steps back (fa08372)
