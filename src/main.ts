@@ -8090,13 +8090,10 @@ async function addPhoto(file: File) {
   return photo.id;
 }
 
-/**
- * Autosave writes in place a moment after the last change, a version only every `every` ms; it needs a file handle.
- * `looks`: also unchanged (a list folded: kept with the file, see `withViews`), then quietly and without a version.
- */
-function scheduleAutosave(delay = 1500, every = 5 * 60_000, looks = false) {
+/** Autosave writes in place a moment after the last change, a version only every `every` ms; it needs a file handle. */
+function scheduleAutosave(delay = 1500, every = 5 * 60_000) {
   clearTimeout(autosaveTimer);
-  if (!autosave || !file.handle || (!looks && history.current === file.saved)) return;
+  if (!autosave || !file.handle || history.current === file.saved) return;
   autosaveTimer = window.setTimeout(
     () =>
       run(async () => {
@@ -8529,8 +8526,7 @@ function render() {
     },
     toggleFold(id) {
       if (!folded.delete(id)) folded.add(id);
-      render();
-      scheduleAutosave(1500, undefined, true);
+      render(); // saved with the next save (see `withViews`)
     },
     moveInto: (ids, group) => commit(movedInto(listedElsewhere(history.current, ids), ids, group)),
     groupTool,
