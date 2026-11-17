@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] A live render view: drag its view cube: the plain view shows, no render meanwhile, as when orbiting; let go: the render starts at once; click a cube side: it glides with the plain view, renders once there (6860f78)
 - [ ] A live render view: turn it: the plain 3D view (its visual style) shows at once instead of the last render; let go: the render replaces it with its first pass (53d8d49)
 - [ ] A live render view: orbit, pan and zoom it (also with the cube): the plain 3D view shows the whole time, no render picture comes back meanwhile; let go: about 0.3 s later the render starts and its first image replaces the plain view, no black or white flash (5db157f)
 - [ ] Main view's top left: the new-window icon after + View opens a new 3D view in a window of its own (as big as the main view); + View there adds more; closing the app closes it (4497705)
