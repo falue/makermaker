@@ -83,11 +83,11 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
     invert.classList.toggle('active', !!start?.inverted[axis]);
     from.oninput = () => update(from);
     to.oninput = () => update(to);
-    // a click on the track moves the nearest handle there (the inputs only take clicks on their handles)
+    // a click on the track moves the nearest handle there (the inputs only take clicks on their handles); on the 0 notch: to 0
     slider.onpointerdown = (e) => {
-      if (e.target !== slider) return;
+      if (e.target !== slider && e.target !== zero) return;
       const r = slider.getBoundingClientRect();
-      const v = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left - 7) / (r.width - 14))) * 1000);
+      const v = e.target === zero ? value(0) : Math.round(Math.max(0, Math.min(1, (e.clientX - r.left - 7) / (r.width - 14))) * 1000);
       const near = Math.abs(v - from.valueAsNumber) < Math.abs(v - to.valueAsNumber) || v < from.valueAsNumber ? from : to;
       near.value = String(v);
       update(near);
