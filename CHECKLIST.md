@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] ZOO: Old brass block, Old steel block, Brushed plate, Radial brushed disc: brass patchy, steel worn grey, the plate's fine grooves up close, the disc's highlight a line outward that turns with the view; the same four in a nice render (no stretched highlight there, the grooves only); other materials look as before (40b4028)
 - [ ] A render with several versions, its dialog: click one, it shows large; click the large picture: the next version, after the last the first again; a render with one version: nothing happens (fc56083)
 - [ ] Renders panel: Snapshot and Render nicely half the row each, same height; renders without a box, under each picture its grey title and icon buttons (Use view, Render again / Cancel / Save now, delete) on one line (66f765c)
 - [ ] Renders panel: Snapshot and Render nicely side by side; each render: picture with its version count top right, a title with only its date (or Snapshot · date, Not rendered yet, Rendering n %), buttons Use view, Render again (Cancel / Save now while rendering), Delete; no Live render in the dialog; change Aspect while it renders and Render again: the running one stops, the new one renders, no two at once (581ed55)
