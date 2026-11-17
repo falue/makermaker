@@ -1130,7 +1130,7 @@ export class SketchTool implements Tool {
       const p = this.shape(ph);
       if (p.kind === 'rect') mm = ph.axis ? p.h : p.w;
       else if (p.kind === 'circle') mm = this.drawMode(ph)?.id === 'tangent' ? p.d / 2 : p.d;
-      else if (p.kind === 'ngon' && !ph.axis) mm = p.d;
+      else if (p.kind === 'ngon' && !ph.axis) mm = p.d * this.ngonSize(ph, p.sides);
     } else if (ph.kind === 'polygon' && !ph.axis && !ph.held) {
       const last = ph.pts[ph.pts.length - 1];
       const arc = ph.arc && arcOf(last, ph.arc, ph.arcEnd ?? ph.cur);
@@ -1964,6 +1964,11 @@ export class SketchTool implements Tool {
     }
   }
 
+  /** A regular polygon's shown size per its diameter across the corners: 'side' measures across the flats. */
+  private ngonSize(ph: Extract<Phase, { kind: 'shape' }>, sides: number) {
+    return this.drawMode(ph)?.id === 'side' ? Math.cos(Math.PI / sides) : 1;
+  }
+
   /** The rectangle or circle as drawn so far. */
   private shape(ph: Extract<Phase, { kind: 'shape' }>): DrawnProfile {
     const [au, av] = ph.anchor;
@@ -1982,7 +1987,7 @@ export class SketchTool implements Tool {
       return { kind: 'circle', x: au, y: av, d: typedD ?? 2 * Math.hypot(du, dv) };
     }
     if (this.kind === 'ngon') {
-      // typed: diameter (across the corners), then the number of sides
+      // typed: diameter (across the corners; 'side': across the flats), then the number of sides
       const sides = Math.max(3, Math.round((ph.typed[1] === undefined ? 0 : this.host.number(ph.typed[1])) || 6));
       const half = Math.PI / sides;
       const snap = (deg: number) => (ph.shift ? Math.round(deg / 15) * 15 : deg);
@@ -1995,8 +2000,8 @@ export class SketchTool implements Tool {
         return { kind: 'ngon', x: cx, y: cy, d, sides, rot: (Math.atan2(av - cy, au - cx) * 180) / Math.PI - 90 };
       }
       const deg = snap((Math.atan2(dv, du) * 180) / Math.PI - 90);
-      // the first corner points at the pointer; 'side': a side's middle does (the diameter across the corners grows to match)
-      if (m === 'side') return { kind: 'ngon', x: au, y: av, d: typedD ?? (2 * Math.hypot(du, dv)) / Math.cos(half), sides, rot: deg + 180 / sides };
+      // the first corner points at the pointer; 'side': a side's middle does (its size across the flats)
+      if (m === 'side') return { kind: 'ngon', x: au, y: av, d: (typedD ?? 2 * Math.hypot(du, dv)) / Math.cos(half), sides, rot: deg + 180 / sides };
       return { kind: 'ngon', x: au, y: av, d: typedD ?? 2 * Math.hypot(du, dv), sides, rot: deg };
     }
     if (m === 'turnedCentre') {
@@ -2213,7 +2218,8 @@ export class SketchTool implements Tool {
         if (!tangent || ph.lines.length > 1) label(tangent ? 'R' : 'Ø', ph.typed[0], tangent ? profile.d / 2 : profile.d, v3(toWorld(f, profile.x + profile.d / 2, profile.y)), true);
       }
       if (profile.kind === 'ngon' && ph.kind === 'shape') {
-        label('Ø', ph.typed[0], profile.d, v3(toWorld(f, profile.x + profile.d / 2, profile.y)), ph.axis === 0);
+        const d = profile.d * this.ngonSize(ph, profile.sides);
+        label('Ø', ph.typed[0], d, v3(toWorld(f, profile.x + d / 2, profile.y)), ph.axis === 0);
         labels.push([`Sides ${ph.typed[1] === undefined ? profile.sides : caret(ph.typed[1]!, ph.axis === 1)}`, v3(toWorld(f, profile.x, profile.y - profile.d / 2)), ph.axis === 1]);
       }
     }
