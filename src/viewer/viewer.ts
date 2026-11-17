@@ -2690,12 +2690,7 @@ export class Viewer implements ToolView {
 
   /** What metal mirrors in this view: a neutral room, made when first needed. */
   private reflected() {
-    if (!this.around) {
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.around = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      pmrem.dispose();
-    }
-    return this.around;
+    return (this.around ??= roomOn(this.renderer));
   }
   private around: THREE.Texture | null = null;
 
@@ -5610,7 +5605,7 @@ export class Viewer implements ToolView {
   }
 
   /** Extra views beside this one (in #stage): each its own camera and controls on the same scene; editing stays here. */
-  private views: (Eye & { el: HTMLElement; renderer: THREE.WebGLRenderer; kind: ViewKind; look?: { n: THREE.Vector3; at: THREE.Vector3 }; mode: ViewMode; live: LiveRender | null; setLive(on: boolean): void; section: ViewSection; explode: ViewExplode })[] = [];
+  private views: (Eye & { el: HTMLElement; renderer: THREE.WebGLRenderer; kind: ViewKind; look?: { n: THREE.Vector3; at: THREE.Vector3 }; mode: ViewMode; live: LiveRender | null; setLive(on: boolean): void; section: ViewSection; explode: ViewExplode; room?: THREE.Texture })[] = [];
 
   /** What extra views explode: the document's groups and bodies (see `explodeTree`), set by the app. */
   explodeRoot: ExplodeNode | null = null;
@@ -5823,6 +5818,7 @@ export class Viewer implements ToolView {
     for (const g of this.bodies.values())
       for (const c of g.children.filter((c) => cams.includes(c.userData.cam))) (c.removeFromParent(), (c as LineSegments2).geometry.dispose());
     view.controls.dispose();
+    view.room?.dispose();
     view.renderer.dispose();
     view.el.remove();
     this.buildSection(view.section.group, { sections: { x: [-Infinity, Infinity], y: [-Infinity, Infinity], z: [-Infinity, Infinity] }, inverted: { x: false, y: false, z: false } }, [], view.el); // emptied
@@ -6155,7 +6151,17 @@ export class Viewer implements ToolView {
     this.explodedFor(view, () =>
       this.dressedAs(view.mode, () => {
         fitOrthoDepth(view.ortho, this.shownBox());
+        // metal mirrors the room made on this view's own renderer (the main view's is black here)
+        const mirrored: THREE.MeshStandardMaterial[] = [];
+        if (this.around) {
+          const room = (view.room ??= roomOn(view.renderer));
+          this.scene.traverse((o) => {
+            const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+            if (m?.envMap === this.around) (m.envMap = room), mirrored.push(m);
+          });
+        }
         this.drawBodies(view.renderer, view.camera, view.mode, () => view.renderer.render(this.scene, view.camera));
+        for (const m of mirrored) m.envMap = this.around;
       }),
     );
     for (const m of edges) m.resolution.copy(main);
@@ -7065,6 +7071,14 @@ function planeCut(geo: THREE.BufferGeometry, matrix: THREE.Matrix4, plane: THREE
 }
 
 /** Segments joined at shared ends (0.1 µm; else the nearest end within `tol`) into lines, grown both ways from each segment not taken yet. */
+/** The neutral room metal mirrors, made on `renderer` (a texture made on one renderer is black on another). */
+function roomOn(renderer: THREE.WebGLRenderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+  return room;
+}
+
 function chained(segs: [THREE.Vector3, THREE.Vector3][], tol = 1e-3) {
   const key = (v: THREE.Vector3) => v.toArray().map((x) => Math.round(x * 1e4)).join();
   const ends = new Map<string, number[]>();
