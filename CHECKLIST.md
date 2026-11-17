@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] restored hasi: shell front with Cut 2 (INIU Powerbank 2, coated 1 mm): the powerbank's room is cut, no "broken solid" note; other cuts and joins still look as before (d8100f3)
 - [ ] Bake a body: the loader says "…: checking…" before "Baked …"; the body looks the same afterwards (d1184a4)
 - [ ] Object list, last row inside an open group: drag an object anywhere into the empty room under the rows (down to the column's bottom, no outline): it moves to the very end, outside any group, and stays where it is in the view (0816800, d82e5a5, 214cbe2)
 - [ ] Regular polygon, mode "centre to a side's middle": type 40, Enter: the made polygon is 40 across the flats (its Ø across the corners is larger) (5dcd5e6)
