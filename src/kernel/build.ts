@@ -656,12 +656,15 @@ function areaFaces(ps: Resolved<Profile>[], areas: Area[], f: Frame, offset = 0)
       return a.piece && all.length > 1 ? [pieceAt(all, a.piece)] : all;
     }
     lined ??= lineFacesExact(ps).faces;
-    const hit = lined.find((x) => inTris(x.tris, a.at!));
+    const [u, v] = a.at;
+    // none there (its shapes moved or changed size): the nearest one inside the same shapes
+    const like = lined.filter((x) => x.in.length === a.in.length && a.in.every((id) => x.in.includes(id)));
+    const hit = lined.find((x) => inTris(x.tris, a.at!)) ?? like.sort((x, y) => Math.hypot(x.at[0] - u, x.at[1] - v) - Math.hypot(y.at[0] - u, y.at[1] - v))[0];
     if (!hit) throw new Error('a picked area is no longer closed by its lines');
     return [hit.face];
   });
   if (!faces.length) throw new Error('the picked areas are empty');
-  return faces.map((face) => owned<BRepFace>(place.transform(face.wrapped)));
+  return [...new Set(faces)].map((face) => owned<BRepFace>(place.transform(face.wrapped)));
 }
 
 /** `make` of each one (the picked areas' faces, or all the shapes as one drawing), joined. */

@@ -594,6 +594,15 @@ describe('buildBody', () => {
     body.done();
   });
 
+  it('a line-closed area whose shape shrank off its picked point: the nearest one inside the same shapes', () => {
+    const line = { id: 'e', kind: 'line' as const, pts: [[-15, 0], [15, 0]] as [number, number][] };
+    const rect = { id: 'r', kind: 'rect' as const, x: 0, y: 0, w: 20, h: 6, r: 0, rot: 0 }; // was 20 tall, picked at y 8
+    const body = built([{ id: 'x', type: 'extrude', plane: ground, profiles: [rect, line], areas: [{ in: ['r'], out: [], at: [0, 8] }], depth: 5, mode: 'add', through: false } as BuildFeature]);
+    expect(body.box.height).toBeCloseTo(3, 3); // the upper half, not the lower
+    expect(body.box.center[1]).toBeCloseTo(1.5, 3);
+    body.done();
+  });
+
   it('splits a rectangle a circle cuts in two into its pieces, and extrudes one alone', () => {
     const rect = { id: 'r', kind: 'rect' as const, x: 0, y: 0, w: 40, h: 10, r: 0, rot: 0 };
     const circle = { id: 'c', kind: 'circle' as const, x: 0, y: 0, d: 20 };
