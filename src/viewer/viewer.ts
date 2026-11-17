@@ -5737,7 +5737,8 @@ export class Viewer implements ToolView {
       Object.assign(glyph('popOut', 'Open this view in a new window (closed with the app)', () => this.popOut(view)), { className: 'glyph pop-out' }),
       closeButton('Close this view', () => this.closeView(view)),
     );
-    bar.append(left, right);
+    // in the middle: that it is read only (narrow: left out)
+    bar.append(left, Object.assign(document.createElement('span'), { className: 'read-only', textContent: 'read only', title: 'Editing happens in the main view (swap brings this view there)' }), right);
     el.append(bar, cubeWrap, renderer.domElement);
     const rebuild = () => (this.buildViewSection(view), this.renderView(view));
     const sliders = sectionControls(el, (axis, from, to, inverted) => ((section.sections[axis] = [from, to]), (section.inverted[axis] = inverted), rebuild()), undefined, s && section);

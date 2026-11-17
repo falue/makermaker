@@ -305,6 +305,7 @@ span.error,
   display: flex;
   flex-direction: column;
   background: var(--bg);
+  container-type: inline-size; /* its bar answers to its width */
 }
 /* sized by the view (see renderView) */
 #stage .view canvas {
@@ -374,6 +375,23 @@ span.error,
 }
 #stage .view-bar .right {
   margin-left: auto;
+  justify-content: flex-end;
+}
+/* "read only" in the middle: both sides take the same share of the room */
+#stage .view-bar .left,
+#stage .view-bar .right {
+  flex: 1 1 0;
+}
+#stage .view-bar .read-only {
+  flex: none;
+  font-style: italic;
+  color: var(--muted);
+  white-space: nowrap;
+}
+@container (max-width: 480px) {
+  #stage .view-bar .read-only {
+    display: none;
+  }
 }
 /* its cog as tall as Ortho | Persp beside it (its wrapper stretched, the cog stretching in it) */
 #stage .view-bar .flyout-at {
