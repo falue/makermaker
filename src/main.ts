@@ -8026,8 +8026,8 @@ function scheduleAutosave(delay = 1500, every = 5 * 60_000, looks = false) {
 
 // closing or reloading with unsaved changes: the browser asks first, in its own words
 addEventListener('beforeunload', (e) => {
-  // unsaved, the kernel at work, or a tool running; both ways: browsers still differ in which one they take
-  if (history.current !== file.saved || kernel.working || pending || toolHint) e.preventDefault(), (e.returnValue = '');
+  // unsaved, or the kernel at work; both ways: browsers still differ in which one they take
+  if (history.current !== file.saved || kernel.working) e.preventDefault(), (e.returnValue = '');
 });
 
 /**
