@@ -13,6 +13,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
   Lost: changing a sketch no longer changes the body; instead a step's own outline is edited in place (today only the sizes of one shape, `ownShapeFields`, so that needs building). Suggested order: 2, 1, 3. Weighed against: keeping everything and only fixing bugs (little work, the confusing model stays) and fully direct modelling without steps (simplest model, a new file format and much rework, no fillets that follow later cuts).
 
 ## To do (user list)
+- A tool that fails must never delete the object (user, 2026-11-17): only its step goes, the body stays as it was, a red message says why. Shell does so since 4974676 ("Shell left out: …"); a fillet or chamfer that fails still deletes the object. Check every tool that adds a step: fillet, chamfer, coat, shell inside a boolean's tool body, thread, draft, push, bulge, finger joint, pattern, mirror, and booleans.
 - Reference for later (2026-11-16): testdata/references/general-dimensioning.png, a general dimensioning example: dimensions from a datum (termination symbols: a small circle at the datum), centre lines, "32 crs" (centres), auxiliary dimensions in brackets "(55)", negative values "-10" from the datum.
 - Reminder for the user (2026-11-12): in testdata/türkartenleser-2.mmk delete "montage block wand mirrored" (made before copies got their own tool bodies, so it does not build), then mirror, move and join again.
 
