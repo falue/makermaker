@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-17
+- [ ] Renders panel: Snapshot and Render nicely side by side; each render: picture with its version count top right, a title with only its date (or Snapshot · date, Not rendered yet, Rendering n %), buttons Use view, Render again (Cancel / Save now while rendering), Delete; no Live render in the dialog; change Aspect while it renders and Render again: the running one stops, the new one renders, no two at once (581ed55)
 - [x] Snapshot with a group's object selected (x-ray): the PNG shows the x-ray as on screen, and the view keeps it after; in Visible lines: lines as on screen; in sketch mode the sketch's lines are in the PNG, outside sketch mode no sketches (56dfade)
 - [ ] Renders panel: Render this view + Snapshot on top, the cog shows Save to / Background / Light / help; each render is its picture (×n versions, progress along its bottom while rendering) and one line with Render again (Cancel, Save now while rendering) and delete; a click on a picture opens it with Aspect, Render again, Use view, Live render, delete and its versions (9fa35ef)
 - [ ] A saved design that never chose Save to: Render this view asks once for the document's folder, then every version lands in ./renderings; cancelled: Downloads, asked again next time; Save to shows ./renderings; Downloads chosen stays Downloads (9fa35ef)
