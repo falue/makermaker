@@ -49,7 +49,7 @@ import type { Exact } from './kernel/exact';
 import { extents, meshBody, mtlFiles, mtlPictures, objKind, parse3mf, parseGlb, parseObj, parseSkp, parseStl, toBase64, type MeshPart } from './io/mesh';
 import { dxfShapes, svgShapes, type Shape2 } from './io/vector';
 import { cutFiles, dxfOf, previewSvg, sheetOf, sketchCuts, svgOf } from './io/cutfile';
-import { coatAsBody, describe as describeCommands, fingersFor, fingersScaled, runCommand, shared, type Args } from './api/commands';
+import { coatAsBody, describe as describeCommands, fingersFor, fingersScaled, inSeries, runCommand, shared, type Args } from './api/commands';
 import type { AreaMesh, BuildFeature, CappedEdge, Sweep } from './kernel/build';
 import { Kernel } from './kernel/client';
 import { canUseFolders, recall, remember } from './io/scriptFolder';
@@ -2159,7 +2159,7 @@ function copyMoved(by: Vector3, linked: boolean) {
     shapeSel = copies.map((q) => q.id);
     history.replace(setIn(before, ['sketches', String(k), 'shapes'], [...before.sketches[k].shapes, ...copies]));
   } else {
-    const { bodies, sketches, pairs } = copiesOf(moved.bodies.filter((b) => selected.includes(b.id)), moved.sketches.filter((s) => selected.includes(s.id)), ' copy', linked);
+    const { bodies, sketches, pairs } = copiesOf(moved.bodies.filter((b) => selected.includes(b.id)), moved.sketches.filter((s) => selected.includes(s.id)), null, linked);
     selected = [...bodies, ...sketches].map((c) => c.id);
     history.replace(listedAfter(withOwnTools({ ...before, bodies: [...before.bodies, ...bodies], sketches: [...before.sketches, ...sketches] }, bodies.map((b) => b.id)), pairs));
   }
@@ -2230,7 +2230,7 @@ function paste() {
     return addShapes(shapes.sketch, shapes.profiles, cut ? 0 : 10);
   }
   // as Duplicate: no Copy in the move fields; Linked while the bodies copied from are there (not after ⌘X)
-  const copies = copiesOf(copied.bodies, copied.sketches, cut ? '' : ' copy');
+  const copies = copiesOf(copied.bodies, copied.sketches, cut ? '' : null);
   const there = cut ? [] : copied.bodies.filter((b) => doc.bodies.some((x) => x.id === b.id));
   placeCopies(copies, cut ? [0, 0, 0] : [5, 5, 0], { sources: there.map((b) => b.id), copies: copies.bodies.filter((_, k) => there.includes(copied!.bodies[k])).map((b) => b.id) }, history.current, copied.joints);
 }
@@ -5663,7 +5663,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
       made = copies.map((q) => q.id);
       return setIn(doc0, ['sketches', String(k), 'shapes'], [...doc0.sketches[k].shapes, ...copies]);
     }
-    const { bodies, sketches, pairs } = copiesOf(t.bodies.filter((b) => selected.includes(b.id)), t.sketches.filter((s) => selected.includes(s.id)), ' copy', linkedCopies, t);
+    const { bodies, sketches, pairs } = copiesOf(t.bodies.filter((b) => selected.includes(b.id)), t.sketches.filter((s) => selected.includes(s.id)), null, linkedCopies, t);
     made = [...bodies, ...sketches].map((c) => c.id);
     return listedAfter(withOwnTools({ ...doc0, bodies: [...doc0.bodies, ...bodies], sketches: [...doc0.sketches, ...sketches] }, bodies.map((b) => b.id)), pairs);
   };
@@ -8170,16 +8170,27 @@ async function toggleAutosave() {
 function duplicate() {
   const doc = history.current;
   const sources = doc.bodies.filter((p) => selected.includes(p.id));
-  const copies = copiesOf(sources, doc.sketches.filter((s) => selected.includes(s.id)), ' copy');
+  const copies = copiesOf(sources, doc.sketches.filter((s) => selected.includes(s.id)), null);
   placeCopies(copies, [5, 5, 0], { sources: sources.map((b) => b.id), copies: copies.bodies.map((b) => b.id) });
 }
 
 /**
- * Copies of bodies and sketches with new ids throughout, named with `suffix`; a copied body extruded from a copied
+ * Copies of bodies and sketches with new ids throughout, named with `suffix` (null: the next free name of their series
+ * among what shares their group: Screw 1 → Screw 2, Bracket → Bracket 2); a copied body extruded from a copied
  * sketch is linked to that copy (its shapes and areas too). `linked`: the bodies are linked copies (sharing their
  * source's steps, keeping only their own); else a linked body's copy gets all its steps.
  */
-function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string, linked = false, doc = history.current) {
+function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string | null, linked = false, doc = history.current) {
+  const taken = new Map<string | null, Set<string>>(); // names per group, the copies' too
+  const free = (name: string, group: string | null) => {
+    if (suffix !== null) return name + suffix;
+    const names = taken.get(group) ?? taken.set(group, new Set([...doc.bodies, ...doc.sketches].filter((o) => o.group === group).map((o) => o.name).concat(doc.groups.filter((g) => g.parent === group).map((g) => g.name)))).get(group)!;
+    const first = inSeries(name, 1) === name ? `${name} 1` : name;
+    let i = 1;
+    while (names.has(inSeries(first, i))) i++;
+    names.add(inSeries(first, i));
+    return inSeries(first, i);
+  };
   const shared = (b: Body) => doc.bodies.find((s) => s.id === b.link)?.features ?? [];
   bodies = bodies.map((b) => (linked ? { ...b, link: b.link ?? b.id, features: b.link ? b.features : [] } : { ...b, link: null, features: [...shared(b), ...b.features] }));
   const ids = new Map<string, string>(); // old id → new, for bodies, their features, sketches, their shapes and sub-groups
@@ -8189,7 +8200,7 @@ function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string, linked = f
   const sketchCopies = sketches.map((s): Sketch => ({
     ...structuredClone(s),
     id: fresh(s.id),
-    name: `${s.name}${suffix}`,
+    name: free(s.name, s.group),
     plane: 'body' in s.plane ? { ...s.plane, body: renamed(s.plane.body), feature: renamed(s.plane.feature) } : s.plane, // on a copied body's face: on the copy's
     groups: s.groups.map((g) => ({ ...g, id: fresh(g.id), parent: g.parent && fresh(g.parent) })),
     shapes: s.shapes.map((q) => ({ ...structuredClone(q), id: fresh(q.id), group: q.group && fresh(q.group) })),
@@ -8198,7 +8209,7 @@ function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string, linked = f
   const bodyCopies = bodies.map((p): Body => ({
     ...structuredClone(p),
     id: renamed(p.id),
-    name: `${p.name}${suffix}`,
+    name: free(p.name, p.group),
     features: p.features.map((f): Feature => {
       const c = { ...structuredClone(f), id: renamed(f.id) };
       if (c.type === 'boolean') return { ...c, body: renamed(c.body) };
