@@ -5657,12 +5657,13 @@ export class Viewer implements ToolView {
     view.controls.zoomToCursor = true;
     renderer.domElement.addEventListener('wheel', (e) => this.swipe(view.controls, view, e), { capture: true, passive: false });
     this.sped(view.controls);
-    // a live view turned or moved: the plain view shows meanwhile, nothing renders while it is held; the render starts
-    // `settle` ms after the camera's last move (let go, glides and the cube's turns ended), its first pass then in place
+    // a live view turned or moved (also by dragging its cube): the plain view shows meanwhile, nothing renders while it
+    // is held; let go, the render starts at once; a camera gliding on its own (a cube side, a fling, Fit, Home): `settle`
+    // ms after its last step. Its first pass then replaces the plain view.
     let held = false;
     const settle = 150;
     view.controls.addEventListener('start', () => ((held = true), view.live && (view.live.picture.hidden = true)));
-    view.controls.addEventListener('end', () => ((held = false), view.live && this.restartLive(view, settle)));
+    view.controls.addEventListener('end', () => ((held = false), view.live && this.restartLive(view, 0)));
     view.controls.addEventListener('change', () => {
       this.renderView(view);
       if (!view.live) return;
@@ -6722,8 +6723,11 @@ export class Viewer implements ToolView {
       spin = win.requestAnimationFrame(step);
     };
     // a release anywhere ends the drag; a lock Chrome grants only after it (asked for while dragging) ends at once
+    // an extra view's cube dragged is held as its orbit is (its live render waits; the main view's orbit pivot stays out of it)
+    const signal = (type: 'start' | 'end') => eye !== this.main && eye.controls.dispatchEvent({ type });
     const release = (thrown: boolean) => {
       if (thrown && turning) fling();
+      if (turning) signal('end');
       [held, turning] = [false, false];
       if (win.document.pointerLockElement === cube) win.document.exitPointerLock();
     };
@@ -6735,6 +6739,7 @@ export class Viewer implements ToolView {
       if (!turning) {
         if (Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 4) return;
         turning = true;
+        signal('start');
         capture(cube, e);
         Promise.resolve(cube.requestPointerLock()).catch(() => {}); // without the lock it still turns, up to the screen edge
         this.leaveSideView(eye);
