@@ -5657,9 +5657,19 @@ export class Viewer implements ToolView {
     view.controls.zoomToCursor = true;
     renderer.domElement.addEventListener('wheel', (e) => this.swipe(view.controls, view, e), { capture: true, passive: false });
     this.sped(view.controls);
-    view.controls.addEventListener('change', () => (this.renderView(view), view.live && this.restartLive(view, 75))); // turning it: soon after it stops
-    // while it is turned, the plain view shows through
-    view.controls.addEventListener('start', () => view.live && (view.live.picture.hidden = true));
+    // a live view turned or moved: the plain view shows meanwhile, nothing renders while it is held; the render starts
+    // `settle` ms after the camera's last move (let go, glides and the cube's turns ended), its first pass then in place
+    let held = false;
+    const settle = 300;
+    view.controls.addEventListener('start', () => ((held = true), view.live && (view.live.picture.hidden = true)));
+    view.controls.addEventListener('end', () => ((held = false), view.live && this.restartLive(view, settle)));
+    view.controls.addEventListener('change', () => {
+      this.renderView(view);
+      if (!view.live) return;
+      view.live.picture.hidden = true;
+      if (held) clearTimeout(view.live.timer), view.live.gen++; // none under way while held
+      else this.restartLive(view, settle);
+    });
     el.addEventListener('pointerdown', () => view.live && this.liveView !== view && ((this.liveView = view), view.live.stale && this.restartLive(view)));
     // its own visual style (its section's copies take it too), or Live render (path traced, starting again whenever
     // something changes): a menu under the cog, the one shown marked
