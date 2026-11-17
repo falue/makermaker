@@ -4,7 +4,7 @@ import { BASE } from '../doc/frames';
 import { ballAcross, ballOnFour, ballOnThree, ballsInCorner } from '../viewer/shapes';
 import { attach, jointsWithout } from '../doc/joints';
 import { Matrix4, Vector3 } from 'three';
-import { alignedFrames, alignOrigins, originTo, placesOf, turnOf } from '../doc/origins';
+import { alignedFrames, alignOrigins, bodyOrigin, originTo, placementOf, placesOf, turnOf } from '../doc/origins';
 import { ex, newId, unturned } from '../doc/sample';
 import { UNITS } from '../doc/expr';
 import { paramLookup, resolve } from '../doc/resolve';
@@ -375,17 +375,23 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   'set-origin': {
-    doc: 'Gives a group a custom origin at a point of the world, its contents staying where they are (their positions re-written in it).',
+    doc: "Gives a group a custom origin at a point of the world, its contents staying where they are (their positions re-written in it); or a body its own origin there: the body stays, its Position and Rotation count from it.",
     params: [
-      { name: 'id', type: 'id', doc: 'the group' },
+      { name: 'id', type: 'id', doc: 'the group or body' },
       { name: 'at', type: 'point3', doc: 'the origin, [x, y, z] mm in the world' },
       { name: 'turn', type: 'point3', doc: 'its turn in the world, degrees around X, then Y, then Z (left out: as it is turned now)', optional: true },
     ],
     run: (doc, a) => {
-      const id = groupOf(doc, a.id);
+      const k = doc.bodies.findIndex((b) => b.id === a.id);
+      const id = k < 0 ? groupOf(doc, a.id) : (a.id as string);
       const [rx, ry, rz] = xyz(a.turn);
-      const turn = a.turn ? new Matrix4().makeRotationFromQuaternion(turnOf({ rx, ry, rz })) : new Matrix4().extractRotation(placesOf(doc).world.get(id) ?? new Matrix4());
-      return { doc: originTo(doc, id, turn.setPosition(new Vector3(...xyz(a.at)))) };
+      const world = placesOf(doc).world.get(id) ?? new Matrix4();
+      const to = (a.turn ? new Matrix4().makeRotationFromQuaternion(turnOf({ rx, ry, rz })) : new Matrix4().extractRotation(k < 0 ? world : world.clone().multiply(bodyOrigin(doc.bodies[k])))).setPosition(new Vector3(...xyz(a.at)));
+      if (k < 0) return { doc: originTo(doc, id, to) };
+      // a body: its origin in its own coordinates, nothing moves
+      const { at, turn } = placementOf(world.clone().invert().multiply(to));
+      const r = (v: number) => +v.toFixed(6);
+      return { doc: withBody(doc, k, { ...doc.bodies[k], origin: { at: at.map(r) as [number, number, number], turn: [r(turn.rx), r(turn.ry), r(turn.rz)] } }) };
     },
   },
   'align-origins': {

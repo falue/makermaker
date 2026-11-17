@@ -29,7 +29,7 @@ import { openMaterials } from './ui/materials';
 import { shotCamera } from './viewer/render';
 import { emptyDoc, ex, newId, sampleDoc, unturned } from './doc/sample';
 import { faceAt, pushed, sideFrame } from './doc/pull';
-import { alignedFrames, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, toPlace, turnOf } from './doc/origins';
+import { alignedFrames, bodyOrigin, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, toPlace, turnOf } from './doc/origins';
 import { builtFrom, carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, whyNotFold, within, withToolsFolded } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature, TitleBlock, ViewCut } from './doc/types';
@@ -263,7 +263,7 @@ let extruding: ExtrudeTool | null = null;
 /** Counts tool starts: an extrude tool still loading its areas sees whether another tool started meanwhile. */
 let extrudeRun = 0;
 /** A tool picked before its objects: its toolbar name, and what clicking a body does (Enter applies booleans). */
-let pending: { tool: 'boolean' | 'delete' | 'duplicate' | 'hide' | 'bake' | 'group' | 'move' | 'cut' | 'joint' | 'shell' | 'pattern'; pick(id: string, how: Pick): void; apply?(): void } | null = null;
+let pending: { tool: 'boolean' | 'delete' | 'duplicate' | 'hide' | 'bake' | 'origin' | 'group' | 'move' | 'cut' | 'joint' | 'shell' | 'pattern'; pick(id: string, how: Pick): void; apply?(): void } | null = null;
 /** On only for a design saved to a file (a new one starts with it off; an opened one as last switched). */
 let autosave = false;
 let autosaveTimer = 0;
@@ -6585,7 +6585,7 @@ function animate(now: number) {
 }
 
 /** Tool first: the next clicked body gets `act`. */
-function pickFor(tool: 'delete' | 'duplicate' | 'hide' | 'bake', act: () => void) {
+function pickFor(tool: 'delete' | 'duplicate' | 'hide' | 'bake' | 'origin', act: () => void) {
   pending = {
     tool,
     pick(id) {
@@ -6594,7 +6594,7 @@ function pickFor(tool: 'delete' | 'duplicate' | 'hide' | 'bake', act: () => void
       act();
     },
   };
-  toolHint = `Click ${tool === 'bake' ? 'a body' : 'a body or sketch'} to ${tool} it · [Esc] Abort`;
+  toolHint = tool === 'origin' ? 'Click a body to set its origin · [Esc] Abort' : `Click ${tool === 'bake' ? 'a body' : 'a body or sketch'} to ${tool} it · [Esc] Abort`;
   render();
 }
 
@@ -6901,17 +6901,27 @@ function moveOrigin(id: string, next: Doc, live = false) {
 }
 
 /**
- * Picks group `id`'s origin in the view: a corner, centre or point (snapping as To object does); a point on a face also
- * turns it, Z out of the face (X as close to the old X as the face allows). Its contents stay where they are.
+ * Picks group or body `id`'s origin in the view: a corner, centre or point (snapping as To object does); a point on a
+ * face also turns it, Z out of the face (X as close to the old X as the face allows). Nothing moves.
  */
 function pickOrigin(id: string) {
   const q = new Quaternion();
-  groupPlace(id).decompose(new Vector3(), q, new Vector3());
-  pickFrame(q, 'Origin: click where it goes · a corner, centre or edge: there, unturned · a face: there, Z out of the face · its contents stay · [Esc] Abort', (m) => {
+  const body = history.current.bodies.find((b) => b.id === id);
+  (body ? (bodyPlaces.get(id) ?? new Matrix4()).clone().multiply(bodyOrigin(body)) : groupPlace(id)).decompose(new Vector3(), q, new Vector3());
+  pickFrame(q, `Origin: click where it goes · a corner, centre or edge: there, unturned · a face: there, Z out of the face · ${body ? 'the body stays' : 'its contents stay'} · [Esc] Abort`, (m) => {
     if (!m) return;
     const { at, turn } = placementOf(m);
     commit(runCommand(history.current, 'set-origin', { id, at, turn: [turn.rx, turn.ry, turn.rz] }).doc);
   });
+}
+
+/** Origin (edit bar): the selected body or group gets its origin picked in the view (see `pickOrigin`); none selected: the body clicked next. */
+function originTool() {
+  const doc = history.current;
+  const id = selected.length === 1 && [...doc.bodies, ...doc.groups].some((o) => o.id === selected[0]) ? selected[0] : null;
+  if (!id) return pickFor('origin', originTool);
+  showSelection();
+  pickOrigin(id);
 }
 
 /**
@@ -8439,6 +8449,7 @@ function render() {
     clashTool,
     coatTool,
     bakeTool,
+    originTool,
     sectionAxis,
     showSectionAxis,
     mirrorTool,

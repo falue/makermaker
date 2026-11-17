@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { alignedFrames, placesOf } from '../doc/origins';
+import { alignedFrames, originFrame, placedByOrigin, placementOf, placesOf } from '../doc/origins';
+import { paramLookup } from '../doc/resolve';
 import type { Doc } from '../doc/types';
 import { COMMANDS, describe as tools, fingersFor, fingersScaled, inSeries, runCommand, shared } from './commands';
 
@@ -319,5 +320,25 @@ describe('set-origin keeps free sketches with the group', () => {
     expect([!!of(t2), !!of(other), !!of(part)]).toEqual([true, true, true]); // t2 still cuts the other body
     expect(out.sketches[0].plane).toEqual(plane);
   });
+
+  it("gives a body its own origin: nothing moves; its card's values put that origin where they say", () => {
+    const { doc, results } = script([
+      ['box', { length: 20, width: 20, height: 10 }],
+      ['move', (r) => ({ ids: [r[0]], by: [5, 0, 0] })],
+    ]);
+    const id = results[0] as string;
+    const out = runCommand(doc, 'set-origin', { id, at: [-7, 2, 3], turn: [0, 0, 90] }).doc;
+    const b = out.bodies.find((x) => x.id === id)!;
+    expect(b.position.map((x) => x.e)).toEqual(doc.bodies[0].position.map((x) => x.e));
+    expect(b.origin!.at.map((v) => +v.toFixed(6))).toEqual([-12, 2, 3]);
+    const lookup = paramLookup(out.params);
+    const shown = originFrame(b, lookup)!;
+    expect(placementOf(shown).at.map((v) => +v.toFixed(6))).toEqual([-7, 2, 3]);
+    // the card's X typed 0: the origin goes there, the body along
+    const moved = { ...b, ...placedByOrigin(b, shown.clone().setPosition(0, 2, 3)) };
+    expect(+moved.position[0].e).toBeCloseTo(12);
+    expect(placementOf(originFrame(moved, lookup)!).at[0]).toBeCloseTo(0);
+  });
 });
+
 

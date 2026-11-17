@@ -13,6 +13,24 @@ export const turnOf = (r: { rx: number; ry: number; rz: number }) => {
   return new Quaternion().setFromEuler(new Euler(rad(r.rx), rad(r.ry), rad(r.rz), 'ZYX'));
 };
 
+/** Body `b`'s own origin in its coordinates (none: where its coordinates start). */
+export const bodyOrigin = (b: Body) => (b.origin ? new Matrix4().compose(new Vector3(...b.origin.at), turnOf({ rx: b.origin.turn[0], ry: b.origin.turn[1], rz: b.origin.turn[2] }), new Vector3(1, 1, 1)) : new Matrix4());
+
+/** Where body `b`'s own origin (see `bodyOrigin`) sits in its parent, as its card shows it; null: its place is no number yet. */
+export function originFrame(b: Body, lookup: Lookup): Matrix4 | null {
+  const at = resolve(b.position, lookup, '', new Map());
+  const r = resolve(b.rotation, lookup, '', new Map());
+  if (![...at, r.rx, r.ry, r.rz].every(Number.isFinite)) return null;
+  return new Matrix4().compose(new Vector3(...at), turnOf(r), new Vector3(1, 1, 1)).multiply(bodyOrigin(b));
+}
+
+/** Body `b`'s position and rotation (plain numbers) that put its own origin at `shown` (in its parent). */
+export function placedByOrigin(b: Body, shown: Matrix4): Pick<Body, 'position' | 'rotation'> {
+  const { at, turn } = placementOf(shown.clone().multiply(bodyOrigin(b).invert()));
+  const n = (v: number) => ex(fmt(+v.toFixed(6)));
+  return { position: at.map(n) as Body['position'], rotation: { rx: n(turn.rx), ry: n(turn.ry), rz: n(turn.rz) } };
+}
+
 /** A rigid matrix as a turn around an axis, then a move. */
 export function toPlace(m: Matrix4): Place {
   const [offset, q] = [new Vector3(), new Quaternion()];

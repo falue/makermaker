@@ -1,7 +1,9 @@
 import { displayText, fmt, inName, isPlain, negated, UNITS } from '../doc/expr';
 import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
-import { newFinish, newId } from '../doc/sample';
+import { ex, newFinish, newId } from '../doc/sample';
+import { originFrame, placedByOrigin, placementOf, turnOf } from '../doc/origins';
+import { Matrix4, Vector3 } from 'three';
 import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
 import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, frame, SCALE_BAR } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
@@ -137,6 +139,8 @@ export interface UIContext {
   coatTool(): void;
   /** Bake: the selected bodies (or the one clicked next) become one stored solid each. */
   bakeTool(): void;
+  /** Origin: the selected body's or group's origin (or the body clicked next) picked in the view. */
+  originTool(): void;
   mirrorTool(): void;
   patternTool(): void;
   threadTool(): void;
@@ -894,6 +898,7 @@ function editbar(ctx: UIContext): Node[] {
     tool('pattern', 'Pattern: copies of the selected bodies in a grid (counts, gap or overall size, a turn per copy) or around an axis (count, angle); in a sketch: of its shapes, the copies following them (shapes of one pattern selected: change it)', ctx.patternTool),
     tool('mirror', 'Mirror: selected bodies (or the ones clicked next, Enter) across a face clicked next (empty space: the base plane facing you): mirrored copies', ctx.mirrorTool),
     tool('thread', 'Thread: a round face of a hole or a shaft (Alt-picked, or clicked next): a thread cut into it (Modelled), or a pilot hole at tap-drill size with the thread only drawn (Pilot; a shaft: Plain), its size by the face\'s Ø first; the hole or shaft is resized to fit it', ctx.threadTool),
+    tool('target', 'Origin: the selected body or group (else the body clicked next) gets its origin where you click: a corner, centre or edge, or a face (Z out of it); nothing moves; Position and Rotation count from it', ctx.originTool),
     h('hr'),
     tool('move', 'Move (M): type distances along X, Y and Z (Tab: the next); the selection, or what is clicked next', ctx.moveTool, on('move')),
     tool('rotate', 'Rotate (W): turn the selection (or what is clicked next) around an axis clicked next: an edge, line, circle or point', ctx.rotateTool),
@@ -2047,7 +2052,7 @@ function selectionPanel(ctx: UIContext): Node[] {
     ...linkedNote(ctx, body),
     // its first step as Dimensions, Bake under them (else a button to its panel, and Bake)
     ...(shape ? [shape, h('div', { className: 'placing' }, h('span'), bake)] : firstRow ? [firstRow] : []),
-    placing(ctx, at),
+    placing(ctx, at, body),
     ...(failure ? [h('p', { className: 'error', title: COPY_TIP }, `${stepName(steps, steps.features.find((f) => f.id === failure.featureId) ?? steps.features[0])}: ${failure.error}`)] : []),
     ...finishRows(ctx, steps, si, setSteps),
     ...toolsRow(ctx, body),
@@ -2459,15 +2464,35 @@ function sizeHover<T extends HTMLElement>(ctx: UIContext, el: T, path: string, w
 }
 
 /** Position and Rotation under `at`: one block, three aligned columns. */
-function placing(ctx: UIContext, at: string) {
+function placing(ctx: UIContext, at: string, body?: Body) {
+  const turns = ['rx', 'ry', 'rz'] as const;
+  // a body with an origin of its own: where that origin is (plain numbers), set by placing the body so that it gets there
+  const o = body?.origin ? originFrame(body, paramLookup(ctx.doc.params)) : null;
+  const k = body ? ctx.doc.bodies.indexOf(body) : -1;
+  const field = (i: number, label: string, raw: boolean) => {
+    const path = i < 3 ? `${at}.position.${i}` : `${at}.rotation.${turns[i - 3]}`;
+    if (!body || !o) return exprField(ctx, path, label, raw);
+    const { at: p, turn } = placementOf(o);
+    const now = [...p, turn.rx, turn.ry, turn.rz];
+    const set = (x: Expr, live: boolean) => {
+      const v = resolve<Expr>(raw ? { e: x.e, u: 'mm' } : x, paramLookup(ctx.doc.params), '', new Map()) as number;
+      if (!Number.isFinite(v)) return;
+      const n = now.map((w, j) => (j === i ? v : w));
+      const shown = new Matrix4().compose(new Vector3(n[0], n[1], n[2]), turnOf({ rx: n[3], ry: n[4], rz: n[5] }), new Vector3(1, 1, 1));
+      ctx.setValue(['bodies', String(k)], { ...body, ...placedByOrigin(body, shown) }, live);
+    };
+    return exprField(ctx, path, label, raw, { value: ex(fmt(+now[i].toFixed(4))), set });
+  };
+  const pick = body ? [h('button', { className: 'icon', innerHTML: icon('target'), title: body.origin ? 'Click: Pick its origin again in the view; the body stays' : 'Click: Pick an origin of its own in the view (Position and Rotation then show and set it); the body stays', onclick: () => ctx.pickOrigin(body.id) })] : [];
+  const drop = body?.origin ? [closeButton('Click: No origin of its own: Position and Rotation show its place again; the body stays', () => { const { origin: _, ...rest } = body; ctx.setValue(['bodies', String(k)], rest); })] : [];
   return h(
     'div',
     { className: 'placing' },
-    h('span', {}, 'Position'),
-    ...['X', 'Y', 'Z'].map((l, k) => exprField(ctx, `${at}.position.${k}`, l)),
-    h('span', {}, 'Rotation'),
+    h('span', {}, 'Position', ...pick),
+    ...['X', 'Y', 'Z'].map((l, i) => field(i, l, false)),
+    h('span', {}, 'Rotation', ...drop),
     // degrees: shown as typed, never unit-converted
-    ...(['rx', 'ry', 'rz'] as const).map((k) => exprField(ctx, `${at}.rotation.${k}`, `${k[1].toUpperCase()}°`, true)),
+    ...turns.map((t, i) => field(i + 3, `${t[1].toUpperCase()}°`, true)),
   );
 }
 

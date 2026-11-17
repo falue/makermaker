@@ -297,6 +297,8 @@ export interface Body {
   features: Feature[];
   /** A tool body folded into its body's boolean step: not listed or shown, kept as it is (unfolding lists it again). */
   folded?: boolean;
+  /** Its own origin (body coordinates: mm, degrees around X, then Y, then Z): what its card's Position and Rotation show and set; none: its place. */
+  origin?: { at: [number, number, number]; turn: [number, number, number] };
   /**
    * A linked copy: the body whose steps it shares (editing them edits all its copies); its own `features` come after
    * them (a mirror, say). Null: its own design.
