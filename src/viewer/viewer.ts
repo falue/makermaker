@@ -5553,7 +5553,7 @@ export class Viewer implements ToolView {
       b.append(Object.assign(document.createElement('span'), { className: 'track' }), name);
       return b;
     };
-    const more = button('+ View', 'Another view beside this one: its own camera (Top, Front, … or 3D), the same model; right-click a face: a view looking at it', () => this.addView('3d'));
+    const more = button('+ View', 'Another view beside this one: its own camera, the same model; right-click a face: a view looking at it', () => this.addView('3d'));
     this.viewModes = this.viewModeSelect(this.viewMode, (mode) => this.setViewMode(mode));
     this.viewModes.dataset.command = 'Visual style of the main view'; // its choices in the command box
     // the cog's floating panel: grid, origin, visual style
@@ -5616,8 +5616,8 @@ export class Viewer implements ToolView {
 
   /**
    * A new view: `kind` looks from that side (3D: from the front right, above), 'face': along `look.n` at `look.at`;
-   * fitted to everything shown (`saved`: as it was instead). Its bar: Ortho | Persp; the side, ⇄ (swap it with this
-   * view, to edit there); pop out, close.
+   * fitted to everything shown (`saved`: as it was instead). Its bar: Ortho | Persp, its styles' cog, (+ View); swap
+   * (with the main view, to edit there), pop out, close. Its view cube sets where it looks from.
    */
   addView(kind: ViewKind, look?: { n: THREE.Vector3; at: THREE.Vector3 }, saved?: SavedView, win?: Window) {
     const stage = win ? this.windows.get(win)!.stage : this.el.parentElement!;
@@ -5640,9 +5640,8 @@ export class Viewer implements ToolView {
     const persp = new THREE.PerspectiveCamera(35, 1, 1, 50000);
     for (const c of [ortho, persp]) c.up.set(0, 0, 1);
     const view: Viewer['views'][number] = { el, renderer, ortho, persp, camera: ortho, controls: new OrbitControls(ortho as THREE.Camera, renderer.domElement), height: 400, kind, look, mode: saved ? viewModeOf(saved.mode) : this.viewMode, setOrtho: (on) => pick(on), live: null, setLive: (on) => live(on), section, size: renderer.domElement, cube: document.createElement('div'), cubeWrap: document.createElement('div'), autoOrtho: false, flat: false, angledView: null, explode: saved?.explode ? structuredClone(saved.explode) : { amount: [0, 0, 0], axis: 2, depth: 1 }, win };
-    // a 3D view's own view cube, as the main view's
+    // its own view cube, as the main view's: where it looks from
     const cubeWrap = this.viewCube(view);
-    cubeWrap.hidden = kind !== '3d';
     // a left drag without modifiers turns it: that leaves the side view its cube set up
     let down: { x: number; y: number } | null = null;
     renderer.domElement.addEventListener('pointerdown', (e) => (down = e.button === 0 && !toggles(e) ? { x: e.clientX, y: e.clientY } : null));
@@ -5654,14 +5653,6 @@ export class Viewer implements ToolView {
     // while it is turned, the plain view shows through
     view.controls.addEventListener('start', () => view.live && (view.live.picture.hidden = true));
     el.addEventListener('pointerdown', () => view.live && this.liveView !== view && ((this.liveView = view), view.live.stale && this.restartLive(view)));
-    const sides: [ViewKind, string][] = [['3d', '3D'], ['top', 'Top'], ['front', 'Front'], ['right', 'Right'], ['back', 'Back'], ['left', 'Left'], ['bottom', 'Bottom'], ...(look ? [['face', 'Face'] as [ViewKind, string]] : [])];
-    const side = Object.assign(document.createElement('select'), { className: 'side', title: 'Where it looks from' });
-    side.append(...sides.map(([k, name]) => Object.assign(document.createElement('option'), { value: k, textContent: name, selected: k === kind })));
-    side.onchange = () => {
-      view.kind = side.value as ViewKind;
-      cubeWrap.hidden = view.kind !== '3d';
-      this.aimView(view, view.kind, look);
-    };
     // its own visual style (its section's copies take it too), or Live render (path traced, starting again whenever
     // something changes): a menu under the cog, the one shown marked
     const styles: [string, string, string][] = [...VIEW_MODES, ['live', 'Live render', 'Live render: path traced, starting again whenever the model, the camera or the light changes; Save keeps the picture']];
@@ -5735,7 +5726,7 @@ export class Viewer implements ToolView {
     // one row: left how it looks (a window of its own: + View there too), right what is done with it; narrow: the right part wraps under, still right
     const bar = Object.assign(document.createElement('div'), { className: 'view-bar' });
     const left = Object.assign(document.createElement('span'), { className: 'left' });
-    left.append(projection, cog, ...(win ? [button('+ View', 'Another view in this window: its own camera (Top, Front, … or 3D), the same model', () => this.addView('3d', undefined, undefined, win))] : []), side);
+    left.append(projection, cog, ...(win ? [button('+ View', 'Another view in this window: its own camera, the same model', () => this.addView('3d', undefined, undefined, win))] : []));
     // two buttons alike: swap with the main view, pop out (in a window of its own: only beside another view there, see placeViews)
     const glyph = (name: string, title: string, onclick: () => void) => Object.assign(button('', title, onclick), { className: 'glyph', innerHTML: icon(name) });
     const right = Object.assign(document.createElement('span'), { className: 'right' });
@@ -6118,8 +6109,7 @@ export class Viewer implements ToolView {
     // the view takes the main camera
     view.camera = view.controls.object = here.ortho ? view.ortho : view.persp;
     view.el.querySelectorAll('.projection button').forEach((b, i) => b.classList.toggle('on', (i === 0) === here.ortho));
-    view.el.querySelector<HTMLSelectElement>('select.side')!.value = view.kind = '3d'; // the main camera: free
-    view.cubeWrap.hidden = false;
+    view.kind = '3d'; // the main camera: free
     (view.camera as THREE.Camera).position.set(...here.position);
     view.controls.target.set(...here.target);
     view.height = here.height;
