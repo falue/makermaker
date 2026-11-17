@@ -8437,6 +8437,7 @@ function render() {
     offsetTool,
     clashTool,
     coatTool,
+    bakeTool,
     sectionAxis,
     showSectionAxis,
     mirrorTool,
