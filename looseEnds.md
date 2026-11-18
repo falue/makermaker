@@ -18,6 +18,9 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - Reference for later (2026-11-16): testdata/references/general-dimensioning.png, a general dimensioning example: dimensions from a datum (termination symbols: a small circle at the datum), centre lines, "32 crs" (centres), auxiliary dimensions in brackets "(55)", negative values "-10" from the datum.
 - Reminder for the user (2026-11-12): in testdata/türkartenleser-2.mmk delete "montage block wand mirrored" (made before copies got their own tool bodies, so it does not build), then mirror, move and join again.
 
+## Materials
+- Changing a standard material makes "<its name> copy" in the file and gives it to the selection (`changeLook`): confusing, the user did not ask for a copy (user, 2026-11-18). To solve soon: decide what editing a standard material should do and how the dialog says it.
+
 ## Lines and polygons
 - What follows a changed side moves along rigidly; a polygon's last point stays, so the side before it takes up the change. A shape meant to close differently (its last side at a fixed angle) can shift otherwise than wanted. Only sides changed through a formula; dragging a point moves that point.
 - Mirroring drops typed angles, an arc's sweep too. `cad.line` and `cad.polygon` take plain points, no side formulas.
