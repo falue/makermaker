@@ -460,6 +460,7 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
   },
 });
 // what lies under the pointer lights its row in the list (orange) for the moment
+viewer.onLight = () => settingsDialog('light');
 viewer.onHover = (id) => {
   for (const el of document.querySelectorAll('#left .hot')) el.classList.remove('hot');
   const row = id && document.querySelector(`#left .item[data-id="${CSS.escape(id)}"]`);
@@ -8105,7 +8106,7 @@ void loadPhotos().then((photos) => {
 /** Those of this document and of this browser. */
 const allPhotos = () => [...history.current.photos, ...library.filter((p) => !history.current.photos.some((x) => x.id === p.id))];
 
-function settingsDialog(start?: 'light-render') {
+function settingsDialog(start?: 'light' | 'light-render') {
   openSettings(
     // the background shown and changed is the design's; changed, it is also the one new designs start with
     { ...settings, background: history.current.background ?? settings.background },

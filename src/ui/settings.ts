@@ -66,7 +66,7 @@ export const saveSettings = (s: Settings) => localStorage.setItem(KEY, JSON.stri
  * The settings dialog: changes apply and are saved at once; × or Esc closes it. `doc`: the open document's own
  * settings (its units, shown under General; its render light, under Light) and its photo spheres.
  */
-export function openSettings(settings: Settings, changed: (next: Settings) => void, doc: { units(): Unit; setUnits(units: Unit): void; decimals(): number | undefined; setDecimals(n: number | undefined): void; dimStyle(): DimStyle | undefined; setDimStyle(style: DimStyle | undefined): void; renderLight(): RenderLight; setRenderLight(light: RenderLight): void; photos(): PhotoSphere[]; addPhoto(file: File): Promise<string>; removePhoto(id: string): void; }, start?: 'light-render') {
+export function openSettings(settings: Settings, changed: (next: Settings) => void, doc: { units(): Unit; setUnits(units: Unit): void; decimals(): number | undefined; setDecimals(n: number | undefined): void; dimStyle(): DimStyle | undefined; setDimStyle(style: DimStyle | undefined): void; renderLight(): RenderLight; setRenderLight(light: RenderLight): void; photos(): PhotoSphere[]; addPhoto(file: File): Promise<string>; removePhoto(id: string): void; }, start?: 'light' | 'light-render') {
   const make = (tag: string, props: object = {}, ...children: (Node | string)[]) => {
     const el = Object.assign(document.createElement(tag), props);
     el.append(...children);
@@ -160,7 +160,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
       make('div', { className: 'row light' }, make('span', {}, 'Turn'), turn),
     ];
   };
-  let lightTab: 'view' | 'render' = start ? 'render' : 'view';
+  let lightTab: 'view' | 'render' = start === 'light-render' ? 'render' : 'view';
   let lightPreview: MaterialPreview | null = null;
   /** The open tab's preview on the teapot of the material pictures, in Plastic, light grey: as the 3D view draws it, or rendered in the renders' light (with their haze). */
   const showLight = () => {

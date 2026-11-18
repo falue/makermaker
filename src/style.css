@@ -2061,6 +2061,13 @@ button.primary.wide {
 .settings .body .tabs {
   margin-bottom: 10px;
 }
+/* a chapter's tabs on top stay there while it scrolls */
+.settings .body > .tabs:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+}
 /* the material list and its button, centred on each other */
 .row.material {
   align-items: center;

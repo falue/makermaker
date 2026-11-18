@@ -652,6 +652,8 @@ export class Viewer implements ToolView {
   private sections: Record<Axis, Span> = { x: [-Infinity, Infinity], y: [-Infinity, Infinity], z: [-Infinity, Infinity] };
   /** Called with the bodies' bounding box when it changed (the section sliders span it). */
   onBounds: ((box: THREE.Box3) => void) | null = null;
+  /** The view options' Light…: the light's settings. */
+  onLight: (() => void) | null = null;
   private lastBounds = new THREE.Box3();
   private inverted: Record<Axis, boolean> = { x: false, y: false, z: false };
   /** The shown region while sectioned: boxes of [min, max] per axis (mm); empty when not sectioned. */
@@ -5583,8 +5585,9 @@ export class Viewer implements ToolView {
     style.append('Visual style', this.viewModes);
     const head = Object.assign(document.createElement('div'), { className: 'head' });
     head.append(Object.assign(document.createElement('strong'), { textContent: 'View' }), closeButton('Close', () => (options.hidden = true)));
-    options.append(head, toggle('Grid', 'Show or hide the ground grid', this.grid), toggle('Origin', 'Show or hide the origin axes', this.axes), style);
-    const cog = Object.assign(button('', 'View options: grid, origin, visual style', () => (options.hidden = !options.hidden)), { className: 'icon cog', innerHTML: icon('settings') });
+    const light = button('Light…', 'The light of the 3D view: Settings, Light', () => ((options.hidden = true), this.onLight?.()));
+    options.append(head, toggle('Grid', 'Show or hide the ground grid', this.grid), toggle('Origin', 'Show or hide the origin axes', this.axes), style, light);
+    const cog = Object.assign(button('', 'View options: grid, origin, visual style, light', () => (options.hidden = !options.hidden)), { className: 'icon cog', innerHTML: icon('settings') });
     // a press outside it closes it (the cog toggles it itself)
     addEventListener('pointerdown', (e) => !options.hidden && !options.contains(e.target as Node) && !cog.contains(e.target as Node) && (options.hidden = true), { capture: true });
     // a new view straight in a window of its own, as big as this view
