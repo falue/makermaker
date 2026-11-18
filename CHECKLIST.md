@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-18
+- [ ] Save after a bug report: a kept version's long texts kept with it (f6783a5) · check: report a bug, then save
 - [ ] Materials dialog: open it twice (also after a reload): the list pictures, library ones with pictures too, are there at once; a material never seen before gets its small picture before the big one finishes; the big picture of a material looked at before shows finished at once (same light) (4cfe2ca)
 - [ ] Overlay list: Flakes and scales, Veins, layered, Pitted, cloudy, Faint clouds, fingerprints, Woven; standard materials named "<material>, colour, special" and sorted in each chapter (2ff954d)
 - [ ] ZOO: MDF sheet's speckle clear, its sides darker; Birch plywood sheet's edges show plies, its rings catch the light; Concrete block not washed out; Splotched block (red) smudged, not glossy patches; Fingerprinted block (dark blue) shows your fingerprints and scratches; Fabric sheet a grey weave (2ff954d)
