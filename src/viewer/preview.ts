@@ -18,7 +18,7 @@ export const PREVIEW_SCENE = 6;
 /**
  * A teapot wearing a material, on a POM-C floor in a corner of measuring grid walls, in given light. `show` draws at
  * once (three's own renderer) and, when nothing changes for `rest` ms, path traces on the same picture, on `canvas`;
- * `viewCanvas` always has it as the 3D view draws it. `thumbnail` traces a small picture for the list, when nothing is being shown. One renderer and one tracer do all of it.
+ * `viewCanvas` always has it as the 3D view draws it. `thumbnail` traces a small picture for the list, before the shown look's tracing. One renderer and one tracer do all of it.
  */
 export class MaterialPreview {
   /** The picture as rendered, and as the 3D view draws it. */
@@ -47,6 +47,8 @@ export class MaterialPreview {
   private thumbnails: { look: Look; light: Light; done: (url: string) => void; width: number; samples: number; scale: number; quality: number }[] = [];
   private running = false;
   private closed = false;
+  /** Told when the shown look's tracing is done: the picture, as a JPEG data URL. */
+  onTraced: ((url: string) => void) | null = null;
 
   constructor(private rest = 300, private samples = 200, private thumbnailSamples = 32) {
     this.renderer.setSize(WIDTH, HEIGHT, false);
@@ -237,7 +239,7 @@ export class MaterialPreview {
     return true;
   }
 
-  /** Does one thing at a time: what is shown first, then its tracing once it rests, then the thumbnails. */
+  /** Does one thing at a time: what is shown first, then the thumbnails (small, quick), then its tracing once it rests. */
   private async run() {
     if (this.running) return;
     this.running = true;
@@ -259,11 +261,6 @@ export class MaterialPreview {
           this.copy();
           if (traced) this.tracing = { look, light, at: performance.now() + this.rest };
         }
-      } else if (this.tracing) {
-        if (performance.now() >= this.tracing.at) {
-          const done = await this.trace(this.samples, 0.5, () => this.copy());
-          if (done) this.tracing = null;
-        }
       } else if (this.thumbnails.length) {
         const job = this.thumbnails[0];
         this.dress(job.look, job.light);
@@ -272,6 +269,12 @@ export class MaterialPreview {
           const small = Object.assign(document.createElement('canvas'), { width: job.width, height: (job.width * HEIGHT) / WIDTH });
           small.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0, small.width, small.height);
           job.done(small.toDataURL('image/jpeg', job.quality));
+        }
+      } else if (this.tracing) {
+        if (performance.now() >= this.tracing.at) {
+          this.dress(this.tracing.look, this.tracing.light); // a thumbnail may have dressed another
+          const done = await this.trace(this.samples, 0.5, () => this.copy());
+          if (done) (this.tracing = null), this.onTraced?.(this.canvas.toDataURL('image/jpeg', 0.85));
         }
       } else break;
       await new Promise(requestAnimationFrame);

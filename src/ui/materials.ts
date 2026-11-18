@@ -3,6 +3,7 @@ import type { Light, Material, MaterialLook, SurfacePictures } from '../doc/type
 import { MaterialPreview, PREVIEW_SCENE } from '../viewer/preview';
 import { chooseLibrary, libraryFolder, readLibrary, saveToLibrary } from '../io/materialLibrary';
 import { recall, remember } from '../io/scriptFolder';
+import { hash } from '../kernel/meshCache';
 import shippedLooks from './material-previews/looks.json';
 import { closeButton, deleteButton, icon } from './icons';
 import { pressed } from './keys';
@@ -41,21 +42,50 @@ const SHIPPED = Object.fromEntries(
 /** A standard material's shipped picture while it shows its look (`looks.json`: the look each was made of). */
 const shippedOf = (m: Material) => ((shippedLooks as Record<string, string>)[m.id] === lookKey(m) ? SHIPPED[m.id] : undefined);
 
-const THUMBS = 'materialThumbnails';
 const OPEN_SECTIONS = 'makermaker.materialSections';
 
-/** Small pictures by look, traced once: kept in this browser (not in design files), the newest `keep`. */
-let thumbs: Promise<Map<string, string>> | undefined;
-const keptThumbs = () => (thumbs ??= recall<[string, string][]>(THUMBS).then((kept) => new Map(kept ?? [])));
-async function keepThumb(key: string, url: string, keep = 500) {
-  const kept = await keptThumbs();
-  kept.delete(key);
-  kept.set(key, url);
-  for (const k of kept.keys()) {
-    if (kept.size <= keep) break;
-    kept.delete(k);
+/** Pictures by key, traced once: kept in this browser (not in design files), the newest `keep`; `get` has them once `ready`. */
+function pictureStore(name: string, keep: number) {
+  let kept: Map<string, string> | undefined;
+  let loading: Promise<Map<string, string>> | undefined;
+  const ready = () => (loading ??= recall<[string, string][]>(name).then((all) => (kept = new Map(all ?? []))));
+  return {
+    ready,
+    get: (key: string) => kept?.get(key),
+    async put(key: string, url: string) {
+      const all = await ready();
+      all.delete(key);
+      all.set(key, url);
+      for (const k of all.keys()) {
+        if (all.size <= keep) break;
+        all.delete(k);
+      }
+      await remember(name, [...all]);
+    },
+  };
+}
+/** The list's small pictures (default light), and the big ones (in the light they were traced in). */
+const thumbs = pictureStore('materialThumbnails', 500);
+const pictures = pictureStore('materialPictures', 50);
+
+/** An own surface by what it shows, not its id: a library's surfaces get new ids each time it is read. */
+const surfaceKeys = new WeakMap<SurfacePictures, string>();
+function surfaceKey(s: SurfacePictures) {
+  let key = surfaceKeys.get(s);
+  if (key === undefined) {
+    const { id: _id, name: _name, ...shown } = s;
+    surfaceKeys.set(s, (key = hash(JSON.stringify(shown))));
   }
-  await remember(THUMBS, [...kept]);
+  return key;
+}
+/** A look as kept pictures know it (with the picture scene): its own surfaces by what they show. */
+function pictureKey(look: MaterialLook, own: SurfacePictures[]) {
+  const by = (id?: string) => {
+    const s = id ? own.find((x) => x.id === id) : undefined;
+    return s ? surfaceKey(s) : id;
+  };
+  const { render } = look;
+  return JSON.stringify([PREVIEW_SCENE, lookKey({ ...look, surface: by(look.surface), ...(render ? { render: { ...render, surface: by(render.surface) } } : {}) })]);
 }
 
 /**
@@ -72,6 +102,11 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
     return el;
   };
   const preview = new MaterialPreview();
+  /** The big picture being traced, by its key (none: it is not to be kept). */
+  let tracedKey: string | null = null;
+  preview.onTraced = (url) => tracedKey && void pictures.put(tracedKey, url);
+  /** Small pictures being traced, by key: each once. */
+  const tracing = new Map<string, Promise<string>>();
   // nothing selected: the file's first material, so the right side shows something
   let editing = startEditing ?? (host.target() ? null : (host.saved()[0]?.id ?? null));
   const search = make('input', { className: 'mat-search', placeholder: 'Search materials', title: 'Shows the materials with this in their name', oninput: () => drawList() }) as HTMLInputElement;
@@ -121,21 +156,25 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
     if (!look) return;
     const std = standardShown();
     const light = host.light();
-    preview.show(toLook(look, surfaces()), light, std && JSON.stringify(light) === JSON.stringify(DEFAULT_LIGHT) ? shippedOf(std) : undefined);
+    const key = JSON.stringify([pictureKey(look, surfaces()), light]);
+    const finished = (std && JSON.stringify(light) === JSON.stringify(DEFAULT_LIGHT) ? shippedOf(std) : undefined) ?? pictures.get(key);
+    tracedKey = finished ? null : key;
+    preview.show(toLook(look, surfaces()), light, finished);
   };
 
   /** A look's small picture, in the default light: traced once, then kept. */
   const thumb = (look: MaterialLook) => {
-    const key = JSON.stringify([PREVIEW_SCENE, lookKey(look)]);
+    const key = pictureKey(look, surfaces());
     const img = make('img', { className: 'mat-thumb', alt: '' }) as HTMLImageElement;
-    void keptThumbs().then((kept) => {
-      const url = kept.get(key);
-      if (url) img.src = url;
-      else
-        void preview.thumbnail(toLook(look, surfaces()), DEFAULT_LIGHT).then((url) => {
-          img.src = url;
-          void keepThumb(key, url);
-        });
+    void thumbs.ready().then(() => {
+      const url = thumbs.get(key);
+      if (url) return void (img.src = url);
+      let job = tracing.get(key);
+      if (!job) {
+        tracing.set(key, (job = preview.thumbnail(toLook(look, surfaces()), DEFAULT_LIGHT)));
+        void job.then((url) => thumbs.put(key, url));
+      }
+      void job.then((url) => (img.src = url));
     });
     return img;
   };
@@ -388,4 +427,6 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
   addEventListener('keydown', esc, { capture: true });
   document.body.append(dialog);
   drawAll();
+  // the kept big pictures read in after the first look was asked for: it may be one of them
+  void pictures.ready().then(() => tracedKey && pictures.get(tracedKey) && showPreview());
 }
