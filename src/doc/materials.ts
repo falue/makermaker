@@ -80,6 +80,9 @@ const values = (m: MaterialLook): Look => ({
   ...(m.image ? { image: m.image } : {}),
 });
 
+/** What a look's picture shows, as text: the same text, the same picture (see src/ui/material-previews). */
+export const lookKey = ({ color, bump, reflection, translucency, glow, glowStrength, surface, surfaceStrength, render }: MaterialLook) => JSON.stringify([color, bump, reflection, translucency, glow, glowStrength, surface, surfaceStrength, render]);
+
 /** A plain look of a colour: what a body without a material has (roughness 0.5: a little shine). */
 export const plainLook = (color: string): MaterialLook => ({ color, bump: 0.25, reflection: 0, translucency: 0, glow: '#ffffff', glowStrength: 0 });
 

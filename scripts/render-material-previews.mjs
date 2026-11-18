@@ -1,6 +1,8 @@
-// Renders the pictures of the standard materials into src/ui/material-previews (they are committed).
-// With `npm run dev` running on port 5173: npx -p playwright node scripts/render-material-previews.mjs [url] [ids, by commas]
-import { writeFileSync } from 'node:fs';
+// Renders the pictures of the standard materials into src/ui/material-previews (they are committed), and notes the look
+// each was made of in its looks.json (the app shows one only while its material still has that look).
+// With `npm run dev` running on port 5173: npx -p playwright node scripts/render-material-previews.mjs [url] [ids, by commas, or all]
+// (none: those whose look changed; after changing a surface's pictures or the teapot scene: all)
+import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
@@ -8,7 +10,14 @@ const page = await browser.newPage();
 const url = process.argv[2] ?? 'http://localhost:5173/';
 await page.goto(url);
 await page.waitForTimeout(5000);
-const ids = process.argv[3]?.split(',') ?? (await page.evaluate(async () => (await import('/src/doc/materials.ts')).STANDARD_MATERIALS.map((m) => m.id)));
+const LOOKS = new URL('../src/ui/material-previews/looks.json', import.meta.url);
+const looks = JSON.parse(readFileSync(LOOKS, 'utf8'));
+const now = await page.evaluate(async () => {
+  const m = await import('/src/doc/materials.ts');
+  return Object.fromEntries(m.STANDARD_MATERIALS.map((x) => [x.id, m.lookKey(x)]));
+});
+const asked = process.argv[3];
+const ids = asked && asked !== 'all' ? asked.split(',') : Object.keys(now).filter((id) => asked === 'all' || looks[id] !== now[id]);
 
 // A fresh page per picture: after a few long ones in a row the graphics context gets lost, and pictures come out black.
 const render = async (id) => {
@@ -40,4 +49,6 @@ for (const id of ids) {
   console.log(id, Math.round(picture.brightness));
 }
 for (const [id, picture] of pictures) writeFileSync(new URL(`../src/ui/material-previews/${id}.jpg`, import.meta.url), Buffer.from(picture.split(',')[1], 'base64'));
+for (const id of pictures.keys()) looks[id] = now[id];
+writeFileSync(LOOKS, `${JSON.stringify(Object.fromEntries(Object.keys(now).filter((id) => looks[id]).map((id) => [id, looks[id]])), null, 1)}\n`);
 await browser.close();

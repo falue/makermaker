@@ -1922,6 +1922,11 @@ button.primary.wide {
   flex: none;
   color: var(--muted);
 }
+/* a standard material's values: shown, not changed */
+.mat-edit :disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .mat-edit .tabs {
   margin: 2px 0 8px;
 }

@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { assignMaterial, changeLook, dropMaterial, findMaterial, lookOf, newMaterialFor, plainLook, setLook, STANDARD_MATERIALS, sunDirection, toLook, usedSurfaces, addMaterials, DEFAULT_LIGHT, effectiveLight, lightDirections } from './materials';
+import shippedLooks from '../ui/material-previews/looks.json';
+import { assignMaterial, changeLook, dropMaterial, findMaterial, lookOf, newMaterialFor, plainLook, setLook, STANDARD_MATERIALS, sunDirection, toLook, usedSurfaces, addMaterials, DEFAULT_LIGHT, effectiveLight, lightDirections, lookKey } from './materials';
 import type { Body, Doc, Group, Material } from './types';
 
 const material = (id: string): Material => ({ ...plainLook('#112233'), id, name: id, bump: 0.75, translucency: 0.25, glow: '#ff0000', glowStrength: 0.5 });
@@ -31,7 +33,12 @@ it('every file has the standard materials', () => {
   const d = doc([], [body({ material: 'std-wood' })]);
   expect(findMaterial(d, 'std-wood')?.name).toBe('Wood, birch plywood');
   expect(lookOf(d, d.bodies[0]).surface?.id).toBe('birch-plywood');
-  expect(STANDARD_MATERIALS.map((m) => m.name)).toEqual(['Steel', 'Bronze', 'Brass', 'Old brass', 'Steel, mill scale', 'Brushed aluminium', 'Brushed aluminium, radial', 'Plastic, white', 'Plastic, red', 'Plastic, yellow', 'Plastic, black', 'Plastic, light grey', 'Plastic, dark grey', 'POM-C black', 'Wood, birch plywood', 'MDF', 'Slate, dark', 'Concrete', 'Glass', 'Glass frosted', 'Glass, dirty', 'Ghost', 'Wax', 'Lamp', 'Amber light', 'LED white', 'LED green', 'LED red', 'LED orange', 'Grid 10 × 10 cm', 'Grid 1 × 1 ft']);
+  expect(STANDARD_MATERIALS.map((m) => m.name)).toEqual(['Steel', 'Bronze', 'Brass', 'Old brass', 'Old steel', 'Steel, mill scale', 'Brushed aluminium', 'Brushed aluminium, radial', 'Plastic, white', 'Plastic, red', 'Plastic, yellow', 'Plastic, black', 'Plastic, light grey', 'Plastic, dark grey', 'POM-C black', 'POM-C black, radial', 'Wood, birch plywood', 'MDF', 'Slate, dark', 'Concrete', 'Glass', 'Glass frosted', 'Glass, dirty', 'Ghost', 'Wax', 'Lamp', 'Amber light', 'LED white', 'LED green', 'LED red', 'LED orange', 'Grid 10 × 10 cm', 'Grid 1 × 1 ft']);
+});
+
+it('every standard material has its picture, made of its look as it is now (else: run scripts/render-material-previews.mjs)', () => {
+  const stale = STANDARD_MATERIALS.filter((m) => (shippedLooks as Record<string, string>)[m.id] !== lookKey(m) || !existsSync(new URL(`../ui/material-previews/${m.id}.jpg`, import.meta.url)));
+  expect(stale.map((m) => m.id)).toEqual([]);
 });
 
 it('changing a standard material makes a copy in the file, under its name; the standard one stays', () => {

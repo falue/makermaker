@@ -1,7 +1,9 @@
-import { GLOW_MAX, STANDARD_SECTIONS, SURFACES, toLook } from '../doc/materials';
+import { DEFAULT_LIGHT, GLOW_MAX, lookKey, STANDARD_MATERIALS, STANDARD_SECTIONS, SURFACES, toLook } from '../doc/materials';
 import type { Light, Material, MaterialLook, SurfacePictures } from '../doc/types';
 import { MaterialPreview, PREVIEW_SCENE } from '../viewer/preview';
 import { chooseLibrary, libraryFolder, readLibrary, saveToLibrary } from '../io/materialLibrary';
+import { recall, remember } from '../io/scriptFolder';
+import shippedLooks from './material-previews/looks.json';
 import { closeButton, deleteButton, icon } from './icons';
 import { pressed } from './keys';
 
@@ -32,32 +34,34 @@ export interface MaterialsHost {
   light(): Light;
 }
 
-/** Pictures of the standard materials, made by scripts/render-material-previews.mjs: they never change by themselves. */
+/** Pictures of the standard materials, made by scripts/render-material-previews.mjs (in the default light). */
 const SHIPPED = Object.fromEntries(
   Object.entries(import.meta.glob<string>('./material-previews/*.jpg', { query: '?url', import: 'default', eager: true })).map(([path, url]) => [/([^/]+)\.jpg$/.exec(path)![1], url]),
 );
+/** A standard material's shipped picture while it shows its look (`looks.json`: the look each was made of). */
+const shippedOf = (m: Material) => ((shippedLooks as Record<string, string>)[m.id] === lookKey(m) ? SHIPPED[m.id] : undefined);
 
-const THUMBS = 'makermaker.materialThumbnails';
+const THUMBS = 'materialThumbnails';
 const OPEN_SECTIONS = 'makermaker.materialSections';
-const KEEP = 300;
 
-/** Small pictures by look and light: they stay in this browser, not in design files. */
-function thumbnails() {
-  const saved = JSON.parse(localStorage.getItem(THUMBS) ?? '{}') as Record<string, string>;
-  return {
-    get: (key: string) => saved[key],
-    set(key: string, url: string) {
-      if (Object.keys(saved).length >= KEEP) for (const k of Object.keys(saved)) delete saved[k];
-      saved[key] = url;
-      localStorage.setItem(THUMBS, JSON.stringify(saved));
-    },
-  };
+/** Small pictures by look, traced once: kept in this browser (not in design files), the newest `keep`. */
+let thumbs: Promise<Map<string, string>> | undefined;
+const keptThumbs = () => (thumbs ??= recall<[string, string][]>(THUMBS).then((kept) => new Map(kept ?? [])));
+async function keepThumb(key: string, url: string, keep = 500) {
+  const kept = await keptThumbs();
+  kept.delete(key);
+  kept.set(key, url);
+  for (const k of kept.keys()) {
+    if (kept.size <= keep) break;
+    kept.delete(k);
+  }
+  await remember(THUMBS, [...kept]);
 }
 
 /**
  * The materials dialog: the list on the left (a click gives it to what is selected), on the right the teapot and
- * the sliders. On a standard material the first move makes a copy in the file; a material of the file changes,
- * everywhere it is used. ✎ edits a material of the file without selecting it; its save button puts it into the
+ * the sliders. A standard material is only shown (its values greyed): copied into the file or the library, it can be
+ * changed; a material of the file changes, everywhere it is used. ✎ edits a material of the file without selecting it; its save button puts it into the
  * library (a folder of MaterialX files, listed under My library: a click copies one into the file). All live; × or
  * Esc closes.
  */
@@ -68,7 +72,6 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
     return el;
   };
   const preview = new MaterialPreview();
-  const cache = thumbnails();
   // nothing selected: the file's first material, so the right side shows something
   let editing = startEditing ?? (host.target() ? null : (host.saved()[0]?.id ?? null));
   const search = make('input', { className: 'mat-search', placeholder: 'Search materials', title: 'Shows the materials with this in their name', oninput: () => drawList() }) as HTMLInputElement;
@@ -110,24 +113,30 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
     await openLibrary(dir, false);
   };
 
-  const editedLook = (): MaterialLook | undefined => (editing ? host.saved().find((m) => m.id === editing) : host.target() ? host.current().look : undefined);
+  /** The standard material shown, if one is: edited by none, only copied (see `drawSide`). */
+  const standardShown = () => STANDARD_MATERIALS.find((m) => m.id === (editing ?? (host.target() ? host.current().material : undefined)));
+  const editedLook = (): MaterialLook | undefined => (editing ? (host.saved().find((m) => m.id === editing) ?? standardShown()) : host.target() ? host.current().look : undefined);
   const showPreview = () => {
     const look = editedLook();
     if (!look) return;
-    const shipped = !editing ? SHIPPED[host.current().material ?? ''] : undefined;
-    preview.show(toLook(look, surfaces()), host.light(), shipped);
+    const std = standardShown();
+    const light = host.light();
+    preview.show(toLook(look, surfaces()), light, std && JSON.stringify(light) === JSON.stringify(DEFAULT_LIGHT) ? shippedOf(std) : undefined);
   };
 
+  /** A look's small picture, in the default light: traced once, then kept. */
   const thumb = (look: MaterialLook) => {
-    const light = host.light();
-    const { color, bump, reflection, translucency, glow, glowStrength, surface, surfaceStrength, render } = look;
-    const key = JSON.stringify([PREVIEW_SCENE, color, bump, reflection, translucency, glow, glowStrength, surface, surfaceStrength, render, light]);
-    const img = make('img', { className: 'mat-thumb', alt: '', ...(cache.get(key) ? { src: cache.get(key) } : {}) }) as HTMLImageElement;
-    if (!cache.get(key))
-      void preview.thumbnail(toLook(look, surfaces()), light).then((url) => {
-        cache.set(key, url);
-        img.src = url;
-      });
+    const key = JSON.stringify([PREVIEW_SCENE, lookKey(look)]);
+    const img = make('img', { className: 'mat-thumb', alt: '' }) as HTMLImageElement;
+    void keptThumbs().then((kept) => {
+      const url = kept.get(key);
+      if (url) img.src = url;
+      else
+        void preview.thumbnail(toLook(look, surfaces()), DEFAULT_LIGHT).then((url) => {
+          img.src = url;
+          void keepThumb(key, url);
+        });
+    });
     return img;
   };
 
@@ -139,16 +148,14 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
         'div',
         {
           className: `mat-row${now?.material === m.id ? ' on' : ''}${editing === m.id ? ' editing' : ''}`,
-          title: host.target() ? `Give ${m.name} to ${host.target()}` : copy ? `Copy ${m.name} into this file and edit it` : host.saved().includes(m) ? `Edit ${m.name}` : m.name,
+          title: host.target() ? `Give ${m.name} to ${host.target()}` : copy ? `Copy ${m.name} into this file and edit it` : host.saved().includes(m) ? `Edit ${m.name}` : `Show ${m.name}`,
           onclick: () => {
             if (host.target()) (editing = null), host.assign(copy ? copy() : m.id);
-            else if (copy) editing = copy();
-            else if (host.saved().includes(m)) editing = m.id; // nothing selected: a material of the file gets edited
-            else return;
+            else editing = copy ? copy() : m.id; // nothing selected: it is shown (one of the file's: edited)
             drawAll();
           },
         },
-        SHIPPED[m.id] ? make('img', { className: 'mat-thumb', alt: '', src: SHIPPED[m.id] }) : thumb(m),
+        ((url) => (url ? make('img', { className: 'mat-thumb', alt: '', src: url }) : thumb(m)))(shippedOf(m)),
         make('span', { className: 'name', textContent: m.name }),
         ...buttons,
       );
@@ -235,6 +242,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
     const look = editedLook();
     const target = host.target();
     const saved = editing ? host.saved().find((m) => m.id === editing) : undefined;
+    const std = standardShown();
     /** A change of what is edited; the list shows a material that appears by it, the sliders stay: one may be held. */
     const change = (patch: Partial<MaterialLook>, live: boolean) => {
       const before = !editing && host.current().material;
@@ -306,12 +314,28 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
       make('option', { value: '', textContent: 'None', selected: !shown?.surface }),
       ...[...SURFACES, ...host.surfaces()].map(({ id, name }) => make('option', { value: id, textContent: name, selected: shown?.surface === id })),
     );
+    /** A standard material copied into the file: given to the selection if it had it, edited next. */
+    const copyIn = (m: Material) => {
+      const id = host.adopt({ ...m, name: `${m.name} copy` }, []);
+      if (!editing) host.assign(id);
+      else editing = id;
+      drawAll();
+    };
     side.replaceChildren(
       compare,
       ...(!look
         ? [make('p', { className: 'hint', textContent: 'Select a body or group to give it a material, or edit a saved one with ✎.' })]
         : [
-            saved
+            std
+              ? make('div', { className: 'mat-standard' },
+                  make('h3', { className: 'mat-title', textContent: std.name }),
+                  make('p', { className: 'hint', textContent: 'A standard material: copy it to change it.' }),
+                  make('div', { className: 'mat-actions' },
+                    make('button', { textContent: 'Copy to In this file', title: `"${std.name} copy" in this file${target ? `, given to ${target}` : ''}: its values can be changed`, onclick: () => copyIn(std) }),
+                    make('button', { textContent: 'Copy to My library', title: library ? `Into your library (${library.dir.name})` : 'Into your library: pick its folder first', onclick: () => void saveToLib(std) }),
+                  ),
+                )
+              : saved
               ? make('input', {
                   className: 'mat-name',
                   value: saved.name,
@@ -334,6 +358,8 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
             ...(shown?.surface ? [slider('surfaceStrength', 'Strength', 'How much the overlay shows over its own values', 'none', 'all')] : []),
           ]),
     );
+    // a standard material: its values shown, not changed
+    if (std) for (const el of side.querySelectorAll<HTMLInputElement | HTMLSelectElement>('.row input, .row select, label.check input')) el.disabled = true;
     placeSplit();
     showPreview();
   };
