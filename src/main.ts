@@ -3600,13 +3600,27 @@ function slowBuild(ms = 400) {
   setTimeout(() => !done && creating(), ms);
 }
 
-/** The top bar's loader until what was just sent to the worker is built (a thread takes a while). */
+/** Whether the loader of `creating` shows. */
+let creatingShown = false;
+/**
+ * The top bar's loader until what was just sent to the worker is built (a thread takes a while); after 3 s with which
+ * bodies and for how long (a cut through a big body can take a minute).
+ */
 function creating() {
-  const label = 'Creating geometry…';
-  if (busy.has(label)) return;
-  busy.add(label);
-  render();
-  void kernel.idle().then(() => (busy.delete(label), render()));
+  if (creatingShown) return;
+  creatingShown = true;
+  const since = performance.now();
+  let label = '';
+  const show = () => {
+    const s = Math.round((performance.now() - since) / 1000);
+    const names = kernel.inProgress.flatMap((id) => history.current.bodies.find((b) => b.id === id)?.name ?? []);
+    busy.delete(label);
+    busy.add((label = s < 3 || !names.length ? 'Creating geometry…' : `Creating ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` and ${names.length - 2} more` : ''}… ${s} s`));
+    render();
+  };
+  show();
+  const timer = setInterval(show, 1000);
+  void kernel.idle().then(() => (clearInterval(timer), busy.delete(label), (creatingShown = false), render()));
 }
 
 /**

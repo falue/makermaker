@@ -171,6 +171,11 @@ export class Kernel {
     return this.waiting.size > 0 || this.ready.length > 0 || this.shards.some((s) => s.building.size);
   }
 
+  /** The bodies a worker is building now. */
+  get inProgress(): string[] {
+    return this.shards.flatMap((s) => [...s.building].filter((id) => !s.built.has(id)));
+  }
+
   /** Something sent is still being worked on: a build, or a question (an export, a measure …). */
   get working() {
     return this.busy() || this.asked.size > 0;
