@@ -2783,30 +2783,41 @@ function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'int
 }
 
 /**
- * `fuzzy`, its result's volume checked: OpenCascade can hand back a near empty solid without an error (hasi's shell less
- * a slab of itself, 2026-11-18). A cut that comes out wrong is made again as the body less what it shares with the tool,
- * both exact; still wrong, or another operation wrong: an error, so no wrong solid goes on.
+ * `fuzzy`, its result checked: OpenCascade can hand back a near empty solid, or an inside-out one beside the body,
+ * without an error (hasi's shell less a slab of itself, and less a pin through a damaged spot of it, 2026-11-18).
+ * Solids without volume (slivers) are left out. A wrong cut is made again as the body less what it shares with the
+ * tool (exact), taken if sound and cutting something; else an error, so no wrong solid goes on.
  */
 function checked(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'intersect', glue: boolean): Shape3D {
   const [a, b] = [measureVolume(shape), measureVolume(tool)];
   const near = 1e-4 * Math.max(Math.abs(a), Math.abs(b)) + 1e-3;
   // a cut takes at most the tool's volume, a join at least the larger one's, an intersection at most the smaller one's
   const fits = (v: number) => (op === 'subtract' ? v <= a + near && v >= a - b - near : op === 'union' ? v >= Math.max(a, b) - near && v <= a + b + near : v >= -near && v <= Math.min(a, b) + near);
-  const raw = fuzzy(shape, tool, op, glue);
-  if (fits(measureVolume(raw))) return raw;
-  raw.delete();
-  const wrong = `the ${op === 'subtract' ? 'cut' : op === 'union' ? 'join' : 'intersection'} came out wrong (OpenCascade); moving a body a hair may help`;
-  if (op !== 'subtract') throw new Error(wrong);
-  const shared = fuzzy(shape, tool, 'intersect', false, 0);
-  let again: Shape3D;
-  try {
-    again = fuzzy(shape, shared, 'subtract', false, 0);
-  } finally {
-    shared.delete();
-  }
-  if (fits(measureVolume(again))) return again;
-  again.delete();
-  throw new Error(wrong);
+  /** `out` without its slivers; null: wrong (an inside-out solid, or a volume it cannot have), or `again` and not sound or cutting nothing. */
+  const kept = (out: Shape3D, again = false): Shape3D | null => {
+    const solids = solidsOf(out);
+    const vs = solids.map(measureVolume);
+    const real = solids.filter((s, i) => Math.abs(vs[i]) > 1e-3 || (s.delete(), false));
+    const v = vs.reduce((sum, x) => sum + x, 0);
+    if (vs.some((x) => x < -1e-3) || !fits(v) || (again && (a - v < near || !valid(out)))) return real.forEach((s) => s.delete()), out.delete(), null;
+    if (real.length === solids.length) return real.forEach((s) => s.delete()), out;
+    out.delete();
+    return real.length === 1 ? real[0] : (makeCompound(real) as unknown as Shape3D);
+  };
+  const first = kept(fuzzy(shape, tool, op, glue));
+  if (first) return first;
+  const again =
+    op === 'subtract' &&
+    attempt(() => {
+      const shared = fuzzy(shape, tool, 'intersect', false, 0);
+      try {
+        return kept(fuzzy(shape, shared, 'subtract', false, 0), true);
+      } finally {
+        shared.delete();
+      }
+    });
+  if (again) return again;
+  throw new Error(`the ${op === 'subtract' ? 'cut' : op === 'union' ? 'join' : 'intersection'} came out wrong (OpenCascade; the body may be damaged there)`);
 }
 
 /**
