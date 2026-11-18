@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-18
+- [ ] Materials dialog: no Reach slider; a glow of 5 % (LED) lights about 6 cm around, a stronger one or a bigger body farther. Mill scale and the brushed aluminiums look the same in renders as in the 3D view. A material with "Renders use the same settings" off: Export, then Import gives it back with its Rendering look (e542337)
 - [ ] Materials dialog, My library: Choose a folder (once; remembered after a reload, maybe one click on "Open <folder>" to allow it again); the save button of a material of this file puts it there (notice), it shows under My library; in another design a click on it gives it to the selection with its overlay; Library folder picks another; a .zip of MaterialX dropped into the folder by hand shows too (4db416a)
 - [ ] Materials dialog, Export: a .zip (materials.mtlx and pictures) when a material has an overlay, a .mtlx otherwise; Import that .zip into another file: the materials come back with their overlays and strengths (built-in overlays as themselves, own ones listed in Overlay under the material's name); Import also takes a .mtlx picked together with its pictures, and a downloaded MaterialX zip (e.g. ambientCG); a missing picture is named in the notice (f6f034b)
 
