@@ -373,30 +373,35 @@ export function sampleDoc(): Doc {
   const frosted = material('Frosted acrylic', '#d7e8ef', { translucency: 0.8, bump: 0.35 });
   const glowing = material('Glowing resin', '#332211', { glow: '#ff9a3c', glowStrength: 0.6 });
   const rough = material('Rough plywood', '#c7a26b', { bump: 0.8 });
-  // overlays on colours of one's own
   const splotched = material('Red, splotched', '#c8322d', { surface: 'splotches' });
   const fingered = material('Dark blue, fingerprints', '#1d2a44', { bump: 0.1, reflection: 0.6, surface: 'dirt' });
-  const materialTests = [
-    { ...solid('Frosted plate', '#ffffff', [160, -60, 0], [rect(40, 40)], 4), material: frosted.id },
-    { ...solid('Glowing pin', '#ffffff', [160, 0, 0], [circle(0, 0, 16)], 30), material: glowing.id },
-    { ...solid('Rough sheet 6 mm', '#ffffff', [160, 60, 0], [rect(40, 40)], 6), material: rough.id },
-    // the surfaces: scans; brushing, straight and radial (rings on the faces looking along Z, straight grooves on the others), also on POM-C
-    { ...solid('Old brass block', '#ffffff', [220, -150, 0], [rect(50, 40)], 20), material: 'std-old-brass' },
-    { ...solid('Mill scale block', '#ffffff', [220, -210, 0], [rect(50, 40)], 20), material: 'std-mill-scale' },
-    { ...solid('Brushed plate', '#ffffff', [220, -270, 0], [rect(60, 40)], 4), material: 'std-brushed-aluminium' },
-    { ...solid('Brushed disc', '#ffffff', [220, -340, 0], [circle(0, 0, 60)], 8), material: 'std-brushed-aluminium-radial' },
-    { ...solid('POM-C block', '#ffffff', [220, -410, 0], [rect(50, 40)], 20), material: 'std-pom-black' },
-    { ...solid('POM-C disc', '#ffffff', [220, -480, 0], [circle(0, 0, 50)], 12), material: 'std-pom-black-radial' },
-    { ...solid('Birch plywood sheet', '#ffffff', [290, -150, 0], [rect(60, 40)], 9), material: 'std-wood' },
-    { ...solid('MDF sheet', '#ffffff', [290, -210, 0], [rect(60, 40)], 12), material: 'std-mdf' },
-    { ...solid('Slate tile', '#ffffff', [290, -270, 0], [rect(60, 40)], 10), material: 'std-slate' },
-    { ...solid('Concrete block', '#ffffff', [290, -340, 0], [rect(50, 50)], 30), material: 'std-concrete' },
-    { ...solid('Dirty glass pane', '#ffffff', [290, -410, 0], [rect(60, 4)], 40), material: 'std-dirty-glass' },
-    { ...solid('Old steel block', '#ffffff', [290, -480, 0], [rect(50, 40)], 20), material: 'std-old-steel' },
-    { ...solid('Fabric sheet', '#ffffff', [360, -150, 0], [rect(60, 40)], 3), material: 'std-fabric-grey' },
-    { ...solid('Splotched block', '#ffffff', [360, -210, 0], [rect(50, 40)], 20), material: splotched.id },
-    { ...solid('Fingerprinted block', '#ffffff', [360, -270, 0], [rect(50, 40)], 20), material: fingered.id },
+  // two groups apart: the standard materials (their overlays: scans; brushing, straight and radial: rings on the faces looking along Z, straight grooves on the others) and own ones (also overlays on colours of their own)
+  const standardGroup: Group = { id: newId(), name: 'Default materials', parent: null, visible: true, origin: { kind: 'parent' } };
+  const ownGroup: Group = { id: newId(), name: 'Own materials', parent: null, visible: true, origin: { kind: 'parent' } };
+  const piece = (group: Group, name: string, at: [number, number], profiles: Profile[], depth: number, material: string) => ({ ...solid(name, '#ffffff', [at[0], at[1], 0], profiles, depth, group.id), material });
+  const standardPieces: [string, [number, number], Profile[], number, string][] = [
+    ['Old brass block', [220, -150], [rect(50, 40)], 20, 'std-old-brass'],
+    ['Mill scale block', [220, -210], [rect(50, 40)], 20, 'std-mill-scale'],
+    ['Brushed plate', [220, -270], [rect(60, 40)], 4, 'std-brushed-aluminium'],
+    ['Brushed disc', [220, -340], [circle(0, 0, 60)], 8, 'std-brushed-aluminium-radial'],
+    ['POM-C block', [220, -410], [rect(50, 40)], 20, 'std-pom-black'],
+    ['POM-C disc', [220, -480], [circle(0, 0, 50)], 12, 'std-pom-black-radial'],
+    ['Birch plywood sheet', [290, -150], [rect(60, 40)], 9, 'std-wood'],
+    ['MDF sheet', [290, -210], [rect(60, 40)], 12, 'std-mdf'],
+    ['Slate tile', [290, -270], [rect(60, 40)], 10, 'std-slate'],
+    ['Concrete block', [290, -340], [rect(50, 50)], 30, 'std-concrete'],
+    ['Dirty glass pane', [290, -410], [rect(60, 4)], 40, 'std-dirty-glass'],
+    ['Old steel block', [290, -480], [rect(50, 40)], 20, 'std-old-steel'],
+    ['Fabric sheet', [360, -150], [rect(60, 40)], 3, 'std-fabric-grey'],
   ];
+  const ownPieces: [string, [number, number], Profile[], number, string][] = [
+    ['Frosted plate', [470, -150], [rect(40, 40)], 4, frosted.id],
+    ['Glowing pin', [470, -210], [circle(0, 0, 16)], 30, glowing.id],
+    ['Rough sheet 6 mm', [470, -270], [rect(40, 40)], 6, rough.id],
+    ['Splotched block', [470, -340], [rect(50, 40)], 20, splotched.id],
+    ['Fingerprinted block', [470, -410], [rect(50, 40)], 20, fingered.id],
+  ];
+  const materialTests = [...standardPieces.map((p) => piece(standardGroup, ...p)), ...ownPieces.map((p) => piece(ownGroup, ...p))];
   const outline: Sketch = {
     id: newId(),
     name: 'Plate outline',
@@ -480,7 +485,7 @@ export function sampleDoc(): Doc {
       { id: newId(), name: 'On the plate’s top', group: null, groups: [], plane: { kind: 'cap', body: plate.id, feature: plate.features[0].id }, shapes: [circle(30, 15, 12)], visible: true },
     ],
     sheets: [page],
-    groups: [corner, ...hinged.groups, turned.group],
+    groups: [corner, ...hinged.groups, turned.group, standardGroup, ownGroup],
     sections: [],
     joints: [...hinged.joints, clash.joint, attached.joint],
     planes: [slantedPlane()],
