@@ -380,8 +380,6 @@ export interface MaterialLook {
   translucency: number;
   glow: string;
   glowStrength: number;
-  /** How far (mm) its glow lights the bodies around it, fading out on the way; none: no limit. */
-  glowReach?: number;
   /** A picture on it (a data URL; an imported mesh's texture), tinted by its colour. */
   image?: string;
   /** Its surface (`SurfacePictures.id`) over its own values. */

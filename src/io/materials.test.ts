@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { STANDARD_MATERIALS } from '../doc/materials';
 import type { Material, SurfacePictures } from '../doc/types';
-import { parseMtlx, writeMtlx } from './materials';
+import { parseMtlx, readMaterials, writeMtlx } from './materials';
 
 it('the standard materials come back from their MaterialX file, their surfaces known by their pictures', () => {
   const { text, pictures } = writeMtlx(STANDARD_MATERIALS);
@@ -22,6 +22,15 @@ it("a file's own surface comes back with its pictures named, over its colour and
   const [{ material, surface }] = parseMtlx(text);
   expect(material).toMatchObject({ name: m.name, color: m.color, surfaceStrength: 0.4 });
   expect(surface).toMatchObject({ mm: 250, color: 'Rust_co-color.jpg', orm: 'Rust_co-orm.png', normal: 'Rust_co-normal.png', over: true, brushed: 'straight' });
+});
+
+it('a look of its own in renders goes out as "<name> (render)" and comes back as its render look', async () => {
+  const m: Material = { ...STANDARD_MATERIALS[0], id: 'x', name: 'Steel', render: { ...STANDARD_MATERIALS[0], color: '#102030', glowStrength: 0.5 } };
+  const { text } = writeMtlx([m]);
+  expect(parseMtlx(text).map((b) => b.material.name)).toEqual(['Steel', 'Steel (render)']);
+  const { materials } = await readMaterials([new File([text], 'steel.mtlx')]);
+  expect(materials).toHaveLength(1);
+  expect(materials[0]).toMatchObject({ name: 'Steel', color: m.color, render: { color: '#102030', glowStrength: 0.5, reflection: m.reflection } });
 });
 
 it('reads a file from another program: linear colours, a node graph, roughness in a picture of its own, tiling', () => {

@@ -619,7 +619,6 @@ export const COMMANDS: Record<string, Command> = {
       { name: 'translucency', type: 'number', doc: 'solid 0, clear 1', optional: true },
       { name: 'glow', type: 'string', doc: '#rrggbb', optional: true },
       { name: 'glowStrength', type: 'number', doc: 'off 0', optional: true },
-      { name: 'glowReach', type: 'number', doc: 'how far its glow lights what is around, mm (fading out on the way)', optional: true },
       { name: 'surface', type: 'string', doc: `a surface drawn over it: ${SURFACES.map((s) => s.id).join(', ')} (photo scans, brushing straight or radial: rings on top and bottom, measuring grids) or one of the file's own (imported)`, optional: true },
       { name: 'surfaceStrength', type: 'number', doc: 'how much its surface shows, 0 to 1', optional: true },
       { name: 'render', type: 'boolean', doc: 'true: change its look in renders only (it starts as the 3D view\'s look)', optional: true },

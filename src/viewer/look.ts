@@ -304,12 +304,14 @@ export const sphereOf = (g: THREE.BufferGeometry) => g.boundingSphere ?? (g.comp
 /**
  * The light a glowing look gives off from the middle of a body (`radius`: of its bounding sphere), the same in the 3D
  * view and in renders: a faint glow up to many times the sun's light at its own size away, fading with distance
- * (1 / distance), gone at its reach. `k` scales it all.
+ * (1 / distance), gone at its reach: `reach` mm per unit of its light (a 5 mm LED at strength 0.05: about 60 mm).
+ * `k` scales the light.
  */
-export function glowLight(l: Look, radius: number, light = new THREE.PointLight(), k = 2) {
+export function glowLight(l: Look, radius: number, light = new THREE.PointLight(), k = 2, reach = 40) {
+  const power = (200 ** l.glowStrength - 1) * radius;
   light.color.set(l.glow);
-  light.intensity = k * (200 ** l.glowStrength - 1) * radius;
-  light.distance = l.glowReach ?? 0;
+  light.intensity = k * power;
+  light.distance = reach * power;
   light.decay = 1;
   return light;
 }

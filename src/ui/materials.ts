@@ -283,26 +283,14 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
       };
       return el;
     };
-    // the glow's strength, its label saying how much; its reach shows only while it glows
-    const glow = (reachRow: HTMLElement) => {
+    // the glow's strength, its label saying how much
+    const glow = () => {
       const label = make('span');
       const says = (v: number) => (label.textContent = `Glow ${Math.round(v * 100)} %`);
-      const el = slider('glowStrength', '', 'How strong it glows: it lights what is around', '', '', GLOW_MAX).querySelector('input')!;
-      el.addEventListener('input', () => (says(+el.value), (reachRow.hidden = +el.value <= 0)));
+      const el = slider('glowStrength', '', 'How strong it glows: it lights what is around, the stronger the farther', '', '', GLOW_MAX).querySelector('input')!;
+      el.addEventListener('input', () => says(+el.value));
       says(shown!.glowStrength);
       return make('div', { className: 'row light' }, label, el, colour('glow', 'Colour of the glow'));
-    };
-    // the glow's reach, 20 mm to 50 m on a log scale; the right end: no limit
-    const reach = (near = 20, far = 50000) => {
-      const of = (v: number) => (v >= 1 ? undefined : Math.round(near * (far / near) ** v));
-      const label = make('span');
-      const says = (mm?: number) => (label.textContent = `Reach ${mm === undefined ? '∞' : mm < 1000 ? `${mm} mm` : `${+(mm / 1000).toFixed(1)} m`}`);
-      const el = make('input', { type: 'range', min: '0', max: '1', step: '0.005', value: String(shown!.glowReach ? Math.log(shown!.glowReach / near) / Math.log(far / near) : 1), title: 'How far the glow lights the bodies around it, fading out on the way (right end: no limit)' }) as HTMLInputElement;
-      let live = false;
-      el.oninput = () => (put({ glowReach: of(+el.value) }, live), says(of(+el.value)), (live = true));
-      el.onchange = () => (live = false);
-      says(shown!.glowReach);
-      return make('div', { className: 'row light', hidden: !shown!.glowStrength }, label, el);
     };
     // a surface over its own values (scans, brushing, grids), its strength below while it has one
     const overlay = make(
@@ -341,7 +329,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
             slider('bump', 'Surface', 'From a mirror over matte to bumpy', 'mirror', 'bumpy'),
             slider('reflection', 'Reflection', 'How much it mirrors what is around it, like metal'),
             slider('translucency', 'See-through', 'Solid to clear'),
-            ...((r) => [glow(r), r])(reach()),
+            glow(),
             make('div', { className: 'row light' }, make('span', { textContent: 'Overlay' }), overlay),
             ...(shown?.surface ? [slider('surfaceStrength', 'Strength', 'How much the overlay shows over its own values', 'none', 'all')] : []),
           ]),

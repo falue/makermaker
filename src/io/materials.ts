@@ -22,6 +22,9 @@ const round = (v: number) => +v.toFixed(4);
 /** A MaterialX name for a name. */
 const slug = (name: string) => name.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^(?=\d|$)/, 'M');
 
+/** What a material's render look is named after it in a MaterialX file: "Steel (render)". */
+const RENDER = ' (render)';
+
 type Value = number | number[] | string;
 /** An input: a value, or a node (by name) it takes; more attributes. */
 type In = [name: string, type: string, value: Value | { node: string }, attrs?: string];
@@ -29,6 +32,7 @@ type In = [name: string, type: string, value: Value | { node: string }, attrs?: 
 /**
  * Materials as a MaterialX file (colours sRGB) and the pictures it names: file name and picture (a file shipped with
  * the app by its name, or a data URL; see `SurfacePictures`). `own`: the surfaces of the file the materials may use.
+ * A render look of its own comes out as a material of its own (`RENDER`).
  */
 export function writeMtlx(materials: Material[], own: SurfacePictures[] = []) {
   const pictures = new Map<string, string>();
@@ -48,7 +52,8 @@ export function writeMtlx(materials: Material[], own: SurfacePictures[] = []) {
     const text = typeof v === 'string' ? escape(v) : [v].flat().map(round).join(', ');
     return `<input name="${name}" type="${type}" value="${text}"${attrs} />`;
   };
-  for (const m of materials) {
+  // a look of its own for renders: a material of its own, named after it (see `RENDER`)
+  for (const m of materials.flatMap(({ render, ...m }) => (render ? [m, { ...m, ...render, name: m.name + RENDER }] : [m]))) {
     let id = slug(m.name);
     while (taken.has(id)) id += '_';
     taken.add(id);
@@ -279,7 +284,7 @@ async function joined(parts: [Fed, Blob | undefined][]) {
 /**
  * The materials and their new surfaces in MaterialX files: .mtlx, .zip (a .mtlx with its pictures), or a .mtlx with
  * its pictures picked together. A picture is found by its file name; one not found or not readable is left out
- * (`missing`).
+ * (`missing`). "<name> (render)" beside "<name>" becomes its look in renders.
  */
 export async function readMaterials(files: File[]) {
   const found = new Map<string, Blob>();
@@ -320,7 +325,16 @@ export async function readMaterials(files: File[]) {
     surfaces.push(made);
     materials.push({ ...material, surface: made.id });
   }
-  return { materials, surfaces, missing: [...missing] };
+  // "<name> (render)" beside "<name>": its look in renders
+  const named = new Map(materials.map((m) => [m.name, m]));
+  const paired = materials.flatMap((m) => {
+    const of = m.name.endsWith(RENDER) && named.get(m.name.slice(0, -RENDER.length));
+    if (!of) return [m];
+    const { id: _id, name: _name, image: _image, ...render } = m;
+    of.render = render;
+    return [];
+  });
+  return { materials: paired, surfaces, missing: [...missing] };
 }
 
 /** Materials as a MaterialX file, a .zip with their pictures if they have any. */

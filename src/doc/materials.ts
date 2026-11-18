@@ -9,7 +9,6 @@ export interface Look {
   translucency: number;
   glow: string;
   glowStrength: number;
-  glowReach?: number;
   image?: string;
   surface?: SurfacePictures;
   surfaceStrength?: number;
@@ -78,7 +77,6 @@ const values = (m: MaterialLook): Look => ({
   translucency: m.translucency,
   glow: m.glow,
   glowStrength: m.glowStrength,
-  ...(m.glowReach ? { glowReach: m.glowReach } : {}),
   ...(m.image ? { image: m.image } : {}),
 });
 
@@ -86,9 +84,6 @@ const values = (m: MaterialLook): Look => ({
 export const plainLook = (color: string): MaterialLook => ({ color, bump: 0.25, reflection: 0, translucency: 0, glow: '#ffffff', glowStrength: 0 });
 
 const standard = (id: string, name: string, color: string, look: Partial<MaterialLook> = {}): Material => ({ ...plainLook(color), id: `std-${id}`, name, ...look });
-
-/** `m` with its surface `strength` strong in renders (the path tracer shows it more than the 3D view). */
-const rendered = ({ id, name, ...look }: Material, strength: number): Material => ({ ...look, id, name, render: { ...look, surfaceStrength: strength } });
 
 /** The materials every file has, in the dialog's sections; they are never saved in it. */
 export const STANDARD_SECTIONS: [string, Material[]][] = [
@@ -98,11 +93,11 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
       standard('steel', 'Steel', '#565b61', { bump: 0.15, reflection: 1 }),
       standard('bronze', 'Bronze', '#8c6239', { bump: 0.15, reflection: 1 }),
       standard('brass', 'Brass', '#b5a13f', { bump: 0.15, reflection: 1 }),
-      // their colour, shine and dents from their surface's pictures (old ones: photo scans; brushed: made in code)
+      // their colour, shine and dents from their surface's pictures (old ones: photo scans; brushed: baked pictures)
       standard('old-brass', 'Old brass', '#f9df99', { bump: 0.14, reflection: 1, surface: 'old-brass' }),
-      rendered(standard('mill-scale', 'Steel, mill scale', '#3d4148', { bump: 0.18, reflection: 0.82, surface: 'mill-scale' }), 0.5),
-      rendered(standard('brushed-aluminium', 'Brushed aluminium', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed' }), 0.7),
-      rendered(standard('brushed-aluminium-radial', 'Brushed aluminium, radial', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed-radial' }), 0.7),
+      standard('mill-scale', 'Steel, mill scale', '#3d4148', { bump: 0.18, reflection: 0.82, surface: 'mill-scale' }),
+      standard('brushed-aluminium', 'Brushed aluminium', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed' }),
+      standard('brushed-aluminium-radial', 'Brushed aluminium, radial', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed-radial' }),
       standard('white', 'Plastic, white', '#f2f2ee', { bump: 0.2 }),
       standard('red', 'Plastic, red', '#c8322d', { bump: 0.2 }),
       standard('yellow', 'Plastic, yellow', '#e8b818', { bump: 0.2 }),
@@ -134,10 +129,10 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
       standard('lamp', 'Lamp', '#fff4dc', { bump: 0.3, glow: '#ffe2b0', glowStrength: 0.8 }),
       standard('amber-light', 'Amber light', '#332211', { bump: 0.2, glow: '#ff9a3c', glowStrength: 0.6 }),
       // LEDs: a mirror surface in their own colour, glowing a little, lighting only what is close
-      standard('led-white', 'LED white', '#ffffff', { bump: 0, reflection: 0.85, glow: '#ffffff', glowStrength: 0.05, glowReach: 60 }),
-      standard('led-green', 'LED green', '#22c55e', { bump: 0, reflection: 0.85, glow: '#22c55e', glowStrength: 0.05, glowReach: 60 }),
-      standard('led-red', 'LED red', '#ef2b2b', { bump: 0, reflection: 0.85, glow: '#ef2b2b', glowStrength: 0.05, glowReach: 60 }),
-      standard('led-orange', 'LED orange', '#ff8a1f', { bump: 0, reflection: 0.85, glow: '#ff8a1f', glowStrength: 0.05, glowReach: 60 }),
+      standard('led-white', 'LED white', '#ffffff', { bump: 0, reflection: 0.85, glow: '#ffffff', glowStrength: 0.05 }),
+      standard('led-green', 'LED green', '#22c55e', { bump: 0, reflection: 0.85, glow: '#22c55e', glowStrength: 0.05 }),
+      standard('led-red', 'LED red', '#ef2b2b', { bump: 0, reflection: 0.85, glow: '#ef2b2b', glowStrength: 0.05 }),
+      standard('led-orange', 'LED orange', '#ff8a1f', { bump: 0, reflection: 0.85, glow: '#ff8a1f', glowStrength: 0.05 }),
       standard('grid-metric', 'Grid 10 × 10 cm', '#808080', { bump: 0.4, surface: 'grid-metric' }),
       standard('grid-imperial', 'Grid 1 × 1 ft', '#808080', { bump: 0.4, surface: 'grid-imperial' }),
     ],
@@ -228,9 +223,9 @@ function freeName(doc: Doc, name: string) {
 export function newMaterialFor(doc: Doc, ids: string[], id: string, patch: Partial<MaterialLook> = {}): Doc {
   const first = [...doc.bodies, ...doc.groups].find((x) => ids.includes(x.id));
   if (!first) return doc;
-  const { color, bump, reflection, translucency, glow, glowStrength, glowReach, surface, surfaceStrength, render } = setLook(doc, first) ?? plainLook('color' in first ? first.color : '#d8c3a0');
+  const { color, bump, reflection, translucency, glow, glowStrength, surface, surfaceStrength, render } = setLook(doc, first) ?? plainLook('color' in first ? first.color : '#d8c3a0');
   const source = findMaterial(doc, first.material);
-  const material: Material = { color, bump, reflection, translucency, glow, glowStrength, ...(glowReach ? { glowReach } : {}), ...(surface ? { surface, ...(surfaceStrength !== undefined ? { surfaceStrength } : {}) } : {}), ...(render ? { render } : {}), ...patch, id, name: freeName(doc, source ? `${source.name} copy` : first.name) };
+  const material: Material = { color, bump, reflection, translucency, glow, glowStrength, ...(surface ? { surface, ...(surfaceStrength !== undefined ? { surfaceStrength } : {}) } : {}), ...(render ? { render } : {}), ...patch, id, name: freeName(doc, source ? `${source.name} copy` : first.name) };
   return assignMaterial({ ...doc, materials: [...doc.materials, material] }, ids, id);
 }
 
