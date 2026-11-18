@@ -44,10 +44,11 @@ function deflated(bytes: Uint8Array, big = 160_000): Promise<Packed> {
  * What saves deflate once and take again while it stays in the file: long texts (named by their content, so a kept
  * version still finds them), meshes, versions with the long texts they use.
  */
+type Blob = { name: string; packed: Promise<Packed> };
 const kept = {
-  blobs: new Map<string, { name: string; packed: Promise<Packed> }>(),
+  blobs: new Map<string, Blob>(),
   meshes: new WeakMap<Cached, Promise<Packed>>(),
-  versions: new WeakMap<Doc, { packed: Promise<Packed>; blobs: string[] }>(),
+  versions: new WeakMap<Doc, { packed: Promise<Packed>; blobs: [string, Blob][] }>(),
 };
 
 /**
@@ -56,16 +57,16 @@ const kept = {
  * their files again. `longFrom`: how long is long, in characters. Only document.json is deflated anew each time (see `kept`), big files in workers.
  */
 export async function pack(doc: Doc, versions: Version[], meshes: Cached[] = [], longFrom = 1024): Promise<Uint8Array> {
-  const used = new Set<string>();
+  const used = new Map<string, Blob>();
   // `d` as JSON, its long texts as blobs (noted in `into`)
-  const json = (d: Doc, into: Set<string>, indent?: number) =>
+  const json = (d: Doc, into: Map<string, Blob>, indent?: number) =>
     JSON.stringify(
       d,
       (_, v) => {
         if (typeof v !== 'string' || v.length < longFrom) return v;
-        into.add(v);
         let b = kept.blobs.get(v);
         if (!b) kept.blobs.set(v, (b = { name: hash(v), packed: deflated(strToU8(v)) }));
+        into.set(v, b);
         return { $blob: b.name };
       },
       indent,
@@ -74,22 +75,22 @@ export async function pack(doc: Doc, versions: Version[], meshes: Cached[] = [],
   for (const v of versions) {
     let k = kept.versions.get(v.doc);
     if (!k) {
-      const blobs = new Set<string>();
+      const blobs = new Map<string, Blob>();
       k = { packed: deflated(strToU8(json(v.doc, blobs))), blobs: [...blobs] };
       kept.versions.set(v.doc, k);
     }
-    for (const b of k.blobs) used.add(b);
+    for (const [text, b] of k.blobs) used.set(text, b);
     files.push([`history/${v.savedAt}.json`, k.packed]);
   }
   const names = Object.fromEntries(versions.flatMap((v) => (v.name ? [[v.savedAt, v.name]] : [])));
   if (Object.keys(names).length) files.push(['versions.json', deflated(strToU8(JSON.stringify(names)))]);
-  for (const text of used) files.push([`blobs/${kept.blobs.get(text)!.name}`, kept.blobs.get(text)!.packed]);
+  for (const b of used.values()) files.push([`blobs/${b.name}`, b.packed]);
   meshes.forEach((m, i) => {
     if (!kept.meshes.has(m)) kept.meshes.set(m, deflated(encodeCached(m)));
     files.push([`meshes/${i}`, kept.meshes.get(m)!]);
   });
-  // texts that left the file are not kept
-  for (const text of kept.blobs.keys()) if (!used.has(text)) kept.blobs.delete(text);
+  // texts that left the file are not kept; a kept version's are kept again
+  kept.blobs = used;
   // zipped in order as each is ready
   const parts: Uint8Array[] = [];
   await new Promise<void>((done, fail) => {

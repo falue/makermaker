@@ -60,6 +60,14 @@ describe('design file', () => {
     expect(back.versions[0].doc).toEqual(withFile(old));
   });
 
+  it('packs a kept version again after a pack without it (a bug report)', async () => {
+    const [old, now] = [long(41), long(43)];
+    const versions = [{ savedAt: 't', doc: withFile(old) }];
+    await pack(withFile(now), versions);
+    await pack(withFile(now), []);
+    expect(unpack(await pack(withFile(now), versions)).versions[0].doc).toEqual(withFile(old));
+  });
+
   it('opens a file without blobs, and names a missing one', async () => {
     const doc = sampleDoc();
     expect(unpack(zipSync({ 'document.json': strToU8(JSON.stringify(doc)) })).doc).toEqual(doc);
