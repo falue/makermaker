@@ -395,12 +395,13 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   'place-surface': {
-    doc: "Lays a body's overlay (its material's surface: grain, grooves, rings, a scan): its middle at a point of the world, turned as given (rings around its Z, grain and grooves along its X); `spin` turns it on around its own Z after that. Nothing moves.",
+    doc: "Lays a body's overlay (its material's surface: grain, grooves, rings, a scan): its middle at a point of the world, turned as given (rings around its Z, grain and grooves along its X); `spin` turns it on around its own Z after that, `next` moves it to the next faces (its Z where its X was: rings on the next pair of faces). Nothing moves.",
     params: [
       { name: 'id', type: 'id', doc: 'the body' },
       { name: 'at', type: 'point3', doc: 'its middle, [x, y, z] mm in the world (left out: where it is)', optional: true },
       { name: 'turn', type: 'point3', doc: 'its turn in the world, degrees around X, then Y, then Z (left out: as it is)', optional: true },
       { name: 'spin', type: 'number', doc: 'degrees more around its own Z', optional: true },
+      { name: 'next', type: 'boolean', doc: 'true: its axes take each other\'s place (X to Y, Y to Z, Z to X: three times is as before)', optional: true },
     ],
     run: (doc, a) => {
       const k = doc.bodies.findIndex((b) => b.id === a.id);
@@ -415,6 +416,7 @@ export const COMMANDS: Record<string, Command> = {
         q.copy(new Quaternion().setFromRotationMatrix(world).invert().multiply(turnOf({ rx, ry, rz })));
       }
       if (a.spin) q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (num(a.spin) * Math.PI) / 180));
+      if (a.next) q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 1, 1).normalize(), (2 * Math.PI) / 3));
       const { turn } = placementOf(new Matrix4().makeRotationFromQuaternion(q));
       const r = (v: number) => +v.toFixed(6);
       return { doc: withBody(doc, k, { ...b, surfaceAt: { ...(at ? { at: at.map(r) as [number, number, number] } : {}), turn: [r(turn.rx), r(turn.ry), r(turn.rz)] } }) };

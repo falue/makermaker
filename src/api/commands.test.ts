@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { alignedFrames, originFrame, placedByOrigin, placementOf, placesOf } from '../doc/origins';
+import { alignedFrames, originFrame, placedByOrigin, placementOf, placesOf, turnOf } from '../doc/origins';
 import { paramLookup } from '../doc/resolve';
 import type { Doc } from '../doc/types';
 import { COMMANDS, describe as tools, fingersFor, fingersScaled, inSeries, runCommand, shared } from './commands';
@@ -283,6 +283,19 @@ describe('place-surface', () => {
     const placed = runCommand(doc, 'place-surface', { id, at: [105, 2, 10], turn: [90, 0, 0] }).doc;
     expect(placed.bodies[0].surfaceAt).toEqual({ at: [5, 2, 10], turn: [90, 0, 0] });
     expect(() => runCommand(doc, 'place-surface', { id: 'nope', spin: 90 })).toThrow('not a body');
+  });
+  it('next: its Z goes where its X was, then Y; three times as before', () => {
+    const { doc, results } = script([['box', { length: 20, width: 20, height: 10 }]]);
+    const id = results[0] as string;
+    const zOf = (d: Doc) => {
+      const [rx, ry, rz] = d.bodies[0].surfaceAt!.turn;
+      return new Vector3(0, 0, 1).applyQuaternion(turnOf({ rx, ry, rz })).toArray().map((v) => Math.round(v) + 0);
+    };
+    const once = runCommand(doc, 'place-surface', { id, next: true }).doc;
+    expect(zOf(once)).toEqual([1, 0, 0]);
+    const twice = runCommand(once, 'place-surface', { id, next: true }).doc;
+    expect(zOf(twice)).toEqual([0, 1, 0]);
+    expect(zOf(runCommand(twice, 'place-surface', { id, next: true }).doc)).toEqual([0, 0, 1]);
   });
 });
 

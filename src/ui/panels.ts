@@ -962,7 +962,8 @@ export function commands(): Command[] {
   const placed = latest.selected.length === 1 ? latest.doc.bodies.find((b) => b.id === latest!.selected[0]) : undefined;
   if (placed && lookOf(latest.doc, placed).surface) {
     out.set('place overlay', { name: 'Place overlay', hint: `Where ${placed.name}'s overlay lies: click its middle (a face: grain and rings on it)`, run: () => latest!.placeSurface(placed.id) });
-    out.set('turn overlay', { name: 'Turn overlay 90°', hint: `${placed.name}'s overlay a quarter around its middle`, run: () => latest!.spinSurface(placed.id) });
+    const radial = lookOf(latest.doc, placed).surface?.brushed === 'radial';
+    out.set('turn overlay', radial ? { name: 'Turn overlay: rings to the next faces', hint: `${placed.name}'s rings onto the next pair of faces`, run: () => latest!.spinSurface(placed.id) } : { name: 'Turn overlay 90°', hint: `${placed.name}'s overlay a quarter around its middle`, run: () => latest!.spinSurface(placed.id) });
   }
   // a drawing page (otherwise only + in the Drawings tab and an object's right-click)
   out.set('new page', { name: 'New drawing page', hint: 'A page of the selected objects (else all shown), its drawings placed by themselves; drawing mode opens on it', run: latest.drawings.add });
@@ -1621,7 +1622,7 @@ function materialRows(ctx: UIContext, ids: string[], inherited: string, lead: HT
   const placing = body && lookOf(doc, body).surface
     ? [
         Object.assign(tool('target', 'Place its overlay: click where its middle goes (a face: grain and rings lie on it); it shows on the body while you point', () => ctx.placeSurface(body.id)), { className: 'icon' }),
-        Object.assign(tool('rotate', 'Turn its overlay a quarter around its middle (grain and grooves across)', () => ctx.spinSurface(body.id)), { className: 'icon' }),
+        Object.assign(tool('rotate', lookOf(doc, body).surface?.brushed === 'radial' ? 'Move its rings to the next pair of faces (three times: back where they were)' : 'Turn its overlay a quarter around its middle (grain and grooves across)', () => ctx.spinSurface(body.id)), { className: 'icon' }),
       ]
     : [];
   return [...(heading ? [h('h3', {}, 'Material')] : []), h('div', { className: 'row material' }, ...lead, list, ...placing, tool('material', 'Edit material…', () => ctx.openMaterials()))];

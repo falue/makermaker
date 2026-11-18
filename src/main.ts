@@ -8654,7 +8654,12 @@ function render() {
     moveOrigin,
     pickOrigin,
     placeSurface,
-    spinSurface: (id) => commit(runCommand(history.current, 'place-surface', { id, spin: 90 }).doc),
+    // rings: onto the next pair of faces; grain and grooves: a quarter around
+    spinSurface(id) {
+      const body = history.current.bodies.find((b) => b.id === id);
+      const radial = !!body && lookOf(history.current, body).surface?.brushed === 'radial';
+      commit(runCommand(history.current, 'place-surface', radial ? { id, next: true } : { id, spin: 90 }).doc);
+    },
     alignOrigins: (id) => alignOriginsPanel([id]),
     editJoint: (id) => (history.current.joints.find((j) => j.id === id)?.kind === 'attach' ? attachPanel(id) : jointPanel(id, false)),
     moveJointEnd(id, from, to) {

@@ -230,8 +230,8 @@ function layers(l: Look, geometry?: THREE.BufferGeometry): Layers {
 
 /**
  * Brushed in the 3D view: rings on the faces looking along Z (`surfaceAxis` 2, see `boxUv`; the rings' normals in
- * `ringNormal`, laid as the outward directions are), straight grooves elsewhere, their highlights stretching across
- * them; `on`: none of this, three's own shader again.
+ * `ringNormal`, laid as the outward directions are; the straight grooves' roughness bands left out there), straight
+ * grooves elsewhere, their highlights stretching across them; `on`: none of this, three's own shader again.
  */
 function ringsOnTop(m: THREE.MeshPhysicalMaterial, ringNormal: { value: THREE.Texture | null }, on: boolean) {
   const was = m.userData.rings === true;
@@ -247,6 +247,7 @@ function ringsOnTop(m: THREE.MeshPhysicalMaterial, ringNormal: { value: THREE.Te
     shader.vertexShader = `attribute float surfaceAxis;\nvarying float vSurfaceAxis;\n${shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n\tvSurfaceAxis = surfaceAxis;')}`;
     shader.fragmentShader = `varying float vSurfaceAxis;\nuniform sampler2D ringNormalMap;\n${shader.fragmentShader
       .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', '( vSurfaceAxis > 1.5 ? texture2D( ringNormalMap, vAnisotropyMapUv ) : texture2D( normalMap, vNormalMapUv ) )'))
+      .replace('#include <roughnessmap_fragment>', THREE.ShaderChunk.roughnessmap_fragment.replace('texelRoughness.g', '( vSurfaceAxis > 1.5 ? 1.0 : texelRoughness.g )'))
       .replace('#include <lights_physical_fragment>', THREE.ShaderChunk.lights_physical_fragment.replace('texture2D( anisotropyMap, vAnisotropyMapUv ).rgb', '( vSurfaceAxis > 1.5 ? texture2D( anisotropyMap, vAnisotropyMapUv ).rgb : vec3( 0.5, 1.0, 1.0 ) )'))}`;
   };
   m.customProgramCacheKey = () => 'rings on top';
@@ -335,8 +336,9 @@ export function renderMaterial(look: Look, geometry?: THREE.BufferGeometry, ring
     transmission: l.translucency,
     ior: 1.5,
     map: on.map,
-    roughnessMap: on.orm,
-    metalnessMap: on.orm,
+    // the rings: their dents, not the straight grooves' roughness bands
+    roughnessMap: ringed && on.rings ? null : on.orm,
+    metalnessMap: ringed && on.rings ? null : on.orm,
     normalMap: ringed && on.rings ? on.rings.normal : on.normal,
     normalScale: new THREE.Vector2().setScalar(on.normalScale * (brushed ? deeper : 1)),
   });
