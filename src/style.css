@@ -3374,6 +3374,11 @@ section > h4 .segmented button {
 .version-row .version {
   flex: 1;
 }
+/* Restore: blue, at a plain button's height */
+.clash-panel > button.primary {
+  flex: none;
+  padding: 3px 8px;
+}
 .clash-row {
   display: flex;
   flex-wrap: wrap;

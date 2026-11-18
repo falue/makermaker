@@ -8246,7 +8246,7 @@ function versionsPanel() {
   const head = Object.assign(document.createElement('div'), { className: 'head' });
   head.append(Object.assign(document.createElement('h3'), { textContent: 'Versions' }), closeButton('Back to now (Esc)', () => close(false)));
   const list = Object.assign(document.createElement('div'), { className: 'version-list' });
-  const keep = Object.assign(panelButton('Restore this version', 'Keep the version shown: one undo step, your last state stays in the undo', () => close(true)), { hidden: true });
+  const keep = Object.assign(panelButton('Restore this version', 'Keep the version shown: one undo step, your last state stays in the undo', () => close(true)), { hidden: true, className: 'primary' });
   let shown: Version | null = null;
   let pushed = false;
   const pluralOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -8312,7 +8312,7 @@ function versionsPanel() {
   const counts = (d: Doc) => `${pluralOf(d.bodies.length, 'body').replace('bodys', 'bodies')}, ${pluralOf(d.sketches.length, 'sketch').replace('sketchs', 'sketches')}`;
   const now = row(null, 'Now', counts(history.current), 'Back to where you are now');
   now.classList.add('on');
-  list.append(now, ...[...file.versions].reverse().map((v) => row(v, dated(v), counts(v.doc), 'Show this version')));
+  list.append(now, ...[...file.versions].reverse().map((v) => row(v, dated(v), counts(v.doc), 'Preview this version')));
   const note = Object.assign(document.createElement('p'), { className: 'hint', textContent: file.versions.length ? 'Click one to see it. Nothing changes until you restore it.' : 'None yet: each save keeps a version, autosave one every few minutes.' });
   box.append(head, note, list, keep);
   document.body.append(box);
