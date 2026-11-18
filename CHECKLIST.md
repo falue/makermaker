@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-18
+- [ ] Overlay list: Flakes and scales, Veins, layered, Pitted, cloudy, Faint clouds, fingerprints, Woven; standard materials named "<material>, colour, special" and sorted in each chapter (2ff954d)
+- [ ] ZOO: MDF sheet's speckle clear, its sides darker; Birch plywood sheet's edges show plies, its rings catch the light; Concrete block not washed out; Splotched block (red) smudged, not glossy patches; Fingerprinted block (dark blue) shows your fingerprints and scratches; Fabric sheet a grey weave (2ff954d)
 - [x] Materials dialog, nothing selected: a click on a standard material shows it, its values greyed; Copy to In this file makes "<name> copy" and edits it; with a body selected that has the standard one, the copy is given to it; Copy to My library asks for the folder if none is set. Opening the dialog again traces no pictures already seen (ae98155)
 - [x] Overlays: the list names looks (Woodgrain, Fingerprints, scratches, dust …); a new material of your own colour with Woodgrain or Fingerprints keeps its colour, the Strength slider fades the overlay; Old steel block (ZOO) looks like bare used steel; MaterialX export and import of such a material comes back the same (904bfc8)
 - [x] Materials: chapters Translucent and Light sources; POM-C black, radial on the POM-C disc (ZOO) (904bfc8)
