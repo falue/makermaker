@@ -21,7 +21,7 @@ glTF's metallic-roughness layout:
 | `bumps-normal.webp`, `brushed-*`, `rings-*`, `grid-*` | made by `scripts/bake-surfaces.ts`: fine bumps (fractal noise, the default dents of a bumpy material), brushing (grooves along x and their shine, a roughness factor; rings around the middle and `rings-outward`, the direction their highlights stretch: red x, green y, blue strength), measuring grids | — |
 | `dirt-*` | the user's own (2026-11-18): an AI-made set from a photo of fingerprints, scratches and dust on dark metal, its middle 1100 px square; colour and roughness from its colour picture, normals worked out from its height picture | — |
 | `woven-*` | the user's own photo of a grey linen weave (2026-11-18), a 1200 px square, cross-faded with itself shifted half way so it repeats; colour, roughness and normals from its brightness, 80 mm a picture | — |
-| `mdf-sides-color.jpg`, `birch-plywood-sides-*` | MDF's colour at half brightness (its cut edges); plies of 1.5 mm, long grain and end grain by turns with dark glue lines between, 24 mm a picture (made with ImageMagick noise) | — |
+| `mdf-sides-color.jpg`, `birch-plywood-sides-*` | MDF's colour at a quarter brightness (its cut edges); plies of 1.5 mm, long grain and end grain by turns with dark glue lines between, 24 mm a picture (made with ImageMagick noise) | — |
 
 Made from the downloads: the colour recompressed (JPEG 85), roughness and metalness packed into one picture (lossless WebP since 2026-11-18: JPEG's noise in a flat channel caught the light),
 the normals worked out anew from the scans' height pictures (Displacement), repeating, their slopes 0.12 on average
@@ -31,7 +31,7 @@ Material agnostic (2026-11-18): every scan's colour (grey, its luminance) and ev
 is a detail around mid-grey, laid by hard light over the material's own value (MaterialX `overlay`): mid-grey leaves
 it, lighter lightens, darker darkens. Each was made from its picture `v` and that's median `m` as
 `0.5 + (v - m) / (2m)` below the median, `0.5 + (v - m) / (2(1 - m))` above it, so a material whose own value is `m`
-looks as the picture did. `dirt` and `splotches` keep their colour, which multiplies the material's. The non-metal
+looks as the picture did. `splotches` keeps its colour, which multiplies the material's. The non-metal
 scans' metalness is flat mid-grey (their few bright specks only caught the light as veins). `dirt`'s and `splotches`' roughness (and `dirt`'s
 colour) count only above their median, `0.5 + (v - m) / (2(1 - m))` and more: their clean ground is the material's own,
 only fingerprints, dust and smudges are rougher (and lighter).

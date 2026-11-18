@@ -101,7 +101,7 @@ export function boxUv(geometry: THREE.BufferGeometry, frame?: SurfaceFrame) {
     uv[i * 2 + 1] = local[weld[i] * 3 + b] / TILE;
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  // which axis each corner's triangle looks along (brushed rings on the ones along the frame's z, see `ringsOnTop`)
+  // which axis each corner's triangle looks along (brushed rings on the ones along the frame's z, see `facesApart`)
   geometry.setAttribute('surfaceAxis', new THREE.BufferAttribute(Float32Array.from(axisOf, (a) => (a < 0 ? 2 : a)), 1));
 }
 
@@ -137,9 +137,9 @@ function keptBlend(key: string, make: () => THREE.Texture, keep = 32) {
 /**
  * `picture` (drawn once it has loaded) laid `strength` strong over a canvas of `under` (a CSS colour), repeating every
  * `mm`, by `mode` (hard-light: its mid-grey leaves `under` as it is, lighter lightens, darker darkens); `colour`: they
- * are colours (sRGB).
+ * are colours (sRGB); `then` changes its pixels after.
  */
-function over(under: string, picture: HTMLImageElement, strength: number, colour: boolean, mm: number, mode: GlobalCompositeOperation, size = 1024) {
+function over(under: string, picture: HTMLImageElement, strength: number, colour: boolean, mm: number, mode: GlobalCompositeOperation, size = 1024, then?: (pixels: Uint8ClampedArray) => void) {
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const g = canvas.getContext('2d')!;
   const t = new THREE.CanvasTexture(canvas);
@@ -149,7 +149,14 @@ function over(under: string, picture: HTMLImageElement, strength: number, colour
     Object.assign(g, { globalAlpha: 1, globalCompositeOperation: 'source-over', fillStyle: under });
     g.fillRect(0, 0, size, size);
     Object.assign(g, { globalAlpha: strength, globalCompositeOperation: mode });
-    if (picture.complete && picture.naturalWidth) g.drawImage(picture, 0, 0, size, size);
+    if (picture.complete && picture.naturalWidth) {
+      g.drawImage(picture, 0, 0, size, size);
+      if (then) {
+        const d = g.getImageData(0, 0, size, size);
+        then(d.data);
+        g.putImageData(d, 0, 0);
+      }
+    }
     t.needsUpdate = true;
   };
   draw();
@@ -157,13 +164,41 @@ function over(under: string, picture: HTMLImageElement, strength: number, colour
   return t;
 }
 
+/**
+ * For a see-through look in the 3D view: as opaque as `base`, more where colour picture `p` strays from mid-grey (its
+ * smudges show), `strength` of that; green: three's alphaMap. `gain` scales that straying.
+ */
+function smudges(p: string, base: number, strength: number, mm: number, gain = 1.5) {
+  return keptBlend(`smudges ${p} ${mm} ${base} ${strength}`, () =>
+    over('#000000', image(p), 1, false, mm, 'source-over', 512, (px) => {
+      for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 255 * Math.min(1, base + strength * gain * Math.abs(px[i + 1] - 128) / 128);
+    }),
+  );
+}
+
+/** Every picture's loading (also failed ones end). */
+const loads: Promise<unknown>[] = [];
+/** Once every picture asked for so far has loaded and been drawn into its blends. */
+export const picturesLoaded = async () => (await Promise.all(loads), await new Promise(requestAnimationFrame));
+
 const images = new Map<string, HTMLImageElement>();
 /** A surface picture (see `SurfacePictures`), loaded once. */
 function image(p: string) {
   let img = images.get(p);
-  if (!img) images.set(p, (img = Object.assign(new Image(), { src: pictureUrl(p) })));
+  if (!img) {
+    images.set(p, (img = Object.assign(new Image(), { src: pictureUrl(p) })));
+    const i = img;
+    loads.push(new Promise((done) => (i.addEventListener('load', done, { once: true }), i.addEventListener('error', done, { once: true }))));
+  }
   return img;
 }
+
+/** `url` loaded as a texture; the view draws again once it has. */
+const loaded = (url: string) => {
+  let done = () => {};
+  loads.push(new Promise<void>((r) => (done = r)));
+  return new THREE.TextureLoader().load(url, () => (done(), pictureLoaded.forEach((f) => f())), undefined, done);
+};
 
 const textures = new Map<string, THREE.Texture>();
 /** A surface picture of values (not colours) as a texture, loaded once, repeating every `mm` (none: laid over a body); the view draws again once it has loaded. */
@@ -171,7 +206,7 @@ function valueTexture(p: string, mm?: number) {
   const key = `${p} ${mm}`;
   let t = textures.get(key);
   if (!t) {
-    t = new THREE.TextureLoader().load(pictureUrl(p), () => pictureLoaded.forEach((f) => f()));
+    t = loaded(pictureUrl(p));
     const wrap = mm ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
     Object.assign(t, { wrapS: wrap, wrapT: wrap, anisotropy: 8 });
     if (mm) t.repeat.setScalar(TILE / mm);
@@ -273,7 +308,7 @@ const pictures = new Map<string, THREE.Texture>();
 function pictureMap(url: string) {
   let t = pictures.get(url);
   if (!t) {
-    t = new THREE.TextureLoader().load(url, () => pictureLoaded.forEach((f) => f()));
+    t = loaded(url);
     Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace, anisotropy: 4 });
     pictures.set(url, t);
   }
@@ -281,7 +316,8 @@ function pictureMap(url: string) {
 }
 
 /**
- * Dresses a body's material in the 3D view; see-through there is plain opacity. `around`: what a reflecting one
+ * Dresses a body's material in the 3D view; see-through there is plain opacity (an overlay's smudges more opaque, see
+ * `smudges`). `around`: what a reflecting one
  * mirrors; `geometry`: the body's (rings are laid over it). Brushed stretches its highlights only on a physical
  * material (see `anisotropic`).
  */
@@ -293,16 +329,18 @@ export function applyLook(m: THREE.MeshStandardMaterial, l: Look, around: THREE.
   m.emissive.set(l.glow);
   m.emissiveIntensity = l.glowStrength * 10;
   const transparent = l.translucency > 0;
+  const smudged = transparent && on.map && l.surface?.color && !l.surface.over ? smudges(l.surface.color, 1 - l.translucency, strengthOf(l), l.surface.mm) : null;
   const physical = m instanceof THREE.MeshPhysicalMaterial ? m : null;
   const outward = physical && on.rings ? on.rings.outward : null;
-  if (m.normalMap !== on.normal || m.map !== on.map || m.roughnessMap !== on.orm || m.transparent !== transparent || m.envMap !== around || (physical && physical.anisotropyMap !== outward)) m.needsUpdate = true;
+  if (m.normalMap !== on.normal || m.map !== on.map || m.roughnessMap !== on.orm || m.transparent !== transparent || m.alphaMap !== smudged || m.envMap !== around || (physical && physical.anisotropyMap !== outward)) m.needsUpdate = true;
   m.normalMap = on.normal;
   m.map = on.map;
   m.roughnessMap = m.metalnessMap = on.orm;
   m.envMap = around;
   m.normalScale.setScalar(on.normalScale);
   m.transparent = transparent;
-  m.opacity = 1 - l.translucency;
+  m.alphaMap = smudged;
+  m.opacity = smudged ? 1 : 1 - l.translucency;
   // brushed: the highlight stretches across the grooves (straight ones along x: turned a quarter; rings: outward, the
   // straight ones beside them set in the shader)
   if (physical) Object.assign(physical, { anisotropy: on.stretch ?? 0, anisotropyMap: outward, anisotropyRotation: on.rings ? 0 : Math.PI / 2 });

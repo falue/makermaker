@@ -4,7 +4,7 @@ import { findMaterial, lightDirections, toLook, type Look } from '../doc/materia
 import type { Doc } from '../doc/types';
 import type { Light } from '../doc/types';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { applyLook, boxUv, glowLight, renderMaterial, sphereOf } from './look';
+import { applyLook, boxUv, glowLight, picturesLoaded, renderMaterial, sphereOf } from './look';
 import { addHaze, depthPicture, fogBounces, hazeColourOf } from './render';
 
 type Tracer = import('three-gpu-pathtracer').WebGLPathTracer;
@@ -153,6 +153,13 @@ export class MaterialPreview {
     this.tracer?.updateEnvironment();
   }
 
+  /** `dress`, then again once its pictures have loaded (the tracer takes them as they are when it starts). */
+  private async dressLoaded(look: Look, light: Light) {
+    this.dress(look, light);
+    await picturesLoaded();
+    this.dress(look, light);
+  }
+
   /** Draws what is dressed as the 3D view does: on its materials and its light, without shadows, onto `viewCanvas`. */
   private drawAsView(look: Look, light: Light) {
     const { inView } = this;
@@ -263,7 +270,7 @@ export class MaterialPreview {
         }
       } else if (this.thumbnails.length) {
         const job = this.thumbnails[0];
-        this.dress(job.look, job.light);
+        await this.dressLoaded(job.look, job.light);
         if (await this.trace(job.samples, job.scale)) {
           this.thumbnails.shift();
           const small = Object.assign(document.createElement('canvas'), { width: job.width, height: (job.width * HEIGHT) / WIDTH });
@@ -272,7 +279,7 @@ export class MaterialPreview {
         }
       } else if (this.tracing) {
         if (performance.now() >= this.tracing.at) {
-          this.dress(this.tracing.look, this.tracing.light); // a thumbnail may have dressed another
+          await this.dressLoaded(this.tracing.look, this.tracing.light); // a thumbnail may have dressed another
           const done = await this.trace(this.samples, 0.5, () => this.copy());
           if (done) (this.tracing = null), this.onTraced?.(this.canvas.toDataURL('image/jpeg', 0.85));
         }
