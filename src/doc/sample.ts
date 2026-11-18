@@ -383,11 +383,13 @@ export function sampleDoc(): Doc {
     { ...solid('Brushed plate', '#ffffff', [220, -270, 0], [rect(60, 40)], 4), material: 'std-brushed-aluminium' },
     { ...solid('Brushed disc', '#ffffff', [220, -340, 0], [circle(0, 0, 60)], 8), material: 'std-brushed-aluminium-radial' },
     { ...solid('POM-C block', '#ffffff', [220, -410, 0], [rect(50, 40)], 20), material: 'std-pom-black' },
+    { ...solid('POM-C disc', '#ffffff', [220, -480, 0], [circle(0, 0, 50)], 12), material: 'std-pom-black-radial' },
     { ...solid('Birch plywood sheet', '#ffffff', [290, -150, 0], [rect(60, 40)], 9), material: 'std-wood' },
     { ...solid('MDF sheet', '#ffffff', [290, -210, 0], [rect(60, 40)], 12), material: 'std-mdf' },
     { ...solid('Slate tile', '#ffffff', [290, -270, 0], [rect(60, 40)], 10), material: 'std-slate' },
     { ...solid('Concrete block', '#ffffff', [290, -340, 0], [rect(50, 50)], 30), material: 'std-concrete' },
     { ...solid('Dirty glass pane', '#ffffff', [290, -410, 0], [rect(60, 4)], 40), material: 'std-dirty-glass' },
+    { ...solid('Old steel block', '#ffffff', [290, -480, 0], [rect(50, 40)], 20), material: 'std-old-steel' },
   ];
   const outline: Sketch = {
     id: newId(),

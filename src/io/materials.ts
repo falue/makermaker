@@ -72,21 +72,21 @@ export function writeMtlx(materials: Material[], own: SurfacePictures[] = []) {
     const s = surface ? (m.surfaceStrength ?? 1) : 0;
     const roughness = Math.min(1, m.bump * 2);
     const shader: In[] = [];
-    // colour: its own, a surface's over it, or its picture tinted by it
+    // colour: its own, a surface's by overlay over it (`over`: multiplying it), or its picture tinted by it
     const colour = surface?.color ? fileOf(surface.color, `${slug(surface.name)}-color`) : m.image ? fileOf(m.image, `${id}-picture`) : undefined;
     if (!colour) shader.push(['base_color', 'color3', rgb(m.color)]);
     else {
       const picture = tiled('color_image', 'color3', colour, surface?.mm ?? BUMPS.mm);
       const over = !surface || surface.over;
-      const mixed = node('mix', over ? 'color_mix' : 'base_color', 'color3', [['fg', 'color3', picture], ['bg', 'color3', over ? [1, 1, 1] : rgb(m.color)], ['mix', 'float', surface ? s : 1]]);
+      const mixed = node(over ? 'mix' : 'overlay', over ? 'color_mix' : 'base_color', 'color3', [['fg', 'color3', picture], ['bg', 'color3', over ? [1, 1, 1] : rgb(m.color)], ['mix', 'float', surface ? s : 1]]);
       shader.push(['base_color', 'color3', over ? node('multiply', 'base_color', 'color3', [['in1', 'color3', rgb(m.color)], ['in2', 'color3', mixed]]) : mixed]);
     }
-    // roughness and metalness: their own, or blended from a surface's (brushed: scaled by it)
+    // roughness and metalness: their own, or a surface's by overlay over them (brushed: scaling them)
     if (surface?.orm) {
       const orm = tiled('orm_image', 'vector3', fileOf(surface.orm, `${slug(surface.name)}-orm`), surface.mm);
       for (const [name, index, own] of [['specular_roughness', 1, roughness], ['metalness', 2, m.reflection]] as const) {
         const picked = node('extract', `${name}_picture`, 'float', [['in', 'vector3', orm], ['index', 'integer', index]]);
-        const mixed = node('mix', surface.brushed ? `${name}_mix` : name, 'float', [['fg', 'float', picked], ['bg', 'float', surface.brushed ? 1 : own], ['mix', 'float', s]]);
+        const mixed = node(surface.brushed ? 'mix' : 'overlay', surface.brushed ? `${name}_mix` : name, 'float', [['fg', 'float', picked], ['bg', 'float', surface.brushed ? 1 : own], ['mix', 'float', s]]);
         shader.push([name, 'float', surface.brushed ? node('multiply', name, 'float', [['in1', 'float', own], ['in2', 'float', mixed]]) : mixed]);
       }
     } else shader.push(['specular_roughness', 'float', roughness], ['metalness', 'float', m.reflection]);
@@ -144,6 +144,8 @@ interface Fed {
   strength?: number;
   /** The picture scales the value (multiply) instead of standing in for it. */
   over?: boolean;
+  /** The picture is laid over the value by overlay (as ours, see `SurfacePictures`). */
+  merged?: boolean;
   /** Rings on the faces along z (see the top). */
   rings?: boolean;
 }
@@ -190,9 +192,10 @@ export function parseMtlx(text: string) {
       }
       case 'extract':
         return { ...fed('in'), channel: fed('index').value?.[0] ?? 0 };
-      case 'mix': {
+      case 'mix':
+      case 'overlay': {
         const bg = fed('bg');
-        return { ...fed('fg'), value: bg.value, linear: bg.linear, strength: fed('mix').value?.[0] ?? 0.5 };
+        return { ...fed('fg'), value: bg.value, linear: bg.linear, strength: fed('mix').value?.[0] ?? (node.tag === 'mix' ? 0.5 : 1), merged: node.tag === 'overlay' };
       }
       case 'multiply': {
         const [a, b] = [fed('in1'), fed('in2')];
@@ -222,14 +225,16 @@ export function parseMtlx(text: string) {
     const [colour, roughness, metalness, normal] = [fed('base_color'), fed('specular_roughness'), fed('metalness'), fed('normal')];
     const material = root.kids.find((k) => k.tag === 'surfacematerial' && inputOf(k, 'surfaceshader')?.at.nodename === shader.at.name);
     const name = material?.at.uiname ?? shader.at.uiname ?? (material ?? shader).at.name.replace(/_/g, ' ');
-    const rough = number(roughness, 0.5);
+    // a picture standing in for a value (another program's): laid over mid-grey, which leaves it as it is
+    const alone = (fed: Fed) => !!fed.file && !fed.over && !fed.merged;
+    const own = (fed: Fed, fallback: number) => (alone(fed) ? 0.5 : number(fed, fallback));
     const bumps = base(normal.file) === BUMPS.file;
     const look: Material = {
-      ...plainLook(hex(colour, '#808080')),
+      ...plainLook(alone(colour) ? '#808080' : hex(colour, '#808080')),
       id: newId(),
       name,
-      bump: bumps ? 0.5 + (normal.strength ?? 1) / 3 : rough / 2,
-      reflection: number(metalness, 0),
+      bump: bumps ? 0.5 + (normal.strength ?? 1) / 3 : own(roughness, 0.5) / 2,
+      reflection: own(metalness, 0),
       translucency: number(fed('transmission'), 0),
       glow: hex(fed('emission_color'), '#ffffff'),
       glowStrength: number(fed('emission'), 0, GLOW_MAX),
@@ -257,7 +262,7 @@ const dataUrl = (blob: Blob) =>
 
 const TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 
-/** Roughness and metalness, each a picture's channel or a value, as one picture as ours (green, blue; see `SurfacePictures`); neither a picture: none. */
+/** Roughness and metalness, each a picture's channel or mid-grey (its value the material's own), as one picture as ours (green, blue; see `SurfacePictures`); neither a picture: none. */
 async function joined(parts: [Fed, Blob | undefined][]) {
   if (!parts.some(([, b]) => b)) return undefined;
   const pictures = await Promise.all(parts.map(([, b]) => (b ? createImageBitmap(b) : undefined)));
@@ -270,7 +275,7 @@ async function joined(parts: [Fed, Blob | undefined][]) {
     const picture = pictures[k];
     const at = k + 1;
     if (!picture) {
-      for (let i = 0; i < size * size; i++) out.data[i * 4 + at] = Math.round(255 * (fed.value?.[0] ?? (k ? 0 : 0.5)));
+      for (let i = 0; i < size * size; i++) out.data[i * 4 + at] = 128;
       return;
     }
     g.drawImage(picture, 0, 0, size, size);

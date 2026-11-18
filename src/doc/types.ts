@@ -354,7 +354,8 @@ export interface Group {
 /**
  * Pictures laid over a material's own values (see `MaterialLook.surface`), each a file shipped with the app
  * (src/viewer/surfaces) by its name, or a data URL. `mm`: they repeat every this many mm. `orm`: roughness green,
- * metalness blue. `over`: its colour darkens the material's own (dirt, grids) instead of being one of its own.
+ * metalness blue. Colour and `orm` are details around mid-grey, laid by hard light over the material's own values
+ * (mid-grey leaves them); `over`: its colour multiplies the material's instead (dirt, grids: white leaves it).
  * `brushed`: its `orm` scales the material's roughness and metalness, highlights stretch across x; radial: rings on
  * the faces along z.
  */

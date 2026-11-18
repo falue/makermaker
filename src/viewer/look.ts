@@ -134,18 +134,21 @@ function keptBlend(key: string, make: () => THREE.Texture, keep = 32) {
   return t;
 }
 
-/** `picture` (drawn once it has loaded) laid `strength` strong over a canvas of `under` (a CSS colour), repeating every `mm`: each value blended from the one to the other; `colour`: they are colours (sRGB). */
-function over(under: string, picture: HTMLImageElement, strength: number, colour: boolean, mm: number, size = 1024) {
+/**
+ * `picture` (drawn once it has loaded) laid `strength` strong over a canvas of `under` (a CSS colour), repeating every
+ * `mm`, by `mode` (hard-light: its mid-grey leaves `under` as it is, lighter lightens, darker darkens); `colour`: they
+ * are colours (sRGB).
+ */
+function over(under: string, picture: HTMLImageElement, strength: number, colour: boolean, mm: number, mode: GlobalCompositeOperation, size = 1024) {
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const g = canvas.getContext('2d')!;
   const t = new THREE.CanvasTexture(canvas);
   Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8, colorSpace: colour ? THREE.SRGBColorSpace : THREE.NoColorSpace });
   t.repeat.setScalar(TILE / mm);
   const draw = () => {
-    g.globalAlpha = 1;
-    g.fillStyle = under;
+    Object.assign(g, { globalAlpha: 1, globalCompositeOperation: 'source-over', fillStyle: under });
     g.fillRect(0, 0, size, size);
-    g.globalAlpha = strength;
+    Object.assign(g, { globalAlpha: strength, globalCompositeOperation: mode });
     if (picture.complete && picture.naturalWidth) g.drawImage(picture, 0, 0, size, size);
     t.needsUpdate = true;
   };
@@ -212,17 +215,18 @@ interface Layers {
 /**
  * What a look's surface lays on (none: its plain values, its fine bumps): colour (`map`), roughness green and
  * metalness blue (`orm`), dents (`normal`, `normalScale`), the values they go with; brushed: the strength its
- * highlights stretch (radial: the rings too). Each picture blended `strength` strong over the look's own value: its
- * colour from the look's (`over`: from white, over the look's colour; none: the look's picture, if it has one), its roughness and metalness from the look's
- * (brushed: from 1, scaling the look's); the dents `strength` deep (none of its own: the fine bumps).
+ * highlights stretch (radial: the rings too). Each picture `strength` strong: its colour by hard light over the
+ * look's own (`over`: from white, darkening the look's colour; none: the look's picture, if it has one), its roughness
+ * and metalness by hard light over the look's (brushed: from 1, scaling the look's); the dents `strength` deep (none of
+ * its own: the fine bumps).
  */
 function layers(l: Look, geometry?: THREE.BufferGeometry): Layers {
   const on = l.surface;
   const s = Math.round(strengthOf(l) * 100) / 100;
   const hex = (v: number) => Math.round(v * 255);
-  const blend = (p: string, under: string, colour: boolean) => keptBlend(`${p} ${on!.mm} ${under} ${s}`, () => over(under, image(p), s, colour, on!.mm));
-  const colour = !on?.color ? { color: l.color, map: l.image ? pictureMap(l.image) : null } : on.over ? { color: l.color, map: blend(on.color, '#ffffff', true) } : { color: '#ffffff', map: blend(on.color, l.color, true) };
-  const values = !on?.orm ? { roughness: l.roughness, metalness: l.metalness, orm: null } : on.brushed ? { roughness: l.roughness, metalness: l.metalness, orm: blend(on.orm, '#ffffff', false) } : { roughness: 1, metalness: 1, orm: blend(on.orm, `rgb(255, ${hex(l.roughness)}, ${hex(l.metalness)})`, false) };
+  const blend = (p: string, under: string, colour: boolean, mode: GlobalCompositeOperation = 'source-over') => keptBlend(`${p} ${on!.mm} ${under} ${s} ${mode}`, () => over(under, image(p), s, colour, on!.mm, mode));
+  const colour = !on?.color ? { color: l.color, map: l.image ? pictureMap(l.image) : null } : on.over ? { color: l.color, map: blend(on.color, '#ffffff', true) } : { color: '#ffffff', map: blend(on.color, l.color, true, 'hard-light') };
+  const values = !on?.orm ? { roughness: l.roughness, metalness: l.metalness, orm: null } : on.brushed ? { roughness: l.roughness, metalness: l.metalness, orm: blend(on.orm, '#ffffff', false) } : { roughness: 1, metalness: 1, orm: blend(on.orm, `rgb(255, ${hex(l.roughness)}, ${hex(l.metalness)})`, false, 'hard-light') };
   const dents = on?.normal ? { normal: valueTexture(on.normal, on.mm), normalScale: s } : { normal: l.bump > 0 ? valueTexture(BUMPS, TILE) : null, normalScale: strength(l.bump) };
   const brushed = on?.brushed ? { rings: on.brushed === 'radial' ? rings(spanOf(geometry)) : undefined, stretch: 0.8 * s } : {};
   return { ...colour, ...values, ...dents, ...brushed };
