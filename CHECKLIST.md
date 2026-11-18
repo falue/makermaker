@@ -13,6 +13,9 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-18
+- [ ] Glass, dirty (ZOO: Dirty glass pane): in the 3D view still clear, its fingerprints, scratches and dust faintly visible; MDF sheet's sides twice as dark; material previews all with the grid walls (6558dd3)
+- [ ] MDF sheet, Birch plywood sheet: the overlay's turn button moves the top picture and the dark sides / plies onto the next pair of faces, three times back; Overlay list says "Stone with veins, layered" (288a4bd)
+- [ ] ZOO: the material pieces in two groups, Default materials and Own materials, the own ones apart to the right (b76395f)
 - [ ] Versions: pick one: Restore this version is blue, as tall as other buttons; hovering a version says "Preview this version" (8c81ee8)
 - [ ] HASI FINAL FINAL: Cut shell back FINAL with lip correction: after 3 s the top bar says "Creating shell back FINAL… n s", after about 1–2 minutes the lip is cut off its back (the first time; undo/redo then fast) (7bda8bf)
 - [ ] HASI FINAL FINAL: delete "shell back FINAL überbleisbsel...?" (it now shows the whole shell); cut shell back FINAL with "more space wo wires": one body, no " 2"; the screwdriver clearance cut there: undone with a red note "the cut came out wrong (OpenCascade; the body may be damaged there)" (d50b99d)
