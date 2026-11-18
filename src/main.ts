@@ -1476,15 +1476,23 @@ function applyBoolean(op: BooleanOp) {
   // a linked copy's boolean goes to its source's steps, so every copy gets it: the tools move by the source, as they lie by the copy
   const owner = doc.bodies[stepsOf(doc, target)].id;
   const by = owner === target ? null : bodyPlaces.get(owner)!.clone().multiply(bodyPlaces.get(target)!.clone().invert());
+  const steps = tools.map((body): Feature => ({ id: newId(), type: 'boolean', op, body }));
   const bodies = doc.bodies.map((b) => {
     if (tools.includes(b.id)) return { ...b, visible: op === 'subtract', ...(by ? placementIn(parentPlace(b.id), by.clone().multiply(bodyPlaces.get(b.id)!)) : {}) }; // cutters show as red outlines
     if (b.id !== owner) return b;
-    return { ...b, features: [...b.features, ...tools.map((body): Feature => ({ id: newId(), type: 'boolean', op, body }))] };
+    return { ...b, features: [...b.features, ...steps] };
   });
   [selected, shapeSel] = [[target], []];
   commit(withToolsFolded({ ...doc, bodies }, tools));
-  // what came apart: a body per piece, in the same undo step
+  const done = history.current;
+  // what came apart: a body per piece, in the same undo step; one that fails or breaks the solid: undone, told why
   void kernel.idle().then(() => {
+    const bad = [kernelErrors.get(owner), brokenSteps.get(owner)].find((e) => e && steps.some((s) => s.id === e.featureId));
+    if (bad) {
+      const back = history.current === done; // not when something else was done since
+      if (back) history.undo(), ([selected, shapeSel] = [ids, []]), update();
+      return fail(`${{ union: 'Join', subtract: 'Cut', intersect: 'Intersect' }[op]} ${back ? 'undone' : 'failed'}: ${bad.error}`);
+    }
     const { doc: next, made } = apart(history.current, [target]);
     if (!made.length) return;
     selected = [target, ...made];
