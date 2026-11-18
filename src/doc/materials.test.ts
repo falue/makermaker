@@ -33,7 +33,12 @@ it('every file has the standard materials', () => {
   const d = doc([], [body({ material: 'std-wood' })]);
   expect(findMaterial(d, 'std-wood')?.name).toBe('Wood, birch plywood');
   expect(lookOf(d, d.bodies[0]).surface?.id).toBe('birch-plywood');
-  expect(STANDARD_MATERIALS.map((m) => m.name)).toEqual(['Steel', 'Bronze', 'Brass', 'Old brass', 'Old steel', 'Steel, mill scale', 'Brushed aluminium', 'Brushed aluminium, radial', 'Plastic, white', 'Plastic, red', 'Plastic, yellow', 'Plastic, black', 'Plastic, light grey', 'Plastic, dark grey', 'POM-C black', 'POM-C black, radial', 'Wood, birch plywood', 'MDF', 'Slate, dark', 'Concrete', 'Glass', 'Glass frosted', 'Glass, dirty', 'Ghost', 'Wax', 'Lamp', 'Amber light', 'LED white', 'LED green', 'LED red', 'LED orange', 'Grid 10 × 10 cm', 'Grid 1 × 1 ft']);
+  expect(STANDARD_MATERIALS.map((m) => m.name)).toEqual([
+    ...['Aluminium, brushed', 'Aluminium, radial brushed', 'Brass', 'Brass, old', 'Bronze', 'Concrete', 'Fabric, grey', 'MDF', 'Plastic, black', 'Plastic, dark grey', 'Plastic, light grey', 'Plastic, red', 'Plastic, white', 'Plastic, yellow', 'POM-C, black', 'POM-C, black, radial brushed', 'Slate, dark', 'Steel', 'Steel, mill scale', 'Steel, old', 'Wood, birch plywood'],
+    ...['Ghost', 'Glass', 'Glass, dirty', 'Glass, frosted', 'Wax, cream'],
+    ...['Lamp', 'Lamp, amber', 'LED, green', 'LED, orange', 'LED, red', 'LED, white'],
+    ...['Grid, 1 × 1 ft', 'Grid, 10 × 10 cm'],
+  ]);
 });
 
 it('every standard material has its picture, made of its look as it is now (else: run scripts/render-material-previews.mjs)', () => {

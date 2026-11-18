@@ -23,20 +23,21 @@ const FILES = import.meta.glob<string>('../viewer/surfaces/*.{jpg,png,webp}', { 
 export const pictureUrl = (p: string) => FILES[`../viewer/surfaces/${p}`] ?? p;
 
 /** A photo scan's surface (`over`: darkening a material's own colour): its three pictures, named after its id. */
-const scan = (id: string, name: string, mm: number, over = false): SurfacePictures => ({ id, name, mm, color: `${id}-color.jpg`, orm: `${id}-orm.webp`, normal: `${id}-normal.webp`, ...(over ? { over } : {}) });
+const scan = (id: string, name: string, mm: number, more: Partial<SurfacePictures> = {}): SurfacePictures => ({ id, name, mm, color: `${id}-color.jpg`, orm: `${id}-orm.webp`, normal: `${id}-normal.webp`, ...more });
 const brushed = { mm: 30, orm: 'brushed-orm.webp', normal: 'brushed-normal.webp' };
 
 /** The surfaces every file has (see src/viewer/surfaces). */
 export const SURFACES: SurfacePictures[] = [
   scan('old-brass', 'Tarnish, patchy', 150),
-  scan('old-steel', 'Used metal: faint clouds, fingerprints', 80),
-  scan('mill-scale', 'Mill scale, mottled', 150),
-  scan('birch-plywood', 'Woodgrain', 500),
-  scan('mdf', 'Speckle and fibres', 300),
-  scan('slate', 'Stone, layered', 400),
-  scan('concrete', 'Cast, pitted', 600),
-  scan('splotches', 'Splotches', 300, true),
-  scan('dirt', 'Fingerprints, scratches, dust', 80, true),
+  scan('old-steel', 'Faint clouds, fingerprints', 80),
+  scan('mill-scale', 'Flakes and scales', 150),
+  scan('birch-plywood', 'Woodgrain', 500, { sides: { color: 'birch-plywood-sides-color.jpg', mm: 24 } }),
+  scan('mdf', 'Speckle and fibres', 300, { sides: { color: 'mdf-sides-color.jpg', mm: 300 } }),
+  scan('slate', 'Veins, layered', 400),
+  scan('concrete', 'Pitted, cloudy', 600),
+  scan('splotches', 'Splotches', 300, { over: true }),
+  scan('dirt', 'Fingerprints, scratches, dust', 160),
+  scan('woven', 'Woven', 80),
   { id: 'brushed', name: 'Brushed', ...brushed, brushed: 'straight' },
   { id: 'brushed-radial', name: 'Brushed, rings on top and bottom', ...brushed, brushed: 'radial' },
   { id: 'grid-metric', name: 'Grid 10 × 10 cm, lines every 1 cm', mm: 100, color: 'grid-metric-color.png', over: true },
@@ -88,7 +89,7 @@ export const plainLook = (color: string): MaterialLook => ({ color, bump: 0.25, 
 
 const standard = (id: string, name: string, color: string, look: Partial<MaterialLook> = {}): Material => ({ ...plainLook(color), id: `std-${id}`, name, ...look });
 
-/** The materials every file has, in the dialog's sections; they are never saved in it. */
+/** The materials every file has, in the dialog's sections (each by name: "<material>[, colour][, special]"); they are never saved in it. */
 export const STANDARD_SECTIONS: [string, Material[]][] = [
   [
     'Standard',
@@ -97,57 +98,60 @@ export const STANDARD_SECTIONS: [string, Material[]][] = [
       standard('bronze', 'Bronze', '#8c6239', { bump: 0.15, reflection: 1 }),
       standard('brass', 'Brass', '#b5a13f', { bump: 0.15, reflection: 1 }),
       // their colour, shine and dents from their surface's pictures (old ones: photo scans; brushed: baked pictures)
-      standard('old-brass', 'Old brass', '#f9df99', { bump: 0.14, reflection: 1, surface: 'old-brass' }),
-      standard('old-steel', 'Old steel', '#7c8187', { bump: 0.105, reflection: 1, surface: 'old-steel' }),
+      standard('old-brass', 'Brass, old', '#f9df99', { bump: 0.14, reflection: 1, surface: 'old-brass' }),
+      standard('old-steel', 'Steel, old', '#7c8187', { bump: 0.105, reflection: 1, surface: 'old-steel' }),
       standard('mill-scale', 'Steel, mill scale', '#3d4148', { bump: 0.18, reflection: 0.82, surface: 'mill-scale' }),
-      standard('brushed-aluminium', 'Brushed aluminium', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed' }),
-      standard('brushed-aluminium-radial', 'Brushed aluminium, radial', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed-radial' }),
+      standard('brushed-aluminium', 'Aluminium, brushed', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed' }),
+      standard('brushed-aluminium-radial', 'Aluminium, radial brushed', '#c9ccd0', { bump: 0.17, reflection: 1, surface: 'brushed-radial' }),
       standard('white', 'Plastic, white', '#f2f2ee', { bump: 0.2 }),
       standard('red', 'Plastic, red', '#c8322d', { bump: 0.2 }),
       standard('yellow', 'Plastic, yellow', '#e8b818', { bump: 0.2 }),
       standard('black', 'Plastic, black', '#1c1c1e', { bump: 0.2 }),
       standard('light-grey', 'Plastic, light grey', '#b9bbbe', { bump: 0.2 }),
       standard('dark-grey', 'Plastic, dark grey', '#3a3b3e', { bump: 0.2 }),
-      standard('pom-black', 'POM-C black', '#17171a', { bump: 0.05, surface: 'brushed', surfaceStrength: 0.6 }), // roughness 0.1: 90% shiny, lightly brushed
-      standard('pom-black-radial', 'POM-C black, radial', '#17171a', { bump: 0.05, surface: 'brushed-radial', surfaceStrength: 0.6 }), // turned: rings on top and bottom
+      standard('pom-black', 'POM-C, black', '#17171a', { bump: 0.05, surface: 'brushed', surfaceStrength: 0.6 }), // roughness 0.1: 90% shiny, lightly brushed
+      standard('pom-black-radial', 'POM-C, black, radial brushed', '#17171a', { bump: 0.05, surface: 'brushed-radial', surfaceStrength: 0.6 }), // turned: rings on top and bottom
       // their colour, shine and dents from photo scans (see src/viewer/surfaces), their own values the scan's average:
       // a weaker overlay calms it instead of washing it out
       standard('wood', 'Wood, birch plywood', '#baa98e', { bump: 0.37, surface: 'birch-plywood' }),
-      standard('mdf', 'MDF', '#af895f', { bump: 0.31, surface: 'mdf' }),
+      standard('mdf', 'MDF', '#af895f', { bump: 0.31, surface: 'mdf', surfaceStrength: 0.7 }), // its speckle at 70 %: the overlay goes further
       standard('slate', 'Slate, dark', '#434445', { bump: 0.3, surface: 'slate' }),
       standard('concrete', 'Concrete', '#615d59', { bump: 0.35, surface: 'concrete' }),
+      standard('fabric-grey', 'Fabric, grey', '#8c8b88', { bump: 0.45, surface: 'woven' }), // a fine weave, matte
     ],
   ],
   [
     'Translucent',
     [
       standard('glass', 'Glass', '#f4f8f8', { bump: 0, translucency: 0.95 }),
-      standard('frosted', 'Glass frosted', '#eef3f4', { bump: 0.35, translucency: 0.85 }),
+      standard('frosted', 'Glass, frosted', '#eef3f4', { bump: 0.35, translucency: 0.85 }),
       standard('dirty-glass', 'Glass, dirty', '#f4f8f8', { bump: 0, translucency: 0.95, surface: 'dirt' }), // clear, fingerprints, scratches and dust here and there
       standard('ghost', 'Ghost', '#ffffff', { bump: 0, translucency: 1 }), // only its edges in the view, clear in renders
-      standard('wax', 'Wax', '#f3e6c8', { bump: 0.15, translucency: 0.35 }), // cream, a little see-through and shiny
+      standard('wax', 'Wax, cream', '#f3e6c8', { bump: 0.15, translucency: 0.35 }), // cream, a little see-through and shiny
     ],
   ],
   [
     'Light sources',
     [
       standard('lamp', 'Lamp', '#fff4dc', { bump: 0.3, glow: '#ffe2b0', glowStrength: 0.8 }),
-      standard('amber-light', 'Amber light', '#332211', { bump: 0.2, glow: '#ff9a3c', glowStrength: 0.6 }),
+      standard('amber-light', 'Lamp, amber', '#332211', { bump: 0.2, glow: '#ff9a3c', glowStrength: 0.6 }),
       // LEDs: a mirror surface in their own colour, glowing a little, lighting only what is close
-      standard('led-white', 'LED white', '#ffffff', { bump: 0, reflection: 0.85, glow: '#ffffff', glowStrength: 0.05 }),
-      standard('led-green', 'LED green', '#22c55e', { bump: 0, reflection: 0.85, glow: '#22c55e', glowStrength: 0.05 }),
-      standard('led-red', 'LED red', '#ef2b2b', { bump: 0, reflection: 0.85, glow: '#ef2b2b', glowStrength: 0.05 }),
-      standard('led-orange', 'LED orange', '#ff8a1f', { bump: 0, reflection: 0.85, glow: '#ff8a1f', glowStrength: 0.05 }),
+      standard('led-white', 'LED, white', '#ffffff', { bump: 0, reflection: 0.85, glow: '#ffffff', glowStrength: 0.05 }),
+      standard('led-green', 'LED, green', '#22c55e', { bump: 0, reflection: 0.85, glow: '#22c55e', glowStrength: 0.05 }),
+      standard('led-red', 'LED, red', '#ef2b2b', { bump: 0, reflection: 0.85, glow: '#ef2b2b', glowStrength: 0.05 }),
+      standard('led-orange', 'LED, orange', '#ff8a1f', { bump: 0, reflection: 0.85, glow: '#ff8a1f', glowStrength: 0.05 }),
     ],
   ],
   [
     'Specials',
     [
-      standard('grid-metric', 'Grid 10 × 10 cm', '#808080', { bump: 0.4, surface: 'grid-metric' }),
-      standard('grid-imperial', 'Grid 1 × 1 ft', '#808080', { bump: 0.4, surface: 'grid-imperial' }),
+      standard('grid-metric', 'Grid, 10 × 10 cm', '#808080', { bump: 0.4, surface: 'grid-metric' }),
+      standard('grid-imperial', 'Grid, 1 × 1 ft', '#808080', { bump: 0.4, surface: 'grid-imperial' }),
     ],
   ],
 ];
+for (const [, list] of STANDARD_SECTIONS) list.sort((a, b) => a.name.localeCompare(b.name));
+
 export const STANDARD_MATERIALS = STANDARD_SECTIONS.flatMap(([, list]) => list);
 
 export const findMaterial = (doc: Doc, id?: string) => (id ? (STANDARD_MATERIALS.find((m) => m.id === id) ?? doc.materials.find((m) => m.id === id)) : undefined);
@@ -168,7 +172,7 @@ export const lookOf = (doc: Doc, body: Body): Look => toLook(setLook(doc, body) 
  * is not added again: its own is used); `ids`: each material's id in it.
  */
 export function addMaterials(doc: Doc, materials: Material[], surfaces: SurfacePictures[] = []) {
-  const same = (a: SurfacePictures, b: SurfacePictures) => a.mm === b.mm && a.color === b.color && a.orm === b.orm && a.normal === b.normal && !!a.over === !!b.over && a.brushed === b.brushed;
+  const same = (a: SurfacePictures, b: SurfacePictures) => a.mm === b.mm && a.color === b.color && a.orm === b.orm && a.normal === b.normal && !!a.over === !!b.over && a.brushed === b.brushed && JSON.stringify(a.sides) === JSON.stringify(b.sides);
   const own = [...(doc.surfaces ?? [])];
   const surfaceIds = new Map<string, string>();
   for (const s of surfaces)

@@ -24,6 +24,13 @@ it("a file's own surface comes back with its pictures named, over its colour and
   expect(surface).toMatchObject({ mm: 250, color: 'Rust_co-color.jpg', orm: 'Rust_co-orm.png', normal: 'Rust_co-normal.png', over: true, brushed: 'straight' });
 });
 
+it("a surface's sides go out as their own picture on the faces not along z and come back", () => {
+  const own: SurfacePictures = { id: 's1', name: 'Ply', mm: 500, color: 'data:image/jpeg;base64,AAAA', sides: { color: 'data:image/jpeg;base64,DDDD', mm: 24 } };
+  const { text, pictures } = writeMtlx([{ ...STANDARD_MATERIALS[0], id: 'x', name: 'Ply', surface: 's1' }], [own]);
+  expect(pictures.map(([name]) => name)).toEqual(['Ply-color.jpg', 'Ply-sides-color.jpg']);
+  expect(parseMtlx(text)[0].surface).toMatchObject({ mm: 500, color: 'Ply-color.jpg', sides: { color: 'Ply-sides-color.jpg', mm: 24 } });
+});
+
 it('a look of its own in renders goes out as "<name> (render)" and comes back as its render look', async () => {
   const m: Material = { ...STANDARD_MATERIALS[0], id: 'x', name: 'Steel', render: { ...STANDARD_MATERIALS[0], color: '#102030', glowStrength: 0.5 } };
   const { text } = writeMtlx([m]);

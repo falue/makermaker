@@ -210,6 +210,8 @@ interface Layers {
   normalScale: number;
   rings?: { normal: THREE.Texture; outward: THREE.Texture };
   stretch?: number;
+  /** The colour on the faces not looking along Z (see `SurfacePictures.sides`), and how much finer it repeats. */
+  sides?: { map: THREE.Texture; scale: number };
 }
 
 /**
@@ -218,43 +220,48 @@ interface Layers {
  * highlights stretch (radial: the rings too). Each picture `strength` strong: its colour by hard light over the
  * look's own (`over`: from white, darkening the look's colour; none: the look's picture, if it has one), its roughness
  * and metalness by hard light over the look's (brushed: from 1, scaling the look's); the dents `strength` deep (none of
- * its own: the fine bumps).
+ * its own: the fine bumps); its sides' colour as its colour.
  */
 function layers(l: Look, geometry?: THREE.BufferGeometry): Layers {
   const on = l.surface;
   const s = Math.round(strengthOf(l) * 100) / 100;
   const hex = (v: number) => Math.round(v * 255);
-  const blend = (p: string, under: string, colour: boolean, mode: GlobalCompositeOperation = 'source-over') => keptBlend(`${p} ${on!.mm} ${under} ${s} ${mode}`, () => over(under, image(p), s, colour, on!.mm, mode));
+  const blend = (p: string, under: string, colour: boolean, mode: GlobalCompositeOperation = 'source-over', mm = on!.mm) => keptBlend(`${p} ${mm} ${under} ${s} ${mode}`, () => over(under, image(p), s, colour, mm, mode));
   const colour = !on?.color ? { color: l.color, map: l.image ? pictureMap(l.image) : null } : on.over ? { color: l.color, map: blend(on.color, '#ffffff', true) } : { color: '#ffffff', map: blend(on.color, l.color, true, 'hard-light') };
   const values = !on?.orm ? { roughness: l.roughness, metalness: l.metalness, orm: null } : on.brushed ? { roughness: l.roughness, metalness: l.metalness, orm: blend(on.orm, '#ffffff', false) } : { roughness: 1, metalness: 1, orm: blend(on.orm, `rgb(255, ${hex(l.roughness)}, ${hex(l.metalness)})`, false, 'hard-light') };
   const dents = on?.normal ? { normal: valueTexture(on.normal, on.mm), normalScale: s } : { normal: l.bump > 0 ? valueTexture(BUMPS, TILE) : null, normalScale: strength(l.bump) };
   const brushed = on?.brushed ? { rings: on.brushed === 'radial' ? rings(spanOf(geometry)) : undefined, stretch: 0.8 * s } : {};
-  return { ...colour, ...values, ...dents, ...brushed };
+  const sides = on?.sides ? { sides: { map: blend(on.sides.color, l.color, true, 'hard-light', on.sides.mm), scale: on.mm / on.sides.mm } } : {};
+  return { ...colour, ...values, ...dents, ...brushed, ...sides };
 }
 
 /**
- * Brushed in the 3D view: rings on the faces looking along Z (`surfaceAxis` 2, see `boxUv`; the rings' normals in
- * `ringNormal`, laid as the outward directions are; the straight grooves' roughness bands left out there), straight
- * grooves elsewhere, their highlights stretching across them; `on`: none of this, three's own shader again.
+ * The faces looking along Z (`surfaceAxis` 2, see `boxUv`) apart from the others in the 3D view. Brushed rings
+ * (`rings`: their normals, laid as the outward directions are) on them, their highlights stretching outward, the
+ * straight grooves' roughness bands left out there; `sides`: that colour on the others. Neither: three's own shader.
  */
-function ringsOnTop(m: THREE.MeshPhysicalMaterial, ringNormal: { value: THREE.Texture | null }, on: boolean) {
-  const was = m.userData.rings === true;
-  m.userData.rings = on;
-  if (!on) {
-    if (was) Object.assign(m, { onBeforeCompile: THREE.Material.prototype.onBeforeCompile, customProgramCacheKey: THREE.Material.prototype.customProgramCacheKey, needsUpdate: true });
-    return;
-  }
-  m.userData.ringNormal = ringNormal;
-  if (was) return;
+function facesApart(m: THREE.MeshStandardMaterial, rings: THREE.Texture | null, sides: Layers['sides']) {
+  const key = `${rings ? 'rings' : ''}${sides ? ' sides' : ''}`;
+  const was = (m.userData.apart as string | undefined) ?? '';
+  // the same uniforms all along: a compiled shader keeps the ones it was given
+  const u = (m.userData.apartUniforms ??= { ringNormalMap: { value: null }, sidesMap: { value: null }, sidesScale: { value: 1 } });
+  [u.ringNormalMap.value, u.sidesMap.value, u.sidesScale.value] = [rings, sides?.map ?? null, sides?.scale ?? 1];
+  m.userData.apart = key;
+  if (key === was) return;
+  if (!key) return void Object.assign(m, { onBeforeCompile: THREE.Material.prototype.onBeforeCompile, customProgramCacheKey: THREE.Material.prototype.customProgramCacheKey, needsUpdate: true });
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.ringNormalMap = m.userData.ringNormal;
+    Object.assign(shader.uniforms, u);
     shader.vertexShader = `attribute float surfaceAxis;\nvarying float vSurfaceAxis;\n${shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n\tvSurfaceAxis = surfaceAxis;')}`;
-    shader.fragmentShader = `varying float vSurfaceAxis;\nuniform sampler2D ringNormalMap;\n${shader.fragmentShader
-      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', '( vSurfaceAxis > 1.5 ? texture2D( ringNormalMap, vAnisotropyMapUv ) : texture2D( normalMap, vNormalMapUv ) )'))
-      .replace('#include <roughnessmap_fragment>', THREE.ShaderChunk.roughnessmap_fragment.replace('texelRoughness.g', '( vSurfaceAxis > 1.5 ? 1.0 : texelRoughness.g )'))
-      .replace('#include <lights_physical_fragment>', THREE.ShaderChunk.lights_physical_fragment.replace('texture2D( anisotropyMap, vAnisotropyMapUv ).rgb', '( vSurfaceAxis > 1.5 ? texture2D( anisotropyMap, vAnisotropyMapUv ).rgb : vec3( 0.5, 1.0, 1.0 ) )'))}`;
+    let f = `varying float vSurfaceAxis;\nuniform sampler2D ringNormalMap;\nuniform sampler2D sidesMap;\nuniform float sidesScale;\n${shader.fragmentShader}`;
+    if (rings)
+      f = f
+        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', '( vSurfaceAxis > 1.5 ? texture2D( ringNormalMap, vAnisotropyMapUv ) : texture2D( normalMap, vNormalMapUv ) )'))
+        .replace('#include <roughnessmap_fragment>', THREE.ShaderChunk.roughnessmap_fragment.replace('texelRoughness.g', '( vSurfaceAxis > 1.5 ? 1.0 : texelRoughness.g )'))
+        .replace('#include <lights_physical_fragment>', THREE.ShaderChunk.lights_physical_fragment.replace('texture2D( anisotropyMap, vAnisotropyMapUv ).rgb', '( vSurfaceAxis > 1.5 ? texture2D( anisotropyMap, vAnisotropyMapUv ).rgb : vec3( 0.5, 1.0, 1.0 ) )'));
+    if (sides) f = f.replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', '( vSurfaceAxis > 1.5 ? texture2D( map, vMapUv ) : texture2D( sidesMap, vMapUv * sidesScale ) )'));
+    shader.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => 'rings on top';
+  m.customProgramCacheKey = () => key;
   m.needsUpdate = true;
 }
 
@@ -296,11 +303,10 @@ export function applyLook(m: THREE.MeshStandardMaterial, l: Look, around: THREE.
   m.normalScale.setScalar(on.normalScale);
   m.transparent = transparent;
   m.opacity = 1 - l.translucency;
-  if (!physical) return;
   // brushed: the highlight stretches across the grooves (straight ones along x: turned a quarter; rings: outward, the
   // straight ones beside them set in the shader)
-  Object.assign(physical, { anisotropy: on.stretch ?? 0, anisotropyMap: outward, anisotropyRotation: on.rings ? 0 : Math.PI / 2 });
-  ringsOnTop(physical, { value: on.rings?.normal ?? null }, !!on.rings);
+  if (physical) Object.assign(physical, { anisotropy: on.stretch ?? 0, anisotropyMap: outward, anisotropyRotation: on.rings ? 0 : Math.PI / 2 });
+  facesApart(m, (physical && on.rings?.normal) || null, on.sides);
 }
 
 /** A geometry's bounding sphere, worked out when first asked for. */
@@ -323,11 +329,11 @@ export function glowLight(l: Look, radius: number, light = new THREE.PointLight(
 
 /**
  * The look for the path tracer (its own for renders if it has one): light really passes through and bends. A glowing
- * one casts no shadow, so its `glowLight` from inside gets out. `ringed`: brushed faces looking along Z (see
- * `renderMesh`). The path tracer has no anisotropy: brushing shows by its grooves alone, so there it is shinier along
+ * one casts no shadow, so its `glowLight` from inside gets out. `part`: the faces looking along Z (brushed: rings) or
+ * the others (a surface's sides' colour), see `renderMesh`. The path tracer has no anisotropy: brushing shows by its grooves alone, so there it is shinier along
  * them (down to `groove` of its roughness) and its grooves deeper (up to `deeper`): the light spreads across them only.
  */
-export function renderMaterial(look: Look, geometry?: THREE.BufferGeometry, ringed = false, [groove, deeper] = [0.3, 2.5]) {
+export function renderMaterial(look: Look, geometry?: THREE.BufferGeometry, part?: 'top' | 'side', [groove, deeper] = [0.3, 2.5]) {
   const l = look.render ?? look;
   const on = layers(l, geometry);
   const brushed = anisotropic(l) ? strengthOf(l) : 0;
@@ -339,21 +345,21 @@ export function renderMaterial(look: Look, geometry?: THREE.BufferGeometry, ring
     emissiveIntensity: l.glowStrength * 20,
     transmission: l.translucency,
     ior: 1.5,
-    map: on.map,
+    map: part === 'side' && on.sides ? on.sides.map : on.map,
     // the rings: their dents, not the straight grooves' roughness bands
-    roughnessMap: ringed && on.rings ? null : on.orm,
-    metalnessMap: ringed && on.rings ? null : on.orm,
-    normalMap: ringed && on.rings ? on.rings.normal : on.normal,
+    roughnessMap: part === 'top' && on.rings ? null : on.orm,
+    metalnessMap: part === 'top' && on.rings ? null : on.orm,
+    normalMap: part === 'top' && on.rings ? on.rings.normal : on.normal,
     normalScale: new THREE.Vector2().setScalar(on.normalScale * (brushed ? deeper : 1)),
   });
   return Object.assign(m, { castShadow: !(l.glowStrength > 0) }); // read by the path tracer
 }
 
-/** A body's mesh for the path tracer; brushed radial: its faces looking along Z apart, with the rings (see `ringsOnTop`). */
+/** A body's mesh for the path tracer; brushed radial or a surface with sides: its faces looking along Z apart from the others (see `facesApart`). */
 export function renderMesh(geometry: THREE.BufferGeometry, look: Look) {
-  const mesh = new THREE.Mesh(geometry, renderMaterial(look, geometry));
   const axis = geometry.attributes.surfaceAxis;
-  if ((look.render ?? look).surface?.brushed !== 'radial' || !axis || !geometry.index) return mesh;
+  const on = (look.render ?? look).surface;
+  if ((on?.brushed !== 'radial' && !on?.sides) || !axis || !geometry.index) return new THREE.Mesh(geometry, renderMaterial(look, geometry));
   const index = geometry.index.array;
   const [sides, tops]: number[][] = [[], []];
   for (let t = 0; t < index.length; t += 3) (axis.getX(index[t]) > 1.5 ? tops : sides).push(index[t], index[t + 1], index[t + 2]);
@@ -362,7 +368,7 @@ export function renderMesh(geometry: THREE.BufferGeometry, look: Look) {
     for (const [name, attr] of Object.entries(geometry.attributes)) g.setAttribute(name, attr);
     return g.setIndex(list);
   };
-  mesh.geometry = part(sides);
-  mesh.add(new THREE.Mesh(part(tops), renderMaterial(look, geometry, true)));
+  const mesh = new THREE.Mesh(part(sides), renderMaterial(look, geometry, 'side'));
+  mesh.add(new THREE.Mesh(part(tops), renderMaterial(look, geometry, 'top')));
   return mesh;
 }

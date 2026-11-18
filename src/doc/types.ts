@@ -357,7 +357,8 @@ export interface Group {
  * metalness blue. Colour and `orm` are details around mid-grey, laid by hard light over the material's own values
  * (mid-grey leaves them); `over`: its colour multiplies the material's instead (dirt, grids: white leaves it).
  * `brushed`: its `orm` scales the material's roughness and metalness, highlights stretch across x; radial: rings on
- * the faces along z.
+ * the faces along z. `sides`: the faces not along z take this colour instead (MDF's darker edges, plywood's plies),
+ * repeating every its `mm`.
  */
 export interface SurfacePictures {
   id: string;
@@ -368,6 +369,7 @@ export interface SurfacePictures {
   normal?: string;
   over?: boolean;
   brushed?: 'straight' | 'radial';
+  sides?: { color: string; mm: number };
 }
 
 /**

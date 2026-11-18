@@ -5,10 +5,11 @@ import { GLOW_MAX, pictureUrl, plainLook, SURFACES } from '../doc/materials';
 
 /*
  * Materials as MaterialX (standard_surface), standard nodes only: a surface's pictures are tiledimage nodes of their
- * real size, blended over the material's own values by mix (its strength), darkening its colour by multiply (`over`),
- * scaling its roughness by multiply (brushed); its dents a normalmap, `strength` deep. Brushed stretches its highlights
- * (specular_anisotropy, across x); radial: the rings on faces looking along z (ifgreater on the normal), laid 100 mm
- * big around the middle. What MaterialX cannot say is left out: a glow's reach, a look of its own in renders.
+ * real size, laid over the material's own values by overlay (its strength the mix), darkening its colour by multiply
+ * (`over`), scaling its roughness by multiply (brushed); its dents a normalmap, `strength` deep. Brushed stretches its
+ * highlights (specular_anisotropy, across x); radial: the rings on faces looking along z (ifgreater on the normal),
+ * laid 100 mm big around the middle; a surface's sides' colour likewise on the other faces. A look of its own in
+ * renders is a material of its own (`RENDER`).
  */
 
 /** Fine bumps, as look.ts lays them on a material without a surface: every 24 mm. */
@@ -72,14 +73,20 @@ export function writeMtlx(materials: Material[], own: SurfacePictures[] = []) {
     const s = surface ? (m.surfaceStrength ?? 1) : 0;
     const roughness = Math.min(1, m.bump * 2);
     const shader: In[] = [];
+    // how much a face looks along z (rings, a surface's sides)
+    let facingZ: { node: string } | undefined;
+    const facing = () => (facingZ ??= node('absval', 'facing_z', 'float', [['in', 'float', node('extract', 'normal_z', 'float', [['in', 'vector3', node('normal', 'facing', 'vector3', [['space', 'string', 'object']])], ['index', 'integer', 2]])]]));
     // colour: its own, a surface's by overlay over it (`over`: multiplying it), or its picture tinted by it
     const colour = surface?.color ? fileOf(surface.color, `${slug(surface.name)}-color`) : m.image ? fileOf(m.image, `${id}-picture`) : undefined;
     if (!colour) shader.push(['base_color', 'color3', rgb(m.color)]);
     else {
       const picture = tiled('color_image', 'color3', colour, surface?.mm ?? BUMPS.mm);
       const over = !surface || surface.over;
-      const mixed = node(over ? 'mix' : 'overlay', over ? 'color_mix' : 'base_color', 'color3', [['fg', 'color3', picture], ['bg', 'color3', over ? [1, 1, 1] : rgb(m.color)], ['mix', 'float', surface ? s : 1]]);
-      shader.push(['base_color', 'color3', over ? node('multiply', 'base_color', 'color3', [['in1', 'color3', rgb(m.color)], ['in2', 'color3', mixed]]) : mixed]);
+      const sides = !over && surface?.sides;
+      const mixed = node(over ? 'mix' : 'overlay', over ? 'color_mix' : sides ? 'top_color' : 'base_color', 'color3', [['fg', 'color3', picture], ['bg', 'color3', over ? [1, 1, 1] : rgb(m.color)], ['mix', 'float', surface ? s : 1]]);
+      // its sides' colour on the faces not looking along z
+      const side = sides && node('overlay', 'side_color', 'color3', [['fg', 'color3', tiled('side_image', 'color3', fileOf(sides.color, `${slug(surface.name)}-sides-color`), sides.mm)], ['bg', 'color3', rgb(m.color)], ['mix', 'float', s]]);
+      shader.push(['base_color', 'color3', over ? node('multiply', 'base_color', 'color3', [['in1', 'color3', rgb(m.color)], ['in2', 'color3', mixed]]) : side ? node('ifgreater', 'base_color', 'color3', [['value1', 'float', facing()], ['value2', 'float', 0.5], ['in1', 'color3', mixed], ['in2', 'color3', side]]) : mixed]);
     }
     // roughness and metalness: their own, or a surface's by overlay over them (brushed: scaling them)
     if (surface?.orm) {
@@ -101,8 +108,7 @@ export function writeMtlx(materials: Material[], own: SurfacePictures[] = []) {
         const xy = node('combine2', 'ring_xy', 'vector2', [['in1', 'float', node('extract', 'x', 'float', [['in', 'vector3', at], ['index', 'integer', 0]])], ['in2', 'float', node('extract', 'y', 'float', [['in', 'vector3', at], ['index', 'integer', 1]])]]);
         const uv = node('add', 'ring_uv', 'vector2', [['in1', 'vector2', node('multiply', 'ring_scaled', 'vector2', [['in1', 'vector2', xy], ['in2', 'vector2', [0.01, 0.01]]])], ['in2', 'vector2', [0.5, 0.5]]]);
         const rings = node('normalmap', 'rings', 'vector3', [['in', 'vector3', node('image', 'rings_image', 'vector3', [['file', 'filename', fileOf(RINGS, '')], ['texcoord', 'vector2', uv]])], ['scale', 'float', s]]);
-        const facing = node('absval', 'facing_z', 'float', [['in', 'float', node('extract', 'normal_z', 'float', [['in', 'vector3', node('normal', 'facing', 'vector3', [['space', 'string', 'object']])], ['index', 'integer', 2]])]]);
-        shader.push(['normal', 'vector3', node('ifgreater', 'normal', 'vector3', [['value1', 'float', facing], ['value2', 'float', 0.5], ['in1', 'vector3', rings], ['in2', 'vector3', straight]])]);
+        shader.push(['normal', 'vector3', node('ifgreater', 'normal', 'vector3', [['value1', 'float', facing()], ['value2', 'float', 0.5], ['in1', 'vector3', rings], ['in2', 'vector3', straight]])]);
       }
     }
     if (surface?.brushed) shader.push(['specular_anisotropy', 'float', 0.8 * s], ['specular_rotation', 'float', 0.25]);
@@ -148,6 +154,8 @@ interface Fed {
   merged?: boolean;
   /** Rings on the faces along z (see the top). */
   rings?: boolean;
+  /** Another picture on the faces not along z (see `SurfacePictures.sides`). */
+  sides?: { file?: string; mm?: number };
 }
 
 /** How many mm one of `unit` is (none: metres). */
@@ -204,8 +212,11 @@ export function parseMtlx(text: string) {
       }
       case 'normalmap':
         return { ...fed('in'), strength: fed('scale').value?.[0] ?? 1 };
-      case 'ifgreater':
-        return { ...fed('in2'), rings: base(fed('in1').file) === RINGS };
+      case 'ifgreater': {
+        // rings on the faces along z, else the faces along z and the sides apart
+        const [along, others] = [fed('in1'), fed('in2')];
+        return base(along.file) === RINGS ? { ...others, rings: true } : { ...along, ...(others.file ? { sides: { file: others.file, mm: others.mm } } : {}) };
+      }
       default: {
         // anything else: what feeds its first input that is fed by a node
         const first = node.kids.find((k) => k.tag === 'input' && (k.at.nodename || k.at.nodegraph || k.at.interfacename));
@@ -246,7 +257,7 @@ export function parseMtlx(text: string) {
     const strength = [colour, roughness, metalness, normal].find((f) => f.file && f.strength !== undefined)?.strength ?? 1;
     const brushed = roughness.over ? (normal.rings ? ('radial' as const) : ('straight' as const)) : undefined;
     const known = SURFACES.find((s) => base(pictures.color) === s.color && base(orm) === s.orm && base(pictures.normal) === s.normal && s.brushed === brushed);
-    const surface = { name, mm: [colour, roughness, metalness, normal].find((f) => f.file)!.mm ?? 1000, ...pictures, over: !!colour.over, brushed };
+    const surface = { name, mm: [colour, roughness, metalness, normal].find((f) => f.file)!.mm ?? 1000, ...pictures, over: !!colour.over, brushed, sides: colour.sides?.file ? { color: colour.sides.file, mm: colour.sides.mm ?? 1000 } : undefined };
     return { material: { ...look, ...(strength !== 1 ? { surfaceStrength: Math.min(1, Math.max(0, strength)) } : {}), surface: known?.id }, surface: known ? undefined : surface };
   });
 }
@@ -320,9 +331,9 @@ export async function readMaterials(files: File[]) {
     }
     const { roughness, metalness, ...rest } = surface;
     const blob = (fed?: Fed) => (fed?.file ? found.get(base(fed.file)!) : undefined);
-    const [color, orm, normal] = await Promise.all([picture(rest.color), rest.orm ? picture(rest.orm) : joined([[roughness ?? {}, blob(roughness)], [metalness ?? {}, blob(metalness)]]), picture(rest.normal)]);
+    const [color, orm, normal, sides] = await Promise.all([picture(rest.color), rest.orm ? picture(rest.orm) : joined([[roughness ?? {}, blob(roughness)], [metalness ?? {}, blob(metalness)]]), picture(rest.normal), picture(rest.sides?.color)]);
     for (const f of [roughness?.file, metalness?.file]) if (f && !found.has(base(f)!)) missing.add(base(f)!);
-    const made: SurfacePictures = { id: newId(), name: rest.name, mm: rest.mm, ...(color ? { color } : {}), ...(orm ? { orm } : {}), ...(normal ? { normal } : {}), ...(rest.over ? { over: true } : {}), ...(rest.brushed ? { brushed: rest.brushed } : {}) };
+    const made: SurfacePictures = { id: newId(), name: rest.name, mm: rest.mm, ...(color ? { color } : {}), ...(orm ? { orm } : {}), ...(normal ? { normal } : {}), ...(rest.over ? { over: true } : {}), ...(rest.brushed ? { brushed: rest.brushed } : {}), ...(sides ? { sides: { color: sides, mm: rest.sides!.mm } } : {}) };
     if (!made.color && !made.orm && !made.normal) {
       materials.push(material);
       continue;

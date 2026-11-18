@@ -373,6 +373,9 @@ export function sampleDoc(): Doc {
   const frosted = material('Frosted acrylic', '#d7e8ef', { translucency: 0.8, bump: 0.35 });
   const glowing = material('Glowing resin', '#332211', { glow: '#ff9a3c', glowStrength: 0.6 });
   const rough = material('Rough plywood', '#c7a26b', { bump: 0.8 });
+  // overlays on colours of one's own
+  const splotched = material('Red, splotched', '#c8322d', { surface: 'splotches' });
+  const fingered = material('Dark blue, fingerprints', '#1d2a44', { bump: 0.1, reflection: 0.6, surface: 'dirt' });
   const materialTests = [
     { ...solid('Frosted plate', '#ffffff', [160, -60, 0], [rect(40, 40)], 4), material: frosted.id },
     { ...solid('Glowing pin', '#ffffff', [160, 0, 0], [circle(0, 0, 16)], 30), material: glowing.id },
@@ -390,6 +393,9 @@ export function sampleDoc(): Doc {
     { ...solid('Concrete block', '#ffffff', [290, -340, 0], [rect(50, 50)], 30), material: 'std-concrete' },
     { ...solid('Dirty glass pane', '#ffffff', [290, -410, 0], [rect(60, 4)], 40), material: 'std-dirty-glass' },
     { ...solid('Old steel block', '#ffffff', [290, -480, 0], [rect(50, 40)], 20), material: 'std-old-steel' },
+    { ...solid('Fabric sheet', '#ffffff', [360, -150, 0], [rect(60, 40)], 3), material: 'std-fabric-grey' },
+    { ...solid('Splotched block', '#ffffff', [360, -210, 0], [rect(50, 40)], 20), material: splotched.id },
+    { ...solid('Fingerprinted block', '#ffffff', [360, -270, 0], [rect(50, 40)], 20), material: fingered.id },
   ];
   const outline: Sketch = {
     id: newId(),
@@ -479,7 +485,7 @@ export function sampleDoc(): Doc {
     joints: [...hinged.joints, clash.joint, attached.joint],
     planes: [slantedPlane()],
     images: [],
-    materials: [frosted, glowing, rough],
+    materials: [frosted, glowing, rough, splotched, fingered],
     photos: [],
     renders: [],
   };
