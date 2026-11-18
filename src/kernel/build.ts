@@ -2765,7 +2765,7 @@ function joined(shape: Shape3D | null, tool: Shape3D, mode: 'add' | 'cut'): Shap
  * `glue`: a union of two that only touch along faces (much faster then).
  */
 function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'intersect', glue = false): Shape3D {
-  const raw = fuzzy(shape, tool, op, glue);
+  const raw = checked(shape, tool, op, glue);
   const merge = new (getOC().ShapeUpgrade_UnifySameDomain)(raw.wrapped, true, true, false);
   try {
     merge.SetLinearTolerance(MERGE.mm);
@@ -2783,11 +2783,38 @@ function combined(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'int
 }
 
 /**
+ * `fuzzy`, its result's volume checked: OpenCascade can hand back a near empty solid without an error (hasi's shell less
+ * a slab of itself, 2026-11-18). A cut that comes out wrong is made again as the body less what it shares with the tool,
+ * both exact; still wrong, or another operation wrong: an error, so no wrong solid goes on.
+ */
+function checked(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'intersect', glue: boolean): Shape3D {
+  const [a, b] = [measureVolume(shape), measureVolume(tool)];
+  const near = 1e-4 * Math.max(Math.abs(a), Math.abs(b)) + 1e-3;
+  // a cut takes at most the tool's volume, a join at least the larger one's, an intersection at most the smaller one's
+  const fits = (v: number) => (op === 'subtract' ? v <= a + near && v >= a - b - near : op === 'union' ? v >= Math.max(a, b) - near && v <= a + b + near : v >= -near && v <= Math.min(a, b) + near);
+  const raw = fuzzy(shape, tool, op, glue);
+  if (fits(measureVolume(raw))) return raw;
+  raw.delete();
+  const wrong = `the ${op === 'subtract' ? 'cut' : op === 'union' ? 'join' : 'intersection'} came out wrong (OpenCascade); moving a body a hair may help`;
+  if (op !== 'subtract') throw new Error(wrong);
+  const shared = fuzzy(shape, tool, 'intersect', false, 0);
+  let again: Shape3D;
+  try {
+    again = fuzzy(shape, shared, 'subtract', false, 0);
+  } finally {
+    shared.delete();
+  }
+  if (fits(measureVolume(again))) return again;
+  again.delete();
+  throw new Error(wrong);
+}
+
+/**
  * OpenCascade's boolean of `shape` and `tool` with a fuzzy value of 0.01 µm: faces lying on each other a hair apart count
  * as one. Without it a cut can hand back the body unchanged, with no error (a coated part in the cavity it was cut by,
  * hasi's powerbank); 0.1 µm on every boolean broke the montage block's coat (2026-11-14). `glue`: they only touch along faces.
  */
-function fuzzy(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'intersect', glue: boolean): Shape3D {
+function fuzzy(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'intersect', glue: boolean, fuzz = 1e-5): Shape3D {
   const oc = getOC();
   const algo = op === 'union' ? new oc.BRepAlgoAPI_Fuse() : op === 'subtract' ? new oc.BRepAlgoAPI_Cut() : new oc.BRepAlgoAPI_Common();
   const [args, tools] = [new oc.NCollection_List_TopoDS_Shape(), new oc.NCollection_List_TopoDS_Shape()];
@@ -2797,7 +2824,7 @@ function fuzzy(shape: Shape3D, tool: Shape3D, op: 'union' | 'subtract' | 'inters
   try {
     algo.SetArguments(args);
     algo.SetTools(tools);
-    algo.SetFuzzyValue(1e-5);
+    if (fuzz) algo.SetFuzzyValue(fuzz);
     if (glue) algo.SetGlue(oc.BOPAlgo_GlueEnum.BOPAlgo_GlueShift);
     algo.Build(progress);
     if (algo.HasErrors()) throw new Error(`the ${op === 'subtract' ? 'cut' : op === 'union' ? 'join' : 'intersection'} failed`);
