@@ -12,6 +12,9 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ## Commits to check
 
+### 2026-11-19
+- [ ] Turn overlay button on the MDF sheet, the Birch plywood sheet, the Brushed plate: six clicks give six different looks (grain across, then the top picture on the next pair of faces), the seventh is the first again; on the Brushed disc three, rings on each pair of faces (965ad2d)
+
 ### 2026-11-18
 - [ ] Glass, dirty (ZOO: Dirty glass pane): in the 3D view still clear, its fingerprints, scratches and dust faintly visible; MDF sheet's sides twice as dark; material previews all with the grid walls (6558dd3)
 - [ ] MDF sheet, Birch plywood sheet: the overlay's turn button moves the top picture and the dark sides / plies onto the next pair of faces, three times back; Overlay list says "Stone with veins, layered" (288a4bd)
