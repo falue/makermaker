@@ -167,9 +167,6 @@ export function setLook(doc: Doc, x: Body | Group): MaterialLook | undefined {
 
 export const lookOf = (doc: Doc, body: Body): Look => toLook(setLook(doc, body) ?? plainLook(body.color), doc.surfaces);
 
-/** Whether a body's overlay lays its faces looking along its Z apart (rings, or `sides`): turning it moves them to the next faces. */
-export const facesApart = (doc: Doc, body: Body) => { const on = lookOf(doc, body).surface; return on?.brushed === 'radial' || !!on?.sides; };
-
 /**
  * The document with `materials` added, and the `surfaces` they use (a material or surface it has already, the same,
  * is not added again: its own is used); `ids`: each material's id in it.

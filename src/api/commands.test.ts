@@ -284,18 +284,18 @@ describe('place-surface', () => {
     expect(placed.bodies[0].surfaceAt).toEqual({ at: [5, 2, 10], turn: [90, 0, 0] });
     expect(() => runCommand(doc, 'place-surface', { id: 'nope', spin: 90 })).toThrow('not a body');
   });
-  it('next: its Z goes where its X was, then Y; three times as before', () => {
+  it('next: six looks (grain across, then the next pair of faces), rings three', () => {
     const { doc, results } = script([['box', { length: 20, width: 20, height: 10 }]]);
     const id = results[0] as string;
-    const zOf = (d: Doc) => {
+    const axes = (d: Doc) => {
       const [rx, ry, rz] = d.bodies[0].surfaceAt!.turn;
-      return new Vector3(0, 0, 1).applyQuaternion(turnOf({ rx, ry, rz })).toArray().map((v) => Math.round(v) + 0);
+      const q = turnOf({ rx, ry, rz });
+      return [new Vector3(0, 0, 1), new Vector3(1, 0, 0)].map((v) => v.applyQuaternion(q).toArray().findIndex((c) => Math.abs(c) > 0.5));
     };
-    const once = runCommand(doc, 'place-surface', { id, next: true }).doc;
-    expect(zOf(once)).toEqual([1, 0, 0]);
-    const twice = runCommand(once, 'place-surface', { id, next: true }).doc;
-    expect(zOf(twice)).toEqual([0, 1, 0]);
-    expect(zOf(runCommand(twice, 'place-surface', { id, next: true }).doc)).toEqual([0, 0, 1]);
+    const walk = (start: Doc, n: number) => Array.from({ length: n }, () => axes((start = runCommand(start, 'place-surface', { id, next: true }).doc)));
+    expect(walk(doc, 6)).toEqual([[2, 1], [0, 1], [0, 2], [1, 2], [1, 0], [2, 0]]);
+    const ringed = { ...doc, bodies: [{ ...doc.bodies[0], material: 'std-brushed-aluminium-radial' }] };
+    expect(walk(ringed, 3)).toEqual([[0, 1], [1, 2], [2, 0]]);
   });
 });
 

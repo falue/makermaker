@@ -22,7 +22,7 @@ import { getIn, paramLookup, resolve, setIn, UNITLESS, type Resolved } from './d
 import { readStep, stepObjects } from './io/step';
 import { NATIVE, nativeToStep } from './io/native';
 import { addRecent, clearRecent, dropRecent, recentFiles } from './io/recent';
-import { addMaterials, changeLook, DEFAULT_RENDER_LIGHT, dropMaterial, effectiveLight, facesApart, lookOf, newMaterialFor, plainLook, setLook } from './doc/materials';
+import { addMaterials, changeLook, DEFAULT_RENDER_LIGHT, dropMaterial, effectiveLight, lookOf, newMaterialFor, plainLook, setLook } from './doc/materials';
 import { dropPhoto, keepPhoto, loadPhotos } from './ui/photolibrary';
 import { packMaterials, readMaterials } from './io/materials';
 import { openMaterials } from './ui/materials';
@@ -8677,10 +8677,9 @@ function render() {
     moveOrigin,
     pickOrigin,
     placeSurface,
-    // rings and sides: onto the next pair of faces; else a quarter around
+    // the next of its quarter-turn looks
     spinSurface(id) {
-      const body = history.current.bodies.find((b) => b.id === id);
-      commit(runCommand(history.current, 'place-surface', body && facesApart(history.current, body) ? { id, next: true } : { id, spin: 90 }).doc);
+      commit(runCommand(history.current, 'place-surface', { id, next: true }).doc);
     },
     alignOrigins: (id) => alignOriginsPanel([id]),
     editJoint: (id) => (history.current.joints.find((j) => j.id === id)?.kind === 'attach' ? attachPanel(id) : jointPanel(id, false)),

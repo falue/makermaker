@@ -1,4 +1,4 @@
-import { assignMaterial, changeLook, findMaterial, SURFACES } from '../doc/materials';
+import { assignMaterial, changeLook, findMaterial, lookOf, SURFACES } from '../doc/materials';
 import { listedAfter, ownersOf, sourceSketch, unlinkedFrom, withToolsFolded } from '../doc/groups';
 import { BASE } from '../doc/frames';
 import { ballAcross, ballOnFour, ballOnThree, ballsInCorner } from '../viewer/shapes';
@@ -395,13 +395,13 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   'place-surface': {
-    doc: "Lays a body's overlay (its material's surface: grain, grooves, rings, a scan): its middle at a point of the world, turned as given (rings around its Z, grain and grooves along its X); `spin` turns it on around its own Z after that, `next` moves it to the next faces (its Z where its X was: rings on the next pair of faces). Nothing moves.",
+    doc: "Lays a body's overlay (its material's surface: grain, grooves, rings, a scan): its middle at a point of the world, turned as given (rings around its Z, grain and grooves along its X); `spin` turns it on around its own Z after that, `next` gives it the next of its quarter-turn looks: its grain across, then its top (Z) on the next pair of faces (rings: only that). Nothing moves.",
     params: [
       { name: 'id', type: 'id', doc: 'the body' },
       { name: 'at', type: 'point3', doc: 'its middle, [x, y, z] mm in the world (left out: where it is)', optional: true },
       { name: 'turn', type: 'point3', doc: 'its turn in the world, degrees around X, then Y, then Z (left out: as it is)', optional: true },
       { name: 'spin', type: 'number', doc: 'degrees more around its own Z', optional: true },
-      { name: 'next', type: 'boolean', doc: 'true: its axes take each other\'s place (X to Y, Y to Z, Z to X: three times is as before)', optional: true },
+      { name: 'next', type: 'boolean', doc: 'true: the next of its six looks (Z along z, x, y of the body, its X along each other axis; rings: the three Zs), then the first again', optional: true },
     ],
     run: (doc, a) => {
       const k = doc.bodies.findIndex((b) => b.id === a.id);
@@ -416,7 +416,16 @@ export const COMMANDS: Record<string, Command> = {
         q.copy(new Quaternion().setFromRotationMatrix(world).invert().multiply(turnOf({ rx, ry, rz })));
       }
       if (a.spin) q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (num(a.spin) * Math.PI) / 180));
-      if (a.next) q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 1, 1).normalize(), (2 * Math.PI) / 3));
+      if (a.next) {
+        // [Z, X] along the body's axes; rings look alike either way across
+        const looks = [[2, 0], [2, 1], [0, 1], [0, 2], [1, 2], [1, 0]];
+        const main = (v: Vector3) => [Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)].reduce((m, c, i, all) => (c > all[m] ? i : m), 0);
+        const [z, x] = [main(new Vector3(0, 0, 1).applyQuaternion(q)), main(new Vector3(1, 0, 0).applyQuaternion(q))];
+        const step = lookOf(doc, b).surface?.brushed === 'radial' ? 2 : 1;
+        const [nz, nx] = looks[(looks.findIndex(([lz, lx]) => lz === z && lx === x) + step) % 6];
+        const axis = (k: number) => new Vector3().setComponent(k, 1);
+        q.setFromRotationMatrix(new Matrix4().makeBasis(axis(nx), axis(nz).cross(axis(nx)), axis(nz)));
+      }
       const { turn } = placementOf(new Matrix4().makeRotationFromQuaternion(q));
       const r = (v: number) => +v.toFixed(6);
       return { doc: withBody(doc, k, { ...b, surfaceAt: { ...(at ? { at: at.map(r) as [number, number, number] } : {}), turn: [r(turn.rx), r(turn.ry), r(turn.rz)] } }) };
