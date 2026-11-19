@@ -5877,7 +5877,7 @@ export class Viewer implements ToolView {
   private liveKey() {
     const bodies = [...this.bodies].flatMap(([id, g]) => {
       const solid = g.children[0] as THREE.Mesh | undefined;
-      return !solid || this.hidden.has(id) || this.cutters.has(id) ? [] : [[id, solid.geometry.uuid, g.matrixWorld.elements, this.looks.get(id)]];
+      return !solid || this.hidden.has(id) || this.cutters.has(id) ? [] : [[id, solid.geometry.uuid, solid.geometry.userData.uvKey, g.matrixWorld.elements, this.looks.get(id)]];
     });
     const images = this.imageMark.children.flatMap((o) => {
       if (!(o instanceof THREE.Mesh)) return [];
