@@ -401,11 +401,16 @@ export function sampleDoc(): Doc {
     ['Splotched block', [470, -340], [rect(50, 40)], 20, splotched.id],
     ['Fingerprinted block', [470, -410], [rect(50, 40)], 20, fingered.id],
   ];
-  // a 7-segment digit "6" (all but the top right segment): red LED segments set flush into a black POM-C block, 1 deep
-  const lit = () => [[0, 15, 11, 3], [-7.5, 7.5, 3, 11], [0, 0, 11, 3], [-7.5, -7.5, 3, 11], [0, -15, 11, 3], [7.5, -7.5, 3, 11]].map(([x, y, w, h]): Profile => ({ ...(rect(w, h) as Extract<Profile, { kind: 'rect' }>), x: ex(x), y: ex(y) }));
+  // a 7-segment digit "6" in a black POM-C block with a 2 mm wall around it, 12 high: every segment's slot cut through
+  // it, the six lit ones (all but the top right) red LEDs in theirs, 0.5 below its top
+  const segments = [[0, 15, 11, 3], [-7.5, 7.5, 3, 11], [0, 0, 11, 3], [-7.5, -7.5, 3, 11], [0, -15, 11, 3], [7.5, -7.5, 3, 11], [7.5, 7.5, 3, 11]];
+  const slotsOf = (n: number) => segments.slice(0, n).map(([x, y, w, h]): Profile => ({ ...(rect(w, h) as Extract<Profile, { kind: 'rect' }>), x: ex(x), y: ex(y) }));
   const housing = piece(standardGroup, '7-segment block', [360, -230], [rect(30, 50)], 6, 'std-pom-black');
-  const slots: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: housing.features[0].id }, profiles: lit() }, depth: ex(1), flip: true, mode: 'cut', through: false };
-  const digit = [{ ...housing, features: [...housing.features, slots] }, { ...solid('7-segment "6"', '#ffffff', [360, -230, 5], lit(), 1, standardGroup.id), material: 'std-led-red' }];
+  const pull = (profiles: Profile[], depth: number, mode: 'add' | 'cut'): Feature => ({ id: newId(), type: 'extrude', source: { kind: 'own', plane: ground, profiles }, depth: ex(depth), mode, through: mode === 'cut' });
+  const digit = [
+    { ...housing, features: [...housing.features, pull([rect(34, 54), rect(30, 50)], 12, 'add'), pull(slotsOf(7), 6, 'cut')] },
+    { ...solid('7-segment "6"', '#ffffff', [360, -230, 0], slotsOf(6), 5.5, standardGroup.id), material: 'std-led-red' },
+  ];
   const materialTests = [...standardPieces.map((p) => piece(standardGroup, ...p)), ...digit, ...ownPieces.map((p) => piece(ownGroup, ...p))];
   const outline: Sketch = {
     id: newId(),
