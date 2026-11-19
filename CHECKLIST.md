@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-19
+- [ ] Live render view open, MDF sheet selected: Turn overlay (or Place overlay): the live render starts again with the new turn at once, without moving anything (a402177)
 - [ ] Turn overlay button on the MDF sheet, the Birch plywood sheet, the Brushed plate: six clicks give six different looks (grain across, then the top picture on the next pair of faces), the seventh is the first again; on the Brushed disc three, rings on each pair of faces (965ad2d)
 
 ### 2026-11-18
