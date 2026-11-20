@@ -5,6 +5,8 @@ import { basicFaceExtrusion, draw, exportSTEP, drawRectangle, drawRoundedRectang
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STILL } from '../doc/frames';
 import { areasOf, buildBody, FeatureError, forgetSteps, loadImports, offsetShape, hollowedByOffset, meshBody, stepsReused, type BooleanBuild, type BuildFeature, type Finishing } from './build';
+import type { Resolved } from '../doc/resolve';
+import type { Profile } from '../doc/types';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 
@@ -39,6 +41,12 @@ const built = (features: BuildFeature[]) => {
 };
 
 describe('buildBody', () => {
+  it('finds the areas of circles that only touch (bug report 2026-11-20: none at all were found)', () => {
+    const big = { id: 'big', kind: 'circle', x: 0, y: 0, d: 70.5 } as Resolved<Profile>;
+    const small = { id: 'small', kind: 'circle', x: 39.9477, y: 0, d: 9.3954 } as Resolved<Profile>; // touches big at (35.25, 0)
+    const areas = areasOf([big, small]);
+    expect([...new Set(areas.map((a) => a.in.join()))].sort()).toEqual(['big', 'small']);
+  });
   it('keeps a rule-based fillet on the corners when the base width changes', () => {
     for (const w of [100, 140]) {
       const raw = built(plate(w));

@@ -544,8 +544,8 @@ function area(byId: Map<string, Resolved<Profile>>, a: Area): Drawing {
     if (!p) throw new Error('a shape of a picked area is gone');
     return drawing(p);
   };
-  const inside = a.in.map(get).reduce((x, y) => x.intersect(y));
-  return a.out.reduce((d, id) => (byId.has(id) ? d.cut(get(id)) : d), inside);
+  const inside = a.in.map(get).reduce((x, y) => touching('intersect', x, y));
+  return a.out.reduce((d, id) => (byId.has(id) ? touching('cut', d, get(id)) : d), inside);
 }
 
 /** `raw` as a replicad shape, `raw` itself freed: `cast` takes a copy, and a handle left over keeps its shape alive. */
@@ -716,27 +716,44 @@ export function areasOf(ps: Resolved<Profile>[]): AreaMesh[] {
 }
 
 /**
+ * `op` on `a` and `b`; where their outlines only touch OpenCascade's 2D booleans can fail ("point not on curve"): then
+ * again with `b` a millionth smaller round its middle (touching shapes: nothing in common, nothing cut off).
+ */
+function touching(op: 'cut' | 'intersect' | 'fuse', a: Drawing, b: Drawing): Drawing {
+  try {
+    return a.clone()[op](b.clone());
+  } catch {
+    const [lo, hi] = b.boundingBox.bounds;
+    return a.clone()[op](b.clone().scale(1 - 1e-6, [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]));
+  }
+}
+
+/**
  * Splits overlapping shapes into areas: each area lies inside some shapes and outside the others (an even/odd
- * independent overlay).
+ * independent overlay); a shape that still fails (see `touching`) is left out alone, the others keep their areas.
  */
 function shapeAreas(ps: Resolved<Profile>[]): AreaMesh[] {
   let bodies: { in: string[]; out: string[]; d: Drawing }[] = [];
   let all: Drawing | null = null;
   const seen: string[] = [];
   for (const p of ps) {
-    const d = drawing(p);
-    const next: typeof bodies = [];
-    for (const r of bodies) {
-      const both = r.d.clone().intersect(d.clone());
-      if (filled(both)) next.push({ in: [...r.in, p.id], out: r.out, d: both });
-      const rest = r.d.clone().cut(d.clone());
-      if (filled(rest)) next.push({ in: r.in, out: [...r.out, p.id], d: rest });
+    try {
+      const d = drawing(p);
+      const next: typeof bodies = [];
+      for (const r of bodies) {
+        const both = touching('intersect', r.d, d);
+        if (filled(both)) next.push({ in: [...r.in, p.id], out: r.out, d: both });
+        const rest = touching('cut', r.d, d);
+        if (filled(rest)) next.push({ in: r.in, out: [...r.out, p.id], d: rest });
+      }
+      const fresh = all ? touching('cut', d, all) : d.clone();
+      if (filled(fresh)) next.push({ in: [p.id], out: [...seen], d: fresh });
+      all = all ? touching('fuse', all, d) : d;
+      seen.push(p.id);
+      bodies = next;
+    } catch {
+      // left out: the other shapes' areas stay
     }
-    const fresh = all ? d.clone().cut(all.clone()) : d.clone();
-    if (filled(fresh)) next.push({ in: [p.id], out: [...seen], d: fresh });
-    all = all ? all.fuse(d) : d;
-    seen.push(p.id);
-    bodies = next;
   }
   // later shapes count as outside too: an area keeps its place when shapes are added; one falling apart: each piece apart
   return bodies.flatMap((r): AreaMesh[] => {
