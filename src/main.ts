@@ -6857,10 +6857,12 @@ function remove() {
     if (kept.users.length) notify(`${kept.users.join(', ')} kept ${gone.size === 1 ? 'the deleted shape' : 'the deleted shapes'} as ${kept.users.length === 1 ? 'its' : 'their'} own (no longer following the sketch)`);
     return;
   }
-  // a group goes with its contents, owned tool bodies with their owner; a deleted tool body takes its boolean along
+  // a group goes with its contents, owned tool bodies with their owner, a body with its linked copies listed under it
+  // (in its group); a deleted tool body takes its boolean along
   const owner = ownersOf(doc);
   const groups = new Set(selected.filter((id) => doc.groups.some((g) => g.id === id)).flatMap((id) => [...within(doc, id)]));
   const gone = new Set([...selected, ...contents(doc, selected)]);
+  for (const b of doc.bodies) if (b.link && gone.has(b.link) && b.group === doc.bodies.find((s) => s.id === b.link)!.group) gone.add(b.id);
   // a linked copy staying takes over the owner's steps, and so its tool bodies: those stay
   const heir = (id: string) => doc.bodies.some((b) => b.link === id && !gone.has(b.id));
   for (const id of gone) if (!heir(id)) for (const [tool, o] of owner) if (o === id) gone.add(tool);
