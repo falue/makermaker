@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Drawings: a chain's dimensions each get their value drag, extension-line handles and value rings; an extension line's start snaps back to its usual gap (810d228)
+- [ ] Drawings: a dimension's floating panel as compact as the tools' value panels (8aee0f7)
 - [ ] Label: icon a filled arrow, its line to a shelf, a T on it; two clicks (tip, elbow), the text beside the elbow away from the tip; selected: a ring at the elbow, dragged the text follows
 - [ ] Dimension selected: a ring where its number belongs; the number dragged near it snaps back
 - [ ] Text tool, Label: icon an arrow with a plain T; clicks: arrow tip, elbow, text start; the text on a line through the elbow, 2 mm clear, right-aligned when left of it; a leader bending round something runs 10 mm straight first
