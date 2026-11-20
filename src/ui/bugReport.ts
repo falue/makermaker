@@ -166,8 +166,8 @@ async function saved(name: string, files: Record<string, Uint8Array>): Promise<s
   } catch {
     // no dev server: the download below
   }
-  const a = make('a', { href: URL.createObjectURL(new Blob([zipSync(files)], { type: 'application/zip' })), download: `bug-report-${name}.zip` });
+  const a = make('a', { href: URL.createObjectURL(new Blob([zipSync(files)], { type: 'application/zip' })), download: `${name}.zip` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  return `Downloads/bug-report-${name}.zip`;
+  return `Downloads/${name}.zip`;
 }
