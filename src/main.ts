@@ -10222,6 +10222,7 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'delete')) remove();
   else if (selected.length && pressed(e, 'deselect')) select(null);
   else if (pressed(e, 'duplicate')) shapeSel.length ? duplicateShapes() : selected.length ? duplicate() : pickFor('duplicate', duplicate);
+  else if (textPicked() && (pressed(e, 'copy') || pressed(e, 'cut'))) return; // text marked on the page: the browser copies it
   else if (pressed(e, 'copy')) return void copy(false); // the browser's copy event follows (see `clip`)
   else if (pressed(e, 'cut')) return void copy(true);
   // a file in the clipboard goes to the 'paste' event; it comes right after this key if there is one
@@ -10332,6 +10333,10 @@ const terminal = pythonTerminal(
 );
 
 let pasteSoon = 0;
+/** Whether text is marked on the page (outside fields), for ⌘C to copy instead of the selected objects. */
+const textPicked = () => !!getSelection()?.toString().trim();
+// a click into the view unmarks text, so ⌘C copies objects again
+addEventListener('pointerdown', (e) => (e.target as Element).closest?.('canvas') && getSelection()?.removeAllRanges(), true);
 // ⌘C / ⌘X: what they took goes into the system clipboard too, for other tabs
 for (const type of ['copy', 'cut'] as const)
   addEventListener(type, (e) => {
