@@ -13,6 +13,10 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Drawings: a label's elbow handle dragged with Shift turns its leader to the angle step (b21221c)
+- [ ] Drawings: a dimension's value dragged snaps onto the line its own place's baseline runs along, horizontal and vertical (a guide shows it) (20285dc)
+- [ ] Drawings: a label being typed shows its arrow; a right-aligned label's field grows leftwards from where the text lands (7d387de)
+- [ ] Label tool: its leader's angle shown as a line's, Shift turns it to the angle step (85f0de2)
 - [ ] Drawings: a chain's dimensions each get their value drag, extension-line handles and value rings; an extension line's start snaps back to its usual gap (810d228)
 - [ ] Drawings: a dimension's floating panel as compact as the tools' value panels (8aee0f7)
 - [ ] Label: icon a filled arrow, its line to a shelf, a T on it; two clicks (tip, elbow), the text beside the elbow away from the tip; selected: a ring at the elbow, dragged the text follows
