@@ -363,16 +363,19 @@ export function editInPlace(x: number, y: number, px: number, look: TextStyle, v
     const m = ruler.measureText('Hg');
     const baseline = (lead * px - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
     const [bx, by] = [1 + 2, 1];
+    // unwrapped and not left-aligned: `x` is its end or middle, the box grows from there as the text does
+    const k = rich && look.wrap ? 0 : look.align === 'right' ? 1 : look.align === 'center' ? 0.5 : 0;
     if (rich) rebase(area, look);
     Object.assign(area.style, {
-      left: `${x - bx}px`,
+      left: `${x - bx + 2 * k * bx}px`,
       top: `${y - by - baseline}px`,
       font: cssFont(look, px),
       lineHeight: String(lead),
       color: look.color,
       textAlign: look.align,
       ...(rich && look.wrap ? { width: `${(look.wrap * px) / look.size + 2 * bx}px`, whiteSpace: 'pre-wrap' } : { width: '' }),
-      ...(turn ? { transformOrigin: `${bx}px ${by + baseline}px`, transform: `rotate(${-turn}deg)` } : {}),
+      transformOrigin: `calc(${k * 100}% + ${bx - 2 * k * bx}px) ${by + baseline}px`,
+      transform: `${k ? `translateX(${-k * 100}%) ` : ''}${turn ? `rotate(${-turn}deg)` : ''}`,
     });
   };
   place(x, y, px, look);

@@ -690,7 +690,8 @@ export function drawingsUI(host: DrawingsHost) {
       if (lines.length) out.set(t.id, textBox(t, lines));
       // a title block value left empty: where it would be, to find and double-click
       else if (variables([t]).length) out.set(t.id, linesBox(layout(t.text, t.at, t, measureWidth)));
-      if (t.leader && lines.length) leaders.push({ id: t.id, tip: (t.on && toPaper.get(t.on)?.(t.leader)) || t.leader, box: linesBox(lines), ...(t.elbow ? { elbow: [t.at[0] + t.elbow[0], t.at[1] + t.elbow[1]] as P2 } : {}) });
+      // being typed (still empty): its arrow already, its line from the elbow
+      if (t.leader && (lines.length || t.elbow)) leaders.push({ id: t.id, tip: (t.on && toPaper.get(t.on)?.(t.leader)) || t.leader, box: lines.length ? linesBox(lines) : [t.at[0], t.at[1], t.at[0], t.at[1]], ...(t.elbow ? { elbow: [t.at[0] + t.elbow[0], t.at[1] + t.elbow[1]] as P2 } : {}) });
       return lines;
     });
     // dimensions on drawings drawn now (on others they wait)
@@ -798,7 +799,7 @@ export function drawingsUI(host: DrawingsHost) {
     if (!s) return;
     // a text typed in place: its field in its look now (changed in the floating panel), where it is
     const typed = typing?.field.open && s.texts.find((x) => x.id === typing!.id);
-    if (typed) typing!.field.restyle(...screenOf(typed, typed.text), typed.size * pxPerMm(), typed);
+    if (typed) typing!.field.restyle(...screenOf(typed), typed.size * pxPerMm(), typed);
     const { page, boxes: b, geo, dimLines: lines, dimValues, tips } = pageOf(s, sheets());
     [values, labelTips, dimLines] = [dimValues, tips, lines];
     // what drawing tools snap to besides drawings: the border and title block, dimensions' lines, texts' outlines
@@ -1672,15 +1673,14 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** A field over text `t` on the paper (at its first line), typing `value`: Enter (or leaving it) hands `done` what was typed, Esc what it was; `rich`: parts of it in looks of their own. */
   function editOnPaper(t: SheetText, value: string, done: (text: string) => void, turn = 0, rich = false) {
-    const [x, y] = screenOf(t, value, turn);
+    const [x, y] = screenOf(t);
     const doc = host.doc();
     return editInPlace(x, y, t.size * pxPerMm(), t, value, (text) => (done(text), show()), turn, rich, { variables: () => textVariables(doc, sheet()!), params: () => Object.keys(doc.params) });
   }
-  /** Where text `t` saying `value` starts on screen (its first line's baseline, px). */
-  const screenOf = (t: SheetText, value: string, turn = 0): P2 => {
+  /** Where text `t` is anchored on screen (its first line's baseline at its start, end or middle as aligned, px). */
+  const screenOf = (t: SheetText): P2 => {
     const r = host.viewer.el.getBoundingClientRect();
-    const first = turn ? t.at : layout(value || ' ', t.at, t, measureWidth)[0].at;
-    const [sx, sy] = host.viewer.toScreen(new Vector3(first[0], first[1], 0));
+    const [sx, sy] = host.viewer.toScreen(new Vector3(t.at[0], t.at[1], 0));
     return [r.left + sx, r.top + sy];
   };
 
