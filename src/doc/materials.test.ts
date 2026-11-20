@@ -98,7 +98,7 @@ it('a sun that follows the camera stands behind it, 45° to its side, at its own
   expect(sun[0]).toBeCloseTo(Math.SQRT1_2);
   expect(sun[1]).toBeCloseTo(Math.SQRT1_2);
   expect(sun[2]).toBeCloseTo(0);
-  expect(lightDirections({ ...DEFAULT_LIGHT, sunAround: 0, sunHeight: 0 }, [0, 1, 0]).sun[0]).toBeCloseTo(1);
+  expect(lightDirections({ ...DEFAULT_LIGHT, followCamera: false, sunAround: 0, sunHeight: 0 }, [0, 1, 0]).sun[0]).toBeCloseTo(1);
 });
 
 it('a standard light leaves its own values aside', () => {
