@@ -4,7 +4,7 @@ import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { ex, newFinish, newId } from '../doc/sample';
 import { originFrame, placedByOrigin, placementOf, turnOf } from '../doc/origins';
 import { Matrix4, Vector3 } from 'three';
-import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
+import { freed, groupCopiesOf, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
 import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, frame, SCALE_BAR } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
@@ -1107,6 +1107,7 @@ function left(ctx: UIContext): Node[] {
   const targetsOf = new Map<string, string[]>(); // a tool body: the bodies whose booleans take it
   const userOf = new Map<string, Doc['bodies'][number]>(); // a tool body: the first whose (unlinked) boolean takes it
   const copiesOf = new Map<string, string[]>();
+  const groupCopies = groupCopiesOf(doc);
   for (const b of doc.bodies) {
     if (b.link) copiesOf.set(b.link, [...(copiesOf.get(b.link) ?? []), b.id]);
     for (const f of b.features) {
@@ -1272,7 +1273,15 @@ function left(ctx: UIContext): Node[] {
       // its fold arrow where a body has its colour, so names line up
       const chevron = h('span', { className: `fold${r.open ? ' open' : ''}`, innerHTML: icon('chevron'), title: r.open ? 'Fold' : 'Unfold', onclick: (e) => (e.stopPropagation(), ctx.toggleFold(id)) });
       // only its arrow folds and unfolds it
-      return [row(id, depth, true, listItem(id, `${selectedClass(id)} group`, (how) => ctx.select(id, how), chevron, nameOf(id, g.name, ['groups', String(i), 'name'])), marked(jointMark(id)), eye('objects', id, g.visible))];
+      // a pattern's groups: the link mark on the original folds its linked copies out under it; on a copy it says whose
+      const copyOf = [...groupCopies].find(([, cs]) => cs.includes(id))?.[0];
+      const n = groupCopies.get(id)?.length ?? 0;
+      const linked = copyOf
+        ? [h('span', { className: 'icon linked-mark', innerHTML: icon('link'), title: `Linked copy of ${doc.groups.find((x) => x.id === copyOf)?.name}: its bodies share their steps` })]
+        : n
+          ? [h('button', { className: 'icon linked-mark', innerHTML: icon('link'), title: `Its ${n} linked cop${n === 1 ? 'y' : 'ies'} (a pattern) · ${r.copies ? 'Fold them away' : 'Show them under it'}`, onclick: () => ctx.toggleFold(`copies:${id}`) })]
+          : [];
+      return [row(id, depth, true, listItem(id, `${selectedClass(id)} group`, (how) => ctx.select(id, how), chevron, nameOf(id, g.name, ['groups', String(i), 'name'])), marked([...linked, ...jointMark(id)]), eye('objects', id, g.visible))];
     }
     const i = indexOf.get(id)!;
     const p = doc.bodies[i];

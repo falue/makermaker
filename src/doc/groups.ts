@@ -39,6 +39,25 @@ export function builtFrom(doc: Doc, sketch: string): Set<string> {
 /** `open`: a group unfolded, a body's tool bodies shown; `copies`: a body's linked copies shown (undefined: none to fold). */
 export type Row = { id: string; kind: 'group' | 'body'; depth: number; open?: boolean; copies?: boolean };
 
+/**
+ * Groups that are linked copies of another group (a pattern's): each of their bodies but tool bodies a linked copy of
+ * one in that group, all of its bodies so copied, and both beside each other (one parent); by the source group.
+ */
+export function groupCopiesOf(doc: Doc): Map<string, string[]> {
+  const tools = new Set(ownersOf(doc).keys());
+  const bodiesIn = (g: string) => doc.bodies.filter((b) => b.group === g && !tools.has(b.id));
+  const out = new Map<string, string[]>();
+  for (const g of doc.groups) {
+    const mine = bodiesIn(g.id);
+    const sources = new Set(mine.map((b) => doc.bodies.find((s) => s.id === b.link)?.group));
+    const [from] = sources;
+    const source = sources.size === 1 && from && from !== g.id ? doc.groups.find((x) => x.id === from) : undefined;
+    if (!mine.length || !mine.every((b) => b.link) || !source || source.parent !== g.parent || bodiesIn(source.id).length !== mine.length) continue;
+    out.set(source.id, [...(out.get(source.id) ?? []), g.id]);
+  }
+  return out;
+}
+
 /** The group an object is in, if that group exists (else none: the object shows at the top level). */
 export const parentOf = (doc: Doc, group: string | null) => (group && doc.groups.some((g) => g.id === group) ? group : null);
 
@@ -138,7 +157,10 @@ export function tree(doc: Doc, folded: Set<string>): Row[] {
   doc.bodies.forEach((b, i) => ranks.set(b.id, b.order ?? i));
   doc.groups.forEach((g, i) => ranks.set(g.id, g.order ?? i - 1e6));
   const level = new Map<string | null, { id: string; group: boolean }[]>();
-  for (const g of doc.groups) level.set(parent(g.parent), [...(level.get(parent(g.parent)) ?? []), { id: g.id, group: true }]);
+  // a group's linked copies sit under it (folded away unless `copies:` and the group is in `folded`)
+  const groupCopies = groupCopiesOf(doc);
+  const isCopy = new Set([...groupCopies.values()].flat());
+  for (const g of doc.groups) if (!isCopy.has(g.id)) level.set(parent(g.parent), [...(level.get(parent(g.parent)) ?? []), { id: g.id, group: true }]);
   for (const b of doc.bodies) if (!owner.has(b.id) && !under(b) && !b.folded) level.set(parent(b.group), [...(level.get(parent(b.group)) ?? []), { id: b.id, group: false }]);
   const walk = (at: string | null, depth: number) => {
     for (const { id, group } of (level.get(at) ?? []).sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)! || +b.group - +a.group)) {
@@ -146,10 +168,16 @@ export function tree(doc: Doc, folded: Set<string>): Row[] {
         body(id, depth);
         continue;
       }
-      const open = !folded.has(id);
-      push({ id, kind: 'group', depth, open });
-      if (open) walk(id, depth + 1);
+      groupRow(id, depth);
     }
+  };
+  const groupRow = (id: string, depth: number) => {
+    const open = !folded.has(id);
+    const copies = groupCopies.get(id);
+    const shown = copies ? folded.has(`copies:${id}`) : undefined;
+    push({ id, kind: 'group', depth, open, copies: shown });
+    if (open) walk(id, depth + 1);
+    if (shown) for (const c of copies!) groupRow(c, depth + 1);
   };
   walk(null, 0);
   return out;

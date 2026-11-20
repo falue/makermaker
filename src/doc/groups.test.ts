@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { builtFrom, contents, listedAfter, sketchesOf, tree, wholeGroups } from './groups';
+import { builtFrom, contents, groupCopiesOf, listedAfter, sketchesOf, tree, wholeGroups } from './groups';
 import { sampleDoc } from './sample';
 import type { Doc } from './types';
 
@@ -16,6 +16,15 @@ const doc = (): Doc => {
 };
 
 describe('groups', () => {
+  it("lists a pattern's group copies under the original, folded first", () => {
+    const d = sampleDoc();
+    const [a, b] = d.bodies;
+    const g = (id: string, name: string) => ({ id, name, parent: null, visible: true, origin: { kind: 'parent' as const } });
+    const doc: Doc = { ...d, groups: [g('src', 'Fuse'), g('c2', 'Fuse 2')], bodies: [{ ...a, id: 'a', group: 'src', link: null }, { ...b, id: 'b', group: 'src', link: null }, { ...a, id: 'a2', group: 'c2', link: 'a' }, { ...b, id: 'b2', group: 'c2', link: 'b' }] };
+    expect(groupCopiesOf(doc)).toEqual(new Map([['src', ['c2']]]));
+    expect(tree(doc, new Set()).map((r) => r.id)).toEqual(['src', 'a', 'b']);
+    expect(tree(doc, new Set(['copies:src'])).map((r) => [r.id, r.depth])).toEqual([['src', 0], ['a', 1], ['b', 1], ['c2', 1], ['a2', 2], ['b2', 2]]);
+  });
   it('lets a group stand in for all its rows selected, all the way up', () => {
     const d = doc();
     const two = { ...d, bodies: [...d.bodies, { ...d.bodies[1], id: 'p2', group: 'b' }] };
