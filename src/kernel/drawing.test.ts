@@ -9,6 +9,12 @@ const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-openc
 beforeAll(async () => setOC(await init({ wasmBinary: wasm })), 60_000);
 
 describe('drawing views', () => {
+  it('draws hidden lines lying on each other once', () => {
+    const line = (a: [number, number], b: [number, number]): DrawLine => ({ hole: false, pts: [a, b], curves: [null], open: true, hidden: true });
+    const out = withoutDoubled([line([0, 0], [10, 0]), line([0, 0], [10, 0]), line([5, 0], [15, 0])]);
+    // the first whole, the second gone, the third only past it
+    expect(out.map((l) => l.pts.map((p) => p[0]))).toEqual([[0, 10], [10, 15]]);
+  });
   it('shades the faces it sees, each in its grey, farthest first (shadows)', () => {
     const box = makeBox([0, 0, 0], [40, 30, 20]);
     const d = project(box, [1, -1, 1], false, null, undefined, false, true);

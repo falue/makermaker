@@ -290,17 +290,29 @@ function spansLeft(span: [number, number], covers: [number, number][], tol: numb
 }
 
 /**
- * Hidden lines less where seen lines lie on them (printed, a dashed line under a solid one looks solid): straight ones
- * trimmed by seen straight ones along the same line, arcs and circles by seen ones on the same circle (within `tol` mm).
+ * Hidden lines less where seen lines lie on them (printed, a dashed line under a solid one looks solid), and where
+ * hidden ones kept already do (two dashed lines on each other, their dashes apart, look like one solid): straight ones
+ * trimmed by straight ones along the same line, arcs and circles by ones on the same circle (within `tol` mm).
  */
 export function withoutDoubled(lines: DrawLine[], tol = 1e-4): DrawLine[] {
   const seen = lines.filter((l) => !l.hidden);
   const straight = (l: DrawLine) => !l.circle && l.pts.length === 2 && !l.curves[0];
   const round = (l: DrawLine) => (l.circle ? { c: l.circle.c, r: l.circle.r, from: 0, turn: 2 * Math.PI } : l.pts.length === 2 && l.curves[0] && 'mid' in l.curves[0] ? arcSpan(l.pts[0], l.curves[0].mid, l.pts[1]) : null);
+  // what covers a hidden line: the seen ones, and the hidden ones (their pieces) kept before it
   const seenStraight = seen.filter(straight);
   const seenRound = seen.flatMap((l) => round(l) ?? []);
-  return lines.flatMap((l): DrawLine[] => {
-    if (!l.hidden) return [l];
+  const kept = (pieces: DrawLine[]) => {
+    for (const p of pieces) {
+      if (straight(p)) seenStraight.push(p);
+      else {
+        const r = round(p);
+        if (r) seenRound.push(r);
+      }
+    }
+    return pieces;
+  };
+  return lines.flatMap((l): DrawLine[] => (l.hidden ? kept(trimmed(l)) : [l]));
+  function trimmed(l: DrawLine): DrawLine[] {
     if (straight(l)) {
       const [a, b] = l.pts;
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -324,7 +336,7 @@ export function withoutDoubled(lines: DrawLine[], tol = 1e-4): DrawLine[] {
     if (left.length === 1 && left[0][1] - left[0][0] >= arc.turn - tol / arc.r) return [l];
     const at = (t: number): P2 => [arc.c[0] + arc.r * Math.cos(arc.from + t), arc.c[1] + arc.r * Math.sin(arc.from + t)];
     return left.map(([t0, t1]) => ({ hidden: true, hole: false, pts: [at(t0), at(t1)], curves: [{ mid: at((t0 + t1) / 2) }], open: true }));
-  });
+  }
 }
 
 /** An arc through `a`, `mid`, `b` as its circle and the angles it covers counter-clockwise (from, turn). */
