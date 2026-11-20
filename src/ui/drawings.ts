@@ -541,7 +541,7 @@ export function drawingsUI(host: DrawingsHost) {
       const tip = off(e, w, 8);
       lines.push(line([e, tip], 0.35), line(arrowFill(tip, e), 0.35, null, true));
       const c = off(tip, u, out * 3.5);
-      texts.push(...layout(m.letter, [c[0], c[1] - 1.75], { ...PLAIN_TEXT, size: 5, bold: true, align: 'center' }, measureWidth));
+      texts.push(...layout(of!.name || m.letter, [c[0], c[1] - 1.75], { ...PLAIN_TEXT, size: 5, bold: true, align: 'center' }, measureWidth));
     }
     const pts = [...lines.flatMap((l) => l.cut.pts), ...texts.flatMap((t) => [t.at, [t.at[0] + t.width, t.at[1] + t.size] as P2])];
     return { lines, texts, box: [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))] as Box };

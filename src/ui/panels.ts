@@ -1716,8 +1716,17 @@ function inheritedLabel(ctx: UIContext, body: Body) {
   return m ? `From its group${m.name ? `: ${m.name}` : ''}` : 'Material: Colour only';
 }
 
+/** A drawing's own name, typed in place (empty: the name from what it shows); its section lines on other drawings show it. */
+function viewNameField(ctx: UIContext, v: SheetView, i: number, setViews: (fn: (v: SheetView) => SheetView) => void) {
+  const el = input(`sheets.${i}.views.${v.id}.name`, v.name ?? '', (text) => setViews(({ name: _, ...rest }) => (text ? { ...rest, name: text } : rest)), undefined, true);
+  el.placeholder = viewName(ctx.doc, { ...v, name: undefined });
+  el.title = 'Its name (its section lines on other drawings show it); empty: from what it shows and where it looks from';
+  return el;
+}
+
 /** A drawing's name: the objects it was made of (their names, two at most), then where it looks from; of all shown objects: where it looks from. */
 function viewName(doc: Doc, v: SheetView) {
+  if (v.name) return v.name;
   const names = v.show.flatMap((id) => [...doc.bodies, ...doc.groups].find((o) => o.id === id)?.name ?? []);
   if (v.detail) return `Detail${names.length ? ` of ${names.slice(0, 2).join(', ')}${names.length > 2 ? ' …' : ''}` : ''}`;
   if (!names.length) return VIEW_NAMES[v.dir];
@@ -2014,7 +2023,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
   const bodies = doc.bodies.filter((b) => !tools.has(b.id));
   const displayed = bodies.filter((b) => views.every((v) => showsIn(doc, v, b.id))).length;
   return [
-    h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${viewName(doc, views[0])} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
+    h('div', { className: 'head' }, views.length === 1 ? viewNameField(ctx, views[0], i, setViews) : h('span', { className: 'title' }, `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale, scales)),
     h('div', { className: 'row' }, decimalsField(ctx, `sheets.${i}.decimals`, views.every((v) => v.decimals === views[0].decimals) ? views[0].decimals : null, s.decimals ?? doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => setViews((v) => ({ ...v, decimals })), "Decimal places its dimensions show (empty: its page's)"), styleField(views.every((v) => v.dimStyle === views[0].dimStyle) ? views[0].dimStyle : null, s.dimStyle ?? doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'its page', (dimStyle) => setViews((v) => ({ ...v, dimStyle })))),
     h('div', { className: 'row' }, button('Automatic dimensions', () => ctx.drawings.autoDimensions(ids), `Add ${views.length === 1 ? 'its' : 'each one\'s'} automatic dimensions again: width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`), button('Remove dimensions', () => ctx.drawings.removeDimensions(ids), `Remove all ${views.length === 1 ? 'its' : 'their'} dimensions, automatic and placed by hand (undo brings them back)`)),

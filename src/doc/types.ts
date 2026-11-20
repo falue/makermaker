@@ -631,6 +631,8 @@ export interface Dimension {
  */
 export interface SheetView {
   id: string;
+  /** Its own name (none: from what it shows and where it looks from); its section lines on other drawings show it. */
+  name?: string;
   dir: ViewDir;
   scale: number;
   at: [number, number];
@@ -665,7 +667,8 @@ export interface SheetView {
 
 /**
  * A section line (ISO 128-40) on drawing `on`, where drawing `of`'s section (its `axis` range's low end, `end` 0, or
- * high end) cuts what it shows: thin dash-dot, thick at its ends, arrows looking at what is kept, `letter` at each.
+ * high end) cuts what it shows: thin dash-dot, thick at its ends, arrows looking at what is kept, at each the name of
+ * drawing `of` (none: `letter`).
  * Drawn while that section is there; made with it, deleted on its own.
  */
 export interface SectionMark {
