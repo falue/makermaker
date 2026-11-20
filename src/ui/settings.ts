@@ -310,7 +310,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
               ]),
           make('h3', {}, 'Haze'),
           haze('haze', 'Haze', 'Far things fade into haze. Fast, no grain'),
-          haze('fog', 'Real fog', 'A fog in the path tracer: light scatters in it, the sun can make beams. For people with time: slower, and grainier', 10, 0.05),
+          haze('fog', 'Real fog', 'A fog in the path tracer: light scatters in it, the sun can make beams. For people with time: slower, and grainier', 2, 0.01),
         ];
       },
     ],
