@@ -8267,19 +8267,31 @@ function versionsPanel() {
   let pushed = false;
   const pluralOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const row = (v: Version | null, when: string, what: string, title: string) => {
-    const b = Object.assign(document.createElement('button'), { className: 'version', title: v ? `${title} · double-click: Name it` : title, onclick: () => show(v, b) });
+    const b = Object.assign(document.createElement('button'), { className: 'version', title: `${title} · double-click: ${v ? 'Name it' : 'Keep it as a version with a name'}`, onclick: () => show(v, b) });
     const head = Object.assign(document.createElement('b'), { textContent: v?.name ? `${v.name} · ${when}` : when });
     b.append(head, Object.assign(document.createElement('small'), { textContent: what }));
-    if (!v) return b;
-    // its name typed in place, kept on Enter or leaving the field (empty: none), Esc keeps the old one
+    // its name typed in place, kept on Enter or leaving the field (empty: none), Esc keeps the old one; Now named: kept as a version by that name
     b.ondblclick = () => {
-      const field = Object.assign(document.createElement('input'), { value: v.name ?? '', placeholder: 'Name', spellcheck: false });
+      if (!v) show(null, b);
+      const field = Object.assign(document.createElement('input'), { value: v?.name ?? '', placeholder: 'Name', spellcheck: false });
       head.replaceChildren(field);
       field.focus();
       const done = (keep: boolean) => {
         if (!field.isConnected) return;
-        if (keep) named(v, field.value.trim());
-        head.textContent = v.name ? `${v.name} · ${when}` : when;
+        const name = field.value.trim();
+        head.textContent = v?.name ? `${v.name} · ${when}` : when;
+        if (!keep) return;
+        if (v) return named(v, name);
+        if (!name) return;
+        const before = file.versions;
+        const versions = addVersion(before, history.current);
+        const kept = versions.at(-1)!;
+        writeVersions(versions);
+        named(kept, name);
+        const rows = list.querySelectorAll('.version-row');
+        if (versions === before) rows[0]?.remove(); // now was the last version already: that one, named
+        else if (versions.length === before.length) rows[rows.length - 1]?.remove(); // the oldest dropped
+        b.after(row(kept, dated(kept), counts(kept.doc), 'Preview this version'));
       };
       field.onkeydown = (e) => {
         e.stopPropagation(); // not the panel's Enter / Esc
@@ -8287,6 +8299,7 @@ function versionsPanel() {
       };
       field.onblur = () => done(true);
     };
+    if (!v) return b;
     const drop = deleteButton('Delete this version', () => remove(v, line));
     const line = Object.assign(document.createElement('div'), { className: 'version-row' });
     line.append(b, drop);
