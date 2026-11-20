@@ -8909,7 +8909,7 @@ function render() {
     exportPrint: () => void exportPanel('print'),
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
-    exportStep: () => run(() => exportBodies('step')),
+    exportStep: () => run(exportStep),
     placeTop: (el) => (atTop(el), belowHint()), drawings: { open: drawings.open, typing: drawings.typing, get paperRef() { return drawings.paperRef; }, set paperRef(r) { drawings.paperRef = r; }, selectionBox: () => drawings.selectionBox(), get sizable() { return drawings.sizable; }, setBox: (f, v, live) => drawings.setBox(f, v, live), active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), addEmpty: () => drawings.addEmpty(), pick: drawings.pick, choose: (id, ids) => drawings.choose(id, ids), keepFrame: (id) => drawings.keepFrame(id), hideViews: (ids, hide) => drawings.hideViews(ids, hide), lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void busyWith(`Exporting ${f.toUpperCase()}`, () => drawings.exportAs(f)), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, get breaking() { return drawings.breaking; }, breakTool: () => (stopTool(), drawings.dimOff(), drawings.breakTool(), render()), detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock, defaults: { dimStyle: settings.dimStyle, decimals: settings.decimals } },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
@@ -8990,6 +8990,15 @@ function meshesLeft() {
 /** Why an export found no bodies. */
 const nothingToExport = () =>
   !selected.length && !history.current.bodies.some((b) => b.visible) ? 'No objects visible, toggle them on' : `Nothing to export: select bodies that build (tool bodies are part of their owner)${meshesLeft()}`;
+
+/** STEP of the selection or of the whole document (all shown bodies), as asked when something is selected. */
+async function exportStep() {
+  const picked = exportable();
+  if (!selected.length || !picked.length) return exportBodies('step');
+  const name = picked.length === 1 ? picked[0].name : `the ${picked.length} selected objects`;
+  const answer = await ask('Export STEP', `Export ${name}, or the full document?`, ['Export full document', `Export ${name}`]);
+  if (answer !== null) await exportBodies('step', answer ? picked : exportable(false, []));
+}
 
 /** Exports bodies (default: `exportable`) as files (`extra`: a laser face and kerf per body). */
 async function exportBodies(format: ExportFormat, bodies = exportable(), extra: (b: Body) => Partial<ExportBody> = () => ({})) {
