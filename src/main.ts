@@ -405,12 +405,7 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
     const i = stepsOf(before, body);
     if (i < 0) return;
     // the edges in body coordinates (the finish runs there), as polylines on the kernel's true curves
-    const pl = bodyPlace(body);
-    const pts = edges.map((segs) => viewer.truePolyline(body, [segs[0][0], ...segs.map((s) => s[1])]).map((v) => unplaced(pl, v.toArray()).map((x) => +x.toFixed(6)) as [number, number, number]));
-    const normals = edges.map((segs) => {
-      const [a, b] = segs[segs.length >> 1];
-      return viewer.facesAt(body, a.clone().lerp(b, 0.5)).map((n) => unplaced(pl, n.toArray(), true).map((x) => +x.toFixed(4)) as [number, number, number]);
-    });
+    const { pts, normals } = finishEdges(body, edges);
     const id = newId();
     // sizes stop at the largest the kernel found to fit (learnt while dragging)
     const apply = (mm: number) =>
@@ -8837,6 +8832,10 @@ function render() {
     openSettings: () => settingsDialog(),
     terminal: { toggle: () => terminal.toggle(), open: terminal.isOpen() },
     reportBug: () => void reportBug(),
+    pickedEdges: (body) => {
+      const p = viewer.pickedEdgeSegs();
+      return p?.body === body ? finishEdges(body, p.edges) : null;
+    },
     openRenderLight: () => settingsDialog('light-render'),
     duplicate: () => (shapeSel.length ? duplicateShapes() : selected.length ? duplicate() : pickFor('duplicate', duplicate)),
     remove,
@@ -8910,6 +8909,17 @@ async function busyWith<T>(label: string, task: () => Promise<T>): Promise<T> {
     busy.delete(label);
     render();
   }
+}
+
+/** Edges of `body` (world segments) as a finish takes them: polylines on the kernel's true curves and the faces' normals there, in body coordinates. */
+function finishEdges(body: string, edges: [Vector3, Vector3][][]) {
+  const pl = bodyPlace(body);
+  const pts = edges.map((segs) => viewer.truePolyline(body, [segs[0][0], ...segs.map((s) => s[1])]).map((v) => unplaced(pl, v.toArray()).map((x) => +x.toFixed(6)) as [number, number, number]));
+  const normals = edges.map((segs) => {
+    const [a, b] = segs[segs.length >> 1];
+    return viewer.facesAt(body, a.clone().lerp(b, 0.5)).map((n) => unplaced(pl, n.toArray(), true).map((x) => +x.toFixed(4)) as [number, number, number]);
+  });
+  return { pts, normals };
 }
 
 /** The export panels' choices, remembered in this browser (kerf and Max stretch: in the design, `Doc.cutting`). */

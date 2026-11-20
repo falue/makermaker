@@ -1545,6 +1545,11 @@ export class Viewer implements ToolView {
     return parts.filter((x, i) => !x.refs.length || parts.findIndex((y) => y.refs.some((r) => x.refs.some((q) => q.edge === r.edge))) === i);
   }
 
+  /** The edges picked with Alt-click and their body (world segments); null: none. */
+  pickedEdgeSegs() {
+    return this.pickedEdge;
+  }
+
   /** The points along the first edge picked with Alt-click (world, in order); none: none picked. */
   pickedEdgePoints() {
     const segs = this.pickedEdge?.edges[0] ?? [];

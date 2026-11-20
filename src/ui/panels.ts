@@ -8,7 +8,7 @@ import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
 import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, frame, SCALE_BAR } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
-import type { Body, BooleanOp, Dimension, Doc, Expr, Feature, Group, Joint, LinePen, Material, PageImage, Paper, Profile, RenderTo, SectionMark, Sheet, SheetText, SheetView, TitleBlock, Unit, ViewCut, ViewDir } from '../doc/types';
+import type { Body, BooleanOp, Dimension, Doc, EdgeRule, Expr, Feature, Group, Joint, LinePen, Material, PageImage, Paper, Profile, RenderTo, SectionMark, Sheet, SheetText, SheetView, TitleBlock, Unit, ViewCut, ViewDir } from '../doc/types';
 import { PENS } from '../io/drawings';
 import { DIM_STYLES, type DimStyle } from '../doc/dims';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
@@ -41,6 +41,8 @@ export interface UIContext {
   terminal: { toggle(): void; open: boolean };
   /** Report a bug: the dialog, then the report saved. */
   reportBug(): void;
+  /** The edges picked with Alt-click on `body`, as a finish takes them; null: none there. */
+  pickedEdges(body: string): EdgeRule | null;
   title: string;
   dirty: boolean;
   status: string;
@@ -2078,7 +2080,7 @@ function selectionPanel(ctx: UIContext): Node[] {
     ...(shape ? [shape, h('div', { className: 'placing' }, h('span'), bake)] : firstRow ? [firstRow] : []),
     placing(ctx, at, body),
     ...(failure ? [h('p', { className: 'error', title: COPY_TIP }, `${stepName(steps, steps.features.find((f) => f.id === failure.featureId) ?? steps.features[0])}: ${failure.error}`)] : []),
-    ...finishRows(ctx, steps, si, setSteps),
+    ...finishRows(ctx, steps, si, setSteps, body.id),
     ...toolsRow(ctx, body),
     ...materialRows(ctx, [body.id], inheritedLabel(ctx, body), colour, false),
     history(ctx, steps, setSteps, body.id),
@@ -2154,12 +2156,12 @@ function dimensions(ctx: UIContext, steps: Body, k: number): HTMLElement | null 
 }
 
 /** Its fillets and chamfers: a card with a wide button that adds one, then one row each. */
-function finishRows(ctx: UIContext, steps: Body, k: number, setSteps: (b: Body) => void): Node[] {
+function finishRows(ctx: UIContext, steps: Body, k: number, setSteps: (b: Body) => void, shown: string): Node[] {
   const list = steps.features.flatMap((f, j) => (f.type === 'finish' ? [{ f, j }] : []));
   // a new one takes edges no other has yet (top, vertical, bottom, then all)
   const taken = new Set(list.map(({ f }) => f.edges));
   const edges = (['top', 'vertical', 'bottom', 'all'] as const).find((r) => !taken.has(r)) ?? 'top';
-  const add = h('button', { className: 'wide', onclick: () => setSteps({ ...steps, features: [...steps.features, { ...(newFinish(ctx.doc.units) as Extract<Feature, { type: 'finish' }>), edges }] }), title: 'Add a fillet on edges no other has yet (a size below 0 makes it a chamfer)' }, '+ Fillets and chamfers…');
+  const add = h('button', { className: 'wide', onclick: () => setSteps({ ...steps, features: [...steps.features, { ...(newFinish(ctx.doc.units) as Extract<Feature, { type: 'finish' }>), edges: ctx.pickedEdges(shown) ?? edges }] }), title: 'Add a fillet on the edges picked (Alt-click), else on edges no other has yet (a size below 0 makes it a chamfer)' }, '+ Fillets and chamfers…');
   return [
     h(
       'section',
