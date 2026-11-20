@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Drawings: a chamfered / filleted part: its contour 0.35, the chamfer and fillet lines inside it thin (0.25); two parts overlapping: the front one's outline stays 0.35
 - [ ] Drawings: edges thinner (0.35), cut outlines still 0.7 (b8ba043)
 - [ ] Saved design, first PDF export: the top bar says what to pick; pick the document's folder: PDF in ./drawings; pick another folder: PDF there (and Save to shows it) (c8c2b6f)
 - [ ] Small title block (now 140 × 10): the customer small at the title cell's top right (where its label was), a Created by cell, Scale and Sheet narrower

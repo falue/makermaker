@@ -9,6 +9,19 @@ const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-openc
 beforeAll(async () => setOC(await init({ wasmBinary: wasm })), 60_000);
 
 describe('drawing views', () => {
+  it('draws the edges within a face thin, the contour as it is (a chamfered box)', () => {
+    // a 40 × 30 × 20 box, all edges chamfered 2, from the front: its outline at x 0 / 40, z 0 / 20; the chamfers' lines 2 inside
+    const box = makeBox([0, 0, 0], [40, 30, 20]).chamfer(2);
+    const lines = project(box, [0, -1, 0]).lines;
+    box.delete();
+    const on = (l: DrawLine, k: 0 | 1, v: number) => l.pts.length === 2 && l.pts.every((p) => Math.abs(p[k] - v) < 1e-6);
+    const contour = lines.filter((l) => on(l, 0, 0) || on(l, 0, 40) || on(l, 1, 0) || on(l, 1, 20));
+    const inside = lines.filter((l) => on(l, 0, 2) || on(l, 0, 38) || on(l, 1, 2) || on(l, 1, 18));
+    expect(contour.length).toBeGreaterThanOrEqual(4);
+    expect(contour.some((l) => l.inner)).toBe(false);
+    expect(inside.length).toBeGreaterThanOrEqual(4);
+    expect(inside.every((l) => l.inner)).toBe(true);
+  });
   it("leaves out a round face's seam (a plain cylinder shows no line along its side)", () => {
     // a cylinder lying along X, seen from the front a little turned: its seam faces the eye
     const cyl = makeCylinder(35, 108, [0, 0, 0], [1, 0, 0]);

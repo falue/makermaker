@@ -9,8 +9,8 @@ import { fontMetrics } from './sfnt';
 
 type P2 = [number, number];
 
-/** Pens (ISO 128): a view's seen edges medium, its cut faces' outlines thick, its hidden ones thin dashed, its cut faces' hatching and dimensions thin, what is drawn on the sheet medium. */
-export const PENS = { seen: { width: 0.35 }, section: { width: 0.7 }, hidden: { width: 0.25, dash: [3, 1.5] }, hatch: { width: 0.18 }, dim: { width: 0.25 }, tick: { width: 0.5 }, drawn: { width: 0.35 } } as const;
+/** Pens (ISO 128): a view's seen edges medium (those within a part's face thin), its cut faces' outlines thick, its hidden ones thin dashed, its cut faces' hatching and dimensions thin, what is drawn on the sheet medium. */
+export const PENS = { seen: { width: 0.35 }, inner: { width: 0.25 }, section: { width: 0.7 }, hidden: { width: 0.25, dash: [3, 1.5] }, hatch: { width: 0.18 }, dim: { width: 0.25 }, tick: { width: 0.5 }, drawn: { width: 0.35 } } as const;
 export type Pen = keyof typeof PENS;
 
 /** A line's own look on a page (a drawn shape's pen, see `LinePen`): width (mm), colour, dashes. */
@@ -75,7 +75,7 @@ export function placedView(view: Pick<SheetView, 'at' | 'scale'>, { lines, hatch
     ...hatched,
     ...[...lines]
       .sort((a, b) => rank(a) - rank(b))
-      .map(({ hidden, section, shade, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : section ? ('section' as const) : ('seen' as const), ...(shade !== undefined && !hidden ? { look: { width: PENS.seen.width, color: grey(shade), dash: null } } : {}) })),
+      .map(({ hidden, section, shade, inner, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : section ? ('section' as const) : inner ? ('inner' as const) : ('seen' as const), ...(shade !== undefined && !hidden ? { look: { width: PENS[inner ? 'inner' : 'seen'].width, color: grey(shade), dash: null } } : {}) })),
   ];
 }
 

@@ -66,7 +66,7 @@ export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: 
 }
 
 /** A drawing's line: a path (arcs exact) or a circle, `hidden`: behind the shape (drawn thin dashed), `section`: a cut face's outline (drawn thick). */
-export type DrawLine = Cut & { hidden?: boolean; section?: boolean; /** seen through a see-through body: how dark (1: black) */ shade?: number };
+export type DrawLine = Cut & { hidden?: boolean; section?: boolean; /** seen through a see-through body: how dark (1: black) */ shade?: number; /** within a part's face, not its contour: drawn thin */ inner?: boolean };
 
 /** A perspective: the middle the picture plane goes through, how far in front of it the eye is (mm). */
 type Perspective = { at: V3; far: number };
@@ -336,6 +336,65 @@ function arcSpan(a: P2, mid: P2, b: P2) {
 }
 
 /**
+ * Whether a seen line of `shape`'s drawing lies within a part's face (a chamfer's or fillet's edge, two faces
+ * meeting) rather than on a contour: just beside its middle, both sides inside the same parts as seen from `eye` (each
+ * solid's triangles, off by a 2000th of its size at most (0.01 to 0.2 mm), looked up in a grid of cells; beside: 3
+ * times that). A contour has a part on one side only.
+ */
+function innerEdges(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): (line: Cut) => boolean {
+  const picture = pictureOf(eye, right, persp);
+  const N = 48;
+  let off = 0.01;
+  const parts = shape.solids.map((solid) => {
+    const [lo, hi] = solid.boundingBox.bounds as [V3, V3];
+    const tolerance = Math.min(0.2, Math.max(0.01, 5e-4 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])));
+    off = Math.max(off, tolerance);
+    const m = solid.mesh({ tolerance, angularTolerance: 0.1 });
+    solid.delete();
+    const at = Array.from({ length: m.vertices.length / 3 }, (_, k) => picture([m.vertices[3 * k], m.vertices[3 * k + 1], m.vertices[3 * k + 2]]));
+    const xs = at.map((p) => p[0]);
+    const ys = at.map((p) => p[1]);
+    const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const [w, h] = [(box[2] - box[0]) / N || 1, (box[3] - box[1]) / N || 1];
+    const cell = (v: number, lo: number, d: number) => Math.max(0, Math.min(N - 1, Math.floor((v - lo) / d)));
+    const grid = Array.from({ length: N * N }, () => [] as number[]);
+    for (let t = 0; t < m.triangles.length; t += 3) {
+      const tri = [at[m.triangles[t]], at[m.triangles[t + 1]], at[m.triangles[t + 2]]];
+      const [i0, i1] = [cell(Math.min(...tri.map((p) => p[0])), box[0], w), cell(Math.max(...tri.map((p) => p[0])), box[0], w)];
+      const [j0, j1] = [cell(Math.min(...tri.map((p) => p[1])), box[1], h), cell(Math.max(...tri.map((p) => p[1])), box[1], h)];
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) grid[j * N + i].push(t);
+    }
+    const side = (a: P2, b: P2, p: P2) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    return ([u, v]: P2) => {
+      if (u < box[0] || u > box[2] || v < box[1] || v > box[3]) return false;
+      return grid[cell(v, box[1], h) * N + cell(u, box[0], w)].some((t) => {
+        const [a, b, c] = [at[m.triangles[t]], at[m.triangles[t + 1]], at[m.triangles[t + 2]]];
+        const [d1, d2, d3] = [side(a, b, [u, v]), side(b, c, [u, v]), side(c, a, [u, v])];
+        return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+      });
+    };
+  });
+  const eps = 3 * off; // beside the line: more than the triangles stray from the true outline
+  return (line) => {
+    // its middle and the way across it there
+    let p: P2;
+    let along: P2;
+    if (line.circle) [p, along] = [[line.circle.c[0] + line.circle.r, line.circle.c[1]], [0, 1]];
+    else {
+      const i = Math.max(0, Math.floor((line.pts.length - 1) / 2));
+      const [a, b] = [line.pts[i], line.pts[(i + 1) % line.pts.length]];
+      const c = line.curves[i];
+      p = c && 'mid' in c ? c.mid : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      along = [b[0] - a[0], b[1] - a[1]];
+    }
+    const l = Math.hypot(...along) || 1;
+    const across: P2 = [-along[1] / l, along[0] / l];
+    const [s1, s2]: P2[] = [[p[0] + across[0] * eps, p[1] + across[1] * eps], [p[0] - across[0] * eps, p[1] - across[1] * eps]];
+    return parts.every((inside) => inside(s1) === inside(s2));
+  };
+}
+
+/**
  * Whether a drawn line lies on a seam of `shape`: where a round face (a cylinder, cone, sphere …) closes on itself.
  * OpenCascade draws a face's seam as a sharp edge (two faces meeting smoothly, as a circle's two halves pulled, do
  * not show); its points all within a hair of a seam as seen from `eye`. A seam where the face turns away from the eye
@@ -407,6 +466,9 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
     lines.push(seen ? line : { ...line, hidden: true });
   }, right, persp);
   exact?.done();
+  // seen edges within a part's face (chamfers, fillets, faces meeting) thin; its contour as it is
+  const inner = innerEdges(part.shape, eye, right, persp);
+  for (const l of lines) if (!l.hidden && inner(l)) l.inner = true;
   // per solid: touching parts are hatched differently
   const solids = part.planes.length ? part.shape.solids : [];
   const hatch = solids.map((s) => cutFaces(s, part.planes, eye, right, persp)).filter((t) => t.length);
