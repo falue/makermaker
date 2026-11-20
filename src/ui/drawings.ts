@@ -747,7 +747,7 @@ export function drawingsUI(host: DrawingsHost) {
     // what drawing tools snap to besides drawings: the border and title block, dimensions' lines, texts' outlines
     const around = ([x0, y0, x1, y1]: Box): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
     // drawings' seen straight edges too: guides from a drawing's corners across to the next
-    const edges = page.lines.filter((l) => l.pen === 'seen' && !l.cut.circle).flatMap(({ cut: c }) => c.curves.flatMap((q, i) => (q || (c.open && i === c.pts.length - 1) ? [] : [[c.pts[i], c.pts[(i + 1) % c.pts.length]]])));
+    const edges = page.lines.filter((l) => (l.pen === 'seen' || l.pen === 'section') && !l.cut.circle).flatMap(({ cut: c }) => c.curves.flatMap((q, i) => (q || (c.open && i === c.pts.length - 1) ? [] : [[c.pts[i], c.pts[(i + 1) % c.pts.length]]])));
     const unframed = !s.block && !(s.border ?? titleBlockOf(host.doc(), s.titleBlock).border);
     const snaps = [...borderOf(s).lines, ...(unframed ? [around(borderBox(s))] : []), ...page.lines.filter((l) => l.pen === 'dim' && l.cut.pts.length > 1).map((l) => l.cut.pts), ...s.texts.flatMap((t) => (b.has(t.id) ? [around(b.get(t.id)!)] : [])), ...edges];
     // the selection's box changed (its drawing came in, or moved): the panels show it anew

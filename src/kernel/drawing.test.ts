@@ -121,6 +121,10 @@ describe('drawing views', () => {
     const front = project(box, [0, -1, 0], false, { boxes: [[[null, null], [15, null], [null, null]]], planes: [] });
     const area = (t: number[]) => Array.from({ length: t.length / 6 }, (_, k) => Math.abs((t[6 * k + 2] - t[6 * k]) * (t[6 * k + 5] - t[6 * k + 1]) - (t[6 * k + 4] - t[6 * k]) * (t[6 * k + 3] - t[6 * k + 1])) / 2).reduce((a, b) => a + b, 0);
     expect(area(front.hatch.flat())).toBeCloseTo(40 * 20 - 10 * 20, 3);
+    // its outline drawn thick: the cut face's two halves, each 15 wide and 20 high (8 straight lines)
+    const outline = front.lines.filter((l) => l.section);
+    expect(outline.length).toBe(8);
+    expect(outline.reduce((n, l) => n + Math.hypot(l.pts[1][0] - l.pts[0][0], l.pts[1][1] - l.pts[0][1]), 0)).toBeCloseTo(2 * 2 * (15 + 20), 6);
     // the hole's sides now show, seen through the cut
     expect(front.lines.some((l) => l.pts.length && Math.abs(l.pts[0][0] - 25) < 1e-6)).toBe(true);
     // the same by a plane keeping what lies behind y 15 (its normal along +y)

@@ -65,8 +65,8 @@ export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: 
   [shapes, projector, algo, camera, ...(moved ? [moved] : [])].forEach((o) => o.delete());
 }
 
-/** A drawing's line: a path (arcs exact) or a circle, `hidden`: behind the shape (drawn thin dashed). */
-export type DrawLine = Cut & { hidden?: boolean };
+/** A drawing's line: a path (arcs exact) or a circle, `hidden`: behind the shape (drawn thin dashed), `section`: a cut face's outline (drawn thick). */
+export type DrawLine = Cut & { hidden?: boolean; section?: boolean };
 
 /** A perspective: the middle the picture plane goes through, how far in front of it the eye is (mm). */
 type Perspective = { at: V3; far: number };
@@ -122,29 +122,73 @@ function sectioned(shape: Shape3D, cut: DrawCut): { shape: Shape3D; planes: { po
   return { shape: out, planes };
 }
 
-/** The faces of `shape` lying on one of `planes` (its cut faces) seen from `eye`, as triangles in the picture plane; edge-on ones left out. */
-function cutFaces(shape: Shape3D, planes: { point: V3; normal: V3 }[], eye: V3, right?: V3, persp?: Perspective): number[] {
+/** A model point (world mm) in the picture as `hiddenLines` sets it: straight along the eye, or (perspective) toward it. */
+function pictureOf(eye: V3, right?: V3, persp?: Perspective) {
   const { eye: e, x, y } = pictureAxes(eye, right);
   const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  // a point in the picture as `hiddenLines` sets it: straight along the eye, or (perspective) toward it
   const from = persp && persp.at.map((c, i) => c + e[i] * persp.far);
-  const picture = (p: number[]) => {
+  return (p: number[]): P2 => {
     if (!from) return [dot(p, x), dot(p, y)];
     const r = p.map((c, i) => c - from[i]);
     const k = persp!.far / -dot(r, e);
     return [dot(r, x) * k, dot(r, y) * k];
   };
-  const out: number[] = [];
-  for (const face of shape.faces) {
-    if (face.geomType !== 'PLANE') continue;
+}
+
+/**
+ * The outlines of the faces of `shape` lying on one of `planes` (its cut faces), drawn thick (`section`): straight
+ * edges and, on a face square to the eye, circles and arcs exact; other curves as points 1/64 of them apart.
+ */
+function cutOutlines(shape: Shape3D, planes: { point: V3; normal: V3 }[], eye: V3, right?: V3, persp?: Perspective): DrawLine[] {
+  const picture = pictureOf(eye, right, persp);
+  const square = (n: V3) => !persp && Math.abs(Math.abs(n[0] * eye[0] + n[1] * eye[1] + n[2] * eye[2]) / Math.hypot(...eye) - 1) < 1e-6;
+  const out: DrawLine[] = [];
+  for (const face of cutOn(shape, planes, eye)) {
+    const flat = square(face.normalAt().normalized().toTuple() as V3);
+    for (const edge of face.edges) {
+      const at = (t: number) => {
+        const v = edge.pointAt(t);
+        const p = picture(v.toTuple());
+        v.delete();
+        return p;
+      };
+      const [a, b] = [at(0), at(1)];
+      if (edge.geomType === 'LINE') out.push({ hole: false, pts: [a, b], curves: [null], open: true, section: true });
+      else if (edge.geomType === 'CIRCLE' && flat) {
+        const whole = Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-7;
+        const arc = whole && arcOf(a, at(1 / 3), at(2 / 3));
+        out.push(arc ? { hole: false, pts: [], curves: [], circle: { c: arc.c, r: arc.r }, section: true } : { hole: false, pts: [a, b], curves: [{ mid: at(0.5) }], open: true, section: true });
+      } else {
+        const pts = Array.from({ length: 65 }, (_, i) => at(i / 64));
+        out.push({ hole: false, pts, curves: pts.slice(1).map(() => null), open: true, section: true });
+      }
+      edge.delete();
+    }
+    face.delete();
+  }
+  return out;
+}
+
+/** The plane faces of `shape` lying on one of `planes` (its cut faces) that `eye` does not see edge-on. */
+function cutOn(shape: Shape3D, planes: { point: V3; normal: V3 }[], eye: V3) {
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const e = pictureAxes(eye).eye;
+  return shape.faces.filter((face) => {
+    if (face.geomType !== 'PLANE') return false;
     const n = face.normalAt().normalized().toTuple();
     const c = face.center.toTuple();
-    const on = planes.some((p) => Math.abs(Math.abs(dot(n, p.normal)) - 1) < 1e-6 && Math.abs(dot(c.map((v, i) => v - p.point[i]), p.normal)) < 1e-6);
-    if (!on || Math.abs(dot(n, e)) < 0.05) continue;
+    return planes.some((p) => Math.abs(Math.abs(dot(n, p.normal)) - 1) < 1e-6 && Math.abs(dot(c.map((v, i) => v - p.point[i]), p.normal)) < 1e-6) && Math.abs(dot(n, e)) >= 0.05;
+  });
+}
+
+/** The faces of `shape` lying on one of `planes` (its cut faces) seen from `eye`, as triangles in the picture plane; edge-on ones left out. */
+function cutFaces(shape: Shape3D, planes: { point: V3; normal: V3 }[], eye: V3, right?: V3, persp?: Perspective): number[] {
+  const picture = pictureOf(eye, right, persp);
+  const out: number[] = [];
+  for (const face of cutOn(shape, planes, eye)) {
     const m = face.mesh({ tolerance: 0.05, angularTolerance: 0.2 });
-    for (const k of m.triangles) {
-      out.push(...picture([m.vertices[3 * k], m.vertices[3 * k + 1], m.vertices[3 * k + 2]]));
-    }
+    for (const k of m.triangles) out.push(...picture([m.vertices[3 * k], m.vertices[3 * k + 1], m.vertices[3 * k + 2]]));
+    face.delete();
   }
   return out;
 }
@@ -313,6 +357,7 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   // per solid: touching parts are hatched differently
   const solids = part.planes.length ? part.shape.solids : [];
   const hatch = solids.map((s) => cutFaces(s, part.planes, eye, right, persp)).filter((t) => t.length);
+  lines.push(...solids.flatMap((s) => cutOutlines(s, part.planes, eye, right, persp)));
   solids.forEach((s) => s.delete());
   const holes = perspective ? [] : holesOf(part.shape, eye, right);
   const { corners, circles } = perspective ? { corners: [], circles: [] } : cornersOf(part.shape, eye, right);

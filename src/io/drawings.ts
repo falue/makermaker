@@ -9,8 +9,8 @@ import { fontMetrics } from './sfnt';
 
 type P2 = [number, number];
 
-/** Pens (ISO 128): a view's seen edges thick, its hidden ones thin dashed, its cut faces' hatching and dimensions thin, what is drawn on the sheet medium. */
-export const PENS = { seen: { width: 0.5 }, hidden: { width: 0.25, dash: [3, 1.5] }, hatch: { width: 0.18 }, dim: { width: 0.25 }, tick: { width: 0.5 }, drawn: { width: 0.35 } } as const;
+/** Pens (ISO 128): a view's seen edges thick, its cut faces' outlines thicker, its hidden ones thin dashed, its cut faces' hatching and dimensions thin, what is drawn on the sheet medium. */
+export const PENS = { seen: { width: 0.5 }, section: { width: 0.7 }, hidden: { width: 0.25, dash: [3, 1.5] }, hatch: { width: 0.18 }, dim: { width: 0.25 }, tick: { width: 0.5 }, drawn: { width: 0.35 } } as const;
 export type Pen = keyof typeof PENS;
 
 /** A line's own look on a page (a drawn shape's pen, see `LinePen`): width (mm), colour, dashes. */
@@ -67,8 +67,9 @@ export function placedView(view: Pick<SheetView, 'at' | 'scale'>, { lines, hatch
   const parts = hatch.map((tris) => tris.map((v, i) => (i % 2 ? view.at[1] + (v - my) * view.scale : view.at[0] + (v - mx) * view.scale)));
   const styles = hatchStyles(parts);
   const hatched = parts.flatMap((tris, k) => hatchLines(tris, gap * styles[k].gap, styles[k].flip)).map((pts) => ({ cut: { hole: false, pts, curves: [null], open: true }, pen: 'hatch' as const }));
-  // hidden first: seen ones drawn over them where they lie on each other
-  return [...hatched, ...[...lines].sort((a, b) => +!a.hidden - +!b.hidden).map(({ hidden, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : ('seen' as const) }))];
+  // hidden first, seen ones over them where they lie on each other, cut faces' outlines over those
+  const rank = (l: DrawLine) => (l.hidden ? 0 : l.section ? 2 : 1);
+  return [...hatched, ...[...lines].sort((a, b) => rank(a) - rank(b)).map(({ hidden, section, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : section ? ('section' as const) : ('seen' as const) }))];
 }
 
 /** A cut as points along it (arcs and curves in `steps` pieces, a circle in twice as many), for the screen and for clipping. */
