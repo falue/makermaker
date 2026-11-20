@@ -3189,7 +3189,6 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   if (axis) axis = inPlane(axis);
   const dims = f ? 2 : 3;
   const shown = f ? viewer.sketches.find((v) => v.id === on!.sketch)!.shapes.filter((q) => sources.includes(q.id)) : [];
-  const start = new Map(f ? [] : sources.map((id) => [id, (bodyPlaces.get(id) ?? groupPlace(id)).clone()]));
   const box = f
     ? shown.reduce((b, q) => {
         const [x0, y0, x1, y1] = bounds(q);
@@ -3243,13 +3242,16 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
     const all = moves(v).map((move, k) => {
       const c = copiesOf(taken.bodies, taken.sketches, ` ${k + 2}`, linkedCopies, doc0, taken.groups);
       made.push(...c.pairs);
-      // each source's copy where the move puts it: a body by its position, a group by its origin (all it holds goes along)
-      const to = new Map(c.pairs);
-      const at = new Map(sources.map((id) => [to.get(id)!, placementIn(parentPlace(id), move.clone().multiply(start.get(id)!))]));
+      // every body copied where the move puts it, by its own position (a group's too: its origin stays, as a body pulled
+      // from a sketch fixed in the world would not follow it)
+      const from = new Map(c.pairs.map(([a, b]) => [b, a]));
       return {
-        bodies: c.bodies.map((b) => (at.has(b.id) ? { ...b, ...at.get(b.id)! } : b)),
+        bodies: c.bodies.map((b) => {
+          const was = bodyPlaces.get(from.get(b.id)!);
+          return was ? { ...b, ...placementIn(parentPlace(from.get(b.id)!), move.clone().multiply(was)) } : b;
+        }),
         sketches: c.sketches,
-        groups: c.groups.map((g) => (at.has(g.id) ? { ...g, origin: { kind: 'custom' as const, ...at.get(g.id)! } } : g)),
+        groups: c.groups,
       };
     });
     const copies = { bodies: all.flatMap((c) => c.bodies), sketches: all.flatMap((c) => c.sketches), groups: all.flatMap((c) => c.groups) };
