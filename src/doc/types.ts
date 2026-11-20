@@ -754,7 +754,7 @@ export interface Doc {
    * it (named in Settings → Export: ./renderings, ./laser …), a picked folder, or Downloads; `name` as shown. None
    * chosen: its folder once the design is saved, else Downloads.
    */
-  exportTo?: Partial<Record<ExportKind, { kind: ExportTo; name: string }>>;
+  exportTo?: Partial<Record<ExportKind, { kind: ExportTo; name: string; path?: string[] }>>;
   /** How it was looked at when saved (written only into the file, see main's `save`). */
   views?: Views;
   /** Its shapes' reference points as chosen (by shape id; -1, 0, 1 per own axis), written only into the file as `views`. */

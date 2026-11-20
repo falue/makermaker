@@ -9476,15 +9476,36 @@ function downloadRender(id: string) {
 
 /** Kinds whose folder failed to be written to (gone, renamed, no permission): their row says so until picked again. */
 const folderLost = new Set<ExportKind>();
-/** Where this browser keeps a kind's picked folder, and the folder the document is in: by its file's name. */
+/** Where this browser keeps a kind's picked folder (outside the document's folder), and the folders documents of a file name are in: by that name. */
 const pickedKey = (kind: ExportKind, name = file.name) => `${kind} ${name}`;
-const docFolderKey = (name = file.name) => `folder ${name}`;
+const docFoldersKey = (name = file.name) => `folders ${name}`;
+/** Whether `dir` holds the file `doc` itself. */
+const holds = async (dir: FileSystemDirectoryHandle, doc: FileSystemFileHandle) => (await dir.resolve(doc).catch(() => null))?.length === 1;
+
+/** The folder the saved document is in, if this browser knows it (one of those remembered for its name that holds it); null: unknown. */
+async function knownDocFolder(name = file.name, doc = file.handle) {
+  if (!doc) return null;
+  for (const dir of (await recall<FileSystemDirectoryHandle[]>(docFoldersKey(name))) ?? []) if (await holds(dir, doc)) return dir;
+  return null;
+}
+
+/** `dir` remembered as a folder documents named `name` are in (several may share a name, in different folders). */
+async function rememberDocFolder(dir: FileSystemDirectoryHandle, name = file.name) {
+  const known = (await recall<FileSystemDirectoryHandle[]>(docFoldersKey(name))) ?? [];
+  const others = [];
+  for (const d of known) if (!(await d.isSameEntry(dir))) others.push(d);
+  await remember(docFoldersKey(name), [dir, ...others]);
+}
 
 /** Where files of `kind` go, as their Save to row shows it (see `UIContext.exportFolder`). */
 const exportFolderState = (kind: ExportKind) => ({ to: exportTarget(kind), lost: folderLost.has(kind), can: canUseFolders(), saved: !!file.handle, folder: settings.exportFolders[kind] });
 
-/** Where files of `kind` go: the design's choice; none chosen, its folder next to the document once saved; null: Downloads. */
-function exportTarget(kind: ExportKind): { kind: ExportTo; name: string } | null {
+/**
+ * Where files of `kind` go: the design's choice; none chosen, its folder next to the document once saved; null:
+ * Downloads. `path`: folders down from the document's (next to it: none; picked inside it: those), so a copy of the
+ * document elsewhere saves next to itself; a picked folder without it lies outside the document's folder.
+ */
+function exportTarget(kind: ExportKind): { kind: ExportTo; name: string; path?: string[] } | null {
   const to = history.current.exportTo?.[kind] ?? (file.handle ? { kind: 'folder' as const, name: `./${settings.exportFolders[kind]}` } : undefined);
   return to && to.kind !== 'downloads' ? to : null;
 }
@@ -9493,9 +9514,12 @@ function exportTarget(kind: ExportKind): { kind: ExportTo; name: string } | null
 async function exportDir(kind: ExportKind, create: boolean) {
   const to = exportTarget(kind);
   if (!to) return null;
-  if (to.kind === 'picked') return recall<FileSystemDirectoryHandle>(pickedKey(kind));
-  const folder = await recall<FileSystemDirectoryHandle>(docFolderKey());
-  return to.kind === 'beside' || !folder ? folder : folder.getDirectoryHandle(settings.exportFolders[kind], { create });
+  if (to.kind === 'picked' && !to.path) return recall<FileSystemDirectoryHandle>(pickedKey(kind));
+  const folder = await knownDocFolder();
+  if (!folder) return null;
+  let dir = folder;
+  for (const name of to.kind === 'folder' ? [settings.exportFolders[kind]] : (to.path ?? [])) dir = await dir.getDirectoryHandle(name, { create });
+  return dir;
 }
 
 /**
@@ -9599,12 +9623,16 @@ async function showVersions(id: string) {
  * once (the picker starts there), checked to hold the document, then remembered for all kinds.
  */
 async function pickExportFolder(kind: ExportKind, to: ExportTo, pick = false) {
-  const set = (name: string) => (folderLost.delete(kind), commit({ ...history.current, exportTo: { ...history.current.exportTo, [kind]: { kind: to, name } } }));
+  const set = (name: string, path?: string[]) => (folderLost.delete(kind), commit({ ...history.current, exportTo: { ...history.current.exportTo, [kind]: { kind: to, name, ...(path ? { path } : {}) } } }));
   if (to === 'downloads') return set('Downloads');
   if (to === 'picked') {
     const last = await recall<FileSystemDirectoryHandle>(pickedKey(kind));
     const dir = last && !pick ? last : await window.showDirectoryPicker!({ id: `makermaker-${kind}`, mode: 'readwrite', startIn: last ?? file.handle ?? 'documents' }).catch(() => null);
     if (!dir) return render(); // cancelled: stays as it is
+    // inside the document's folder: kept as the way down from it (a copy of the document saves beside itself)
+    const home = await knownDocFolder();
+    const down = home && (await home.resolve(dir).catch(() => null));
+    if (down) return set(`./${down.join('/')}`, down);
     await remember(pickedKey(kind), dir);
     return set(dir.name);
   }
@@ -9618,13 +9646,12 @@ async function pickExportFolder(kind: ExportKind, to: ExportTo, pick = false) {
 async function documentFolder() {
   const doc = file.handle;
   if (!doc) return null;
-  let folder = await recall<FileSystemDirectoryHandle>(docFolderKey());
-  const holds = async (dir: FileSystemDirectoryHandle) => (await dir.resolve(doc).catch(() => null))?.length === 1;
-  if (!folder || (await folder.requestPermission({ mode: 'readwrite' })) !== 'granted' || !(await holds(folder))) {
-    folder = await window.showDirectoryPicker!({ id: 'makermaker-document', mode: 'readwrite', startIn: doc }).catch(() => undefined);
+  let folder = await knownDocFolder();
+  if (!folder || (await folder.requestPermission({ mode: 'readwrite' })) !== 'granted') {
+    folder = (await window.showDirectoryPicker!({ id: 'makermaker-document', mode: 'readwrite', startIn: doc }).catch(() => undefined)) ?? null;
     if (!folder) return null;
-    if (!(await holds(folder))) return notify(`"${folder.name}" does not hold ${file.name}: pick the folder the document is in`, true), null;
-    await remember(docFolderKey(), folder);
+    if (!(await holds(folder, doc))) return notify(`"${folder.name}" does not hold ${file.name}: pick the folder the document is in`, true), null;
+    await rememberDocFolder(folder);
   }
   return folder;
 }
@@ -9635,7 +9662,12 @@ async function documentFolder() {
  */
 async function allowFolder(kind: ExportKind) {
   if (!canUseFolders()) return;
-  if (!history.current.exportTo?.[kind] && file.handle && !(await recall<FileSystemDirectoryHandle>(docFolderKey()))) return pickExportFolder(kind, 'folder');
+  // a folder found from the document's, which this browser does not know for this document yet (a copy, moved, new): asked for now
+  const to = exportTarget(kind);
+  if (to && (to.kind !== 'picked' || to.path) && !(await knownDocFolder())) {
+    if (!(await documentFolder())) return;
+    if (!history.current.exportTo?.[kind]) return pickExportFolder(kind, 'folder');
+  }
   const dir = await exportDir(kind, false).catch(() => null);
   if (dir && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') await dir.requestPermission({ mode: 'readwrite' });
 }
@@ -10293,8 +10325,8 @@ async function save(as = false) {
       const picked = await recall<FileSystemDirectoryHandle>(pickedKey(kind));
       if (picked) await remember(pickedKey(kind, saved.name), picked);
     }
-    const folder = await recall<FileSystemDirectoryHandle>(docFolderKey());
-    if (folder && saved.handle && (await folder.resolve(saved.handle).catch(() => null))?.length === 1) await remember(docFolderKey(saved.name), folder);
+    const folder = await knownDocFolder();
+    if (folder && saved.handle && (await holds(folder, saved.handle))) await rememberDocFolder(folder, saved.name);
   }
   file = { ...saved, versions, saved: doc, savedAt: new Date() };
   if (drawings.active) drawings.changed(); // {lastSaved}, {documentName}

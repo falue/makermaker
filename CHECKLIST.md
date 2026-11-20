@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Copy a design with Save to set into another folder, open the copy, render: it asks for the copy's folder once, renders land beside the copy (not the original's folder)
 - [ ] New sketch (S), nothing selected: three orange base planes at the origin; a click on one starts a sketch on that base plane; Esc removes them
 - [ ] fuse hunt 2: grid pattern of the group Fuse: the copies spread out (also check the Y spacing of the rows) (4e437c8)
 - [ ] fuse hunt 2, Sketch 5 (circles touching): E extrudes its circles and the hexagon again
