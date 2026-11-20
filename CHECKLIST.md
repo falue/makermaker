@@ -12,6 +12,9 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ## Commits to check
 
+### 2026-11-20
+- [ ] Bug report online again: the button, ⌘B, command and hotkey row everywhere; without the dev server it downloads as one ZIP (8e1ccb9)
+
 ### 2026-11-19
 - [ ] ZOO 7-segment block: a 12 mm wall around it; all seven slots go through the POM-C, the top right one empty; the six red LEDs 0.5 mm below the top (cad6031)
 - [ ] ZOO, Default materials: 7-segment block (POM-C, black) with a red glowing "6" set flush into it, read from the front (aecc607)
