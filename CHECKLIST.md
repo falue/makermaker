@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Drawings, fuse hunt: what is inside the glass tube shows through it (black: glass is under 25 % opaque); a 60 % opaque material: lines behind it mid grey
 - [ ] Drawings: a section's cut faces are outlined thicker than the other edges (d95e52e)
 - [ ] Drawings: name a drawing (its panel's head, typed in place): its section lines on the other drawings show that name; empty: the letter again
 - [ ] Drawings: copy a drawing with automatic dimensions, paste, drag it: its dimensions stay with it (3fb3595)

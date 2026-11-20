@@ -1,4 +1,4 @@
-import { cast, getOC, makeBox, makeCompound, ProjectionCamera, type Edge, type Shape3D } from 'replicad';
+import { cast, getOC, makeBox, ProjectionCamera, type Edge, type Shape3D } from 'replicad';
 import { arcOf, biarcs } from '../doc/profiles';
 import type { Cut } from '../io/cutfile';
 import { placed as inWorld, unplaced, type Place } from '../doc/frames';
@@ -66,7 +66,7 @@ export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: 
 }
 
 /** A drawing's line: a path (arcs exact) or a circle, `hidden`: behind the shape (drawn thin dashed), `section`: a cut face's outline (drawn thick). */
-export type DrawLine = Cut & { hidden?: boolean; section?: boolean };
+export type DrawLine = Cut & { hidden?: boolean; section?: boolean; /** seen through a see-through body: how dark (1: black) */ shade?: number };
 
 /** A perspective: the middle the picture plane goes through, how far in front of it the eye is (mm). */
 type Perspective = { at: V3; far: number };
@@ -367,6 +367,28 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
 }
 
 /**
+ * The drawing of `shapes` as one (each hides what lies behind it of the others, see `project`); see-through ones
+ * (`opacity` under 1, in steps): per step drawn again without those that see-through or more, what then shows added
+ * under the rest with a `shade`, the darker the less there was in front of it (1, black, behind a clear one).
+ */
+export function projectSeeing(shapes: Shape3D[], opacity: number[], eye: V3, hidden: boolean, cut: DrawCut | null, right?: V3, perspective = false): ViewDrawing {
+  const as = (of: Shape3D[], hide: boolean) => {
+    const one = drawingShape(of);
+    try {
+      return project(one, eye, hide, cut, right, perspective);
+    } finally {
+      one.delete();
+    }
+  };
+  let drawing = as(shapes, hidden);
+  for (const step of [...new Set(opacity.filter((o) => o < 1))].sort((a, b) => b - a)) {
+    const behind = shapes.filter((_, k) => opacity[k] > step);
+    if (behind.length) drawing = { ...drawing, lines: [...as(behind, false).lines.map((l) => ({ ...l, shade: 1 - step })), ...drawing.lines] };
+  }
+  return drawing;
+}
+
+/**
  * The corners of `shape` (its edges' ends and middles, each once): where they lie in the picture seen from `eye` (see
  * `pictureAxes`) and in the model; and its circles (round edges: centre, radius, normal; model mm; an arc: its points
  * along it).
@@ -431,15 +453,24 @@ export function cornersOf(shape: Shape3D, eye: V3, right?: V3): { corners: { p: 
 export function drawingShape(shapes: Shape3D[]): Shape3D {
   const boxes = shapes.map((s) => s.boundingBox.bounds as [V3, V3]);
   const meet = boxes.some(([lo, hi], i) => boxes.slice(i + 1).some(([lo2, hi2]) => [0, 1, 2].every((k) => lo[k] <= hi2[k] + 1e-6 && lo2[k] <= hi[k] + 1e-6)));
-  if (!meet) return makeCompound(shapes) as Shape3D;
   const oc = getOC();
+  // a compound of them, leaving them as they are (replicad's makeCompound frees what it is given)
+  const compound = () => {
+    const c = new oc.TopoDS_Compound();
+    const builder = new oc.TopoDS_Builder();
+    builder.MakeCompound(c);
+    for (const s of shapes) builder.Add(c, s.wrapped);
+    builder.delete();
+    return cast(c) as Shape3D;
+  };
+  if (!meet) return compound();
   const list = new oc.NCollection_List_TopoDS_Shape();
   for (const s of shapes) list.Append(s.wrapped);
   const fuse = new oc.BRepAlgoAPI_BuilderAlgo();
   fuse.SetArguments(list);
   fuse.SetNonDestructive(true);
   fuse.Build();
-  const out = fuse.HasErrors() ? (makeCompound(shapes) as Shape3D) : (cast(fuse.Shape()) as Shape3D);
+  const out = fuse.HasErrors() ? compound() : (cast(fuse.Shape()) as Shape3D);
   fuse.delete();
   list.delete();
   return out;

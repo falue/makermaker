@@ -3,12 +3,23 @@ import { createRequire } from 'node:module';
 import init from 'replicad-opencascadejs';
 import { makeBox, makeCompound, makeCylinder, setOC, type Shape3D } from 'replicad';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { cornersOf, drawingShape, pictureAxes, project, withoutDoubled, type DrawLine } from './drawing';
+import { cornersOf, drawingShape, pictureAxes, project, projectSeeing, withoutDoubled, type DrawLine } from './drawing';
 
 const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-opencascadejs/wasm'));
 beforeAll(async () => setOC(await init({ wasmBinary: wasm })), 60_000);
 
 describe('drawing views', () => {
+  it('shows what lies behind a see-through body, the darker the clearer it is', () => {
+    // a small box behind a big plate, seen from the front: the plate hides it unless it is see-through
+    const box = () => makeBox([10, 10, 10], [20, 20, 20]);
+    const plate = () => makeBox([0, 0, 0], [40, 5, 40]);
+    const boxLines = (d: { lines: DrawLine[] }) => d.lines.filter((l) => l.pts.length && l.pts.every((p) => p[0] >= 10 - 1e-6 && p[0] <= 20 + 1e-6 && p[1] >= 10 - 1e-6 && p[1] <= 20 + 1e-6));
+    expect(boxLines(projectSeeing([plate(), box()], [1, 1], [0, -1, 0], false, null))).toHaveLength(0);
+    const clear = boxLines(projectSeeing([plate(), box()], [0, 1], [0, -1, 0], false, null));
+    expect(clear.length).toBeGreaterThanOrEqual(4);
+    expect(clear.every((l) => l.shade === 1)).toBe(true);
+    expect(boxLines(projectSeeing([plate(), box()], [0.5, 1], [0, -1, 0], false, null)).every((l) => l.shade === 0.5)).toBe(true);
+  });
   it('takes world z up, and world x right seen from above or below', () => {
     const axes = (eye: [number, number, number]) => Object.values(pictureAxes(eye)).slice(1).map((v) => v.map((n) => n + 0));
     expect(axes([0, -1, 0])).toEqual([[1, 0, 0], [0, 0, 1]]);

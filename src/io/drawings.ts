@@ -61,15 +61,22 @@ export function viewMiddle(lines: DrawLine[]): P2 {
  * A view on the sheet: its lines scaled around their middle (or `middle`, picture mm), which goes to its `at`; its parts' cut faces hatched
  * (`gap` paper mm apart), touching ones differently (see `hatchStyles`).
  */
-export function placedView(view: Pick<SheetView, 'at' | 'scale'>, { lines, hatch }: ViewDrawing, gap = 2, middle = viewMiddle(lines)): { cut: Cut; pen: Pen }[] {
+export function placedView(view: Pick<SheetView, 'at' | 'scale'>, { lines, hatch }: ViewDrawing, gap = 2, middle = viewMiddle(lines)): Page['lines'] {
   const [mx, my] = middle;
   const f = ([x, y]: P2): P2 => [view.at[0] + (x - mx) * view.scale, view.at[1] + (y - my) * view.scale];
   const parts = hatch.map((tris) => tris.map((v, i) => (i % 2 ? view.at[1] + (v - my) * view.scale : view.at[0] + (v - mx) * view.scale)));
   const styles = hatchStyles(parts);
   const hatched = parts.flatMap((tris, k) => hatchLines(tris, gap * styles[k].gap, styles[k].flip)).map((pts) => ({ cut: { hole: false, pts, curves: [null], open: true }, pen: 'hatch' as const }));
   // hidden first, seen ones over them where they lie on each other, cut faces' outlines over those
-  const rank = (l: DrawLine) => (l.hidden ? 0 : l.section ? 2 : 1);
-  return [...hatched, ...[...lines].sort((a, b) => rank(a) - rank(b)).map(({ hidden, section, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : section ? ('section' as const) : ('seen' as const) }))];
+  // seen through a see-through body: grey, as dark as it shows, under all the rest (the lightest first)
+  const rank = (l: DrawLine) => (l.shade !== undefined ? -1 + l.shade : l.hidden ? 0 : l.section ? 2 : 1);
+  const grey = (k: number) => `#${Math.round(255 * (1 - k)).toString(16).padStart(2, '0').repeat(3)}`;
+  return [
+    ...hatched,
+    ...[...lines]
+      .sort((a, b) => rank(a) - rank(b))
+      .map(({ hidden, section, shade, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : section ? ('section' as const) : ('seen' as const), ...(shade !== undefined && !hidden ? { look: { width: PENS.seen.width, color: grey(shade), dash: null } } : {}) })),
+  ];
 }
 
 /** A cut as points along it (arcs and curves in `steps` pieces, a circle in twice as many), for the screen and for clipping. */
@@ -94,12 +101,12 @@ export function polylineOf(c: Cut, steps = 48): P2[] {
 }
 
 /** Lines kept where `inside` says each piece of them lies (its parameter range on p–q, null: none): pieces of straight lines, pens kept. */
-function clipped(lines: { cut: Cut; pen: Pen }[], inside: (p: P2, q: P2) => [number, number] | null): { cut: Cut; pen: Pen }[] {
-  const out: { cut: Cut; pen: Pen }[] = [];
-  for (const { cut, pen } of lines) {
-    const pts = polylineOf(cut);
+function clipped<L extends { cut: Cut; pen: Pen }>(lines: L[], inside: (p: P2, q: P2) => [number, number] | null): L[] {
+  const out: L[] = [];
+  for (const line of lines) {
+    const pts = polylineOf(line.cut);
     let run: P2[] = [];
-    const flush = () => (run.length > 1 && out.push({ cut: { hole: false, pts: run, curves: run.slice(1).map(() => null), open: true }, pen }), (run = []));
+    const flush = () => (run.length > 1 && out.push({ ...line, cut: { hole: false, pts: run, curves: run.slice(1).map(() => null), open: true } }), (run = []));
     pts.slice(1).forEach((q, i) => {
       const p = pts[i];
       const span = inside(p, q);
@@ -116,7 +123,7 @@ function clipped(lines: { cut: Cut; pen: Pen }[], inside: (p: P2, q: P2) => [num
 }
 
 /** Lines kept inside the circle around `c`, `r` (a detail view's). */
-export function insideCircle(lines: { cut: Cut; pen: Pen }[], c: P2, r: number): { cut: Cut; pen: Pen }[] {
+export function insideCircle<L extends { cut: Cut; pen: Pen }>(lines: L[], c: P2, r: number): L[] {
   return clipped(lines, (p, q) => {
     // where |p + t (q − p) − c| = r
     const [dx, dy, fx, fy] = [q[0] - p[0], q[1] - p[1], p[0] - c[0], p[1] - c[1]];
@@ -128,7 +135,7 @@ export function insideCircle(lines: { cut: Cut; pen: Pen }[], c: P2, r: number):
 }
 
 /** Lines kept inside box `b` (x0, y0, x1, y1; a cropped view's), and on its sides within `near` mm (a crop is kept to 3 decimals: an outline on the edge stays). */
-export function insideBox(lines: { cut: Cut; pen: Pen }[], b: [number, number, number, number], near = 1e-3): { cut: Cut; pen: Pen }[] {
+export function insideBox<L extends { cut: Cut; pen: Pen }>(lines: L[], b: [number, number, number, number], near = 1e-3): L[] {
   const [x0, y0, x1, y1] = [b[0] - near, b[1] - near, b[2] + near, b[3] + near];
   return clipped(lines, (p, q) => {
     // Liang–Barsky: the parameter range inside each side's half

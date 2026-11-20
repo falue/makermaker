@@ -591,6 +591,9 @@ function drawingOf(doc: Doc, ids: string[]) {
   return { objects, frame: frame && doc.groups.some((g) => g.id === frame) ? frame : null, box: boxes.reduce((a, b) => a.union(b), new Box3()) };
 }
 
+/** A body's opacity in a drawing, in steps: under 25 % none (fully see-through), then 25, 50, 75 %; only 100 % hides what is behind it. */
+const opacityStep = (o: number) => (o >= 1 ? 1 : Math.max(0, Math.floor(o * 4) / 4));
+
 /**
  * The bodies drawing `v` shows as the model is built now (tool and mesh-only bodies left out), placed with its own
  * joint positions, and its eye and right as its group is turned now (else the world's); null: none built.
@@ -602,7 +605,8 @@ function viewBodies(v: SheetView) {
   if (!ids.length) return null;
   const lookup = paramLookup(doc.params);
   const moved = Object.keys(v.joints).length ? jointed(doc, ownPlaces, (j) => v.joints[j.id] ?? jointValue(j, lookup)).placed : null;
-  const bodies = ids.map((id) => ({ features: built.get(id)!, place: moved?.has(id) ? toPlace(moved.get(id)!) : bodyPlace(id) }));
+  // how opaque each one is, in steps (see `opacityStep`): what lies behind a see-through one shows through it
+  const bodies = ids.map((id) => ({ features: built.get(id)!, place: moved?.has(id) ? toPlace(moved.get(id)!) : bodyPlace(id), opacity: opacityStep(1 - lookOf(doc, doc.bodies.find((b) => b.id === id)!).translucency) }));
   const turn = v.group ? new Quaternion().setFromRotationMatrix(groupPlace(v.group)) : null;
   const axis = (d: V3): V3 => (turn ? (new Vector3(...d).applyQuaternion(turn).toArray() as V3) : d);
   const local = viewAxes(v);
@@ -670,7 +674,7 @@ const drawings = drawingsUI({
     const { ids, bodies, eye, right } = seen;
     // cut along its group's axes as turned now (else the world's)
     const cut = drawCut(history.current, v.cut, v.group ? toPlace(groupPlace(v.group)) : undefined);
-    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place]), eye, right, v.hiddenLines, v.perspective, cut]), drawing: () => kernel.project(bodies, eye, right, v.hiddenLines, cut, v.perspective, ids) };
+    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place, b.opacity]), eye, right, v.hiddenLines, v.perspective, cut]), drawing: () => kernel.project(bodies, eye, right, v.hiddenLines, cut, v.perspective, ids) };
   },
   threadsOf(v) {
     const seen = viewBodies(v);
