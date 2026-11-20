@@ -455,8 +455,9 @@ export function drawingsUI(host: DrawingsHost) {
     return [...lines, ...heads.map((pts) => ({ cut: { hole: false, pts, curves: [null, null], open: true }, pen: 'drawn' as const, look: { ...look!, dash: null } }))];
   };
   /** A drawn dimension's lines and value as they go on a page, and where it lies for picking (its dimension line or leader and value). */
-  const dimOnPage = (drawn: DimDrawn) => {
-    const texts = layout(drawn.text.text, drawn.text.at, { ...DIM_LOOK, align: drawn.text.align }, measureWidth).map((l) => (drawn.text.turn ? { ...l, turn: drawn.text.turn } : l));
+  const dimOnPage = (drawn: DimDrawn, shift: P2 = [0, 0]) => {
+    const at: P2 = [drawn.text.at[0] + shift[0], drawn.text.at[1] + shift[1]];
+    const texts = layout(drawn.text.text, at, { ...DIM_LOOK, align: drawn.text.align }, measureWidth).map((l) => (drawn.text.turn ? { ...l, turn: drawn.text.turn } : l));
     const cut = (pts: P2[], curves?: ({ mid: P2 } | null)[]) => ({ hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true });
     const lines = [
       ...drawn.lines.map((pts, i) => ({ cut: cut(pts, i ? undefined : drawn.curves), pen: 'dim' as const })),
@@ -467,7 +468,7 @@ export function drawingsUI(host: DrawingsHost) {
     // a linear one's dimension line (after its two extension lines), a round one's leader or line across
     const main = drawn.lines[drawn.ticks.length ? 2 : 0];
     const box: Box = [Math.min(x0, ...main.map((p) => p[0])), Math.min(y0, ...main.map((p) => p[1])), Math.max(x1, ...main.map((p) => p[0])), Math.max(y1, ...main.map((p) => p[1]))];
-    return { lines, texts, box };
+    return { lines, texts, box, textBox: [x0, y0, x1, y1] as Box };
   };
 
   /** A view's drawing: its locked one, else asked once per state of what it shows. */
@@ -594,6 +595,7 @@ export function drawingsUI(host: DrawingsHost) {
     const out = new Map<string, Box>();
     const dimLines = new Map<string, P2[][]>();
     const dimValues = new Map<string, { at: P2; turn: number }>();
+    if (s.id === open) valueBoxes.clear();
     /** Each label's arrow tip on the paper. */
     const tips = new Map<string, P2>();
     const geo = new Map<string, Geometry>();
@@ -695,7 +697,8 @@ export function drawingsUI(host: DrawingsHost) {
     const dims = s.dims.flatMap((d) => {
       const g = geo.get(d.view);
       if (!g) return [];
-      const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!), placesOf(s, d), styleOf(s, d)));
+      const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!), placesOf(s, d), styleOf(s, d)), d.textShift);
+      valueBoxes.set(d.id, placed.textBox);
       out.set(d.id, placed.box);
       dimLines.set(d.id, placed.lines.map((l) => l.cut.pts));
       if (placed.texts[0]) dimValues.set(d.id, { at: placed.texts[0].at, turn: placed.texts[0].turn ?? 0 });
@@ -1392,6 +1395,13 @@ export function drawingsUI(host: DrawingsHost) {
     if (!open || e.button !== 0 || host.viewer.activeTool || !(e.target instanceof HTMLCanvasElement)) return;
     const p = paperAt(e);
     if (!p) return;
+    // one dimension selected: its value grabbed moves by itself
+    const value = chosen.length === 1 && valueBoxes.get(chosen[0]);
+    if (value && !dimMode && !breaking && !detailFrom && p[0] >= value[0] - 0.5 && p[0] <= value[2] + 0.5 && p[1] >= value[1] - 0.5 && p[1] <= value[3] + 0.5) {
+      e.stopPropagation();
+      e.preventDefault();
+      return dragValue(chosen[0], p);
+    }
     // a click on another page of the stack opens it
     const other = stack.find((x) => x.id !== open && p[0] >= x.box[0] && p[0] <= x.box[2] && p[1] >= x.box[1] && p[1] <= x.box[3]);
     if (other && !breaking && !detailFrom && !dimMode) {
@@ -1642,6 +1652,23 @@ export function drawingsUI(host: DrawingsHost) {
 
   /** Where each dimension's value starts on the open page (its first line's baseline), and each label's arrow tip, as last drawn. */
   let values = new Map<string, { at: P2; turn: number }>();
+  /** The open page's dimensions' values: where each lies (paper mm), to grab one by itself (see `dragValue`). */
+  const valueBoxes = new Map<string, Box>();
+  /** A selected dimension's value dragged by itself from `from` (paper mm): its `textShift`, one undo step. */
+  function dragValue(id: string, from: P2) {
+    const start = sheet()?.dims.find((d) => d.id === id)?.textShift ?? [0, 0];
+    let first = true;
+    const move = (e: PointerEvent) => {
+      const p = paperAt(e);
+      if (!p) return;
+      const textShift: P2 = [+(start[0] + p[0] - from[0]).toFixed(2), +(start[1] + p[1] - from[1]).toFixed(2)];
+      change((x) => ({ ...x, dims: x.dims.map((d) => (d.id === id ? { ...d, textShift } : d)) }), !first);
+      first = false;
+    };
+    const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+    addEventListener('pointermove', move, { capture: true });
+    addEventListener('pointerup', up, { capture: true });
+  }
   /** Each dimension's and section line's lines on the open page, as last drawn (selected: orange). */
   let dimLines = new Map<string, P2[][]>();
   let labelTips = new Map<string, P2>();

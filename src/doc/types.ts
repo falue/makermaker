@@ -618,6 +618,8 @@ export interface Dimension {
   chain?: string;
   /** Its own text, {value} the measurement (see `dimLabel`; left out: the measurement as it is, "Ø{value}", "R{value}", a thread's size). */
   text?: string;
+  /** Its value moved off its place by this (paper mm; dragged by itself while the dimension is selected). */
+  textShift?: [number, number];
 }
 
 /**
