@@ -110,8 +110,9 @@ export function installCompletion(names: () => string[], preview: (text: string,
       const el = e.target;
       if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.dataset.complete === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
       const [a, b] = [el.selectionStart ?? 0, el.selectionEnd ?? 0];
-      const close = PAIRS[e.key];
+      // an opening bracket: round a selection; right before a character (not a space or closing bracket) alone
       const next = el.value[a];
+      const close = PAIRS[e.key] && (a !== b || !next || /\s/.test(next) || CLOSING.includes(next)) ? PAIRS[e.key] : undefined;
       if (close) write(el, `${e.key}${el.value.slice(a, b)}${close}`, a, b, [a + 1, b + 1]);
       else if (a === b && next && e.key === next && CLOSING.includes(next)) el.setSelectionRange(a + 1, a + 1);
       else if (a === b && a > 0 && e.key === 'Backspace' && PAIRS[el.value[a - 1]] === next) write(el, '', a - 1, a + 1, [a - 1, a - 1]);
