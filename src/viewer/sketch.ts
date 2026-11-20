@@ -465,6 +465,17 @@ export class SketchTool implements Tool {
   private static guides: { at: THREE.Vector3; dir: THREE.Vector3; fixed: boolean }[] = [];
   /** The Text tool's label: its arrow's tip, clicked first (world), and where its text would go now. */
   private labelTip: V3 | null = null;
+  /** The plane a label is drawn on (where its leader's angle is measured). */
+  private labelFrame: Frame | null = null;
+  /** A label's elbow at `uv`: with the Constrain key, its leader from the tip turned to the angle step. */
+  private labelBent(f: Frame, uv: UV, e: ModEvent): UV {
+    if (!this.labelTip || !role(e, 'constrain')) return uv;
+    const t = uvOf(f, v3(this.labelTip));
+    const step = (SketchTool.angleStep * Math.PI) / 180;
+    const a = Math.round(Math.atan2(uv[1] - t[1], uv[0] - t[0]) / step) * step;
+    const r = Math.hypot(uv[0] - t[0], uv[1] - t[1]);
+    return [t[0] + r * Math.cos(a), t[1] + r * Math.sin(a)];
+  }
   private labelAt: THREE.Vector3 | null = null;
   /** Hover time (ms) on a line before it gets a guide (Settings → General). */
   static guideMs = 333;
@@ -622,7 +633,7 @@ export class SketchTool implements Tool {
       const at = this.spaceAt(e, target) ?? this.point(e, target);
       if (!at) return true;
       if (this.kind === 'text') {
-        const point = v3(toWorld(target.frame, ...at)).toArray() as V3;
+        const point = v3(toWorld(target.frame, ...this.labelBent(target.frame, at, e))).toArray() as V3;
         // a label: its arrow's tip first, then its elbow (the text goes beside it, away from the tip)
         if (this.drawMode()?.id === 'label' && !this.labelTip) return (this.labelTip = point), this.host.hint('Label: click where its line bends: the text goes there · [Esc] back'), true;
         const tip = this.labelTip;
@@ -706,7 +717,8 @@ export class SketchTool implements Tool {
       this.host.hint(!target ? 'Only top faces of extrusions take sketches · [Esc] stops' : this.hoverHint(empty ? undefined : target));
       const uv = target && !this.spaceAt(e, target) ? this.point(e, target) : null; // shows a snap dot
       // a label's tip clicked: its leader follows the pointer
-      this.labelAt = this.labelTip && target && uv ? v3(toWorld(target.frame, ...uv)) : null;
+      this.labelAt = this.labelTip && target && uv ? v3(toWorld(target.frame, ...this.labelBent(target.frame, uv, e))) : null;
+      this.labelFrame = target?.frame ?? null;
       return this.update();
     }
     if (ph.kind === 'shape' && this.reaching) return this.aim(this.view.aimAt(e)); // aiming: the shape stays as it is
@@ -1991,6 +2003,17 @@ export class SketchTool implements Tool {
     }
   }
 
+  /** What an angle at `corner` is measured from (a faint ray along `base`) and the arc from it, `a` (radians) round. */
+  private angleArc(f: Frame, corner: UV, base: number, a: number) {
+    const at = v3(toWorld(f, ...corner));
+    const mm = ARC_PX / this.view.pixelsPerMm(at);
+    const arc = Array.from({ length: 25 }, (_, k) => base + (a * k) / 24).map((t) => v3(toWorld(f, corner[0] + mm * Math.cos(t), corner[1] + mm * Math.sin(t))));
+    const segs = [at, v3(toWorld(f, corner[0] + 2 * mm * Math.cos(base), corner[1] + 2 * mm * Math.sin(base))), ...arc.slice(1).flatMap((p, k) => [arc[k], p])];
+    const m = new LineMaterial({ color: 0xff8c1a, linewidth: 1, depthTest: false, transparent: true, opacity: 0.7 });
+    m.resolution.set(this.view.el.clientWidth, this.view.el.clientHeight);
+    this.view.overlay.add(Object.assign(new LineSegments2(new LineSegmentsGeometry().setPositions(segs.flatMap((v) => v.toArray())), m), { renderOrder: 1e6 }));
+  }
+
   /** A regular polygon's shown size per its diameter across the corners: 'side' measures across the flats. */
   private ngonSize(ph: Extract<Phase, { kind: 'shape' }>, sides: number) {
     return this.drawMode(ph)?.id === 'side' ? Math.cos(Math.PI / sides) : 1;
@@ -2228,17 +2251,10 @@ export class SketchTool implements Tool {
         const last = ph.pts[ph.pts.length - 1];
         const [du, dv] = [ph.cur[0] - last[0], ph.cur[1] - last[1]];
         const a = (deg(Math.atan2(dv, du) - ph.base) * Math.PI) / 180; // from the direction it counts from, the short way
-        const at = v3(toWorld(f, ...last));
-        const mm = 1 / this.view.pixelsPerMm(at);
         sideLength = `L ${ph.typed[0] === undefined ? fmt(Math.hypot(du, dv)) : caret(ph.typed[0]!, ph.axis === 0)}`;
         const shown = `${+((a * 180) / Math.PI).toFixed(2)}°`;
         angle = { text: `∠ ${ph.typed[1] === undefined ? shown : caret(ph.typed[1]!, ph.axis === 1)}`, active: ph.axis === 1, corner: last, end: ph.cur, base: ph.base, frame: f };
-        // what it is measured from: a faint ray along that direction, and the arc from it to the side
-        const arc = Array.from({ length: 25 }, (_, k) => ph.base + (a * k) / 24).map((t) => v3(toWorld(f, last[0] + ARC_PX * mm * Math.cos(t), last[1] + ARC_PX * mm * Math.sin(t))));
-        const segs = [at, v3(toWorld(f, last[0] + 2 * ARC_PX * mm * Math.cos(ph.base), last[1] + 2 * ARC_PX * mm * Math.sin(ph.base))), ...arc.slice(1).flatMap((p, k) => [arc[k], p])];
-        const m = new LineMaterial({ color: 0xff8c1a, linewidth: 1, depthTest: false, transparent: true, opacity: 0.7 });
-        m.resolution.set(this.view.el.clientWidth, this.view.el.clientHeight);
-        this.view.overlay.add(Object.assign(new LineSegments2(new LineSegmentsGeometry().setPositions(segs.flatMap((v) => v.toArray())), m), { renderOrder: 1e6 }));
+        this.angleArc(f, last, ph.base, a);
       }
       if (profile.kind === 'circle' && ph.kind === 'shape') {
         const tangent = this.drawMode(ph)?.id === 'tangent'; // sized by its radius
@@ -2254,6 +2270,16 @@ export class SketchTool implements Tool {
       const lead = new LineMaterial({ color: 0xff8c1a, linewidth: 1.5, depthTest: false });
       lead.resolution.set(this.view.el.clientWidth, this.view.el.clientHeight);
       this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions([...this.labelTip, ...this.labelAt.toArray()]), lead), marks([v3(this.labelTip)], 0xff8c1a, 10));
+      // its angle from the X axis, as a line's
+      const f = this.labelFrame;
+      if (f) {
+        const [tip, end] = [uvOf(f, v3(this.labelTip)), uvOf(f, this.labelAt)];
+        const a = Math.atan2(end[1] - tip[1], end[0] - tip[0]);
+        if (Math.hypot(end[0] - tip[0], end[1] - tip[1]) > 1e-6) {
+          this.angleArc(f, tip, 0, a);
+          angle = { text: `∠ ${+deg(a).toFixed(2)}°`, active: false, corner: tip, end, base: 0, frame: f };
+        }
+      }
     }
     if (this.snapped && ph.kind !== 'pull') {
       if (this.snapLine) {
