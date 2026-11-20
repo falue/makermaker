@@ -83,17 +83,20 @@ const tips = installTooltips(500, () => document.getElementById('viewport')!.get
 });
 /** Other keys for what the pointer is on now (from the pointer's note), shown with the tool's note in the top bar. */
 let pointerNote: string | null = null;
+/** A typed calculation's value in the document's units (null: not one, or a bare number). */
+function calculated(text: string) {
+  if (!text.trim() || isPlain(text)) return null;
+  const mm = length(text);
+  return mm === null || !Number.isFinite(mm) ? null : fmt(mm / UNITS[history.current.units]);
+}
 // a calculation's result: turns in degrees, sides and scales bare, else lengths in the document's units
 installCompletion(
   () => Object.keys(history.current.params),
   (text, field) => {
-    if (!text.trim() || isPlain(text)) return null;
-    const mm = length(text);
-    if (mm === null || !Number.isFinite(mm)) return null;
-    const u = history.current.units;
+    const v = calculated(text);
+    if (v === null) return null;
     const path = field.dataset.path ?? '';
-    const v = fmt(+(mm / UNITS[u]).toFixed(4));
-    return /\.(rot|rx|ry|rz)$/.test(path) ? `${v}°` : /\.(sides|scale)$/.test(path) ? v : `${v} ${u}`;
+    return /\.(rot|rx|ry|rz)$/.test(path) ? `${v}°` : /\.(sides|scale)$/.test(path) ? v : `${v} ${history.current.units}`;
   },
 );
 let settings = loadSettings();
@@ -10267,11 +10270,19 @@ addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
+/** The parameters as the command box lists them: their value, what they are typed as if not a plain number. */
+const paramRows = () =>
+  Object.entries(history.current.params).map(([name, x]) => {
+    const v = calculated(name);
+    const value = v === null ? x.e : `${v} ${history.current.units}`;
+    return { name, hint: isPlain(x.e) || v === null ? value : `${x.e}  = ${value}` };
+  });
+
 // the command box's key let go: the box opens, unless the pointer moved the view meanwhile
 addEventListener('keyup', (e) => {
   if (!viewer.navHeld || keyOf(e) !== keysOf('commandBox')[0]?.key) return;
   e.preventDefault();
-  if (!viewer.holdNav(false)) openCommandBox(commands());
+  if (!viewer.holdNav(false)) openCommandBox(commands(), (text) => (isPlain(text) ? fmt(+text) : calculated(text)), paramRows);
 });
 
 /**
