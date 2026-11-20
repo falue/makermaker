@@ -649,7 +649,15 @@ fontSource.add = async (family) => {
 /** The camera before a sheet was opened, back when the model is. */
 let modelCamera: CameraState | null = null;
 /** The Drawings workspace (src/ui/drawings.ts): a sheet shown instead of the model while one is open. */
+/** The pages' entry in the top bar's loader (see `DrawingsHost.working`). */
+let drawingBusy = '';
 const drawings = drawingsUI({
+  working(label) {
+    busy.delete(drawingBusy);
+    drawingBusy = label ?? '';
+    if (label) busy.add(label);
+    renderSoon();
+  },
   doc: () => history.current,
   commit,
   refresh: () => renderSoon(),

@@ -68,6 +68,8 @@ export interface DrawingsHost {
   /** When the design was saved last (null: not yet). */
   saved(): Date | null;
   notify(text: string, bad?: boolean): void;
+  /** What the pages are working on, for the top bar's loader; null: nothing. */
+  working(label: string | null): void;
 }
 
 /** The clipboard type of items copied on a page (see `PageClip`). */
@@ -477,10 +479,16 @@ export function drawingsUI(host: DrawingsHost) {
     if (got) return got;
     if (busy.has(v.id)) return null;
     busy.add(v.id);
+    sayBusy();
     const p = asked.drawing();
     lines.set(asked.key, p);
-    void p.then((l) => (lines.set(asked.key, l), busy.delete(v.id), show()));
+    void p.then((l) => (lines.set(asked.key, l), busy.delete(v.id), sayBusy(), show()));
     return p;
+  };
+  /** The top bar's loader while drawings are worked out (and their main sizes wait for them). */
+  const sayBusy = () => {
+    const n = busy.size;
+    host.working(n ? `Drawing ${n} object${n === 1 ? '' : 's'}${autoFor.size ? ', adding auto measurements' : ''}…` : null);
   };
   /** View `v`'s breaks (see `SheetView.breaks`): along which axis, the band, how far what lies beyond moves, its gap (6 paper mm), by `from`. */
   const breaksOf = (v: SheetView) => (v.breaks ?? []).map((b) => ({ k: b.dir === 'h' ? 0 : 1, from: b.from, to: b.to, gap: 6 / v.scale, shift: b.to - b.from - 6 / v.scale })).sort((a, b) => a.from - b.from);
