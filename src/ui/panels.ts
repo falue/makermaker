@@ -222,6 +222,10 @@ export interface UIContext {
   /** The materials dialog; `fresh`: the selection gets a new material of the file first. */
   openMaterials(fresh?: boolean): void;
   startTool(kind: ToolKind): void;
+  /** Drawing tool `kind`'s modes, the one in use marked (none: it has none). */
+  drawModes(kind: ToolKind): { id: string; name: string; on: boolean }[];
+  /** Drawing tool `kind` (started if it is not on) in mode `id`. */
+  pickDrawMode(kind: ToolKind, id: string): void;
   /** Pulls the selected shapes (or all) of the selected sketch. */
   extrude(): void;
   /** The sketch in sketch mode. */
@@ -828,10 +832,18 @@ const SHAPES = [
   ['line', 'Line (L): lines, a free polygon, bezier curves and round arcs; closed, an area to extrude'],
 ] as const;
 
-/** Left of the 3D view (incase's toolbar): sketching and making things, grouping, duplicating, deleting. */
 /** Shapes with several drawing modes, and how to switch them. */
 const MODED = ['rect', 'circle', 'ngon', 'line'];
 const MODE_TIP = ' · this button again (or Alt): its next drawing mode';
+
+/** A drawing tool's button; while it is on, its drawing modes beside it (the one in use marked), a click picks one. */
+function moded(ctx: UIContext, kind: ToolKind, button: HTMLButtonElement) {
+  const modes = ctx.active === kind ? ctx.drawModes(kind) : [];
+  if (!modes.length) return button;
+  return h('div', { className: 'flyout-at modes' }, button, h('div', { className: 'flyout' }, ...modes.map((m) => tool(`${kind}-${m.id}`, m.name, () => ctx.pickDrawMode(kind, m.id), m.on))));
+}
+
+/** Left of the 3D view (incase's toolbar): sketching and making things, grouping, duplicating, deleting. */
 
 function toolbar(ctx: UIContext): Node[] {
   const on = (name: string) => ctx.active === name;
@@ -847,15 +859,15 @@ function toolbar(ctx: UIContext): Node[] {
   if (ctx.sketching)
     return [
       tool('select', 'Select (Esc stops sketching): pick and edit shapes', ctx.stopTool, !ctx.active),
-      ...SHAPES.map(([kind, title]) => tool(kind, `${title}: draw into the sketch${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind))),
+      ...SHAPES.map(([kind, title]) => moded(ctx, kind, tool(kind, `${title}: draw into the sketch${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind)))),
       ...text,
       rocket(ctx.cheer),
     ];
   return [
     tool('sketch', 'New sketch (S): click a face or empty space, or a face first, then this; then draw shapes on it', ctx.newSketch, on('sketch')),
-    ...SHAPES.map(([kind, title]) => tool(kind, `${title}: draw one and pull it up (a click or Esc keeps it flat and starts sketching)${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind))),
+    ...SHAPES.map(([kind, title]) => moded(ctx, kind, tool(kind, `${title}: draw one and pull it up (a click or Esc keeps it flat and starts sketching)${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind)))),
     ...text,
-    tool('sphere', 'Sphere (O): drag from its centre on a face or the ground · this button again or Alt: two points across, three or four points, touching three planes', () => ctx.startTool('sphere'), on('sphere')),
+    moded(ctx, 'sphere', tool('sphere', 'Sphere (O): drag from its centre on a face or the ground · this button again or Alt: two points across, three or four points, touching three planes', () => ctx.startTool('sphere'), on('sphere'))),
     tool('plane', "Work plane: a green plane on a face clicked next (or the base plane facing you), moved by an offset (T: a point's distance, e.g. /2 for halfway); drawing tools draw on it", ctx.planeTool),
     h('hr'), // making above, organizing below
     tool(ctx.groupSelected ? 'ungroup' : 'group', ctx.groupSelected ? "Ungroup (⇧⌘G): the contents move to the group's parent, staying where they are" : 'Group (⌘G): the selection, or the objects clicked next (Enter groups them)', ctx.groupTool, on('group')),
@@ -938,7 +950,7 @@ export function commands(): Command[] {
   const bars = h('div', {}, ...topbar(latest), ...toolbar(latest), ...editbar(latest), ...booleanMenu(latest), ...alignTools(latest), ...recentRows(latest));
   const out = new Map<string, Command>();
   for (const b of bars.querySelectorAll('button')) {
-    if (!b.title || !b.onclick || b.disabled || b.parentElement?.classList.contains('flyout-at') || b.closest('.menu.down')) continue; // a menu's own button: its rows are here (the File menu's: KEYS, the top bar's buttons and recent rows)
+    if (!b.title || !b.onclick || b.disabled || (b.parentElement?.classList.contains('flyout-at') && !b.parentElement.classList.contains('modes')) || b.closest('.menu.down')) continue; // a menu's own button: its rows are here (the File menu's: KEYS, the top bar's buttons and recent rows)
     const label = b.querySelector('span')?.textContent;
     const name = label ?? b.title.split(/ \(|:/)[0];
     // the tooltip after its name ("Join: one body …", "Import…" for "Import: …"), else all of it

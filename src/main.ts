@@ -8780,6 +8780,12 @@ function render() {
     setMaterialOf,
     openMaterials: materialsDialog,
     startTool: (kind) => startTool(kind, true),
+    drawModes: (kind) => viewer.drawModes(kind),
+    pickDrawMode: (kind, id) => {
+      if (viewer.activeTool !== kind) startTool(kind);
+      viewer.pickDrawMode(id);
+      render();
+    },
     extrude,
     sketching,
     newSketch: startNewSketch,

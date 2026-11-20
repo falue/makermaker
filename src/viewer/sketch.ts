@@ -753,6 +753,24 @@ export class SketchTool implements Tool {
     return list.find((x) => x.id === (ph?.mode ?? SketchTool.modes.get(this.kind!))) ?? list[0];
   }
 
+  /** A shape's drawing modes, the kept one marked (none: it has none). */
+  static modesOf(kind: ToolKind) {
+    const list = MODES[kind];
+    const now = SketchTool.modes.get(kind) ?? list?.[0].id;
+    return list?.map((m) => ({ id: m.id, name: m.name, on: m.id === now })) ?? [];
+  }
+
+  /** Drawing mode `id` from now on (as Alt reaching it would). */
+  pickMode(id: string) {
+    const list = this.kind ? MODES[this.kind] : undefined;
+    const now = this.drawMode(this.phase.kind === 'shape' ? this.phase : undefined);
+    if (!list || !now) return;
+    const to = list.findIndex((m) => m.id === id);
+    if (to < 0 || list[to] === now) return;
+    this.switchMode(to - list.indexOf(now));
+    this.update();
+  }
+
   /** The next drawing mode, kept (false: the shape has none). */
   nextMode() {
     if (!this.drawMode()) return false;
