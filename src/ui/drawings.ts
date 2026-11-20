@@ -1747,19 +1747,32 @@ export function drawingsUI(host: DrawingsHost) {
       return [[(b[0] + b[2]) / 2 - sx, (b[1] + b[3]) / 2 - sy] as P2];
     });
   }
-  /** A selected dimension's value dragged by itself from `from` (paper mm): its `textShift`, one undo step; near its own place it snaps back there. */
+  /**
+   * A selected dimension's value dragged by itself from `from` (paper mm): its `textShift`, one undo step; near its own
+   * place it snaps back there, near the line its own place's baseline runs along onto that line (a guide shows it).
+   */
   function dragValue(id: string, from: P2) {
     const start = sheet()?.dims.find((d) => d.id === id)?.textShift ?? [0, 0];
+    const value = values.get(id);
+    const [ux, uy] = value ? [Math.cos((value.turn * Math.PI) / 180), Math.sin((value.turn * Math.PI) / 180)] : [1, 0];
+    const base: P2 = value ? [value.at[0] - start[0], value.at[1] - start[1]] : [0, 0]; // its own place's baseline start
     let first = true;
     const move = (e: PointerEvent) => {
       const p = paperAt(e);
       if (!p) return;
-      const shift: P2 = [+(start[0] + p[0] - from[0]).toFixed(2), +(start[1] + p[1] - from[1]).toFixed(2)];
-      const home = Math.hypot(...shift) < PICK.snap / pxPerMm();
+      const tol = PICK.snap / pxPerMm();
+      let shift: P2 = [start[0] + p[0] - from[0], start[1] + p[1] - from[1]];
+      const along = shift[0] * ux + shift[1] * uy;
+      const onLine = Math.abs(-shift[0] * uy + shift[1] * ux) < tol;
+      if (onLine) shift = [along * ux, along * uy];
+      const home = Math.hypot(...shift) < tol;
+      shift = [+shift[0].toFixed(2), +shift[1].toFixed(2)];
+      const [a, b] = [Math.min(0, along) - 10, Math.max(0, along) + 10];
+      guides = onLine && !home && value ? [[[base[0] + a * ux, base[1] + a * uy], [base[0] + b * ux, base[1] + b * uy]]] : [];
       change((x) => ({ ...x, dims: x.dims.map((d) => (d.id !== id ? d : home ? (({ textShift: _, ...rest }) => rest)(d) : { ...d, textShift: shift })) }), !first);
       first = false;
     };
-    const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+    const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }), (guides = []), show());
     addEventListener('pointermove', move, { capture: true });
     addEventListener('pointerup', up, { capture: true });
   }
