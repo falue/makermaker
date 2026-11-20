@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Light: a fresh browser's sun follows the camera; the material previews lit from the camera side (90abfb2)
 - [ ] Space box: type 2*$ply: "= 8 mm" in grey after it, the list says "Enter copies 8" and shows $ply with its value; type $ alone: all parameters listed, a click writes one in; Enter (or ⌘C / Ctrl+C) copies 8, paste it somewhere; a command name still finds commands (ed73b29)
 - [ ] Drawings: the top bar says "Drawing 3 objects…" while drawings are worked out (", adding auto measurements" for new ones) (52ad919)
 - [ ] Exports: the key drawing's dotted circles and lines are one dotted line each (SVG and DXF); a DXF page's hidden lines dashed, own dotted pens dotted (20ef818)
