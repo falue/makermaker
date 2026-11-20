@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { cutFiles, dxfOf, sheetOf, sheetSvg, sketchCuts, svgOf, type Cut } from './cutfile';
+import { cutFiles, dxfOf, sheetOf, sheetSvg, sketchCuts, svgOf, svgShape, type Cut } from './cutfile';
 
 describe('sketch drawings', () => {
+  it('writes a broken line as one line with its dash pattern (SVG) or line type (DXF)', () => {
+    const cut: Cut = { hole: false, pts: [[0, 0], [10, 0]], curves: [null, null], open: true, dash: 'dotted' };
+    expect(svgShape(cut)).toBe('<path d="M0 0L10 0" stroke-dasharray="0 1" stroke-linecap="round"/>');
+    const dxf = dxfOf([cut]).split('\r\n');
+    expect(dxf.filter((l, i) => l === 'POLYLINE' || (l === 'DOTTED' && dxf[i - 1] === '  6'))).toEqual(['POLYLINE', 'DOTTED']);
+    expect(dxf.some((l, i) => l === 'DOTTED' && dxf[i - 1] === '  2')).toBe(true); // its line type defined
+  });
   const shapes = [
     { kind: 'line' as const, pts: [[0, 0], [10, 0], [10, 5]] as [number, number][] },
     { kind: 'circle' as const, x: 20, y: 10, d: 6 },

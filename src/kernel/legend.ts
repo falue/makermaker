@@ -13,7 +13,7 @@ type P2 = [number, number];
 export type Anchor = { n: number; at: V3; dir: V3; solid?: boolean; folds?: Fold[] };
 
 /** The key drawing's look: its widest (mm), the gap between its views, the numbers' circles and text. */
-const KEY = { width: 160, gap: 20, radius: 3, text: 3.2, margin: 10, dots: 16, dash: 1.2 };
+const KEY = { width: 160, gap: 20, radius: 3, text: 3.2, margin: 10 };
 
 const unit = (v: number[]) => {
   const l = Math.hypot(v[0], v[1], v[2]);
@@ -99,13 +99,7 @@ export function legend(shapes: Shape3D[], anchors: Anchor[]): { cuts: Cut[]; not
     const clear = (c: P2) => circles.every((o) => Math.hypot(o[0] - c[0], o[1] - c[1]) > 2 * KEY.radius + 1) && segs.every(([a, b]) => gap(c, a, b) > KEY.radius + 0.5);
     const number = (a: Anchor, [cx, cy]: P2) => {
       circles.push([cx, cy]);
-      if (!hidden.has(a)) cuts.push({ hole: false, pts: [], curves: [], circle: { c: [cx, cy], r: KEY.radius }, key: true });
-      // dotted: every other of its arcs as a short line
-      else
-        for (let i = 0; i < KEY.dots; i += 2) {
-          const pts = [i, i + 1].map((j): P2 => [cx + KEY.radius * Math.cos((j * 2 * Math.PI) / KEY.dots), cy + KEY.radius * Math.sin((j * 2 * Math.PI) / KEY.dots)]);
-          cuts.push({ hole: false, pts, curves: [null, null], open: true, key: true });
-        }
+      cuts.push({ hole: false, pts: [], curves: [], circle: { c: [cx, cy], r: KEY.radius }, key: true, ...(hidden.has(a) ? { dash: 'dotted' as const } : {}) });
       const text = String(a.n);
       notes.push({ at: [cx - text.length * KEY.text * 0.3, cy + KEY.text * 0.36], text, size: KEY.text });
     };
@@ -125,11 +119,8 @@ export function legend(shapes: Shape3D[], anchors: Anchor[]): { cuts: Cut[]; not
         const cx = base + side * more[side] * step;
         const away = Math.hypot(a.p[0] - cx, a.p[1] - cy) || 1;
         const edge: P2 = [cx + ((a.p[0] - cx) / away) * KEY.radius, cy + ((a.p[1] - cy) / away) * KEY.radius];
-        // dotted where the face is hidden: dashes about KEY.dash long, as far apart, an odd count (from circle to face)
-        const d = Math.hypot(a.p[0] - edge[0], a.p[1] - edge[1]);
-        const steps = hidden.has(a.a) ? 2 * Math.round(d / KEY.dash / 2) + 1 : 1;
-        const along = (t: number): P2 => [edge[0] + ((a.p[0] - edge[0]) * t) / steps, edge[1] + ((a.p[1] - edge[1]) * t) / steps];
-        for (let i = 0; i < steps; i += 2) cuts.push({ hole: false, pts: [along(i), along(i + 1)], curves: [null, null], open: true, key: true });
+        // dotted where the face is hidden
+        cuts.push({ hole: false, pts: [edge, a.p], curves: [null, null], open: true, key: true, ...(hidden.has(a.a) ? { dash: 'dotted' as const } : {}) });
         cuts.push({ hole: false, pts: [], curves: [], circle: { c: a.p, r: 0.5 }, key: true });
         number(a.a, [cx, cy]);
       }

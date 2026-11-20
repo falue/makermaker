@@ -384,9 +384,15 @@ export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), adde
   return Uint8Array.from(out, (ch) => ch.charCodeAt(0));
 }
 
-/** The page as a DXF (mm, y up): each pen a layer (SEEN, HIDDEN, DRAWN; all black), its texts on layer LABEL; pictures left out. */
+/** The page as a DXF (mm, y up): each pen a layer (SEEN, HIDDEN, DRAWN; all black), broken lines with their line type, its texts on layer LABEL; pictures left out. */
 export function pageDxf(page: Page): string {
   const down = ([x, y]: P2): P2 => [x, -y]; // the writer takes y down
-  const pens = new Map(page.lines.map(({ cut, pen }) => [mapCut(cut, down), pen] as const));
+  // hidden lines dashed, own looks broken as they are
+  const pens = new Map(
+    page.lines.map(({ cut, pen, look }) => {
+      const dash = look ? look.dash : pen === 'hidden' ? 'dashed' : null;
+      return [{ ...mapCut(cut, down), ...(dash ? { dash } : {}) }, pen] as const;
+    }),
+  );
   return dxfOf([...pens.keys()], page.texts.filter((t) => t.text).map((t) => ({ ...t, at: down(t.at) })), (c) => [pens.get(c)!.toUpperCase(), 7]);
 }

@@ -65,12 +65,13 @@ describe('legend', () => {
       { n: 2, at: [20, 15, 2], dir: [0, 0, 1] }, // the floor inside: behind the lid
     ])!;
     hollow.delete();
-    // 1 in a whole circle; 2 dotted, beside the view (the box's lines leave no room on its face): its line in dashes to the dot at the face
-    expect(key.cuts.filter((c) => c.circle?.r === 3)).toHaveLength(1);
+    // 1 in a whole circle; 2 dotted, beside the view (the box's lines leave no room on its face): its line dotted, one line to the dot at the face
+    const circles = key.cuts.filter((c) => c.circle?.r === 3);
+    expect(circles.map((c) => c.dash)).toEqual([undefined, 'dotted']);
     const dot = key.cuts.find((c) => c.circle?.r === 0.5)!.circle!.c;
-    const lines = key.cuts.filter((c) => c.open && c.pts.length === 2);
-    const last = lines.find((c) => Math.hypot(c.pts[1][0] - dot[0], c.pts[1][1] - dot[1]) < 1e-9)!;
-    expect(Math.hypot(last.pts[1][0] - last.pts[0][0], last.pts[1][1] - last.pts[0][1])).toBeLessThan(2);
+    const line = key.cuts.find((c) => c.open && Math.hypot(c.pts[1][0] - dot[0], c.pts[1][1] - dot[1]) < 1e-9)!;
+    expect(line.dash).toBe('dotted');
+    expect(Math.hypot(line.pts[0][0] - circles[1].circle!.c[0], line.pts[0][1] - circles[1].circle!.c[1])).toBeCloseTo(3); // from the circle's rim
   });
   it('goes on in another column further out when the numbers beside a view reach below it', () => {
     const box = makeBox([0, 0, 0], [10, 10, 10]);

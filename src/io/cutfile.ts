@@ -9,7 +9,10 @@ type P2 = [number, number];
  * `mark`: a line drawn, not cut (where a slanted part meets the face: for sanding, for orientation); `key`: a line of
  * the key drawing (which piece is where), black like the names, neither cut nor marked.
  */
-export type Cut = { hole: boolean; pts: P2[]; curves: (Curve | null)[]; circle?: { c: P2; r: number }; open?: boolean; mark?: boolean; key?: boolean };
+export type Cut = { hole: boolean; pts: P2[]; curves: (Curve | null)[]; circle?: { c: P2; r: number }; open?: boolean; mark?: boolean; key?: boolean; /** drawn broken, still one line */ dash?: Dash };
+export type Dash = 'dashed' | 'dotted' | 'dashdot';
+/** Each dash pattern, mm on and off (a dot: 0 long). */
+const DASHES: Record<Dash, number[]> = { dashed: [3, 1.5], dotted: [0, 1], dashdot: [3, 1, 0, 1] };
 
 /** A sketch's shapes (mm, in its plane) as cuts, y down as the writers take them: circles as one, lines open; construction lines left out. */
 export function sketchCuts(shapes: DrawnProfile[]): Cut[] {
@@ -88,6 +91,11 @@ function arcFlags(a: P2, c: Curve | null, b: P2) {
 
 /** One cut as an SVG element: arcs as arcs, beziers as cubics. */
 export function svgShape(c: Cut) {
+  const shape = svgPath(c);
+  return c.dash ? shape.replace('/>', ` stroke-dasharray="${DASHES[c.dash].map(f).join(' ')}" stroke-linecap="round"/>`) : shape;
+}
+
+function svgPath(c: Cut) {
   if (c.circle) return `<circle cx="${f(c.circle.c[0])}" cy="${f(c.circle.c[1])}" r="${f(c.circle.r)}"/>`;
   const sides = (c.open ? c.pts.slice(0, -1) : c.pts).map((a, i) => {
     const [b, k] = [c.pts[(i + 1) % c.pts.length], c.curves[i]];
@@ -132,7 +140,7 @@ export function sheetSvg(pieces: Placed[], margin = 2, stroke = 25.4 / 72): stri
 
 /**
  * A DXF (R12, mm) of the cuts on layer CUT in red: closed (or open) polylines (arcs as bulges, beziers as arcs within
- * 1 µm) and circles, y up as DXF has it; marks on layer MARK in green, key lines on layer KEY in black (its folds green); the labels as
+ * 1 µm) and circles, y up as DXF has it, broken ones with their line type; marks on layer MARK in green, key lines on layer KEY in black (its folds green); the labels as
  * text on layer LABEL in black (colour 7: black on white); `layerOf`: a cut's layer and colour instead. Written whole
  * as AutoCAD R12 writes it, for strict readers (Illustrator): its version, line type, layer and text style tables, an
  * empty blocks section, codes right-aligned, CRLF, letters outside ASCII as \U+ escapes.
@@ -144,11 +152,12 @@ export function dxfOf(cuts: Cut[], labels: Label[] = [], layerOf?: (c: Cut) => [
     // a key's fold: green, on the key's layer
     const [layer, colour] = layerOf?.(c) ?? (c.key ? ['KEY', c.mark ? 3 : 7] : c.mark ? ['MARK', 3] : ['CUT', 1]);
     if (!layers.has(layer)) layers.set(layer, colour);
+    const type = c.dash ? [6, c.dash.toUpperCase()] : [];
     if (c.circle) {
-      out.push(0, 'CIRCLE', 8, layer, 62, colour, 10, f(c.circle.c[0]), 20, f(-c.circle.c[1]), 30, 0, 40, f(c.circle.r));
+      out.push(0, 'CIRCLE', 8, layer, ...type, 62, colour, 10, f(c.circle.c[0]), 20, f(-c.circle.c[1]), 30, 0, 40, f(c.circle.r));
       continue;
     }
-    out.push(0, 'POLYLINE', 8, layer, 62, colour, 66, 1, 10, 0, 20, 0, 30, 0, 70, c.open ? 0 : 1);
+    out.push(0, 'POLYLINE', 8, layer, ...type, 62, colour, 66, 1, 10, 0, 20, 0, 30, 0, 70, c.open ? 0 : 1);
     const vertex = ([x, y]: P2, bulge = 0) => out.push(0, 'VERTEX', 8, layer, 10, f(x), 20, f(-y), 30, 0, ...(bulge ? [42, +bulge.toFixed(9)] : []));
     // a bulge: tan of a quarter of the arc's angle, counter-clockwise positive (y flipped: turned round)
     const bulge = (a: P2, k: Curve | null, b: P2) => {
@@ -173,7 +182,11 @@ export function dxfOf(cuts: Cut[], labels: Label[] = [], layerOf?: (c: Cut) => [
   const head = [
     ...[0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC'],
     ...[0, 'SECTION', 2, 'TABLES'],
-    ...table('LTYPE', [[0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, 0]]),
+    ...table('LTYPE', [
+      [0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, 0],
+      // on positive, off negative
+      ...(Object.entries(DASHES) as [Dash, number[]][]).map(([name, d]) => [0, 'LTYPE', 2, name.toUpperCase(), 70, 0, 3, name, 72, 65, 73, d.length, 40, f(d.reduce((a, b) => a + b, 0)), ...d.flatMap((x, i) => [49, f(i % 2 ? -x : x)])]),
+    ]),
     ...table('LAYER', [['0', 7], ...layers].map(([name, colour]) => [0, 'LAYER', 2, name, 70, 0, 62, colour, 6, 'CONTINUOUS'])),
     ...table('STYLE', [[0, 'STYLE', 2, 'STANDARD', 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, 2.5, 3, 'txt', 4, '']]),
     ...[0, 'ENDSEC', 0, 'SECTION', 2, 'BLOCKS', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES'],
