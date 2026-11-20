@@ -1355,14 +1355,14 @@ function left(ctx: UIContext): Node[] {
     ),
   );
   const addParam = input('new-param', '', (text) => {
-    const m = /^\$?([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(text); // its $ is added if left out
+    const m = /^\s*\$?([A-Za-z_]\w*)(?:\s*=\s*|\s+)(.+)$/.exec(text); // its $ is added if left out; a space stands for =
     const name = m && `$${m[1]}`;
     if (!m || !name || Object.hasOwn(doc.params, name)) {
-      return ctx.notify(m ? `"${name}" exists` : 'use: $name = expression');
+      return ctx.notify(m ? `"${name}" exists` : 'use: $name = expression, or name value');
     }
     ctx.commit({ ...doc, params: { ...doc.params, [name]: { e: m[2], u: doc.units } } });
   });
-  addParam.placeholder = '$name = expression';
+  addParam.placeholder = '$name = expression, or name value';
   Object.assign(addParam.dataset, { complete: '', noMeasure: '' }); // a name is typed here: D is a letter
 
   // Drawings: each page a chapter (it folds, leaves the PDF, goes), its drawings under it; a click opens the page
