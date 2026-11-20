@@ -1273,11 +1273,57 @@ export class Viewer implements ToolView {
       group.position.set(at[0], at[1], -0.05);
       group.traverse((o) => {
         const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-        if (m) Object.assign(m, { transparent: true, opacity: m.opacity * 0.75 });
+        if (m) m.userData.base = m.opacity;
       });
       this.paperView.add(group);
       this.others.set(id, { page, at, group });
     }
+    this.paperViewKey = ''; // faded anew (see `watchPaper`)
+    this.render();
+  }
+
+  /** Where the view looks on the paper (paper mm from the open page's corner: x0, y0, x1, y1). */
+  paperRect(): [number, number, number, number] {
+    const [a, b] = [new THREE.Vector3(-1, -1, 0).unproject(this.camera), new THREE.Vector3(1, 1, 0).unproject(this.camera)];
+    return [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)];
+  }
+
+  /** On paper, told where the view looks whenever it moved (see `paperRect`). */
+  onPaperView: ((rect: [number, number, number, number]) => void) | null = null;
+  private paperViewKey = '';
+  /** On paper, after the view moved: the other pages wholly in view shown whole, the rest see-through (75 %); `onPaperView` told. */
+  private watchPaper() {
+    if (!this.sheet) return;
+    const r = this.paperRect();
+    const key = r.map((v) => v.toFixed(2)).join();
+    if (key === this.paperViewKey) return;
+    this.paperViewKey = key;
+    for (const { page, at, group } of this.others.values()) {
+      const whole = at[0] >= r[0] && at[1] >= r[1] && at[0] + page.size[0] <= r[2] && at[1] + page.size[1] <= r[3];
+      group.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+        if (m) Object.assign(m, { transparent: true, opacity: (m.userData.base ?? 1) * (whole ? 1 : 0.75) });
+      });
+    }
+    const tell = this.onPaperView;
+    if (tell && performance.now() > this.framingUntil) queueMicrotask(() => tell(r)); // not while gliding onto a page
+  }
+  /** Until when the view glides onto a page (see `framePaper`): where it passes on its way is not told. */
+  private framingUntil = 0;
+
+  /** On paper: the view onto box (x0, y0, x1, y1, paper mm), as when a page is opened. */
+  framePaper([x0, y0, x1, y1]: [number, number, number, number]) {
+    this.framingUntil = performance.now() + 700; // its glide takes 600 ms
+    this.lookAlong(new THREE.Vector3(0, 0, 1), new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, 0), new THREE.Box3(new THREE.Vector3(x0, y0, 0), new THREE.Vector3(x1, y1, 0)));
+  }
+
+  /** The view moved by `dx`, `dy` (mm) without its look changing: what lies there now shows where it was. */
+  shiftView(dx: number, dy: number) {
+    const by = new THREE.Vector3(dx, dy, 0);
+    this.camera.position.add(by);
+    this.controls.target.add(by);
+    this.controls.update();
+    this.paperViewKey = '';
     this.render();
   }
 
@@ -3546,6 +3592,7 @@ export class Viewer implements ToolView {
 
   /** One frame of the view: everything that follows the camera, then the picture. */
   private paint() {
+    this.watchPaper();
     this.placeWheel();
     this.sizePaperOverlay();
     this.sizeAxes();

@@ -61,6 +61,12 @@ export interface DrawingsHost {
     /** The command box's key (Space) is held. */
     navHeld: boolean;
     toScreen(p: Vector3): [number, number];
+    /** On paper, told where the view looks whenever it moved (paper mm from the open page's corner). */
+    onPaperView: ((rect: [number, number, number, number]) => void) | null;
+    /** On paper: the view onto that box (paper mm). */
+    framePaper(box: [number, number, number, number]): void;
+    /** The view moved by `dx`, `dy` mm, its look kept. */
+    shiftView(dx: number, dy: number): void;
   };
   /** Opening and closing the workspace: the camera onto the paper, or back (and the model shown again). */
   enter(size: P2): void;
@@ -747,12 +753,12 @@ export function drawingsUI(host: DrawingsHost) {
   const otherPages = new Map<string, { sheet: Sheet; version: number; page: Page }>();
   /** Where the pages lie, one above the other (paper mm from the open page's corner): for clicks on them. */
   let stack: { id: string; box: Box }[] = [];
-  /** All pages one above the other, 20 mm apart, in their order; the open one as it is, the others see-through behind it. */
+  /** All pages one above the other, 80 mm apart, in their order; the open one as it is, the others see-through behind it. */
   function stackPages(s: Sheet) {
     const all = sheets();
     if (editing || !all.some((x) => x.id === s.id)) return (stack = []), host.viewer.setOtherPages([]);
     const bottoms: number[] = [];
-    all.reduce((top, x) => (bottoms.push(top - paperSize(x)[1]), top - paperSize(x)[1] - 20), 0);
+    all.reduce((top, x) => (bottoms.push(top - paperSize(x)[1]), top - paperSize(x)[1] - 80), 0);
     const mine = bottoms[all.findIndex((x) => x.id === s.id)];
     stack = all.map((x, k) => ({ id: x.id, box: [0, bottoms[k] - mine, paperSize(x)[0], bottoms[k] - mine + paperSize(x)[1]] as Box }));
     const pages = all.flatMap((x, k) => {
@@ -764,6 +770,17 @@ export function drawingsUI(host: DrawingsHost) {
     });
     host.viewer.setOtherPages(pages);
   }
+
+  // scrolled or zoomed until one page alone is in view: that one opens, the view staying where it is
+  host.viewer.onPaperView = (r) => {
+    if (!open || editing || host.viewer.activeTool) return;
+    const seen = stack.filter((x) => x.box[0] < r[2] && x.box[2] > r[0] && x.box[1] < r[3] && x.box[3] > r[1]);
+    if (seen.length !== 1 || seen[0].id === open) return;
+    const [x0, y0] = seen[0].box;
+    go(seen[0].id);
+    host.viewer.shiftView(-x0, -y0);
+    host.refresh(); // its tab row and settings
+  };
 
   function show() {
     const s = sheet();
@@ -1379,7 +1396,9 @@ export function drawingsUI(host: DrawingsHost) {
     if (other && !breaking && !detailFrom && !dimMode) {
       e.stopPropagation();
       e.preventDefault();
-      return go(other.id);
+      go(other.id);
+      host.viewer.framePaper([0, 0, ...paperSize(sheet()!)] as [number, number, number, number]); // centred on it
+      return host.refresh();
     }
     // the Break tool: a band dragged across a straight drawing is cut out of it
     if (breaking) {
@@ -2265,6 +2284,8 @@ export function drawingsUI(host: DrawingsHost) {
       }
       if (id !== open) go(id);
       pages = [id];
+      // a page's row: the view onto it whole, centred (zoom and scroll reset)
+      if (!view) host.viewer.framePaper([0, 0, ...paperSize(sheet()!)] as [number, number, number, number]);
       const order = sheet()?.views.map((v) => v.id) ?? [];
       const last = chosen.at(-1);
       if (!view) chosen = [];
