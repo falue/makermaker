@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] New sketch (S), nothing selected: three orange base planes at the origin; a click on one starts a sketch on that base plane; Esc removes them
 - [ ] fuse hunt 2: grid pattern of the group Fuse: the copies spread out (also check the Y spacing of the rows) (4e437c8)
 - [ ] fuse hunt 2, Sketch 5 (circles touching): E extrudes its circles and the hexagon again
 - [ ] Save a design, laser / unwrap / 3D print / drawings export: Save to row; first export asks for the document's folder once, files land in ./laser etc.; Settings → Export renames the folders

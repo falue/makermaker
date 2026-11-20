@@ -12,7 +12,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import type { Backdrop, BasePlane, CameraState, Light, Views } from '../doc/types';
 import type { BodyMesh } from '../kernel/build';
 import { along, axisWheel, choose } from './gizmo';
-import { toWorld, type Frame } from '../doc/frames';
+import { BASE, toWorld, type Frame } from '../doc/frames';
 import { arcOf, area, bounds, centre, edgeDistance, inside, bakeTurn, lifted, nearestOnOutline, nearBox, segments, segPoints, type DrawnProfile, type Seg } from '../doc/profiles';
 import { inGroup } from '../doc/shapegroups';
 import { anchorAt, angleAt, centreMoved, controlMoved, handlesOf, pointHandles, pointMoved, resized, rotated, simpleLine, sizeOf, smoothToggled, type Handle } from './shapes';
@@ -372,6 +372,22 @@ function greyMatcap(size = 128) {
 
 /** How bodies are drawn: shaded (their materials), grey, important lines (each body hides only its own back edges), visible lines (hidden lines removed), every line. */
 export type ViewMode = 'shaded' | 'grey' | 'important' | 'visible' | 'wire';
+/** A tool's temporary plane: a work plane's look and pick, not kept; `placement`: what a sketch drawn on it stands on. */
+export type AidPlane = { id: string; name: string; frame: Frame; rect: [number, number, number, number]; placement?: Target['placement'] };
+
+/**
+ * The three base planes moved to `at` (world), each reaching `reach` (mm, per axis) from it each way, as temporary
+ * planes named `id`:xy … (see `Viewer.setAidPlanes`); at the origin a sketch on one lies on that base plane.
+ */
+export function basePlanesAt(at: [number, number, number], reach: [number, number, number], id: string): AidPlane[] {
+  return (Object.entries(BASE) as [BasePlane, Frame][]).map(([axis, f]) => {
+    const along = (d: [number, number, number]) => Math.abs(d[0]) * reach[0] + Math.abs(d[1]) * reach[1] + Math.abs(d[2]) * reach[2];
+    const [u, w] = [along(f.x), along(f.y)];
+    const offset = at[0] * f.n[0] + at[1] * f.n[1] + at[2] * f.n[2];
+    return { id: `${id}:${axis}`, name: `${axis.toUpperCase()} plane`, frame: { ...f, o: at }, rect: [-u, -w, u, w], placement: { kind: 'base', axis, offset } };
+  });
+}
+
 const VIEW_MODES: [ViewMode, string, string][] = [
   ['shaded', 'Shaded', 'Shaded: the bodies in their colours and materials'],
   ['grey', 'Grey', 'Grey: every body plain grey, the shapes alone'],
@@ -396,8 +412,8 @@ export class Viewer implements ToolView {
   hiddenSketches: ViewSketch[] = [];
   /** `rect`: its rectangle in its own coordinates (u0, v0, u1, v1). */
   workPlanes: { id: string; name: string; frame: Frame; rect: [number, number, number, number] }[] = [];
-  /** A tool's temporary planes (Mirror's three through the middle): orange, picked as work planes are, not kept. */
-  private aidPlanes: Viewer['workPlanes'] = [];
+  /** A tool's temporary planes (see `basePlanesAt`): orange, picked as work planes are, gone with the tool; `placement`: what a sketch on one stands on. */
+  aidPlanes: AidPlane[] = [];
   private workMark = new THREE.Group();
   private alignMark = new THREE.Group();
   /** The work plane being edited (see `editPlane`), and a side of its rectangle being dragged (0 u0, 1 v0, 2 u1, 3 v1). */
@@ -506,7 +522,8 @@ export class Viewer implements ToolView {
   }
 
   /** A tool's temporary planes (none: gone), see `aidPlanes`. */
-  setAidPlanes(planes: Viewer['workPlanes']) {
+  setAidPlanes(planes: AidPlane[]) {
+    if (!planes.length && !this.aidPlanes.length) return;
     this.aidPlanes = planes;
     this.drawWorkPlanes();
   }
@@ -2483,6 +2500,7 @@ export class Viewer implements ToolView {
   }
 
   stopTool() {
+    this.setAidPlanes([]); // a tool's temporary planes go with it
     this.markFace();
     this.tool?.dispose();
     this.tool = null;

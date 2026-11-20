@@ -73,7 +73,7 @@ import { ANGLE_STEPS, SketchTool, uvOf, type Cap, type Drawn, type DrawnProfile,
 import { anchorAt, moved as shifted, placed, rotated, sizedTo, sizeOf, turnedTo } from './viewer/shapes';
 import type { ExtrudeTool, FaceItem } from './viewer/extrude';
 import { edgeInWorld, projectedEdge, projectedLoops, type Projected } from './doc/project';
-import { alongEdge, Viewer, type FinishPick, type PartRef, type PickedFace, type PickedPart, type TurnAxis, type Vec3 } from './viewer/viewer';
+import { alongEdge, basePlanesAt, Viewer, type FinishPick, type PartRef, type PickedFace, type PickedPart, type TurnAxis, type Vec3 } from './viewer/viewer';
 
 // over the 3D view, the pointer's note stays inside it
 const tips = installTooltips(500, () => document.getElementById('viewport')!.getBoundingClientRect(), (text) => {
@@ -3567,13 +3567,8 @@ function mirrorTool() {
   // three planes through the bodies' middle, square to X, Y and Z, a little bigger than they are: a click mirrors across one
   const box = bodies.reduce((b, id) => b.union(worldBox(history.current, id) ?? new Box3()), new Box3());
   if (!box.isEmpty()) {
-    const [c, size] = [box.getCenter(new Vector3()), box.getSize(new Vector3())];
-    const pad = (k: number) => Math.max(10, 0.2 * size.getComponent(k)) + size.getComponent(k) / 2;
-    const axes: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-    viewer.setAidPlanes(axes.map((n, k) => {
-      const [a, b] = [(k + 1) % 3, (k + 2) % 3];
-      return { id: `mirror:${'XYZ'[k]}`, name: `Middle, square to ${'XYZ'[k]}`, frame: { o: c.toArray(), x: axes[a], y: axes[b], n }, rect: [-pad(a), -pad(b), pad(a), pad(b)] };
-    }));
+    const size = box.getSize(new Vector3());
+    viewer.setAidPlanes(basePlanesAt(box.getCenter(new Vector3()).toArray(), size.toArray().map((s) => s / 2 + Math.max(10, 0.2 * s)) as Vec3, 'mirror'));
   }
   viewer.pickFace((face) => {
     viewer.setAidPlanes([]);
@@ -8054,6 +8049,12 @@ function startNewSketch() {
   const placed = viewer.lastTarget();
   if (placed) return newSketch({ sketch: null, ...placed }, g);
   viewer.startTool(null, toolHost, { kind: 'plane' });
+  // the three base planes at the origin, as big as what is there (at least 50 mm each way): a click sketches on one
+  if (!g) {
+    const all = doc.bodies.reduce((b, x) => b.union(viewer.measure(x.id)?.box ?? new Box3()), new Box3());
+    const reach = all.isEmpty() ? 50 : Math.max(50, 1.1 * Math.max(...all.min.toArray().map(Math.abs), ...all.max.toArray().map(Math.abs)));
+    viewer.setAidPlanes(basePlanesAt([0, 0, 0], [reach, reach, reach], 'base'));
+  }
   toolMode = 'plane';
   render();
 }

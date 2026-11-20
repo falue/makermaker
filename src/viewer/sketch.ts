@@ -93,6 +93,8 @@ export interface ToolView {
   drawFrame: THREE.Matrix4 | null;
   /** The shown work planes (world frames, `half`: half their size in mm): drawing tools draw on them. */
   workPlanes: { id: string; name: string; frame: Frame; rect: [number, number, number, number] }[];
+  /** A tool's temporary planes (see `basePlanesAt`): those with a placement take sketches as work planes do. */
+  aidPlanes: { id: string; name: string; frame: Frame; rect: [number, number, number, number]; placement?: Target['placement'] }[];
   /** The shown pictures (world frames, `w` × `h` mm): drawing tools draw on them as on work planes. */
   images: { id: string; name: string; frame: Frame; w: number; h: number }[];
   /** The drawing sheet shown (see Viewer's `sheet`): sketch tools draw on its paper. */
@@ -1164,7 +1166,7 @@ export class SketchTool implements Tool {
 
   private hoverHint(target?: Target) {
     if (this.ballMode()) return this.ballHint();
-    if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Open this sketch' : `Click ${target ? target.name : 'a top face or empty space'} to draw on it`} · [Esc] Abort`;
+    if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Open this sketch' : `Click ${target ? target.name : 'a top face, an orange base plane or empty space'} to draw on it`} · [Esc] Abort`;
     if (this.kind === 'text') return `${this.drawMode()?.id === 'label' ? 'Click what the label points at, then where its text goes' : 'Click where a new text goes'} (it snaps as the drawing tools do), type it, Enter keeps it; the tool goes on · [Alt] or the button again: ${this.drawMode()?.id === 'label' ? 'Text' : 'Label'} · [Esc] stops`;
     const m = this.drawMode();
     const how = this.kind === 'line' ? ({ polygon: 'Click points', bezier: 'Click points, drag to pull handles', arc: 'Click a start and an end, then the bulge' }[m?.id ?? ''] ?? 'Click two points') : m?.lines ? 'Click a line' : m && m.clicks > 2 ? 'Click three times' : 'Drag (or click twice)';
@@ -1187,7 +1189,8 @@ export class SketchTool implements Tool {
     if (onSketch && !(onSketch.placement.kind === 'base' && ray.direction.dot(v3(onSketch.frame.n)) > 0)) return this.sketchTarget(onSketch);
     // a work plane or picture in front of any face (the nearest): its sketch, or a new one on it
     const planes = [
-      ...this.view.workPlanes.map((w) => ({ ...w, placement: { kind: 'work', plane: w.id } as const })),
+      ...this.view.workPlanes.map((w) => ({ ...w, placement: { kind: 'work', plane: w.id } as Target['placement'] })),
+      ...this.view.aidPlanes.flatMap((w) => (w.placement ? [{ ...w, placement: w.placement }] : [])),
       ...this.view.images.map((im) => ({ ...im, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2], placement: { kind: 'image', image: im.id } as const })),
       ...(this.view.sheet ? [{ name: 'the sheet', frame: BASE.xy, rect: [0, 0, this.view.sheet.w, this.view.sheet.h], placement: { kind: 'sheet', sheet: this.view.sheet.id } as const }] : []),
     ];
