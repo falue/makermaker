@@ -25,8 +25,6 @@ export function resumeBugReport(): boolean {
 
 /** Where the dev server (vite.config.ts) writes reports: bug-reports/ in the project, not in git. */
 const ENDPOINT = '__bug-report';
-/** Reports only on the dev server: online the button, key and command are hidden. */
-export const REPORTS = import.meta.env.DEV;
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -159,9 +157,9 @@ export async function bugReport(host: BugHost): Promise<string | null> {
   });
 }
 
-/** To the dev server's bug-reports/<name>/, else downloaded as <name>.zip. Where it went. */
+/** To the dev server's bug-reports/<name>/, else (online too) downloaded as <name>.zip. Where it went. */
 async function saved(name: string, files: Record<string, Uint8Array>): Promise<string> {
-  try {
+  if (import.meta.env.DEV) try {
     const body = JSON.stringify({ name, files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, btoa(Array.from(v, (c) => String.fromCharCode(c)).join(''))])) });
     const res = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     if (res.ok) return (await res.json()).dir as string;

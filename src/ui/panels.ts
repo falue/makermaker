@@ -17,7 +17,6 @@ import type { CappedEdge } from '../kernel/build';
 import { axisHtml, sizeHtml } from './axes';
 import { closeButton, deleteButton, icon, tool, type IconName } from './icons';
 import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
-import { REPORTS } from './bugReport';
 import type { Command } from './commandBox';
 import { rocket } from './rocket';
 import { askText } from './ask';
@@ -798,7 +797,7 @@ function topbar(ctx: UIContext): Node[] {
     tool('export', TIPS.export, ctx.exportStep),
     tool('versions', TIPS.versions, ctx.versions),
     tool('terminal', 'Python terminal and scripts: model by typing, cad.box(80, 60, 40)', ctx.terminal.toggle, ctx.terminal.open),
-    ...(REPORTS ? [tool('bug', `Report a bug (${comboText(keysOf('reportBug')[0])}): your comment, screenshots, the design and the last things done, saved for fixing`, ctx.reportBug)] : []),
+    tool('bug', `Report a bug (${comboText(keysOf('reportBug')[0])}): your comment, screenshots, the design and the last things done, saved for fixing`, ctx.reportBug),
     tool('undo', 'Undo (⌘Z)', ctx.undo),
     tool('redo', 'Redo (⇧⌘Z)', ctx.redo),
     h('span', { className: 'title' }, ctx.title + (ctx.dirty ? ' •' : '')),
@@ -946,7 +945,7 @@ export function commands(): Command[] {
   const names = new Set([...out.values()].map((c) => c.name));
   for (const a of Object.keys(KEYS) as Action[]) {
     const k: (typeof KEYS)[Action] = KEYS[a];
-    if (NOT_COMMANDS.has(a) || (a === 'reportBug' && !REPORTS) || k.chapter === 'While a tool runs' || k.chapter === 'Drawing aids' || names.has(k.name)) continue;
+    if (NOT_COMMANDS.has(a) || k.chapter === 'While a tool runs' || k.chapter === 'Drawing aids' || names.has(k.name)) continue;
     out.set(a, { name: k.name, hint: k.hint, keys: keys(k.name), run: () => send(a) });
   }
   // the view's switches while they show (Section at sketch, Upright to group, 3D line)
