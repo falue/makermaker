@@ -120,7 +120,8 @@ export function textStyleBar(style: TextStyle, set: (patch: Partial<TextStyle>) 
 export function wordsField(value: string, done: (text: string) => void, className = '') {
   const area = make('textarea', { className, value, spellcheck: false, rows: Math.max(1, value.split('\n').length) });
   area.dataset.complete = ''; // $parameters complete as in value fields
-  area.oninput = () => (area.rows = Math.max(1, area.value.split('\n').length));
+  // typed in: a rebuild of the panel meanwhile gives the text and caret back, instead of selecting all of it
+  area.oninput = () => ((area.rows = Math.max(1, area.value.split('\n').length)), (area.dataset.dirty = '1'));
   area.onkeydown = (e) => {
     e.stopPropagation();
     if (e.key === 'Enter' && !e.shiftKey) e.preventDefault(), area.blur();
