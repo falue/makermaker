@@ -7570,7 +7570,7 @@ const toolHost: ToolHost = {
       toolHost.ball(result.sphere);
       return;
     }
-    if (result.point) return drawings.textAt([result.point[0], result.point[1]], result.tip && [result.tip[0], result.tip[1]]);
+    if (result.point) return drawings.textAt([result.point[0], result.point[1]], result.tip && [result.tip[0], result.tip[1]], result.elbow && [result.elbow[0], result.elbow[1]]);
     const q = result.drawn?.profile;
     if (detailing && q?.kind === 'circle') {
       // the first circle drawn: the second is drawn on the page itself (its scale shown while sized)

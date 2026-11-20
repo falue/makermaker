@@ -704,6 +704,8 @@ export interface SheetText extends TextStyle {
   /** A label's arrow tip: a leader from it to the text, which stands on a line; paper mm, or picture mm of drawing `on` (it moves with it). */
   leader?: [number, number];
   on?: string;
+  /** A label's elbow, where its leader bends (paper mm from its `at`: it moves with the text); none: the leader runs straight to the text's line. */
+  elbow?: [number, number];
   /** How high its box is at least (paper mm, a frame's padding in; set by H): it grows down. */
   height?: number;
 }

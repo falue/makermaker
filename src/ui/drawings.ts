@@ -681,7 +681,7 @@ export function drawingsUI(host: DrawingsHost) {
     const doc = host.doc();
     const params = (text: string) => withParams(text, paramLookup(doc.params), doc.units);
     const own = textLook ? s.texts.map((t) => (textLook!.ids.includes(t.id) ? restyled(t, textLook!.patch, measureWidth) : t)) : s.texts;
-    const leaders: { id: string; tip: P2; box: Box }[] = [];
+    const leaders: { id: string; tip: P2; box: Box; elbow?: P2 }[] = [];
     const frames: Frame[] = [];
     const texts = [...border.texts, ...own].flatMap((t) => {
       // a title block's own page: its {variables} as typed
@@ -690,7 +690,7 @@ export function drawingsUI(host: DrawingsHost) {
       if (lines.length) out.set(t.id, textBox(t, lines));
       // a title block value left empty: where it would be, to find and double-click
       else if (variables([t]).length) out.set(t.id, linesBox(layout(t.text, t.at, t, measureWidth)));
-      if (t.leader && lines.length) leaders.push({ id: t.id, tip: (t.on && toPaper.get(t.on)?.(t.leader)) || t.leader, box: linesBox(lines) });
+      if (t.leader && lines.length) leaders.push({ id: t.id, tip: (t.on && toPaper.get(t.on)?.(t.leader)) || t.leader, box: linesBox(lines), ...(t.elbow ? { elbow: [t.at[0] + t.elbow[0], t.at[1] + t.elbow[1]] as P2 } : {}) });
       return lines;
     });
     // dimensions on drawings drawn now (on others they wait)
@@ -719,20 +719,22 @@ export function drawingsUI(host: DrawingsHost) {
     // the linear scale: a bar per scale, stacked
     const bars = s.scaleBar && !s.block ? scaleBars(s, s.scaleBar.at) : null;
     if (bars) out.set(SCALE_BAR, bars.box);
-    // a label: the line it stands on, the leader from its nearer end to the tip (round past what lies between; not the
-    // drawing it points at), an arrow there along it
+    // a label: the line it stands on (bent: from its elbow along under the text), the leader from its elbow or the line's
+    // nearer end to the tip, round past what lies between (not the drawing it points at) after 10 mm straight, a
+    // filled arrowhead there (ISO 129-1, as dimensions have)
     for (const { id, tip } of leaders) tips.set(id, tip);
-    const labels = leaders.flatMap(({ id, tip, box: [x0, y0, x1] }) => {
-      const end: P2 = [tip[0] < (x0 + x1) / 2 ? x0 : x1, y0];
+    const labels = leaders.flatMap(({ id, tip, box: [x0, y0, x1], elbow }) => {
+      const end: P2 = elbow ?? [tip[0] < (x0 + x1) / 2 ? x0 : x1, y0];
+      const shelf: P2[] = elbow ? [elbow, [Math.abs(x0 - elbow[0]) > Math.abs(x1 - elbow[0]) ? x0 : x1, elbow[1]]] : [[x0, y0], [x1, y0]];
       const avoid = [...out].filter(([k, b]) => k !== id && !(tip[0] >= b[0] && tip[0] <= b[2] && tip[1] >= b[1] && tip[1] <= b[3])).map(([, b]) => b);
-      const bow = shyWay(end, tip, avoid);
-      const back = bow ? arcPoints(end, bow.mid, tip).at(-2)! : end;
-      // its line under the text, the leader, a filled arrowhead at its tip (ISO 129-1, as dimensions have)
+      const d = dist(end, tip);
+      const turn: P2 = d > 10 ? [end[0] + ((tip[0] - end[0]) * 10) / d, end[1] + ((tip[1] - end[1]) * 10) / d] : end;
+      const bow = d > 10 ? shyWay(turn, tip, avoid) : null;
+      const from = bow ? turn : end;
+      const back = bow ? arcPoints(turn, bow.mid, tip).at(-2)! : end;
       const arrow = arrowFill(tip, back);
-      return [
-        ...[{ pts: [[x0, y0], [x1, y0]] as P2[] }, { pts: [end, tip], curves: [bow] }].map(({ pts, curves }) => ({ cut: { hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true }, pen: 'dim' as const })),
-        { cut: { hole: false, pts: arrow, curves: arrow.map(() => null) }, pen: 'dim' as const, fill: true },
-      ];
+      const open = (pts: P2[], curves?: ({ mid: P2 } | null)[]) => ({ cut: { hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true }, pen: 'dim' as const });
+      return [open(shelf), ...(bow ? [open([end, turn]), open([from, tip], [bow])] : [open([end, tip])]), { cut: { hole: false, pts: arrow, curves: arrow.map(() => null) }, pen: 'dim' as const, fill: true }];
     });
     // each detail's circle on the drawing it shows again, and the line between them
     const marks = s.views.flatMap((v) => {
@@ -1642,8 +1644,11 @@ export function drawingsUI(host: DrawingsHost) {
   }
 
   /** A new text at paper point `p`, typed in place (left empty it goes). */
-  function newText(p: P2, tip?: P2) {
-    const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: '', ...(tip ? tipAt(tip) : {}) };
+  function newText(p: P2, tip?: P2, elbow?: P2) {
+    // a label bent at an elbow: the text on the line through it, 2 mm clear of it, left of it right-aligned
+    const left = !!elbow && p[0] < elbow[0];
+    const at: P2 = elbow ? [left ? Math.min(p[0], elbow[0] - 2) : Math.max(p[0], elbow[0] + 2), elbow[1] + 1] : p;
+    const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+at[0].toFixed(1), +at[1].toFixed(1)], text: '', ...(tip ? tipAt(tip) : {}), ...(elbow ? { elbow: [+(elbow[0] - at[0]).toFixed(2), +(elbow[1] - at[1]).toFixed(2)] as P2, ...(left ? { align: 'right' as const } : {}) } : {}) };
     change((s) => ({ ...s, texts: [...s.texts, t] }));
     editText(t.id);
   }
@@ -2313,11 +2318,11 @@ export function drawingsUI(host: DrawingsHost) {
       show();
     },
     /** The Text tool's point (paper mm): a new text there, typed in place (after the click, so its focus stays). */
-    textAt(p: P2, tip?: P2) {
+    textAt(p: P2, tip?: P2, elbow?: P2) {
       dimReset(true);
-      // on a dimension: its text edited instead; a label: its arrow from `tip`
+      // on a dimension: its text edited instead; a label: its arrow from `tip`, bent at `elbow`
       const hit = tip ? null : under([p[0], p[1]]);
-      requestAnimationFrame(() => (hit?.kind === 'dim' ? editDim(hit.id) : newText([p[0], p[1]], tip)));
+      requestAnimationFrame(() => (hit?.kind === 'dim' ? editDim(hit.id) : newText([p[0], p[1]], tip, elbow)));
     },
     /** The Dimension tool off (the Text tool or a drawing tool starts). */
     dimOff() {
