@@ -2219,9 +2219,10 @@ function copyMoved(by: Vector3, linked: boolean) {
     shapeSel = copies.map((q) => q.id);
     history.replace(setIn(before, ['sketches', String(k), 'shapes'], [...before.sketches[k].shapes, ...copies]));
   } else {
-    const { bodies, sketches, pairs } = copiesOf(moved.bodies.filter((b) => selected.includes(b.id)), moved.sketches.filter((s) => selected.includes(s.id)), null, linked);
-    selected = [...bodies, ...sketches].map((c) => c.id);
-    history.replace(listedAfter(withOwnTools({ ...before, bodies: [...before.bodies, ...bodies], sketches: [...before.sketches, ...sketches] }, bodies.map((b) => b.id)), pairs));
+    const taken = takenOf(moved, selected); // groups whole
+    const { bodies, sketches, groups, pairs } = copiesOf(taken.bodies, taken.sketches, null, linked, moved, taken.groups);
+    selected = topCopies({ bodies, sketches, groups });
+    history.replace(listedAfter(withOwnTools({ ...before, bodies: [...before.bodies, ...bodies], sketches: [...before.sketches, ...sketches], groups: [...before.groups, ...groups] }, bodies.map((b) => b.id)), pairs));
   }
   update();
 }
@@ -2230,7 +2231,7 @@ function copyMoved(by: Vector3, linked: boolean) {
  * What ⌘C or ⌘X took (as they were then: ⌘X deletes them): the selected bodies and sketches, or the selected shapes of
  * the selected sketch; `cut`: pasted back as they were (names, places), else as Duplicate copies.
  */
-let copied: { token: string; bodies: Body[]; sketches: Sketch[]; joints: Joint[]; shapes: { sketch: string; profiles: Profile[] } | null; cut: boolean } | null = null;
+let copied: { token: string; bodies: Body[]; sketches: Sketch[]; groups: Group[]; joints: Joint[]; shapes: { sketch: string; profiles: Profile[] } | null; cut: boolean } | null = null;
 
 /** What ⌘C or ⌘X took, for the system clipboard (other tabs paste it, see `pasteFrom`); written by the copy event. */
 type Clip = { schema: Doc['schema']; token: string; bodies: Body[]; sketches: Sketch[]; joints: Joint[]; shapes: Profile[] | null; groups: Group[]; materials: Material[]; params: Doc['params'] };
@@ -2243,18 +2244,19 @@ function copy(cut: boolean) {
   const doc = history.current;
   const sketch = activeSketch();
   const shapes = sketch && shapeSel.length ? { sketch, profiles: structuredClone(doc.sketches.find((x) => x.id === sketch)!.shapes.filter((q) => shapeSel.includes(q.id))) } : null;
-  const take = <T extends { id: string }>(list: T[]) => (shapes ? [] : structuredClone(list.filter((o) => selected.includes(o.id))));
+  // groups whole
+  const taken = shapes ? { bodies: [], sketches: [], groups: [] } : structuredClone(takenOf(doc, selected));
   const bodyIds = new Set(selected);
-  copied = { token: newId(), bodies: take(doc.bodies), sketches: take(doc.sketches), joints: structuredClone(doc.joints.filter((j) => bodyIds.has(j.parent))), shapes, cut };
+  copied = { token: newId(), ...taken, joints: structuredClone(doc.joints.filter((j) => bodyIds.has(j.parent))), shapes, cut };
   // for another document: linked copies with the steps they share, their tool bodies and the sketches they are pulled
   // from, the groups and materials they are in, the parameters
   const owners = ownersOf(doc);
-  const taken = new Set(copied.bodies.map((b) => b.id));
+  const along = new Set(copied.bodies.map((b) => b.id));
   for (let grew = true; grew; ) {
     grew = false;
-    for (const [tool, owner] of owners) if (taken.has(owner) && !taken.has(tool)) (taken.add(tool), (grew = true));
+    for (const [tool, owner] of owners) if (along.has(owner) && !along.has(tool)) (along.add(tool), (grew = true));
   }
-  const bodies = doc.bodies.filter((b) => taken.has(b.id)).map((b) => structuredClone(b.link ? { ...b, link: null, features: [...(doc.bodies.find((x) => x.id === b.link)?.features ?? []), ...b.features] } : b));
+  const bodies = doc.bodies.filter((b) => along.has(b.id)).map((b) => structuredClone(b.link ? { ...b, link: null, features: [...(doc.bodies.find((x) => x.id === b.link)?.features ?? []), ...b.features] } : b));
   const pulledFrom = new Set(bodies.flatMap((b) => b.features.flatMap((f) => sourceSketch(f) ?? [])));
   const sketches = [...copied.sketches, ...structuredClone(doc.sketches.filter((k) => pulledFrom.has(k.id) && !copied!.sketches.some((x) => x.id === k.id)))];
   const groups = new Map<string, Group>();
@@ -2290,7 +2292,7 @@ function paste() {
     return addShapes(shapes.sketch, shapes.profiles, cut ? 0 : 10);
   }
   // as Duplicate: no Copy in the move fields; Linked while the bodies copied from are there (not after ⌘X)
-  const copies = copiesOf(copied.bodies, copied.sketches, cut ? '' : null);
+  const copies = copiesOf(copied.bodies, copied.sketches, cut ? '' : null, false, doc, copied.groups);
   const there = cut ? [] : copied.bodies.filter((b) => doc.bodies.some((x) => x.id === b.id));
   placeCopies(copies, cut ? [0, 0, 0] : [5, 5, 0], { sources: there.map((b) => b.id), copies: copies.bodies.filter((_, k) => there.includes(copied!.bodies[k])).map((b) => b.id) }, history.current, copied.joints);
 }
@@ -3121,8 +3123,10 @@ function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid',
     if (of) return patternTool(of.mode, of);
   }
   if (on && editing?.mode === 'around' && mode === 'around') return patternPanel(shapes, mode, { at: new Vector3(...toWorld(on.frame, editing.at[0], editing.at[1])), dir: new Vector3(...on.frame.n), what: 'its centre' }, on, editing);
-  // an Alt-picked edge: around it; groups as their bodies
-  const sources = on ? shapes : contents(history.current, selected).filter((id) => history.current.bodies.some((b) => b.id === id));
+  // an Alt-picked edge: around it; groups whole (with all they hold), bodies not in one of them
+  const doc = history.current;
+  const inGroups = new Set(contents(doc, selected.filter((id) => doc.groups.some((g) => g.id === id))));
+  const sources = on ? shapes : selected.filter((id) => doc.groups.some((g) => g.id === id) || (doc.bodies.some((b) => b.id === id) && !inGroups.has(id)));
   if (!sources.length) {
     const picked: string[] = [];
     pending = {
@@ -3167,7 +3171,7 @@ function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid',
   patternPanel(sources, 'grid', undefined, on, editing);
 }
 
-/** `sources`: bodies, or with `on` shapes of that sketch (worked in its plane's coordinates: u, v, its normal Z); `editing`: a pattern of that sketch, changed (its values first, when of this mode). */
+/** `sources`: bodies and groups, or with `on` shapes of that sketch (worked in its plane's coordinates: u, v, its normal Z); `editing`: a pattern of that sketch, changed (its values first, when of this mode). */
 function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxis, on?: { sketch: string; frame: Frame }, editing?: SketchPattern) {
   const doc0 = history.current;
   const u = UNITS[doc0.units];
@@ -3185,13 +3189,13 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   if (axis) axis = inPlane(axis);
   const dims = f ? 2 : 3;
   const shown = f ? viewer.sketches.find((v) => v.id === on!.sketch)!.shapes.filter((q) => sources.includes(q.id)) : [];
-  const start = new Map(f ? [] : sources.map((id) => [id, bodyPlaces.get(id)!.clone()]));
+  const start = new Map(f ? [] : sources.map((id) => [id, (bodyPlaces.get(id) ?? groupPlace(id)).clone()]));
   const box = f
     ? shown.reduce((b, q) => {
         const [x0, y0, x1, y1] = bounds(q);
         return b.union(new Box3(new Vector3(x0, y0, 0), new Vector3(x1, y1, 0)));
       }, new Box3())
-    : sources.reduce((b, id) => b.union(viewer.measure(id)?.box ?? new Box3()), new Box3());
+    : sources.reduce((b, id) => b.union(worldBox(doc0, id) ?? new Box3()), new Box3());
   const [size, middle] = [box.getSize(new Vector3()), box.getCenter(new Vector3())];
   // its values when changing a pattern of this mode
   const was = editing?.mode === mode ? editing : undefined;
@@ -3235,18 +3239,26 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
       return update();
     }
     const made: [string, string][] = [];
-    const copies = moves(v).flatMap((move, k) => {
-      // in the order of `sources`, as placed below
-      const { bodies, pairs } = copiesOf(sources.map((id) => doc0.bodies.find((b) => b.id === id)!), [], ` ${k + 2}`, linkedCopies);
-      made.push(...pairs);
-      return bodies.map((b, n) => ({ ...b, ...placementIn(parentPlace(sources[n]), move.clone().multiply(start.get(sources[n])!)) }));
+    const taken = takenOf(doc0, sources);
+    const all = moves(v).map((move, k) => {
+      const c = copiesOf(taken.bodies, taken.sketches, ` ${k + 2}`, linkedCopies, doc0, taken.groups);
+      made.push(...c.pairs);
+      // each source's copy where the move puts it: a body by its position, a group by its origin (all it holds goes along)
+      const to = new Map(c.pairs);
+      const at = new Map(sources.map((id) => [to.get(id)!, placementIn(parentPlace(id), move.clone().multiply(start.get(id)!))]));
+      return {
+        bodies: c.bodies.map((b) => (at.has(b.id) ? { ...b, ...at.get(b.id)! } : b)),
+        sketches: c.sketches,
+        groups: c.groups.map((g) => (at.has(g.id) ? { ...g, origin: { kind: 'custom' as const, ...at.get(g.id)! } } : g)),
+      };
     });
-    let next = listedAfter(withOwnTools({ ...doc0, bodies: [...doc0.bodies, ...copies] }, copies.map((c) => c.id)), made);
+    const copies = { bodies: all.flatMap((c) => c.bodies), sketches: all.flatMap((c) => c.sketches), groups: all.flatMap((c) => c.groups) };
+    let next = listedAfter(withOwnTools({ ...doc0, bodies: [...doc0.bodies, ...copies.bodies], sketches: [...doc0.sketches, ...copies.sketches], groups: [...doc0.groups, ...copies.groups] }, copies.bodies.map((c) => c.id)), made);
     // unlinked grid: the originals and their copies in one group "Grid", where the first original was
-    if (mode === 'grid' && !linkedCopies && copies.length) {
-      const first = doc0.bodies.find((b) => b.id === sources[0])!;
-      const group: Group = { id: gridGroup, name: 'Grid', parent: first.group, visible: true, origin: { kind: 'parent' }, order: rank(doc0, first.id) };
-      next = movedInto({ ...next, groups: [...next.groups, group] }, [...sources, ...copies.map((c) => c.id)], gridGroup, groupPlace(first.group));
+    if (mode === 'grid' && !linkedCopies && all.length) {
+      const parent = doc0.bodies.find((b) => b.id === sources[0])?.group ?? doc0.groups.find((g) => g.id === sources[0])?.parent ?? null;
+      const group: Group = { id: gridGroup, name: 'Grid', parent, visible: true, origin: { kind: 'parent' }, order: rank(doc0, sources[0]) };
+      next = movedInto({ ...next, groups: [...next.groups, group] }, [...sources, ...topCopies(copies)], gridGroup, groupPlace(parent));
     }
     if (history.current === doc0) history.push(next);
     else history.replace(next);
@@ -5779,9 +5791,10 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
       made = copies.map((q) => q.id);
       return setIn(doc0, ['sketches', String(k), 'shapes'], [...doc0.sketches[k].shapes, ...copies]);
     }
-    const { bodies, sketches, pairs } = copiesOf(t.bodies.filter((b) => selected.includes(b.id)), t.sketches.filter((s) => selected.includes(s.id)), null, linkedCopies, t);
-    made = [...bodies, ...sketches].map((c) => c.id);
-    return listedAfter(withOwnTools({ ...doc0, bodies: [...doc0.bodies, ...bodies], sketches: [...doc0.sketches, ...sketches] }, bodies.map((b) => b.id)), pairs);
+    const taken = takenOf(t, selected); // groups whole
+    const { bodies, sketches, groups, pairs } = copiesOf(taken.bodies, taken.sketches, null, linkedCopies, t, taken.groups);
+    made = topCopies({ bodies, sketches, groups });
+    return listedAfter(withOwnTools({ ...doc0, bodies: [...doc0.bodies, ...bodies], sketches: [...doc0.sketches, ...sketches], groups: [...doc0.groups, ...groups] }, bodies.map((b) => b.id)), pairs);
   };
   let angle = 0;
   let typed = false; // a typed angle: the pointer no longer turns it
@@ -8406,18 +8419,20 @@ async function toggleAutosave() {
  */
 function duplicate() {
   const doc = history.current;
-  const sources = doc.bodies.filter((p) => selected.includes(p.id));
-  const copies = copiesOf(sources, doc.sketches.filter((s) => selected.includes(s.id)), null);
-  placeCopies(copies, [5, 5, 0], { sources: sources.map((b) => b.id), copies: copies.bodies.map((b) => b.id) });
+  const { bodies, sketches, groups } = takenOf(doc, selected);
+  const copies = copiesOf(bodies, sketches, null, false, doc, groups);
+  placeCopies(copies, [5, 5, 0], { sources: bodies.map((b) => b.id), copies: copies.bodies.map((b) => b.id) });
 }
 
 /**
  * Copies of bodies and sketches with new ids throughout, named with `suffix` (null: the next free name of their series
  * among what shares their group: Screw 1 → Screw 2, Bracket → Bracket 2); a copied body extruded from a copied
  * sketch is linked to that copy (its shapes and areas too). `linked`: the bodies are linked copies (sharing their
- * source's steps, keeping only their own); else a linked body's copy gets all its steps.
+ * source's steps, keeping only their own); else a linked body's copy gets all its steps. `groups`: whole groups copied
+ * too (with all their groups below; their bodies and sketches must be among those given), their contents keeping
+ * their names, the topmost ones named as the bodies are.
  */
-function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string | null, linked = false, doc = history.current) {
+function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string | null, linked = false, doc = history.current, groups: Group[] = []) {
   const taken = new Map<string | null, Set<string>>(); // names per group, the copies' too
   const free = (name: string, group: string | null) => {
     if (suffix !== null) return name + suffix;
@@ -8434,10 +8449,18 @@ function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string | null, lin
   const fresh = (id: string) => ids.get(id) ?? ids.set(id, newId()).get(id)!;
   const renamed = (id: string) => ids.get(id) ?? id;
   for (const p of bodies) [p.id, ...p.features.map((f) => f.id)].forEach(fresh);
+  const inCopy = new Set(groups.map((g) => g.id));
+  groups.forEach((g) => fresh(g.id));
+  /** Its name and group as a copy: inside a copied group as it was, else named after it. */
+  const placed = (name: string, group: string | null): { name: string; group: string | null } => (group && inCopy.has(group) ? { name, group: ids.get(group)! } : { name: free(name, group), group });
+  const groupCopies = groups.map((g): Group => {
+    const { name, group } = placed(g.name, g.parent);
+    return { ...structuredClone(g), id: ids.get(g.id)!, name, parent: group };
+  });
   const sketchCopies = sketches.map((s): Sketch => ({
     ...structuredClone(s),
     id: fresh(s.id),
-    name: free(s.name, s.group),
+    ...placed(s.name, s.group),
     plane: 'body' in s.plane ? { ...s.plane, body: renamed(s.plane.body), feature: renamed(s.plane.feature) } : s.plane, // on a copied body's face: on the copy's
     groups: s.groups.map((g) => ({ ...g, id: fresh(g.id), parent: g.parent && fresh(g.parent) })),
     shapes: s.shapes.map((q) => ({ ...structuredClone(q), id: fresh(q.id), group: q.group && fresh(q.group) })),
@@ -8446,7 +8469,7 @@ function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string | null, lin
   const bodyCopies = bodies.map((p): Body => ({
     ...structuredClone(p),
     id: renamed(p.id),
-    name: free(p.name, p.group),
+    ...placed(p.name, p.group),
     features: p.features.map((f): Feature => {
       const c = { ...structuredClone(f), id: renamed(f.id) };
       if (c.type === 'boolean') return { ...c, body: renamed(c.body) };
@@ -8460,7 +8483,20 @@ function copiesOf(bodies: Body[], sketches: Sketch[], suffix: string | null, lin
       return { ...c, source: { ...src, sketch: renamed(src.sketch), shapes: src.shapes.map(renamed), areas: src.areas?.map((a) => ({ ...a, in: a.in.map(renamed), out: a.out.map(renamed) })) } };
     }),
   }));
-  return { bodies: bodyCopies, sketches: sketchCopies, pairs: bodies.map((p, k): [string, string] => [p.id, bodyCopies[k].id]) };
+  return { bodies: bodyCopies, sketches: sketchCopies, groups: groupCopies, pairs: [...bodies, ...groups].map((p): [string, string] => [p.id, ids.get(p.id)!]) };
+}
+
+/** Copies as they are selected: whole groups, and what is not in one of them. */
+function topCopies({ bodies, sketches, groups }: { bodies: Body[]; sketches: Sketch[]; groups: Group[] }) {
+  const inCopy = new Set(groups.map((g) => g.id));
+  return [...groups.map((g) => ({ id: g.id, group: g.parent })), ...bodies, ...sketches].filter((c) => !c.group || !inCopy.has(c.group)).map((c) => c.id);
+}
+
+/** What `ids` stand for when copied: their bodies and sketches, a group's (with its groups below) whole. */
+function takenOf(doc: Doc, ids: string[]) {
+  const all = new Set(ids.filter((id) => doc.groups.some((g) => g.id === id)).flatMap((id) => [...within(doc, id)]));
+  const inside = new Set(contents(doc, ids));
+  return { bodies: doc.bodies.filter((b) => inside.has(b.id)), sketches: doc.sketches.filter((s) => inside.has(s.id)), groups: doc.groups.filter((g) => all.has(g.id)) };
 }
 
 /**
@@ -8501,12 +8537,12 @@ function withOwnTools(doc: Doc, ids: string[]): Doc {
 }
 
 /** Adds copies (see `copiesOf`), selects them and opens the move fields at `start` (mm), to type where they go. */
-function placeCopies({ bodies, sketches, pairs }: ReturnType<typeof copiesOf>, start: Vec3, made?: { sources: string[]; copies: string[] }, doc = history.current, joints = doc.joints) {
-  selected = [...bodies, ...sketches].map((c) => c.id);
+function placeCopies({ bodies, sketches, groups, pairs }: ReturnType<typeof copiesOf>, start: Vec3, made?: { sources: string[]; copies: string[] }, doc = history.current, joints = doc.joints) {
+  selected = topCopies({ bodies, sketches, groups });
   // a joint whose parent and moving parts all were copied joins the copies (its axis counts from its parent: it goes along)
   const to = new Map(pairs);
   const copiedJoints = joints.filter((j) => to.has(j.parent) && j.children.every((c) => to.has(c))).map((j) => ({ ...structuredClone(j), id: newId(), parent: to.get(j.parent)!, children: j.children.map((c) => to.get(c)!) }));
-  commit(listedAfter(withOwnTools({ ...doc, bodies: [...doc.bodies, ...bodies], sketches: [...doc.sketches, ...sketches], joints: [...doc.joints, ...copiedJoints] }, bodies.map((b) => b.id)), pairs));
+  commit(listedAfter(withOwnTools({ ...doc, bodies: [...doc.bodies, ...bodies], sketches: [...doc.sketches, ...sketches], groups: [...doc.groups, ...groups], joints: [...doc.joints, ...copiedJoints] }, bodies.map((b) => b.id)), pairs));
   if (selected.length) moveAlong(0, true, start, made);
 }
 
