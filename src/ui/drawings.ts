@@ -727,7 +727,12 @@ export function drawingsUI(host: DrawingsHost) {
       const avoid = [...out].filter(([k, b]) => k !== id && !(tip[0] >= b[0] && tip[0] <= b[2] && tip[1] >= b[1] && tip[1] <= b[3])).map(([, b]) => b);
       const bow = shyWay(end, tip, avoid);
       const back = bow ? arcPoints(end, bow.mid, tip).at(-2)! : end;
-      return [{ pts: [[x0, y0], [x1, y0]] as P2[] }, { pts: [end, tip], curves: [bow] }, { pts: arrowHead(tip, back) }].map(({ pts, curves }) => ({ cut: { hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true }, pen: 'dim' as const }));
+      // its line under the text, the leader, a filled arrowhead at its tip (ISO 129-1, as dimensions have)
+      const arrow = arrowFill(tip, back);
+      return [
+        ...[{ pts: [[x0, y0], [x1, y0]] as P2[] }, { pts: [end, tip], curves: [bow] }].map(({ pts, curves }) => ({ cut: { hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true }, pen: 'dim' as const })),
+        { cut: { hole: false, pts: arrow, curves: arrow.map(() => null) }, pen: 'dim' as const, fill: true },
+      ];
     });
     // each detail's circle on the drawing it shows again, and the line between them
     const marks = s.views.flatMap((v) => {
