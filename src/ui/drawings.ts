@@ -1351,9 +1351,9 @@ export function drawingsUI(host: DrawingsHost) {
     const s = sheet()!;
     const reach = PICK.px / pxPerMm();
     const inBox = (b: Box | undefined) => b && p[0] >= b[0] - reach && p[0] <= b[2] + reach && p[1] >= b[1] - reach && p[1] <= b[3] + reach;
-    // a dimension: the one whose lines lie nearest (one over another: the one pointed at), within 12 px of them or in its box
+    // a dimension: the one whose lines lie nearest (one over another: the one pointed at), within 10 px of them, or its value
     const near = (id: string) => Math.min(Infinity, ...(dimLines.get(id) ?? []).flatMap((pts) => pts.slice(1).map((q, i) => segDist(p, pts[i], q))));
-    const dim = s.dims.map((d) => ({ d, k: near(d.id) })).filter(({ d, k }) => k < 12 / pxPerMm() || inBox(boxes.get(d.id))).sort((a, b) => a.k - b.k)[0]?.d;
+    const dim = s.dims.map((d) => ({ d, k: near(d.id) })).filter(({ d, k }) => k < 10 / pxPerMm() || inBox(valueBoxes.get(d.id))).sort((a, b) => a.k - b.k)[0]?.d;
     if (dim) return { kind: 'dim', id: dim.id };
     // a section line: near one of its lines
     const mark = (s.marks ?? []).find((m) => (dimLines.get(m.id) ?? []).some((pts) => pts.some((q, i) => i > 0 && segDist(p, pts[i - 1], q) < reach)));
