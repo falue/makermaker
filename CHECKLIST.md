@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Mirror with Copy off: the body itself is mirrored (one step in its history); sketch shapes mirrored in place (ec94d85)
 - [ ] Drawings: a cropped section keeps its outermost upright lines (fuse hunt: the plates' lobes) (4a5a31e)
 - [ ] Draw on a sketch another body was pulled from and moved (Fuse at Z 42), pull it: the new body stays on the sketch (a3d264c)
 - [ ] View cube: click Right, then turn: no side stays missing (ec40ff3)
