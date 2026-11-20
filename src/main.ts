@@ -2149,6 +2149,8 @@ function moveBy(by: Vector3) {
 
 /** Copies are made linked (sharing their source's steps): the Linked checkboxes of Mirror, Pattern and Rotate's Copy (this session). */
 let linkedCopies = false;
+/** Mirror makes mirrored copies (else it mirrors what is selected itself): its Copy checkbox (this session). */
+let mirrorCopies = true;
 
 /** Where a body's shape edits go (its index): a linked copy's source, so all its copies change too; else the body. */
 function stepsOf(doc: Doc, body: string) {
@@ -3465,6 +3467,17 @@ function projectTool() {
   next();
 }
 
+/** Mirror's choices while it waits for the line or face: Copy (off: what is selected is mirrored itself) and, for bodies, Linked (copies only). */
+function mirrorOption(bodies: boolean) {
+  const option = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel' });
+  const linked = checkbox('Linked', 'The mirrored copies are linked copies: they share their steps, editing one edits all of them', linkedCopies, (on) => (linkedCopies = on));
+  linked.hidden = !mirrorCopies;
+  option.append(checkbox('Copy', 'Mirrored copies; off: what is selected is mirrored itself', mirrorCopies, (on) => ((mirrorCopies = on), (linked.hidden = !on))), ...(bodies ? [linked] : []));
+  document.body.append(option);
+  atTop(option);
+  return option;
+}
+
 function mirrorTool() {
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
@@ -3491,21 +3504,23 @@ function mirrorTool() {
         const shown = viewer.sketches.find((v) => v.id === sketch)!.shapes;
         const copies = doc.sketches[k].shapes.filter((q) => shapes.includes(q.id)).map((q): Profile => {
           const p = shown.find((x) => x.id === q.id)!;
-          const id = newId();
+          const id = mirrorCopies ? newId() : q.id;
           if (p.kind === 'line' || p.kind === 'polygon') return { ...q, id, ...((q as { sizes?: (SideSize | null)[] }).sizes ? { sizes: (q as { sizes: (SideSize | null)[] }).sizes.map((z) => z && (({ deg: _d, base: _b, ...keep }) => keep)(z)) } : {}), ...(p.kind === 'polygon' ? { rot: ex(0) } : {}), ...(({ pts, curves }) => ({ pts, ...(curves ? { curves } : {}) }))(mapPoints(bakeTurn(p), flip)) } as Profile;
           const [x, y] = flip([p.x, p.y]);
           const rot = p.kind === 'rect' ? { rot: ex(fmt(2 * deg - p.rot)) } : p.kind === 'ngon' ? { rot: ex(fmt(2 * deg - p.rot - 180)) } : {};
           return { ...q, id, x: len(x), y: len(y), ...rot } as Profile;
         });
         shapeSel = copies.map((q) => q.id);
-        commit(setIn(doc, ['sketches', String(k), 'shapes'], [...doc.sketches[k].shapes, ...copies]));
+        const flipped = new Map(copies.map((q) => [q.id, q]));
+        commit(setIn(doc, ['sketches', String(k), 'shapes'], mirrorCopies ? [...doc.sketches[k].shapes, ...copies] : doc.sketches[k].shapes.map((q) => flipped.get(q.id) ?? q)));
     };
     // an edge Alt-picked first is the line
     const line = pickedAxis();
     if (line) return viewer.dropPicked(), across(line);
     toolHint = 'Mirror: click the line or edge to mirror across · [Esc] Abort';
     render();
-    return viewer.pickAxis(across, (a) => (tips.cursorTip(a ? `${a.what}\nMirror across it` : null), viewer.showAxis(a, a?.at, 60)));
+    const option = mirrorOption(false);
+    return viewer.pickAxis((a) => (option.remove(), across(a)), (a) => (tips.cursorTip(a ? `${a.what}\nMirror across it` : null), viewer.showAxis(a, a?.at, 60)));
   }
   // groups as their bodies
   const bodies = contents(history.current, selected).filter((id) => history.current.bodies.some((b) => b.id === id));
@@ -3530,6 +3545,9 @@ function mirrorTool() {
   const mirrored = (point: Vector3, normal: Vector3) => {
     const doc = history.current;
     const sources = doc.bodies.filter((b) => bodies.includes(b.id));
+    // not copied: each body gets the mirror step itself (in its own coordinates)
+    const step = (b: Body) => ({ id: newId(), type: 'mirror' as const, o: unplaced(bodyPlace(b.id), point.toArray()), n: unplaced(bodyPlace(b.id), normal.toArray(), true) });
+    if (!mirrorCopies) return commit({ ...doc, bodies: doc.bodies.map((b) => (bodies.includes(b.id) ? { ...b, features: [...b.features, step(b)] } : b)) });
     const { bodies: copies, pairs } = copiesOf(sources, [], ' mirrored', linkedCopies);
     const made = copies.map((c, i) => {
       // the plane in the copy's coordinates: those of the body it was copied from
@@ -3544,10 +3562,7 @@ function mirrorTool() {
   if (face) return viewer.dropPicked(), mirrored(face.point, face.n);
   toolHint = 'Mirror: click the face to mirror across · empty space: the base plane facing you · [Esc] Abort';
   render();
-  const option = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel' });
-  option.append(checkbox('Linked', 'The mirrored copies are linked copies: they share their steps, editing one edits all of them', linkedCopies, (on) => (linkedCopies = on)));
-  document.body.append(option);
-  atTop(option);
+  const option = mirrorOption(true);
   viewer.pickFace((face) => {
     option.remove();
     toolHint = null;

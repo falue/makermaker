@@ -884,7 +884,7 @@ function editbar(ctx: UIContext): Node[] {
     return [
       tool('extrude', 'Extrude (E): the selected shapes, or the whole sketch, picked; click more, Enter pulls them', ctx.extrude, on('extrude')),
       tool('bulge', 'Bulge: the selected shapes (or the one clicked next) become a dome of their own', ctx.bulgeTool),
-      tool('mirror', 'Mirror: the selected shapes across a line or edge clicked next: mirrored copies', ctx.mirrorTool),
+      tool('mirror', 'Mirror: the selected shapes across a line or edge clicked next: mirrored copies (Copy off: the shapes themselves)', ctx.mirrorTool),
       tool('offset', 'Offset: the selected shapes get outlines a distance outside (negative: inside; a line moves to its left)', ctx.offsetTool),
       tool('project', 'Project (P): click faces, edges and points of bodies: they become shapes in this sketch, seen square onto its plane (a face: its outline and holes, closed; a point: a small construction circle around it)', ctx.projectTool, on('project')),
       h('hr'),
@@ -912,7 +912,7 @@ function editbar(ctx: UIContext): Node[] {
     tool('coat', 'Coat: a body (selected, or clicked next) made thicker all round, like paint', ctx.coatTool),
     tool('clash', 'Interference and clearance: where bodies overlap or come too close, also as their joints move', ctx.clashTool),
     tool('pattern', 'Pattern: copies of the selected bodies in a grid (counts, gap or overall size, a turn per copy) or around an axis (count, angle); in a sketch: of its shapes, the copies following them (shapes of one pattern selected: change it)', ctx.patternTool),
-    tool('mirror', 'Mirror: selected bodies (or the ones clicked next, Enter) across a face clicked next (empty space: the base plane facing you): mirrored copies', ctx.mirrorTool),
+    tool('mirror', 'Mirror: selected bodies (or the ones clicked next, Enter) across a face clicked next (empty space: the base plane facing you): mirrored copies (Copy off: the bodies themselves)', ctx.mirrorTool),
     tool('thread', 'Thread: a round face of a hole or a shaft (Alt-picked, or clicked next): a thread cut into it (Modelled), or a pilot hole at tap-drill size with the thread only drawn (Pilot; a shaft: Plain), its size by the face\'s Ø first; the hole or shaft is resized to fit it', ctx.threadTool),
     tool('target', 'Origin: the selected body or group (else the body clicked next) gets its origin where you click: a corner, centre or edge, or a face (Z out of it); nothing moves; Position and Rotation count from it', ctx.originTool),
     h('hr'),
