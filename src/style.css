@@ -553,6 +553,11 @@ select:not([multiple]) {
 
 /* a field: its label inside the input's box, on the left (the To object button joined on the right) */
 .field,
+.axis-move .pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .axis-move .cell {
   display: flex;
   align-items: center;

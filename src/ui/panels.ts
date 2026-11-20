@@ -1874,7 +1874,7 @@ function styleField(now: DimStyle | undefined | null, inherited: DimStyle, above
 /** Dimensions selected on a page: what the round ones show (Ø or R), how the linear ones measure, their decimals, delete. */
 function dimPanel(ctx: UIContext, s: Sheet, dims: Dimension[], part: 'side' | 'float'): Node[] {
   const switches = <K extends string>(label: string, of: Dimension[], key: 'kind' | 'dir', options: [K, string, string][]) =>
-    of.length ? [h('div', { className: 'row' }, h('span', {}, label), h('span', { className: 'segmented' }, ...options.map(([k, text, title]) => h('button', { className: of.every((d) => d[key] === k) ? 'on' : '', title: `${title}`, onclick: () => ctx.drawings.setDims(of.map((d) => d.id), (d) => ({ ...d, [key]: k })) }, text))))] : [];
+    of.length ? [h('span', { className: 'pair' }, h('span', { className: 'hint' }, label), h('span', { className: 'segmented' }, ...options.map(([k, text, title]) => h('button', { className: of.every((d) => d[key] === k) ? 'on' : '', title: `${title}`, onclick: () => ctx.drawings.setDims(of.map((d) => d.id), (d) => ({ ...d, [key]: k })) }, text))))] : [];
   const one = dims.length === 1;
   if (part === 'side')
     return [
@@ -1884,7 +1884,7 @@ function dimPanel(ctx: UIContext, s: Sheet, dims: Dimension[], part: 'side' | 'f
   return [
     ...switches('Shows', dims.filter((d) => d.kind === 'diameter' || d.kind === 'radius'), 'kind', [['diameter', 'Ø', 'Its diameter (a thread: its size)'], ['radius', 'R', 'Its radius']]),
     ...switches('Measures', dims.filter((d) => d.kind === 'linear'), 'dir', [['h', 'Across', 'The horizontal distance'], ['v', 'Up', 'The vertical distance'], ['aligned', 'Along', 'The distance along the points']]),
-    h('div', { className: 'row' }, decimalsField(ctx, `dims.${dims[0].id}.decimals`, dims.every((d) => d.decimals === dims[0].decimals) ? dims[0].decimals : null, s.views.find((v) => v.id === dims[0].view)?.decimals ?? s.decimals ?? ctx.doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, decimals })), 'Decimal places its value shows (empty: as its drawing)'), styleField(dims.every((d) => d.dimStyle === dims[0].dimStyle) ? dims[0].dimStyle : null, s.views.find((v) => v.id === dims[0].view)?.dimStyle ?? s.dimStyle ?? ctx.doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'its drawing', (dimStyle) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, dimStyle })))),
+    decimalsField(ctx, `dims.${dims[0].id}.decimals`, dims.every((d) => d.decimals === dims[0].decimals) ? dims[0].decimals : null, s.views.find((v) => v.id === dims[0].view)?.decimals ?? s.decimals ?? ctx.doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, decimals })), 'Decimal places its value shows (empty: as its drawing)'), styleField(dims.every((d) => d.dimStyle === dims[0].dimStyle) ? dims[0].dimStyle : null, s.views.find((v) => v.id === dims[0].view)?.dimStyle ?? s.dimStyle ?? ctx.doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'its drawing', (dimStyle) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, dimStyle }))),
   ];
 }
 
