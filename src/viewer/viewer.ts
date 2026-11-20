@@ -396,6 +396,8 @@ export class Viewer implements ToolView {
   hiddenSketches: ViewSketch[] = [];
   /** `rect`: its rectangle in its own coordinates (u0, v0, u1, v1). */
   workPlanes: { id: string; name: string; frame: Frame; rect: [number, number, number, number] }[] = [];
+  /** A tool's temporary planes (Mirror's three through the middle): orange, picked as work planes are, not kept. */
+  private aidPlanes: Viewer['workPlanes'] = [];
   private workMark = new THREE.Group();
   private alignMark = new THREE.Group();
   /** The work plane being edited (see `editPlane`), and a side of its rectangle being dragged (0 u0, 1 v0, 2 u1, 3 v1). */
@@ -503,6 +505,12 @@ export class Viewer implements ToolView {
     this.render();
   }
 
+  /** A tool's temporary planes (none: gone), see `aidPlanes`. */
+  setAidPlanes(planes: Viewer['workPlanes']) {
+    this.aidPlanes = planes;
+    this.drawWorkPlanes();
+  }
+
   /** The work plane hovered in the list: drawn orange (see `lightPlane`). */
   private hotPlane: string | null = null;
 
@@ -524,8 +532,9 @@ export class Viewer implements ToolView {
   private drawWorkPlanes() {
     for (const o of this.workMark.children) ((o as THREE.Mesh).geometry.dispose(), ((o as THREE.Mesh).material as THREE.Material).dispose());
     this.workMark.clear();
-    for (const p of this.workPlanes.map((w) => ({ ...w, selected: this.selection.includes(w.id) }))) {
-      const color = p.id === this.hotPlane ? 0xff8c1a : 0x2fae5a;
+    const aids = new Set(this.aidPlanes.map((w) => w.id));
+    for (const p of [...this.workPlanes, ...this.aidPlanes].map((w) => ({ ...w, selected: this.selection.includes(w.id) || w.id === this.hotPlane }))) {
+      const color = p.id === this.hotPlane || aids.has(p.id) ? 0xff8c1a : 0x2fae5a;
       const [u0, v0, u1, v1] = p.rect;
       const c = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => new THREE.Vector3(...toWorld(p.frame, u, v)));
       const fill = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([c[0], c[1], c[2], c[0], c[2], c[3]]), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: p.selected ? 0.28 : 0.14, side: THREE.DoubleSide, depthWrite: false }));
@@ -3721,7 +3730,7 @@ export class Viewer implements ToolView {
   /** The work planes `ray` passes through within their rectangles, nearest first (`d`: the distance); `images`: pictures too (`image` set). */
   private planesOn(ray: THREE.Ray, images = false) {
     const pictures = images ? this.images.map((im) => ({ ...im, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2], image: true })) : [];
-    return [...this.workPlanes, ...pictures]
+    return [...this.workPlanes, ...this.aidPlanes, ...pictures]
       .flatMap((w) => {
         const point = planeHit(ray, w.frame);
         if (!point) return [];

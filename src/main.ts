@@ -3560,15 +3560,28 @@ function mirrorTool() {
   // a face Alt-picked first is the plane (with nothing else selected: its own body mirrored across it)
   const face = viewer.pickedFaceItems()[0];
   if (face) return viewer.dropPicked(), mirrored(face.point, face.n);
-  toolHint = 'Mirror: click the face to mirror across · empty space: the base plane facing you · [Esc] Abort';
+  toolHint = 'Mirror: click the face or an orange middle plane to mirror across · empty space: the base plane facing you · [Esc] Abort';
   render();
   const option = mirrorOption(true);
+  // three planes through the bodies' middle, square to X, Y and Z, a little bigger than they are: a click mirrors across one
+  const box = bodies.reduce((b, id) => b.union(worldBox(history.current, id) ?? new Box3()), new Box3());
+  if (!box.isEmpty()) {
+    const [c, size] = [box.getCenter(new Vector3()), box.getSize(new Vector3())];
+    const pad = (k: number) => Math.max(10, 0.2 * size.getComponent(k)) + size.getComponent(k) / 2;
+    const axes: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    viewer.setAidPlanes(axes.map((n, k) => {
+      const [a, b] = [(k + 1) % 3, (k + 2) % 3];
+      return { id: `mirror:${'XYZ'[k]}`, name: `Middle, square to ${'XYZ'[k]}`, frame: { o: c.toArray(), x: axes[a], y: axes[b], n }, rect: [-pad(a), -pad(b), pad(a), pad(b)] };
+    }));
+  }
   viewer.pickFace((face) => {
+    viewer.setAidPlanes([]);
     option.remove();
     toolHint = null;
     if (!face) return render();
     mirrored(face.point, face.normal);
-  });
+  }, false, false, null, true); // work planes (and the middle ones) count
+
 }
 
 /**
