@@ -1409,19 +1409,22 @@ export function drawingsUI(host: DrawingsHost) {
       e.preventDefault();
       return dragElbow(chosen[0]);
     }
-    // one linear dimension selected: an extension line's start grabbed moves along it
+    // a selected linear dimension (a chain: each): an extension line's start grabbed moves along it
     const handle = !dimMode && !breaking && !detailFrom ? gapHandles().find((h) => dist(h.at, p) < PICK.px / pxPerMm()) : undefined;
     if (handle) {
       e.stopPropagation();
       e.preventDefault();
-      return dragGap(handle.k, handle.dir, p);
+      return dragGap(handle.id, handle.k, handle.dir, p);
     }
-    // one dimension selected: its value grabbed moves by itself
-    const value = chosen.length === 1 && valueBoxes.get(chosen[0]);
-    if (value && !dimMode && !breaking && !detailFrom && p[0] >= value[0] - 0.5 && p[0] <= value[2] + 0.5 && p[1] >= value[1] - 0.5 && p[1] <= value[3] + 0.5) {
+    // a selected dimension's value grabbed moves by itself
+    const value = !dimMode && !breaking && !detailFrom ? chosen.find((id) => {
+      const b = valueBoxes.get(id);
+      return b && p[0] >= b[0] - 0.5 && p[0] <= b[2] + 0.5 && p[1] >= b[1] - 0.5 && p[1] <= b[3] + 0.5;
+    }) : undefined;
+    if (value) {
       e.stopPropagation();
       e.preventDefault();
-      return dragValue(chosen[0], p);
+      return dragValue(value, p);
     }
     // a click on another page of the stack opens it
     const other = stack.find((x) => x.id !== open && p[0] >= x.box[0] && p[0] <= x.box[2] && p[1] >= x.box[1] && p[1] <= x.box[3]);
@@ -1705,27 +1708,29 @@ export function drawingsUI(host: DrawingsHost) {
     addEventListener('pointermove', move, { capture: true });
     addEventListener('pointerup', up, { capture: true });
   }
-  /** One linear dimension selected: its extension lines' starts, each a handle (`k`: which, `dir`: along it, away from its point). */
-  function gapHandles(): { k: 0 | 1; at: P2; dir: P2 }[] {
-    const d = chosen.length === 1 ? sheet()?.dims.find((x) => x.id === chosen[0] && x.kind === 'linear') : undefined;
-    const ext = d && dimLines.get(d.id);
-    if (!d || !ext || ext.length < 3) return [];
-    return ([0, 1] as const).map((k) => {
-      const [a, b] = ext[k];
-      const l = dist(a, b) || 1;
-      return { k, at: a, dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] as P2 };
+  /** The selected linear dimensions' extension lines' starts, each a handle (`k`: which, `dir`: along it, away from its point). */
+  function gapHandles(): { id: string; k: 0 | 1; at: P2; dir: P2 }[] {
+    const linear = new Set(sheet()?.dims.filter((x) => x.kind === 'linear').map((x) => x.id));
+    return chosen.flatMap((id) => {
+      const ext = linear.has(id) ? dimLines.get(id) : undefined;
+      if (!ext || ext.length < 3) return [];
+      return ([0, 1] as const).map((k) => {
+        const [a, b] = ext[k];
+        const l = dist(a, b) || 1;
+        return { id, k, at: a, dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] as P2 };
+      });
     });
   }
-  /** A selected dimension's extension line `k` started further from or nearer its point, dragged along it from `from`: its `gaps`, one undo step. */
-  function dragGap(k: 0 | 1, dir: P2, from: P2) {
-    const id = chosen[0];
+  /** Dimension `id`'s extension line `k` started further from or nearer its point, dragged along it from `from`: its `gaps`, one undo step; near its usual start it snaps back there. */
+  function dragGap(id: string, k: 0 | 1, dir: P2, from: P2) {
     const start = sheet()?.dims.find((d) => d.id === id)?.gaps ?? [0, 0];
     let first = true;
     const move = (e: PointerEvent) => {
       const p = paperAt(e);
       if (!p) return;
       const gaps = [...start] as [number, number];
-      gaps[k] = +(start[k] + (p[0] - from[0]) * dir[0] + (p[1] - from[1]) * dir[1]).toFixed(2);
+      const g = start[k] + (p[0] - from[0]) * dir[0] + (p[1] - from[1]) * dir[1];
+      gaps[k] = Math.abs(g) < PICK.snap / pxPerMm() ? 0 : +g.toFixed(2);
       change((x) => ({ ...x, dims: x.dims.map((d) => (d.id === id ? { ...d, gaps } : d)) }), !first);
       first = false;
     };
@@ -1733,13 +1738,14 @@ export function drawingsUI(host: DrawingsHost) {
     addEventListener('pointermove', move, { capture: true });
     addEventListener('pointerup', up, { capture: true });
   }
-  /** One dimension selected: its value's own place (where it is drawn unmoved), a snap point. */
+  /** The selected dimensions' values' own places (where each is drawn unmoved), snap points. */
   function valueHome(): P2[] {
-    const d = chosen.length === 1 ? sheet()?.dims.find((x) => x.id === chosen[0]) : undefined;
-    const b = d && valueBoxes.get(d.id);
-    if (!d || !b) return [];
-    const [sx, sy] = d.textShift ?? [0, 0];
-    return [[(b[0] + b[2]) / 2 - sx, (b[1] + b[3]) / 2 - sy]];
+    return (sheet()?.dims ?? []).flatMap((d) => {
+      const b = chosen.includes(d.id) && valueBoxes.get(d.id);
+      if (!b) return [];
+      const [sx, sy] = d.textShift ?? [0, 0];
+      return [[(b[0] + b[2]) / 2 - sx, (b[1] + b[3]) / 2 - sy] as P2];
+    });
   }
   /** A selected dimension's value dragged by itself from `from` (paper mm): its `textShift`, one undo step; near its own place it snaps back there. */
   function dragValue(id: string, from: P2) {
