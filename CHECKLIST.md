@@ -13,6 +13,16 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Drawings: the top bar says "Drawing 3 objects…" while drawings are worked out (", adding auto measurements" for new ones) (52ad919)
+- [ ] Exports: the key drawing's dotted circles and lines are one dotted line each (SVG and DXF); a DXF page's hidden lines dashed, own dotted pens dotted (20ef818)
+- [ ] Toolbar: rectangle, circle, polygon, line, sphere on: its modes beside the button, the one in use marked; a click picks one (caf17ec)
+- [ ] Render queue: no bar over the right panel; a ring around Render nice fills, its tooltip "nn % · k/n images" (1860646)
+- [ ] Align: three bodies, hover a choice: the preview holds still (56902d5)
+- [ ] Versions: double-click Now, type a name, Enter: a version by that name below Now (d440166)
+- [ ] Mark text in the Info box, ⌘C: the text is copied (not the body); click the view, ⌘C copies the body again (43e76fa)
+- [ ] Alt-pick edges of a body, + Fillets and chamfers… in its card: the fillet is on those edges (3ba2c82)
+- [ ] Sketch offset: Round rounds a sharp rectangle's corners outside, Sharp keeps them sharp (829ba93)
+- [ ] Laser: bodies on their own: no key; a group's bodies: key; unwrap: Max stretch only when a body stretches (1452c55)
 - [ ] Bug report online again: the button, ⌘B, command and hotkey row everywhere; without the dev server it downloads as one ZIP (8e1ccb9)
 
 ### 2026-11-19
