@@ -246,10 +246,17 @@ span.error,
   flex: 1;
 }
 /* the Drawings tab's export row: at the bottom of the column, under the list */
-.list-section > .page-export {
+/* the Drawings tab's foot: Save to, then the formats and Export (as tall as the format buttons) */
+.list-section > .page-foot {
   flex: none;
   margin: auto 0 0;
   padding: 6px 10px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.page-export > button.primary {
+  padding: 3px 12px;
 }
 .page-export > .segmented {
   flex: none;

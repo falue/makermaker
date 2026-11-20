@@ -1499,7 +1499,7 @@ function left(ctx: UIContext): Node[] {
     h('button', { className: f === pageFormat ? 'on' : '', title: `Export as ${f.toUpperCase()}${f === 'pdf' ? ' (all pages in one file)' : ' (a file per page, several in a ZIP)'}`, onclick: () => ((pageFormat = f), localStorage.setItem('makermaker.pageFormat', f), renderUI(latest!)) }, f.toUpperCase()),
   ));
   const exports = leftTab === 'drawings' && doc.sheets?.length
-    ? [...folderRow(ctx, 'drawings'), h('div', { className: 'row page-export' }, formats, h('button', { className: 'primary', title: `Export every page shown (an eye off leaves one out) as ${pageFormat.toUpperCase()}, true size`, onclick: () => ctx.drawings.exportAs(pageFormat) }, 'Export'))]
+    ? [h('div', { className: 'page-foot' }, ...folderRow(ctx, 'drawings'), h('div', { className: 'row page-export' }, formats, h('button', { className: 'primary', title: `Export every page shown (an eye off leaves one out) as ${pageFormat.toUpperCase()}, true size`, onclick: () => ctx.drawings.exportAs(pageFormat) }, 'Export')))]
     : [];
   const section = h('div', { className: 'list-section' }, head, body, ...exports);
   // objects dropped under the rows (a drop no row or the head took): to the end of the top level
