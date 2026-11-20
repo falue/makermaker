@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Label: icon a filled arrow, its line to a shelf, a T on it; two clicks (tip, elbow), the text beside the elbow away from the tip; selected: a ring at the elbow, dragged the text follows
+- [ ] Dimension selected: a ring where its number belongs; the number dragged near it snaps back
 - [ ] Text tool, Label: icon an arrow with a plain T; clicks: arrow tip, elbow, text start; the text on a line through the elbow, 2 mm clear, right-aligned when left of it; a leader bending round something runs 10 mm straight first
 - [ ] Dimension: picked only near its lines or on its number (not in the empty box around it); one linear dimension selected: a ring at each extension line's start, dragged along it the line starts further off or nearer
 - [ ] Text tool, Label: its arrow filled (ISO 129-1); a dimension's floating panel on one line

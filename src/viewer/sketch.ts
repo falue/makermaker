@@ -465,8 +465,6 @@ export class SketchTool implements Tool {
   private static guides: { at: THREE.Vector3; dir: THREE.Vector3; fixed: boolean }[] = [];
   /** The Text tool's label: its arrow's tip, clicked first (world), and where its text would go now. */
   private labelTip: V3 | null = null;
-  /** Its elbow, clicked second (world): the text's place clicked next. */
-  private labelElbow: V3 | null = null;
   private labelAt: THREE.Vector3 | null = null;
   /** Hover time (ms) on a line before it gets a guide (Settings → General). */
   static guideMs = 333;
@@ -625,12 +623,11 @@ export class SketchTool implements Tool {
       if (!at) return true;
       if (this.kind === 'text') {
         const point = v3(toWorld(target.frame, ...at)).toArray() as V3;
-        // a label: its arrow's tip first, then its elbow, then where its text starts
-        if (this.drawMode()?.id === 'label' && !this.labelTip) return (this.labelTip = point), this.host.hint('Label: click where its line bends · [Esc] back'), true;
-        if (this.drawMode()?.id === 'label' && !this.labelElbow) return (this.labelElbow = point), this.host.hint('Label: click where its text starts · [Esc] back'), true;
-        const [tip, elbow] = [this.labelTip, this.labelElbow];
-        [this.labelTip, this.labelElbow] = [null, null];
-        return this.host.done({ target, depth: 0, point, ...(tip ? { tip } : {}), ...(elbow ? { elbow } : {}) }), true;
+        // a label: its arrow's tip first, then its elbow (the text goes beside it, away from the tip)
+        if (this.drawMode()?.id === 'label' && !this.labelTip) return (this.labelTip = point), this.host.hint('Label: click where its line bends: the text goes there · [Esc] back'), true;
+        const tip = this.labelTip;
+        this.labelTip = null;
+        return this.host.done({ target, depth: 0, point, ...(tip ? { tip, elbow: point } : {}) }), true;
       }
       this.view.markFace();
       this.litPlane(null);
@@ -1095,8 +1092,7 @@ export class SketchTool implements Tool {
       return false;
     } else if (pressed(e, 'cancel')) {
       if (this.reaching) return (this.reaching = false), (this.aimed = null), this.view.aimAt(null), this.update(), true; // only the aiming ends
-      // a label's elbow or tip picked: only the last goes
-      if (ph.kind === 'hover' && this.labelElbow) return (this.labelElbow = null), this.host.hint('Label: click where its line bends · [Esc] back'), true;
+      // a label's tip picked: only that goes
       if (ph.kind === 'hover' && this.labelTip) return (this.labelTip = null), this.host.hint(this.hoverHint()), true;
       if (ph.kind === 'hover') return this.host.done(null), true;
       if (ph.kind === 'pull') return this.commit(true), this.update(), true; // a drawn shape stays flat
@@ -1172,7 +1168,7 @@ export class SketchTool implements Tool {
   private hoverHint(target?: Target) {
     if (this.ballMode()) return this.ballHint();
     if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Open this sketch' : `Click ${target ? target.name : 'a top face, an orange base plane or empty space'} to draw on it`} · [Esc] Abort`;
-    if (this.kind === 'text') return `${this.drawMode()?.id === 'label' ? 'Click what the label points at, then where its line bends, then where its text starts' : 'Click where a new text goes'} (it snaps as the drawing tools do), type it, Enter keeps it; the tool goes on · [Alt] or the button again: ${this.drawMode()?.id === 'label' ? 'Text' : 'Label'} · [Esc] stops`;
+    if (this.kind === 'text') return `${this.drawMode()?.id === 'label' ? 'Click what the label points at, then where its line bends (its text goes there)' : 'Click where a new text goes'} (it snaps as the drawing tools do), type it, Enter keeps it; the tool goes on · [Alt] or the button again: ${this.drawMode()?.id === 'label' ? 'Text' : 'Label'} · [Esc] stops`;
     const m = this.drawMode();
     const how = this.kind === 'line' ? ({ polygon: 'Click points', bezier: 'Click points, drag to pull handles', arc: 'Click a start and an end, then the bulge' }[m?.id ?? ''] ?? 'Click two points') : m?.lines ? 'Click a line' : m && m.clicks > 2 ? 'Click three times' : 'Drag (or click twice)';
     const modes = m ? ` · ${m.name} ([Alt], or the tool's button again: the next mode)` : '';
@@ -2257,10 +2253,7 @@ export class SketchTool implements Tool {
     if (this.labelTip && this.labelAt && ph.kind === 'hover') {
       const lead = new LineMaterial({ color: 0xff8c1a, linewidth: 1.5, depthTest: false });
       lead.resolution.set(this.view.el.clientWidth, this.view.el.clientHeight);
-      // tip to elbow (once clicked) to the pointer
-      const at = this.labelAt.toArray();
-      const way = this.labelElbow ? [...this.labelTip, ...this.labelElbow, ...this.labelElbow, ...at] : [...this.labelTip, ...at];
-      this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions(way), lead), marks([v3(this.labelTip), ...(this.labelElbow ? [v3(this.labelElbow)] : [])], 0xff8c1a, 10));
+      this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions([...this.labelTip, ...this.labelAt.toArray()]), lead), marks([v3(this.labelTip)], 0xff8c1a, 10));
     }
     if (this.snapped && ph.kind !== 'pull') {
       if (this.snapLine) {

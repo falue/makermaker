@@ -825,7 +825,7 @@ export function drawingsUI(host: DrawingsHost) {
       return bs.length ? [[Math.min(...bs.map((x) => x[0])), Math.min(...bs.map((x) => x[1])), Math.max(...bs.map((x) => x[2])), Math.max(...bs.map((x) => x[3]))]] : [];
     };
     stackPages(s);
-    host.viewer.setPaper(s.id, page, { marks: [...whole.flatMap(round), ...[...chosen.filter((id) => !inWhole.has(id)), ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : []))], corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : [])), ...gapHandles().map((h) => h.at)], snaps });
+    host.viewer.setPaper(s.id, page, { marks: [...whole.flatMap(round), ...[...chosen.filter((id) => !inWhole.has(id)), ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : []))], corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : [])), ...gapHandles().map((h) => h.at), ...valueHome(), ...elbowHandle()], snaps });
     autoDim(s);
   }
 
@@ -1402,6 +1402,13 @@ export function drawingsUI(host: DrawingsHost) {
     if (!open || e.button !== 0 || host.viewer.activeTool || !(e.target instanceof HTMLCanvasElement)) return;
     const p = paperAt(e);
     if (!p) return;
+    // one label selected: its elbow grabbed moves (its text beside it)
+    const elbow = !dimMode && !breaking && !detailFrom ? elbowHandle()[0] : undefined;
+    if (elbow && dist(elbow, p) < PICK.px / pxPerMm()) {
+      e.stopPropagation();
+      e.preventDefault();
+      return dragElbow(chosen[0]);
+    }
     // one linear dimension selected: an extension line's start grabbed moves along it
     const handle = !dimMode && !breaking && !detailFrom ? gapHandles().find((h) => dist(h.at, p) < PICK.px / pxPerMm()) : undefined;
     if (handle) {
@@ -1644,11 +1651,18 @@ export function drawingsUI(host: DrawingsHost) {
   }
 
   /** A new text at paper point `p`, typed in place (left empty it goes). */
+  /**
+   * A label's text beside its elbow (paper mm), away from its tip: on the line through the elbow, 2 mm clear of it,
+   * left-aligned to its right, right-aligned to its left.
+   */
+  function besideElbow(elbow: P2, tip: P2): Pick<SheetText, 'at' | 'elbow' | 'align'> {
+    const left = tip[0] > elbow[0];
+    const at: P2 = [+(elbow[0] + (left ? -2 : 2)).toFixed(2), +(elbow[1] + 1).toFixed(2)];
+    return { at, elbow: [+(elbow[0] - at[0]).toFixed(2), +(elbow[1] - at[1]).toFixed(2)], align: left ? 'right' : 'left' };
+  }
+
   function newText(p: P2, tip?: P2, elbow?: P2) {
-    // a label bent at an elbow: the text on the line through it, 2 mm clear of it, left of it right-aligned
-    const left = !!elbow && p[0] < elbow[0];
-    const at: P2 = elbow ? [left ? Math.min(p[0], elbow[0] - 2) : Math.max(p[0], elbow[0] + 2), elbow[1] + 1] : p;
-    const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+at[0].toFixed(1), +at[1].toFixed(1)], text: '', ...(tip ? tipAt(tip) : {}), ...(elbow ? { elbow: [+(elbow[0] - at[0]).toFixed(2), +(elbow[1] - at[1]).toFixed(2)] as P2, ...(left ? { align: 'right' as const } : {}) } : {}) };
+    const t: SheetText = { ...PLAIN_TEXT, id: newId(), at: [+p[0].toFixed(1), +p[1].toFixed(1)], text: '', ...(tip ? tipAt(tip) : {}), ...(tip && elbow ? besideElbow(elbow, tip) : {}) };
     change((s) => ({ ...s, texts: [...s.texts, t] }));
     editText(t.id);
   }
@@ -1671,6 +1685,26 @@ export function drawingsUI(host: DrawingsHost) {
   let values = new Map<string, { at: P2; turn: number }>();
   /** The open page's dimensions' values: where each lies (paper mm), to grab one by itself (see `dragValue`). */
   const valueBoxes = new Map<string, Box>();
+  /** One label selected: its elbow, a handle (moved: its text goes beside it again, see `besideElbow`). */
+  function elbowHandle(): P2[] {
+    const t = chosen.length === 1 ? sheet()?.texts.find((x) => x.id === chosen[0] && x.elbow) : undefined;
+    return t ? [[t.at[0] + t.elbow![0], t.at[1] + t.elbow![1]]] : [];
+  }
+  /** The selected label's elbow dragged: its text beside the new elbow, one undo step. */
+  function dragElbow(id: string) {
+    const tip = labelTips.get(id);
+    if (!tip) return;
+    let first = true;
+    const move = (e: PointerEvent) => {
+      const p = paperAt(e);
+      if (!p) return;
+      change((x) => ({ ...x, texts: x.texts.map((t) => (t.id === id ? { ...t, ...besideElbow([+p[0].toFixed(2), +p[1].toFixed(2)], tip) } : t)) }), !first);
+      first = false;
+    };
+    const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+    addEventListener('pointermove', move, { capture: true });
+    addEventListener('pointerup', up, { capture: true });
+  }
   /** One linear dimension selected: its extension lines' starts, each a handle (`k`: which, `dir`: along it, away from its point). */
   function gapHandles(): { k: 0 | 1; at: P2; dir: P2 }[] {
     const d = chosen.length === 1 ? sheet()?.dims.find((x) => x.id === chosen[0] && x.kind === 'linear') : undefined;
@@ -1699,15 +1733,24 @@ export function drawingsUI(host: DrawingsHost) {
     addEventListener('pointermove', move, { capture: true });
     addEventListener('pointerup', up, { capture: true });
   }
-  /** A selected dimension's value dragged by itself from `from` (paper mm): its `textShift`, one undo step. */
+  /** One dimension selected: its value's own place (where it is drawn unmoved), a snap point. */
+  function valueHome(): P2[] {
+    const d = chosen.length === 1 ? sheet()?.dims.find((x) => x.id === chosen[0]) : undefined;
+    const b = d && valueBoxes.get(d.id);
+    if (!d || !b) return [];
+    const [sx, sy] = d.textShift ?? [0, 0];
+    return [[(b[0] + b[2]) / 2 - sx, (b[1] + b[3]) / 2 - sy]];
+  }
+  /** A selected dimension's value dragged by itself from `from` (paper mm): its `textShift`, one undo step; near its own place it snaps back there. */
   function dragValue(id: string, from: P2) {
     const start = sheet()?.dims.find((d) => d.id === id)?.textShift ?? [0, 0];
     let first = true;
     const move = (e: PointerEvent) => {
       const p = paperAt(e);
       if (!p) return;
-      const textShift: P2 = [+(start[0] + p[0] - from[0]).toFixed(2), +(start[1] + p[1] - from[1]).toFixed(2)];
-      change((x) => ({ ...x, dims: x.dims.map((d) => (d.id === id ? { ...d, textShift } : d)) }), !first);
+      const shift: P2 = [+(start[0] + p[0] - from[0]).toFixed(2), +(start[1] + p[1] - from[1]).toFixed(2)];
+      const home = Math.hypot(...shift) < PICK.snap / pxPerMm();
+      change((x) => ({ ...x, dims: x.dims.map((d) => (d.id !== id ? d : home ? (({ textShift: _, ...rest }) => rest)(d) : { ...d, textShift: shift })) }), !first);
       first = false;
     };
     const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
