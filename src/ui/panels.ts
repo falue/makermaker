@@ -1910,6 +1910,8 @@ function textFloat(ctx: UIContext, s: Sheet, t: SheetText): Node[] {
 }
 
 /** The objects list of a drawing's settings unfolded (folded at first). */
+/** Groups opened in a drawing's object list (see `viewPanel`), this session. */
+const openHere = new Set<string>();
 let objectsOpen = false;
 
 /** A switch row: its label, and a checkbox; `on` undefined: some of what it sets are on, some off. */
@@ -1994,10 +1996,14 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
   // the objects, as the Objects tab lists them (no tool bodies): the eye shows or hides each in these drawings
   const tools = ownersOf(doc);
   const names = new Map([...doc.bodies, ...doc.groups].map((o) => [o.id, o.name]));
-  const objects = tree(doc, ctx.folded).filter((r) => !tools.has(r.id)).map((r) => {
+  // groups fold here on their own (closed first): open one to show or hide what is inside it
+  const closed = new Set(doc.groups.map((g) => g.id).filter((id) => !openHere.has(id)));
+  const objects = tree(doc, closed).filter((r) => !tools.has(r.id)).map((r) => {
     const on = same((v) => showsIn(doc, v, r.id));
     const eye = h('button', { className: 'icon', disabled: locked, innerHTML: icon(on === undefined ? 'eyeFaded' : on ? 'eye' : 'eyeOff'), title: on ? 'Hide it in this drawing' : 'Show it in this drawing', onclick: () => setViews((v) => ({ ...withShown(doc, v, r.id, !on), ...ctx.drawings.keepFrame(v.id) })) });
-    const el = h('div', { className: 'listed' }, h('span', { className: `name${r.kind === 'group' ? ' group' : ''}` }, names.get(r.id) ?? ''), eye);
+    const toggle = () => (openHere.has(r.id) ? openHere.delete(r.id) : openHere.add(r.id), renderUI(latest!));
+    const chevron = r.kind === 'group' ? [h('span', { className: `fold${r.open ? ' open' : ''}`, innerHTML: icon('chevron'), title: r.open ? 'Fold' : 'Show what is inside it', onclick: toggle })] : [];
+    const el = h('div', { className: 'listed' }, ...chevron, h('span', { className: `name${r.kind === 'group' ? ' group' : ''}`, ...(r.kind === 'group' ? { onclick: toggle } : {}) }, names.get(r.id) ?? ''), eye);
     el.style.paddingLeft = `${r.depth * 16}px`;
     return el;
   });
