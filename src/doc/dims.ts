@@ -45,7 +45,7 @@ export const linearSize = (d: Pick<Dimension, 'dir'>, a: P2, b: P2) => (d.dir ==
  * the ticks goes past the far one, the line carried on under it (beside it, a vertical one). `slant`: an aligned one's
  * extension lines along this direction (a model axis in an angled drawing), `offset` counted along it.
  */
-export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, value: string, width = 0, slant?: P2, style: DimStyle = 'iso129'): DimDrawn {
+export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, value: string, width = 0, slant?: P2, style: DimStyle = 'iso129', gaps: [number, number] = [0, 0]): DimDrawn {
   const iso = style === 'iso129';
   const off = iso ? DIM.offIso : DIM.off;
   // along the dimension line (u) and across it (n), and where the line runs through a and b
@@ -54,13 +54,15 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
   const level = a[0] * n[0] + a[1] * n[1] + offset;
   const onLine = (p: P2): P2 => (slant ? add(p, slant, offset) : add(p, n, level - (p[0] * n[0] + p[1] * n[1])));
   const [p1, p2] = [onLine(a), onLine(b)];
-  const ext = (p: P2, q: P2) => {
+  // an extension line from its point (`k`: a's 0, b's 1; its own gap more there, see `Dimension.gaps`) on past the dimension line
+  const ext = (p: P2, q: P2, k: 0 | 1) => {
+    const room = len(sub(q, p)) - 0.5; // its start stays short of the dimension line
     if (slant) {
       const s = Math.sign(offset) || 1;
-      return [add(p, slant, s * off), add(q, slant, s * DIM.over)];
+      return [add(p, slant, s * Math.min(room, off + gaps[k])), add(q, slant, s * DIM.over)];
     }
     const s = Math.sign(level - (p[0] * n[0] + p[1] * n[1])) || 1;
-    return [add(p, n, s * off), add(q, n, s * DIM.over)];
+    return [add(p, n, s * Math.min(room, off + gaps[k])), add(q, n, s * DIM.over)];
   };
   // ticks: the line turned 45° counter-clockwise (a vertical one's from top left to bottom right), through where the extension lines meet it
   const t = unit(add(u, [-u[1], u[0]]));
@@ -80,12 +82,12 @@ export function linear(dir: Dimension['dir'], a: P2, b: P2, offset: number, valu
     const inside = along >= 2 * DIM.arrow + DIM.gap;
     const fills = inside ? [arrowFill(lo, add(lo, u, 1)), arrowFill(hi, add(hi, u, -1))] : [arrowFill(lo, add(lo, u, -1)), arrowFill(hi, add(hi, u, 1))];
     const past = inside ? 0 : DIM.arrow + 2 * DIM.gap;
-    if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -past), add(hi, u, past)]], ticks: [], fills, text: placed(mid) };
-    return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -past), add(hi, u, past + width + 2 * DIM.gap)]], ticks: [], fills, text: placed(add(hi, u, past + DIM.gap + width / 2)) };
+    if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1, 0), ext(b, p2, 1), [add(lo, u, -past), add(hi, u, past)]], ticks: [], fills, text: placed(mid) };
+    return { lines: [ext(a, p1, 0), ext(b, p2, 1), [add(lo, u, -past), add(hi, u, past + width + 2 * DIM.gap)]], ticks: [], fills, text: placed(add(hi, u, past + DIM.gap + width / 2)) };
   }
-  if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, reach)]], ticks, text: placed(mid) };
+  if (width + 2 * DIM.gap <= along) return { lines: [ext(a, p1, 0), ext(b, p2, 1), [add(lo, u, -reach), add(hi, u, reach)]], ticks, text: placed(mid) };
   // too short: past the end further along the line
-  return { lines: [ext(a, p1), ext(b, p2), [add(lo, u, -reach), add(hi, u, width + 2 * DIM.gap)]], ticks, text: placed(add(hi, u, DIM.gap + width / 2)) };
+  return { lines: [ext(a, p1, 0), ext(b, p2, 1), [add(lo, u, -reach), add(hi, u, width + 2 * DIM.gap)]], ticks, text: placed(add(hi, u, DIM.gap + width / 2)) };
 }
 
 /**

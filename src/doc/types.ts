@@ -620,6 +620,8 @@ export interface Dimension {
   text?: string;
   /** Its value moved off its place by this (paper mm; dragged by itself while the dimension is selected). */
   textShift?: [number, number];
+  /** A linear one's extension lines: each one's start this much further from its point (paper mm; below 0 nearer), by its handle. */
+  gaps?: [number, number];
 }
 
 /**

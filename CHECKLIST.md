@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Dimension: picked only near its lines or on its number (not in the empty box around it); one linear dimension selected: a ring at each extension line's start, dragged along it the line starts further off or nearer
+- [ ] Text tool, Label: its arrow filled (ISO 129-1); a dimension's floating panel on one line
 - [ ] Drawings: select a dimension, drag its number: the number moves by itself (the dimension stays); undo puts it back
 - [ ] A drawing with Shadows turned by its blue point: no shadows while turning, back once let go (532d4e0)
 - [ ] Export dialog: a format switch, its hint changing with it, a real checkbox Only …, an Export button (Enter); one object exported: the file named after it
