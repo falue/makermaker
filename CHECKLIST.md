@@ -13,6 +13,10 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Save a design, laser / unwrap / 3D print / drawings export: Save to row; first export asks for the document's folder once, files land in ./laser etc.; Settings → Export renames the folders
+- [ ] Title block Customer: type a long name while autosave runs: nothing gets overwritten (17303b2)
+- [ ] Brackets: "(" before 44+22 gives (44+22 without ), before a space or at the end ( ) (d75eb02)
+- [ ] Real fog slider: the whole width now spans what its first fifth did (07d0aee)
 - [ ] Mirror a body: three orange middle planes show; a click on one mirrors across it; Esc removes them (2e94d6d)
 - [ ] Mirror with Copy off: the body itself is mirrored (one step in its history); sketch shapes mirrored in place (ec94d85)
 - [ ] Drawings: a cropped section keeps its outermost upright lines (fuse hunt: the plates' lobes) (4a5a31e)

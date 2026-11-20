@@ -450,8 +450,10 @@ export interface Backdrop {
 }
 
 /** A nice render: when, from where, on which background, and a small picture taken when it was asked for. */
-/** Where renders are saved: see `Doc.renderTo`. */
-export type RenderTo = 'beside' | 'renderings' | 'picked' | 'downloads';
+/** Where files of one kind are saved: see `Doc.exportTo`. */
+export type ExportTo = 'beside' | 'folder' | 'picked' | 'downloads';
+/** What is saved: renders, drawings (pages), laser, unwrap, 3D print and STEP files. */
+export type ExportKind = 'renders' | 'drawings' | 'laser' | 'unwrap' | 'print' | 'step';
 
 export interface RenderShot {
   id: string;
@@ -748,10 +750,11 @@ export interface Doc {
   /** The laser export's kerf and the Unwrap export's Max stretch (%), as typed in their panels (none: 0 and 5). */
   cutting?: { kerf?: string; stretch?: string };
   /**
-   * Where its renders are saved (this browser remembers the folder): next to the document, in "renderings" next to it,
-   * a picked folder, or Downloads; `name` as shown. None chosen: ./renderings once the design is saved, else Downloads.
+   * Where each kind of file is saved (this browser remembers the folders): next to the document, in its folder next to
+   * it (named in Settings → Export: ./renderings, ./laser …), a picked folder, or Downloads; `name` as shown. None
+   * chosen: its folder once the design is saved, else Downloads.
    */
-  renderTo?: { kind: RenderTo; name: string };
+  exportTo?: Partial<Record<ExportKind, { kind: ExportTo; name: string }>>;
   /** How it was looked at when saved (written only into the file, see main's `save`). */
   views?: Views;
   /** Its shapes' reference points as chosen (by shape id; -1, 0, 1 per own axis), written only into the file as `views`. */

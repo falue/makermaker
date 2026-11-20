@@ -63,7 +63,10 @@ export interface DrawingsHost {
   /** Opening and closing the workspace: the camera onto the paper, or back (and the model shown again). */
   enter(size: P2): void;
   leave(): void;
-  download(blob: Blob, name: string): void;
+  /** An exported file kept in the drawings' folder (see main's `keepFile`); where it went. */
+  keep(blob: Blob, name: string): Promise<string>;
+  /** Asked for at the click: the drawings' folder's permission. */
+  allowFolder(): Promise<void>;
   name(): string;
   /** When the design was saved last (null: not yet). */
   saved(): Date | null;
@@ -1757,6 +1760,7 @@ export function drawingsUI(host: DrawingsHost) {
     const all = sheets();
     const of = all.filter((s) => !s.hidden);
     if (!of.length) return host.notify('Export: all pages are hidden', true);
+    await host.allowFolder();
     for (let tries = 0; tries < 600; tries++) {
       const laid = of.map((s) => pageOf(s, all));
       const pages = laid.map((l) => l.page);
@@ -1772,15 +1776,17 @@ export function drawingsUI(host: DrawingsHost) {
           // letters the built-in fonts lack: a font of this computer that has them stands in
           const lacking = [...new Set(pages.flatMap((p) => p.texts.filter((t) => !fonts.has(t.font)).flatMap((t) => [...t.text].filter((ch) => winAnsi(ch) === undefined))))];
           const fallback = lacking.length ? await fallbackFont(lacking) : null;
-          host.download(new Blob([pagesPdf(pages, pixels, fonts, fallback ?? undefined)], { type: 'application/pdf' }), `${host.name()}.pdf`);
-          if (lacking.length && !fallback) return host.notify(`Exported ${count} as one PDF; ${lacking.slice(0, 5).join(' ')} became ? (no font of this computer could be read for them: add one to the design for these texts)`, true);
-          return host.notify(`Exported ${count} as one PDF${fallback ? `; ${fallback.name} stands in for ${lacking.slice(0, 5).join(' ')}${lacking.length > 5 ? ' …' : ''}` : ''}`);
+          const where = await host.keep(new Blob([pagesPdf(pages, pixels, fonts, fallback ?? undefined)], { type: 'application/pdf' }), `${host.name()}.pdf`);
+          if (lacking.length && !fallback) return host.notify(`Saved to ${where}: exported ${count} as one PDF; ${lacking.slice(0, 5).join(' ')} became ? (no font of this computer could be read for them: add one to the design for these texts)`, true);
+          return host.notify(`Saved to ${where}: exported ${count} as one PDF${fallback ? `; ${fallback.name} stands in for ${lacking.slice(0, 5).join(' ')}${lacking.length > 5 ? ' …' : ''}` : ''}`);
         }
         const faces = new Map(used.map((font) => [font.id, font]));
         const files = pages.map((p, k) => ({ name: `${host.name()} ${of[k].name}.${format}`, text: format === 'svg' ? pageSvg(p, faces) : pageDxf(p) }));
-        if (files.length === 1) host.download(new Blob([files[0].text], { type: format === 'svg' ? 'image/svg+xml' : 'application/dxf' }), files[0].name);
-        else host.download(new Blob([zipSync(Object.fromEntries(files.map((f) => [f.name, strToU8(f.text)])))], { type: 'application/zip' }), `${host.name()}_${format}.zip`);
-        return host.notify(`Exported ${count} as ${files.length === 1 ? `one ${format.toUpperCase()}` : `${format.toUpperCase()} files in a ZIP`}`);
+        const where =
+          files.length === 1
+            ? await host.keep(new Blob([files[0].text], { type: format === 'svg' ? 'image/svg+xml' : 'application/dxf' }), files[0].name)
+            : await host.keep(new Blob([zipSync(Object.fromEntries(files.map((f) => [f.name, strToU8(f.text)])))], { type: 'application/zip' }), `${host.name()}_${format}.zip`);
+        return host.notify(`Saved to ${where}: exported ${count} as ${files.length === 1 ? `one ${format.toUpperCase()}` : `${format.toUpperCase()} files in a ZIP`}`);
       }
       await new Promise((r) => setTimeout(r, 100));
     }

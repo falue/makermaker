@@ -40,7 +40,7 @@ import { defaultFont } from './doc/text';
 import { fontSource } from './ui/textStyle';
 import { autoSheet, FIRST_PAGE, newSheet, NO_CUT, shownBodies, titleBlockOf, viewAxes } from './doc/sheets';
 import { stepsKey } from './kernel/key';
-import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, RenderTo, Sketch, SketchPattern, SketchPlacement, SheetView, SplitFeature, ThreadFeature, Unit } from './doc/types';
+import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, ExportKind, ExportTo, Sketch, SketchPattern, SketchPlacement, SheetView, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
 import { addVersion, EXTENSION, pack, unpack, versionDate, type Version } from './io/design';
 import { pairKey, type ClashAsk, type ClashHit, type ClashResult } from './kernel/clash';
@@ -56,10 +56,10 @@ import { canUseFolders, recall, remember } from './io/scriptFolder';
 import { openVersions, type Picture } from './ui/versions';
 import type { ExportBody, ExportFormat, Piece, PrintCheck, Unwrapped } from './kernel/worker';
 import type { Side } from './kernel/unwrap';
-import { commands, COPY_TIP, measureButton, renderUI, scrub, showRenderProgress, showTab, tabOf, toObjectButton, wantsT, type Measure, type ObjectAlign, type Pick, type RenderJob, type ShapeField, type UIContext } from './ui/panels';
+import { commands, COPY_TIP, folderRow, measureButton, renderUI, scrub, showRenderProgress, showTab, tabOf, toObjectButton, wantsT, type Measure, type ObjectAlign, type Pick, type RenderJob, type ShapeField, type UIContext } from './ui/panels';
 import { sectionControls } from './ui/sections';
 import { explodeTree } from './viewer/explode';
-import { loadSettings, openSettings, saveSettings } from './ui/settings';
+import { EXPORT_KINDS, loadSettings, openSettings, saveSettings } from './ui/settings';
 import { pythonTerminal } from './ui/terminal';
 import { MAC, pressed, role, roleKeyName, send, type Action, comboText, keyOf, keysOf } from './ui/keys';
 import { openCommandBox } from './ui/commandBox';
@@ -738,7 +738,8 @@ const drawings = drawingsUI({
     modelCamera = null;
     render();
   },
-  download: (blob, name) => download(blob, name),
+  keep: (blob, name) => keepFile('drawings', blob, name),
+  allowFolder: () => allowFolder('drawings'),
   name: () => project(),
   saved: () => file.savedAt ?? null,
   notify: (text, bad) => notify(text, bad),
@@ -7040,16 +7041,18 @@ function bodyItems(id: string, usual = false): MenuItem[] {
 
 /** A sketch's right-click menu: `first`, then its shapes exported as a drawing. */
 function sketchMenu(id: string, x: number, y: number, first: MenuItem[] = []) {
-  contextMenu(x, y, [...first, ...(['svg', 'dxf'] as const).map((format) => ({ label: `Export as ${format.toUpperCase()}`, title: 'Its shapes at 1:1 in mm (construction lines left out)', run: () => exportSketch(id, format) }))]);
+  contextMenu(x, y, [...first, ...(['svg', 'dxf'] as const).map((format) => ({ label: `Export as ${format.toUpperCase()}`, title: 'Its shapes at 1:1 in mm (construction lines left out)', run: () => void run(() => exportSketch(id, format)) }))]);
 }
 
-/** A sketch's shapes as an SVG or DXF file, 1:1 in mm. */
-function exportSketch(id: string, format: 'svg' | 'dxf') {
+/** A sketch's shapes as an SVG or DXF file, 1:1 in mm, into the laser files' folder. */
+async function exportSketch(id: string, format: 'svg' | 'dxf') {
   const doc = history.current;
   const s = doc.sketches.find((x) => x.id === id)!;
   const cuts = sketchCuts(resolve(s, paramLookup(doc.params), '', new Map()).shapes);
   if (!cuts.length) return fail(`Nothing to export: ${s.name} has no shapes (construction lines stay out)`);
-  download(new Blob([format === 'svg' ? svgOf(cuts) : dxfOf(cuts)], { type: format === 'svg' ? 'image/svg+xml' : 'image/vnd.dxf' }), `${s.name.replace(/[^\w.-]+/g, '_') || 'sketch'}.${format}`);
+  await allowFolder('laser');
+  const where = await keepFile('laser', new Blob([format === 'svg' ? svgOf(cuts) : dxfOf(cuts)], { type: format === 'svg' ? 'image/svg+xml' : 'image/vnd.dxf' }), `${s.name.replace(/[^\w.-]+/g, '_') || 'sketch'}.${format}`);
+  notify(`${s.name} saved to ${where} as ${format.toUpperCase()}`);
 }
 
 /** Folds tool body `id` into its body's boolean step (it leaves the list, nothing is lost), or unfolds it again. */
@@ -8929,8 +8932,6 @@ function render() {
       saveNow: (id) => run(() => saveRenderNow(id)),
       download: downloadRender,
       versions: (id) => run(() => showVersions(id)),
-      folder: { to: renderTarget(), lost: renderFolderLost, can: canUseFolders(), saved: !!file.handle },
-      pickFolder: (to, pick) => run(() => pickRenderFolder(to, pick)),
       useView: (id) => {
         const shot = history.current.renders.find((r) => r.id === id);
         if (shot) viewer.setCameraState(shot.camera);
@@ -8939,6 +8940,8 @@ function render() {
     renderImage: () => run(snapshot),
     openSettings: () => settingsDialog(),
     terminal: { toggle: () => terminal.toggle(), open: terminal.isOpen() },
+    exportFolder: exportFolderState,
+    pickExportFolder: (kind, to, pick) => run(() => pickExportFolder(kind, to, pick)),
     reportBug: () => void reportBug(),
     pickedEdges: (body) => {
       const p = viewer.pickedEdgeSegs();
@@ -8997,14 +9000,18 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
   };
   const names = bodies.map(nameOf);
   const sheet = format === 'svg' || format === 'dxf';
+  const kind: ExportKind = sheet ? 'laser' : format === 'step' ? 'step' : 'print';
+  await allowFolder(kind); // asked at the click, before the work
   const { files, failed } = await busyWith(`Exporting ${format.toUpperCase()}`, () => kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && settings.filesApart, bodies.map((b) => b.id)));
   const type = { stl: 'model/stl', '3mf': 'model/3mf', step: 'model/step', svg: 'image/svg+xml', dxf: 'image/vnd.dxf' }[format];
   // laser: one sheet of all (named after the body when it is one), or a file per piece in a ZIP
-  if (sheet && files.length === 1) download(new Blob([files[0].data], { type }), `${bodies.length === 1 ? names[0] : project()}.${format}`);
-  else if ((format === 'step' || format === '3mf') && files.length) download(new Blob([files[0].data], { type }), `${project()}.${format}`);
-  else if (files.length === 1) download(new Blob([files[0].data], { type }), `${files[0].name}.${format}`);
-  else if (files.length) download(new Blob([zipSync(Object.fromEntries(files.map((f) => [`${f.name}.${format}`, new Uint8Array(f.data)])))]), `${project()}_${format}.zip`);
-  notify(`Exported ${format === 'step' || format === '3mf' || (sheet && files.length === 1) ? `${bodies.length - failed.length} bodies as one ${format.toUpperCase()} file` : `${files.length} ${format.toUpperCase()} file${files.length === 1 ? '' : 's'}`}${failed.length ? `; could not make: ${failed.join(', ')}` : ''}${meshesLeft()}`, failed.length > 0);
+  const keep = (blob: Blob, name: string) => keepFile(kind, blob, name);
+  let where = '';
+  if (sheet && files.length === 1) where = await keep(new Blob([files[0].data], { type }), `${bodies.length === 1 ? names[0] : project()}.${format}`);
+  else if ((format === 'step' || format === '3mf') && files.length) where = await keep(new Blob([files[0].data], { type }), `${project()}.${format}`);
+  else if (files.length === 1) where = await keep(new Blob([files[0].data], { type }), `${files[0].name}.${format}`);
+  else if (files.length) where = await keep(new Blob([zipSync(Object.fromEntries(files.map((f) => [`${f.name}.${format}`, new Uint8Array(f.data)])))]), `${project()}_${format}.zip`);
+  notify(`${where ? `Saved to ${where}: ` : ''}Exported ${format === 'step' || format === '3mf' || (sheet && files.length === 1) ? `${bodies.length - failed.length} bodies as one ${format.toUpperCase()} file` : `${files.length} ${format.toUpperCase()} file${files.length === 1 ? '' : 's'}`}${failed.length ? `; could not make: ${failed.join(', ')}` : ''}${meshesLeft()}`, failed.length > 0);
 }
 
 /** The top bar's loader says `label` while `task` runs. */
@@ -9069,15 +9076,18 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     if (kind === 'print') return void run(() => exportBodies(exportChoice.print, chosen));
     if (kind === 'unwrap')
       return void run(async () => {
+        await allowFolder('unwrap'); // asked at the click
         // the key drawing too (of the keyed bodies; none keyed: none), waited for if it is still being drawn
         const pieces = unwrappedPieces(chosen);
         const key = chosen.some(keyed) ? await busyWith('Exporting: drawing the key', () => unwrapKey(chosen).piece) : null;
         const format = exportChoice.unwrap;
         const files = cutFiles([...pieces, ...(key ? [key] : [])], format, settings.filesApart);
         const name = `${chosen.length === 1 ? chosen[0].name.replace(/[^\w.-]+/g, '_') || 'body' : project()}_unwrapped`;
-        if (files.length === 1) download(new Blob([files[0].text], { type: format === 'svg' ? 'image/svg+xml' : 'image/vnd.dxf' }), `${name}.${format}`);
-        else download(new Blob([zipSync(Object.fromEntries(files.map((f) => [`${f.name}.${format}`, strToU8(f.text)])))]), `${name}.zip`);
-        notify(`Exported ${pieces.length} flat piece${pieces.length === 1 ? '' : 's'} of ${chosen.length} bod${chosen.length === 1 ? 'y' : 'ies'}${key ? ' and a key drawing' : ''} as ${files.length === 1 ? `one ${format.toUpperCase()} file` : `${files.length} ${format.toUpperCase()} files in a ZIP`}`);
+        const where =
+          files.length === 1
+            ? await keepFile('unwrap', new Blob([files[0].text], { type: format === 'svg' ? 'image/svg+xml' : 'image/vnd.dxf' }), `${name}.${format}`)
+            : await keepFile('unwrap', new Blob([zipSync(Object.fromEntries(files.map((f) => [`${f.name}.${format}`, strToU8(f.text)])))]), `${name}.zip`);
+        notify(`Saved to ${where}: exported ${pieces.length} flat piece${pieces.length === 1 ? '' : 's'} of ${chosen.length} bod${chosen.length === 1 ? 'y' : 'ies'}${key ? ' and a key drawing' : ''} as ${files.length === 1 ? `one ${format.toUpperCase()} file` : `${files.length} ${format.toUpperCase()} files in a ZIP`}`);
       });
     const kerf = length(sheetValues().kerf) ?? 0;
     void run(() => exportBodies(exportChoice.laser, chosen, (b) => ({ face: faces.get(b.id), kerf, keyed: keyed(b) })));
@@ -9282,6 +9292,8 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     allRow.append(all, Object.assign(document.createElement('span'), { className: 'name', textContent: every ? 'Unselect all' : 'Select all' }));
     box.querySelector('.export-rows')!.append(...(bodies.length > 1 ? [allRow] : []), ...rows());
     if (kind !== 'print') box.insertBefore(preview, foot);
+    // where the files go (a change shows here at once)
+    box.insertBefore(Object.assign(document.createElement('div'), { className: 'export-save' }), foot).append(...folderRow({ exportFolder: exportFolderState, pickExportFolder: (k, to, pick) => void run(async () => (await pickExportFolder(k, to, pick), draw())) }, kind));
     showPreview();
     if (kind === 'laser') laserAsk();
     if (caret !== null) stretch.focus(), stretch.setSelectionRange(caret, caret);
@@ -9338,7 +9350,7 @@ async function newShot(results: RenderShot['results'] = []) {
 function saveLive(camera: CameraState, background: Backdrop, image: Blob, shot?: string) {
   const id = shot && history.current.renders.some((r) => r.id === shot) ? shot : newId();
   void run(async () => {
-    await allowRenderFolder();
+    await allowFolder('renders');
     const result = { at: new Date().toISOString(), preview: await previewOf(image), nice: true };
     const doc = history.current;
     const i = doc.renders.findIndex((r) => r.id === id);
@@ -9362,7 +9374,7 @@ viewer.liveHost = {
 
 /** Render `id` again (nicely) with the model as it is now, queued; it saves itself. Its render under way stops first (it would run to its end, then this one). */
 function renderAgain(id: string) {
-  void allowRenderFolder();
+  void allowFolder('renders');
   const running = jobs.get(id);
   if (running?.state === 'rendering') running.cancel = true;
   queueJob(id, { state: 'waiting', done: 0, again: true });
@@ -9378,7 +9390,7 @@ function queueJob(id: string, job: RenderJob) {
 
 /** Render nice: a new render of the view, queued. */
 async function shoot() {
-  await allowRenderFolder();
+  await allowFolder('renders');
   queueJob(await newShot(), { state: 'waiting', done: 0 });
   render();
   await renderQueue();
@@ -9386,7 +9398,7 @@ async function shoot() {
 
 /** Snapshot: downloads the view as a PNG and keeps it in the renders (without opening them), ready to be rendered nicely. */
 async function snapshot() {
-  await allowRenderFolder();
+  await allowFolder('renders');
   busy.add('Snapshot');
   render();
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); // the bar shows before the work blocks
@@ -9461,30 +9473,62 @@ function downloadRender(id: string) {
   if (image) download(image, renderName(id));
 }
 
-/** Writing to the render folder failed (gone, renamed, no permission): its row says so until it is picked again. */
-let renderFolderLost = false;
-/** Where this browser keeps the document's picked render folder, and the folder it is in: by its file's name. */
-const renderKey = (name = file.name) => `renders ${name}`;
+/** Kinds whose folder failed to be written to (gone, renamed, no permission): their row says so until picked again. */
+const folderLost = new Set<ExportKind>();
+/** Where this browser keeps a kind's picked folder, and the folder the document is in: by its file's name. */
+const pickedKey = (kind: ExportKind, name = file.name) => `${kind} ${name}`;
 const docFolderKey = (name = file.name) => `folder ${name}`;
 
-/** Where renders go: the design's choice; none chosen, ./renderings once the design is saved; null: Downloads. */
-function renderTarget(): { kind: RenderTo; name: string } | null {
-  const to = history.current.renderTo ?? (file.handle ? { kind: 'renderings' as const, name: './renderings' } : undefined);
+/** Where files of `kind` go, as their Save to row shows it (see `UIContext.exportFolder`). */
+const exportFolderState = (kind: ExportKind) => ({ to: exportTarget(kind), lost: folderLost.has(kind), can: canUseFolders(), saved: !!file.handle, folder: settings.exportFolders[kind] });
+
+/** Where files of `kind` go: the design's choice; none chosen, its folder next to the document once saved; null: Downloads. */
+function exportTarget(kind: ExportKind): { kind: ExportTo; name: string } | null {
+  const to = history.current.exportTo?.[kind] ?? (file.handle ? { kind: 'folder' as const, name: `./${settings.exportFolders[kind]}` } : undefined);
   return to && to.kind !== 'downloads' ? to : null;
 }
 
-/** The folder renders go to (`create`: ./renderings made if missing); none: Downloads, or this browser does not know it. */
-async function renderDir(create: boolean) {
-  const to = renderTarget();
+/** The folder files of `kind` go to (`create`: its folder next to the document made if missing); none: Downloads, or this browser does not know it. */
+async function exportDir(kind: ExportKind, create: boolean) {
+  const to = exportTarget(kind);
   if (!to) return null;
-  if (to.kind === 'picked') return recall<FileSystemDirectoryHandle>(renderKey());
+  if (to.kind === 'picked') return recall<FileSystemDirectoryHandle>(pickedKey(kind));
   const folder = await recall<FileSystemDirectoryHandle>(docFolderKey());
-  return to.kind === 'beside' || !folder ? folder : folder.getDirectoryHandle('renderings', { create });
+  return to.kind === 'beside' || !folder ? folder : folder.getDirectoryHandle(settings.exportFolders[kind], { create });
+}
+
+/**
+ * A file of `kind` kept: in its folder (Downloads instead, with a note, when that fails); without a folder downloaded
+ * when `fallback`, else only kept in the design (a render's small copy). Where it went, for a message.
+ */
+async function keepFile(kind: ExportKind, blob: Blob, name: string, fallback = true): Promise<string> {
+  const where = exportTarget(kind)?.name;
+  const downloaded = () => (fallback && download(blob, name), 'Downloads');
+  if (!where) return downloaded();
+  try {
+    const dir = await exportDir(kind, true);
+    // its default folder whose document folder was not given (the picker cancelled): Downloads, quietly
+    if (!dir && !history.current.exportTo?.[kind]) return downloaded();
+    if (!dir) throw new Error(`this browser does not know the folder "${where}" yet`);
+    if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') throw new Error(`the folder "${where}" needs your permission again`);
+    const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    await writable.write(blob);
+    await writable.close();
+    folderLost.delete(kind);
+    return where;
+  } catch (err) {
+    folderLost.add(kind);
+    download(blob, name);
+    notify(`Saved to Downloads: ${(err as Error).name === 'NotFoundError' ? `the folder "${where}" is gone` : (err as Error).message}. Pick it again under Save to`, true);
+    return 'Downloads';
+  } finally {
+    render();
+  }
 }
 
 /** Render `id`'s picture as far as it got (still rendering), kept as one of its results; the render goes on. */
 async function saveRenderNow(id: string) {
-  await allowRenderFolder();
+  await allowFolder('renders');
   const canvas = jobs.get(id)?.canvas;
   const image = canvas && (await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png')));
   if (!image) return;
@@ -9496,30 +9540,8 @@ async function saveRenderNow(id: string) {
   render();
 }
 
-/**
- * A finished picture of render `id` kept: in the document's render folder, every version (Downloads instead, with a
- * note, when that fails); without a folder downloaded when `fallback` (asked for), else only shown.
- */
-async function keepRender(id: string, image: Blob, fallback: boolean) {
-  const name = renderTarget()?.name;
-  if (!name) return fallback && download(image, renderName(id));
-  try {
-    const dir = await renderDir(true);
-    // the default ./renderings whose folder was not given (the picker cancelled): Downloads, quietly
-    if (!dir && !history.current.renderTo) return fallback && download(image, renderName(id));
-    if (!dir) throw new Error(`this browser does not know the folder "${name}" yet`);
-    if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') throw new Error(`the folder "${name}" needs your permission again`);
-    const writable = await (await dir.getFileHandle(renderName(id), { create: true })).createWritable();
-    await writable.write(image);
-    await writable.close();
-    renderFolderLost = false;
-  } catch (err) {
-    renderFolderLost = true;
-    download(image, renderName(id));
-    notify(`Render saved to Downloads: ${(err as Error).name === 'NotFoundError' ? `the folder "${name}" is gone` : (err as Error).message}. Pick it again in the renders panel`, true);
-  }
-  render();
-}
+/** A finished picture of render `id` kept in the render folder, every version (see `keepFile`). */
+const keepRender = (id: string, image: Blob, fallback: boolean) => keepFile('renders', image, renderName(id), fallback);
 
 /**
  * Render `id`'s versions in a gallery: every picture of it in the render folder (asking for permission, this is a
@@ -9533,7 +9555,7 @@ async function showVersions(id: string) {
   let versions: Picture[] = shot.results.map((r) => ({ at: new Date(r.at), nice: r.nice, url: async () => r.preview }));
   const image = jobs.get(id)?.image;
   if (image) versions[0] = { ...versions[0], url: async () => url(image) };
-  const dir = await renderDir(false).catch(() => null); // ./renderings not made yet: none there
+  const dir = await exportDir('renders', false).catch(() => null); // ./renderings not made yet: none there
   if (dir && (await dir.requestPermission({ mode: 'readwrite' }).catch(() => 'denied')) === 'granted') {
     // its files: `<file>_render_<n>_<date>_<time>.png`
     const name = project().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -9546,7 +9568,7 @@ async function showVersions(id: string) {
       }
       if (found.length) versions = found.sort((a, b) => +b.at - +a.at);
     } catch {
-      renderFolderLost = true; // gone: the copies in the file
+      folderLost.add('renders'); // gone: the copies in the file
     }
   }
   // its shape, camera and actions above its pictures (those starting something close it)
@@ -9571,42 +9593,49 @@ async function showVersions(id: string) {
 }
 
 /**
- * Where renders are saved from now on (none: Downloads). A picked folder: the last one again, or picked (`pick`, or
- * none known yet). Next to the document and ./renderings: its folder, which a page cannot see; picked once (the
- * picker starts there), checked to hold the document, then remembered.
+ * Where files of `kind` are saved from now on (none: Downloads). A picked folder: the last one again, or picked (`pick`,
+ * or none known yet). Next to the document and its folder there: the document's folder, which a page cannot see; picked
+ * once (the picker starts there), checked to hold the document, then remembered for all kinds.
  */
-async function pickRenderFolder(to: RenderTo, pick = false) {
-  const set = (name: string) => ((renderFolderLost = false), commit({ ...history.current, renderTo: { kind: to, name } }));
+async function pickExportFolder(kind: ExportKind, to: ExportTo, pick = false) {
+  const set = (name: string) => (folderLost.delete(kind), commit({ ...history.current, exportTo: { ...history.current.exportTo, [kind]: { kind: to, name } } }));
   if (to === 'downloads') return set('Downloads');
   if (to === 'picked') {
-    const last = await recall<FileSystemDirectoryHandle>(renderKey());
-    const dir = last && !pick ? last : await window.showDirectoryPicker!({ id: 'makermaker-renders', mode: 'readwrite', startIn: last ?? file.handle ?? 'pictures' }).catch(() => null);
+    const last = await recall<FileSystemDirectoryHandle>(pickedKey(kind));
+    const dir = last && !pick ? last : await window.showDirectoryPicker!({ id: `makermaker-${kind}`, mode: 'readwrite', startIn: last ?? file.handle ?? 'documents' }).catch(() => null);
     if (!dir) return render(); // cancelled: stays as it is
-    await remember(renderKey(), dir);
+    await remember(pickedKey(kind), dir);
     return set(dir.name);
   }
+  const folder = await documentFolder();
+  if (!folder) return render();
+  if (to === 'folder') await folder.getDirectoryHandle(settings.exportFolders[kind], { create: true });
+  set(to === 'beside' ? folder.name : `${folder.name}/${settings.exportFolders[kind]}`);
+}
+
+/** The folder the saved document is in, with permission: known to this browser, else picked (checked to hold it) and remembered; null: none (unsaved, cancelled). */
+async function documentFolder() {
   const doc = file.handle;
-  if (!doc) return render();
+  if (!doc) return null;
   let folder = await recall<FileSystemDirectoryHandle>(docFolderKey());
   const holds = async (dir: FileSystemDirectoryHandle) => (await dir.resolve(doc).catch(() => null))?.length === 1;
   if (!folder || (await folder.requestPermission({ mode: 'readwrite' })) !== 'granted' || !(await holds(folder))) {
     folder = await window.showDirectoryPicker!({ id: 'makermaker-document', mode: 'readwrite', startIn: doc }).catch(() => undefined);
-    if (!folder) return render();
-    if (!(await holds(folder))) return notify(`"${folder.name}" does not hold ${file.name}: pick the folder the document is in`, true), render();
+    if (!folder) return null;
+    if (!(await holds(folder))) return notify(`"${folder.name}" does not hold ${file.name}: pick the folder the document is in`, true), null;
     await remember(docFolderKey(), folder);
   }
-  if (to === 'renderings') await folder.getDirectoryHandle('renderings', { create: true });
-  set(to === 'beside' ? folder.name : `${folder.name}/renderings`);
+  return folder;
 }
 
 /**
- * Asked for at a click, so the render can be written later: permission for the render folder, if one is set; the
- * default ./renderings whose document folder this browser does not know yet: that folder (cancelled: Downloads, asked
- * again next time).
+ * Asked for at a click, so files of `kind` can be written later: permission for its folder, if one is set; its default
+ * folder whose document folder this browser does not know yet: that folder (cancelled: Downloads, asked again next time).
  */
-async function allowRenderFolder() {
-  if (!history.current.renderTo && file.handle && !(await recall<FileSystemDirectoryHandle>(docFolderKey()))) return pickRenderFolder('renderings');
-  const dir = await renderDir(false).catch(() => null);
+async function allowFolder(kind: ExportKind) {
+  if (!canUseFolders()) return;
+  if (!history.current.exportTo?.[kind] && file.handle && !(await recall<FileSystemDirectoryHandle>(docFolderKey()))) return pickExportFolder(kind, 'folder');
+  const dir = await exportDir(kind, false).catch(() => null);
   if (dir && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') await dir.requestPermission({ mode: 'readwrite' });
 }
 
@@ -10257,10 +10286,13 @@ async function save(as = false) {
   const versions = addVersion(file.versions, doc);
   const saved = await saveFile(await pack(withViews(doc), versions, kernel.cached()), file.name, as ? undefined : file.handle);
   if (!saved) return;
-  // saved under another name: its picked render folder goes along, its folder if it is still the one it is in
+  // saved under another name: its picked export folders go along, its folder if it is still the one it is in
   if (saved.name !== file.name) {
-    const [picked, folder] = await Promise.all([recall<FileSystemDirectoryHandle>(renderKey()), recall<FileSystemDirectoryHandle>(docFolderKey())]);
-    if (picked) await remember(renderKey(saved.name), picked);
+    for (const kind of Object.keys(EXPORT_KINDS) as ExportKind[]) {
+      const picked = await recall<FileSystemDirectoryHandle>(pickedKey(kind));
+      if (picked) await remember(pickedKey(kind, saved.name), picked);
+    }
+    const folder = await recall<FileSystemDirectoryHandle>(docFolderKey());
     if (folder && saved.handle && (await folder.resolve(saved.handle).catch(() => null))?.length === 1) await remember(docFolderKey(saved.name), folder);
   }
   file = { ...saved, versions, saved: doc, savedAt: new Date() };

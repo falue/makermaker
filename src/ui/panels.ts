@@ -8,7 +8,7 @@ import { freed, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
 import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, frame, SCALE_BAR } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
-import type { Body, BooleanOp, Dimension, Doc, EdgeRule, Expr, Feature, Group, Joint, LinePen, Material, PageImage, Paper, Profile, RenderTo, SectionMark, Sheet, SheetText, SheetView, TitleBlock, Unit, ViewCut, ViewDir } from '../doc/types';
+import type { Body, BooleanOp, Dimension, Doc, EdgeRule, Expr, Feature, Group, Joint, LinePen, Material, PageImage, Paper, Profile, ExportKind, ExportTo, SectionMark, Sheet, SheetText, SheetView, TitleBlock, Unit, ViewCut, ViewDir } from '../doc/types';
 import { PENS } from '../io/drawings';
 import { DIM_STYLES, type DimStyle } from '../doc/dims';
 import { arcOf, bounds, type Align, type DrawnProfile } from '../doc/profiles';
@@ -342,11 +342,11 @@ export interface UIContext {
     useView(id: string): void;
     /** Its versions in a gallery. */
     versions(id: string): void;
-    /** Where renders are saved (none: Downloads), whether writing there failed, whether this browser can pick folders, whether the document has a file next to which to save. */
-    folder: { to: { kind: RenderTo; name: string } | null; lost: boolean; can: boolean; saved: boolean };
-    /** Save renders there from now on; `pick`: pick another folder. */
-    pickFolder(to: RenderTo, pick?: boolean): void;
   };
+  /** Where files of `kind` are saved (none: Downloads), whether writing there failed, whether this browser can pick folders, whether the document has a file next to which to save, its folder's name. */
+  exportFolder(kind: ExportKind): { to: { kind: ExportTo; name: string } | null; lost: boolean; can: boolean; saved: boolean; folder: string };
+  /** Save files of `kind` there from now on; `pick`: pick another folder. */
+  pickExportFolder(kind: ExportKind, to: ExportTo, pick?: boolean): void;
   /** Reference point of a shape's fields (-1, 0, 1 per own axis): X / Y measure it, sizes and turns keep it. */
   shapeRef(shape: string): [number, number];
   setShapeRef(shape: string, ref: [number, number]): void;
@@ -1480,7 +1480,7 @@ function left(ctx: UIContext): Node[] {
     h('button', { className: f === pageFormat ? 'on' : '', title: `Export as ${f.toUpperCase()}${f === 'pdf' ? ' (all pages in one file)' : ' (a file per page, several in a ZIP)'}`, onclick: () => ((pageFormat = f), localStorage.setItem('makermaker.pageFormat', f), renderUI(latest!)) }, f.toUpperCase()),
   ));
   const exports = leftTab === 'drawings' && doc.sheets?.length
-    ? [h('div', { className: 'row page-export' }, formats, h('button', { className: 'primary', title: `Export every page shown (an eye off leaves one out) as ${pageFormat.toUpperCase()}, true size`, onclick: () => ctx.drawings.exportAs(pageFormat) }, 'Export'))]
+    ? [...folderRow(ctx, 'drawings'), h('div', { className: 'row page-export' }, formats, h('button', { className: 'primary', title: `Export every page shown (an eye off leaves one out) as ${pageFormat.toUpperCase()}, true size`, onclick: () => ctx.drawings.exportAs(pageFormat) }, 'Export'))]
     : [];
   const section = h('div', { className: 'list-section' }, head, body, ...exports);
   // objects dropped under the rows (a drop no row or the head took): to the end of the top level
@@ -1586,7 +1586,7 @@ function rendersPanel(ctx: UIContext): Node[] {
         h(
           'div',
           { className: 'render-options' },
-          ...renderFolderRow(renders),
+          ...folderRow(ctx, 'renders'),
           h('div', { className: 'row' }, h('span', { className: 'hint' }, 'Background'), button('Edit…', ctx.openSettings, "The design's background and photo sphere, for its 3D view and every render: Settings")),
           h('div', { className: 'row' }, h('span', { className: 'hint' }, 'Light'), button('Edit…', ctx.openRenderLight, 'The light every render of this file takes: Settings, Light, Rendering')),
           h('p', { className: 'hint' }, 'Each render keeps its camera; background and light are the design’s. Render again renders that view with the model as it is now and saves itself. Full pictures stay until the page reloads (and in the folder they are saved to); small copies are saved in the file.'),
@@ -1618,20 +1618,19 @@ export function showRenderProgress(id: string, done: number) {
   for (const el of document.querySelectorAll<HTMLElement>(`[data-progress="${id}"]`)) setProgress(el, done);
 }
 
-/** Where finished renders go: Downloads, or a folder that keeps every version (next to the document, its ./renderings, or picked). */
-function renderFolderRow(renders: UIContext['renders']) {
-  if (!renders.folder.can) return [];
-  const { to, lost, saved } = renders.folder;
+/** Where files of `kind` go: Downloads, or a folder that keeps every version (next to the document, its folder there, or picked); none: this browser cannot pick folders. */
+export function folderRow(ctx: { exportFolder: UIContext['exportFolder']; pickExportFolder: UIContext['pickExportFolder'] }, kind: ExportKind): HTMLElement[] {
+  const { to, lost, saved, can, folder } = ctx.exportFolder(kind);
+  if (!can) return [];
   const unsaved = saved ? '' : ' (save the document first)';
   // lost: shown as such (`lost`, left out of the open list) and on top of the list again (`again`): choosing it picks
   // that place again (a picked folder: its picker)
   const missing = `${to?.name}: missing, pick again`;
-  const options = { ...(to && lost ? { lost: missing, again: missing } : {}), downloads: 'Downloads', beside: `Next to the document${unsaved}`, renderings: `./renderings${unsaved}`, ...(to?.kind === 'picked' ? { picked: to.name } : {}), pick: 'Pick a folder…' };
-  const list = select<string>(to && lost ? 'lost' : (to?.kind ?? 'downloads'), options, (v) =>
-    v === 'again' ? renders.pickFolder(to!.kind, to!.kind === 'picked') : v === 'pick' ? renders.pickFolder('picked', true) : renders.pickFolder(v as RenderTo),
-  );
-  for (const o of list.options) (o.disabled = !saved && (o.value === 'beside' || o.value === 'renderings')), (o.hidden = o.value === 'lost');
-  list.title = `Where finished renders are saved: a folder that keeps every version of every render${to ? ` (now ${to.name})` : ''}, or Downloads. A saved design uses ./renderings unless told otherwise; next to the document and ./renderings ask once for the document's folder`;
+  const options = { ...(to && lost ? { lost: missing, again: missing } : {}), downloads: 'Downloads', beside: `Next to the document${unsaved}`, folder: `./${folder}${unsaved}`, ...(to?.kind === 'picked' ? { picked: to.name } : {}), pick: 'Pick a folder…' };
+  const pick = (to: ExportTo, again?: boolean) => ctx.pickExportFolder(kind, to, again);
+  const list = select<string>(to && lost ? 'lost' : (to?.kind ?? 'downloads'), options, (v) => (v === 'again' ? pick(to!.kind, to!.kind === 'picked') : v === 'pick' ? pick('picked', true) : pick(v as ExportTo)));
+  for (const o of list.options) (o.disabled = !saved && (o.value === 'beside' || o.value === 'folder')), (o.hidden = o.value === 'lost');
+  list.title = `Where these files are saved: a folder that keeps every version${to ? ` (now ${to.name})` : ''}, or Downloads. A saved design uses ./${folder} unless told otherwise (its name: Settings → Export); next to the document and ./${folder} ask once for the document's folder`;
   if (lost) list.classList.add('invalid');
   return [h('div', { className: 'row' }, h('span', { className: 'hint' }, 'Save to'), list)];
 }

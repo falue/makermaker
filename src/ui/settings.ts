@@ -5,7 +5,7 @@ import { FONTS, OSIFONT } from '../doc/text';
 import { DATE_FORMAT, dateText } from '../doc/sheets';
 import { DEFAULT_LIGHT, effectiveLight, STANDARD_MATERIALS, toLook } from '../doc/materials';
 import { MaterialPreview } from '../viewer/preview';
-import type { Light, PhotoSphere, RenderLight, Unit, ViewBackground } from '../doc/types';
+import type { ExportKind, Light, PhotoSphere, RenderLight, Unit, ViewBackground } from '../doc/types';
 import { lightRows } from './light';
 import { BUILT_IN_PHOTOS } from './photospheres';
 import { backdropCss, SKIES } from '../viewer/sky';
@@ -46,16 +46,21 @@ export interface Settings {
   paperFont: string;
   /** How {date} is written on pages (see `dateText`). */
   dateFormat: string;
+  /** The folder next to the document each kind of file goes to by default (./renderings, ./laser …). */
+  exportFolders: Record<ExportKind, string>;
 }
+
+/** Each kind of file in words, for its folder's setting and row. */
+export const EXPORT_KINDS: Record<ExportKind, string> = { renders: 'Renders', drawings: 'Drawings', laser: 'Laser', unwrap: 'Unwrap', print: '3D print', step: 'STEP' };
 
 export type Surroundings = 'xray' | 'dim' | 'none';
 
 const KEY = 'makermaker.settings';
-const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false, dimStyle: 'iso129', decimals: 2, paperFont: OSIFONT, dateFormat: DATE_FORMAT };
+const DEFAULTS: Settings = { ao: false, minStep: 0.01, minAngle: 0.01, guideMs: 333, jointSeconds: 4, background: { mode: 'solid', top: '#fafafa', bottom: '#c9ccd2', sky: 4, photo: null, turn: 0 }, light: DEFAULT_LIGHT, noLight: false, meshDetail: 0.05, surroundings: { group: 'xray', sketch: 'dim' }, speeds: { zoom: 1, pan: 1, orbit: 1 }, trackpad: false, filesApart: false, dimStyle: 'iso129', decimals: 2, paperFont: OSIFONT, dateFormat: DATE_FORMAT, exportFolders: { renders: 'renderings', drawings: 'drawings', laser: 'laser', unwrap: 'unwrap', print: '3d-print', step: 'step' } };
 
 export function loadSettings(): Settings {
   const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
-  return { ...DEFAULTS, ...saved, background: { ...DEFAULTS.background, ...saved.background }, light: { ...DEFAULTS.light, ...saved.light }, surroundings: { ...DEFAULTS.surroundings, ...saved.surroundings }, speeds: { ...DEFAULTS.speeds, ...saved.speeds } };
+  return { ...DEFAULTS, ...saved, background: { ...DEFAULTS.background, ...saved.background }, light: { ...DEFAULTS.light, ...saved.light }, surroundings: { ...DEFAULTS.surroundings, ...saved.surroundings }, speeds: { ...DEFAULTS.speeds, ...saved.speeds }, exportFolders: { ...DEFAULTS.exportFolders, ...saved.exportFolders } };
 }
 
 /** Keeps the settings in this browser. */
@@ -317,6 +322,16 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
     [
       'Export',
       () => [
+        make('h3', {}, 'Folders'),
+        make('p', { className: 'hint' }, "The folder next to the document each kind of file goes to, unless an export panel's Save to says otherwise. Made when missing."),
+        ...(Object.entries(EXPORT_KINDS) as [ExportKind, string][]).map(([k, label]) => {
+          const name = input({ value: s.exportFolders[k], spellcheck: false, title: `${label}: the folder next to the document (./${s.exportFolders[k]})` });
+          name.onchange = () => {
+            const v = name.value.trim().replace(/[\\/:*?"<>|]+/g, '-');
+            set({ ...s, exportFolders: { ...s.exportFolders, [k]: v || DEFAULTS.exportFolders[k] } });
+          };
+          return make('div', { className: 'row' }, make('span', {}, label), make('span', { className: 'hint' }, './'), name);
+        }),
         make('h3', {}, 'Laser and unwrap files'),
         make('p', { className: 'hint' }, 'How the laser and unwrap exports write their pieces.'),
         make(
