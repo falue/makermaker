@@ -3433,9 +3433,13 @@ section > h4 .segmented button {
 .settings.ask .box {
   width: min(440px, 94vw);
 }
-.settings.ask input {
+.settings.ask input:not([type='checkbox']) {
   box-sizing: border-box;
   width: 100%;
+}
+/* Export's dialog: the formats, what the chosen one makes, Only the selected */
+.export-dialog .segmented {
+  margin-top: 6px;
 }
 .settings.ask .answers {
   display: flex;

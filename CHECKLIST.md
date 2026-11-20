@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Export dialog: a format switch, its hint changing with it, a real checkbox Only …, an Export button (Enter); one object exported: the file named after it
 - [ ] Stacked pages: 80 mm apart; zoomed out, pages wholly in view at full strength; pan or zoom onto one other page alone: it opens; a click on a see-through page or a page row in the tab: centred and fitted
 - [ ] fuse hunt 2, Shadows: half as dark as before; the acrylic tube unshaded, the end caps and inside parts shaded through it
 - [ ] Drawings with several pages: all lie one above the other (zoom out), the others see-through (75 %); a click on one opens it
