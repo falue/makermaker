@@ -13,7 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
-- [ ] Mirror a body: three orange middle planes show; a click on one mirrors across it; Esc removes them
+- [ ] Mirror a body: three orange middle planes show; a click on one mirrors across it; Esc removes them (2e94d6d)
 - [ ] Mirror with Copy off: the body itself is mirrored (one step in its history); sketch shapes mirrored in place (ec94d85)
 - [ ] Drawings: a cropped section keeps its outermost upright lines (fuse hunt: the plates' lobes) (4a5a31e)
 - [ ] Draw on a sketch another body was pulled from and moved (Fuse at Z 42), pull it: the new body stays on the sketch (a3d264c)
