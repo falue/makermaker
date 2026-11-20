@@ -1885,7 +1885,7 @@ function dimPanel(ctx: UIContext, s: Sheet, dims: Dimension[], part: 'side' | 'f
   return [
     h(
       'div',
-      { className: 'row one-line' },
+      { className: 'one-line' },
       ...switches('Shows', dims.filter((d) => d.kind === 'diameter' || d.kind === 'radius'), 'kind', [['diameter', 'Ø', 'Its diameter (a thread: its size)'], ['radius', 'R', 'Its radius']]),
       ...switches('Measures', dims.filter((d) => d.kind === 'linear'), 'dir', [['h', 'Across', 'The horizontal distance'], ['v', 'Up', 'The vertical distance'], ['aligned', 'Along', 'The distance along the points']]),
       decimalsField(ctx, `dims.${dims[0].id}.decimals`, dims.every((d) => d.decimals === dims[0].decimals) ? dims[0].decimals : null, s.views.find((v) => v.id === dims[0].view)?.decimals ?? s.decimals ?? ctx.doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, decimals })), 'Decimal places its value shows (empty: as its drawing)'), styleField(dims.every((d) => d.dimStyle === dims[0].dimStyle) ? dims[0].dimStyle : null, s.views.find((v) => v.id === dims[0].view)?.dimStyle ?? s.dimStyle ?? ctx.doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'its drawing', (dimStyle) => ctx.drawings.setDims(dims.map((d) => d.id), (d) => ({ ...d, dimStyle }))),

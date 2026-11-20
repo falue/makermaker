@@ -4196,12 +4196,19 @@ body.nav-held.nav-orbit canvas {
   align-items: stretch;
   padding: 8px 10px;
 }
+/* a dimension's options: one line, as compact as the tools' value panels */
+.page-float:has(> .one-line) {
+  padding: 4px 6px;
+}
 .page-float .one-line {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   white-space: nowrap;
+}
+.page-float .one-line input {
+  width: 40px;
 }
 .page-float .text-style {
   margin: 0;
