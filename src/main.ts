@@ -1089,7 +1089,7 @@ function update() {
   for (const id of brokenSteps.keys()) if (!ids.has(id)) brokenSteps.delete(id);
   for (const id of positions.keys()) if (!ids.has(id)) positions.delete(id), bodyPlaces.delete(id);
   selected = selected.filter((id) => ids.has(id) || [...doc.sketches, ...doc.groups, ...doc.planes, ...doc.images].some((o) => o.id === id));
-  if (isolated && !ids.has(isolated.body)) isolated = null;
+  if (isolated && !ids.has(isolated.body) && !doc.groups.some((g) => g.id === isolated!.body)) isolated = null;
   const shapes = doc.sketches.find((s) => s.id === activeSketch())?.shapes ?? [];
   shapeSel = shapeSel.filter((id) => shapes.some((q) => q.id === id));
   // sphere centres snap like corners; their outlines give guides
@@ -1532,7 +1532,7 @@ function apart(doc: Doc, ids: string[]): { doc: Doc; made: string[] } {
   return { doc: listedAfter(next, pairs), made: pairs.map(([, c]) => c) };
 }
 
-/** Shows only body `id` (its tool bodies stay as they are); for the isolated body: shows what was shown before. */
+/** Shows only body or group `id` (its tool bodies, a group's contents stay as they are); for the one shown alone: shows what was shown before. */
 function isolate(id: string) {
   const doc = history.current;
   if (isolated?.body === id) {
@@ -1544,8 +1544,9 @@ function isolate(id: string) {
   const before = isolated?.before ?? new Map([...doc.bodies, ...doc.sketches].map((o) => [o.id, o.visible]));
   isolated = { body: id, before };
   const owner = ownersOf(doc);
+  const own = new Set(contents(doc, [id])); // a group: all it holds
   const mine = (b: string) => {
-    for (const seen = new Set<string>(); !seen.has(b); b = owner.get(b) ?? b) if (seen.add(b), b === id) return true;
+    for (const seen = new Set<string>(); !seen.has(b); b = owner.get(b) ?? b) if (seen.add(b), own.has(b)) return true;
     return false;
   };
   commit({
@@ -7009,7 +7010,8 @@ function bodyItems(id: string, usual = false): MenuItem[] {
   // a drawing page of it (a group's: of all in it)
   // of the selection if it is in it, else of it alone
   const page: MenuItem = { label: selected.includes(id) && selected.length > 1 ? 'New drawing page of these' : 'New drawing page of it', title: 'A page with front, top, side and angled drawings; drawing mode opens on it', run: () => (selected.includes(id) || ((selected = [id]), showSelection()), drawings.add(), render()) };
-  if (doc.groups.some((g) => g.id === id)) return [page];
+  const alone: MenuItem = { label: isolated?.body === id ? 'Show all again' : 'Show alone', title: isolated?.body === id ? 'Show what was shown before' : 'Hide all else', run: () => isolate(id) };
+  if (doc.groups.some((g) => g.id === id)) return usual ? [page, alone] : [page];
   const owners = ownersOf(doc);
   const owner = owners.get(id);
   const tools = [...owners].flatMap(([t, o]) => (o === id ? [doc.bodies.find((b) => b.id === t)!] : []));
@@ -7027,7 +7029,7 @@ function bodyItems(id: string, usual = false): MenuItem[] {
   items.push(page, { label: 'Bake', title: 'Bake it: its steps become one stored solid, nothing left to rebuild or fail; its tool bodies go (Undo brings it all back)', run: on(bakeTool) });
   if (usual) items.push(
     { label: 'Duplicate', title: 'Copy it in place: the move fields open to type where the copy goes', run: on(duplicate) },
-    { label: isolated?.body === id ? 'Show all again' : 'Show alone', title: isolated?.body === id ? 'Show what was shown before' : 'Hide all else', run: () => isolate(id) },
+    alone,
     { label: 'Hide', title: 'Hide it (the eye in the list shows it again)', run: on(toggleVisible) },
     { label: 'Delete', title: 'Delete it (Undo brings it back)', run: on(remove) },
   );

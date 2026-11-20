@@ -4,7 +4,7 @@ import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { ex, newFinish, newId } from '../doc/sample';
 import { originFrame, placedByOrigin, placementOf, turnOf } from '../doc/origins';
 import { Matrix4, Vector3 } from 'three';
-import { freed, groupCopiesOf, ownerOf, ownersOf, tree, whose, type Row } from '../doc/groups';
+import { contents as inside, freed, groupCopiesOf, ownerOf, ownersOf, tree, whose, within, type Row } from '../doc/groups';
 import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, frame, SCALE_BAR } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
@@ -213,7 +213,7 @@ export interface UIContext {
   arrange(ids: string[], target: string | null, where: 'before' | 'after' | 'into'): void;
   /** The body shown alone (its eye was ⌘ / Ctrl-clicked), if any. */
   isolated: string | null;
-  /** Shows only this body; again (or for the isolated body) shows what was shown before. */
+  /** Shows only this body or group; again (or for the one shown alone) shows what was shown before. */
   isolate(id: string): void;
   /** Shows a body, or all bodies with a material, in a colour without changing the document (while the colour picker is open). */
   previewColor(id: string, color: string): void;
@@ -1123,8 +1123,9 @@ function left(ctx: UIContext): Node[] {
     const o = sketchOwner.get(k.id);
     if (o) sketchesBy.set(o, [...(sketchesBy.get(o) ?? []), k]);
   }
-  // while a body is isolated the others grey out (their eyes still show or hide them), all of a list while it is hidden
-  const dimmed = (id: string, list: 'objects' | 'sketches' = 'objects') => ((ctx.isolated && ctx.isolated !== id) || ctx.hideAll[list] ? ' dimmed' : '');
+  // while a body or group is shown alone the others grey out (their eyes still show or hide them), all of a list while it is hidden
+  const alone = ctx.isolated ? new Set([...inside(doc, [ctx.isolated]), ...within(doc, ctx.isolated)]) : null;
+  const dimmed = (id: string, list: 'objects' | 'sketches' = 'objects') => ((alone && !alone.has(id)) || ctx.hideAll[list] ? ' dimmed' : '');
   const listedRows = tree(doc, ctx.folded);
   const order = { objects: listedRows.map((r) => r.id), sketches: doc.sketches.map((s) => s.id) };
   /** Shows or hides bodies (with their linked copies), sketches and groups by id (one step). */
@@ -1281,7 +1282,12 @@ function left(ctx: UIContext): Node[] {
         : n
           ? [h('button', { className: 'icon linked-mark', innerHTML: icon('link'), title: `Its ${n} linked cop${n === 1 ? 'y' : 'ies'} (a pattern) · ${r.copies ? 'Fold them away' : 'Show them under it'}`, onclick: () => ctx.toggleFold(`copies:${id}`) })]
           : [];
-      return [row(id, depth, true, listItem(id, `${selectedClass(id)} group`, (how) => ctx.select(id, how), chevron, nameOf(id, g.name, ['groups', String(i), 'name'])), marked([...linked, ...jointMark(id)]), eye('objects', id, g.visible))];
+      // its eye: ⌘-click shows it alone, as a body's
+      const look = eye('objects', id, g.visible);
+      look.title += ` · ${MAC ? '⌘' : 'Ctrl'}-click: show only this group`;
+      look.onclick = (e) => (mod(e) || ctx.isolated === id ? (e.preventDefault(), ctx.isolate(id)) : eyeClick('objects', id, !g.visible, e, setShown));
+      if (ctx.isolated === id) Object.assign(look, { className: 'icon isolated', title: 'Shown alone: click to show the others again', innerHTML: icon('isolate') });
+      return [row(id, depth, true, listItem(id, `${selectedClass(id)} group`, (how) => ctx.select(id, how), chevron, nameOf(id, g.name, ['groups', String(i), 'name'])), marked([...linked, ...jointMark(id)]), look)];
     }
     const i = indexOf.get(id)!;
     const p = doc.bodies[i];
