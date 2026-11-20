@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Dimension tool: an arc (fillet, slot end) turns orange only with the pointer near the arc itself, not on the rest of its circle (4c09164)
 - [ ] Drawings: a label's elbow handle dragged with Shift turns its leader to the angle step (b21221c)
 - [ ] Drawings: a dimension's value dragged snaps onto the line its own place's baseline runs along, horizontal and vertical (a guide shows it) (20285dc)
 - [ ] Drawings: a label being typed shows its arrow; a right-aligned label's field grows leftwards from where the text lands (7d387de)
