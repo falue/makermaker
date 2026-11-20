@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] fuse hunt 2, Sketch 5 (circles touching): E extrudes its circles and the hexagon again
 - [ ] Save a design, laser / unwrap / 3D print / drawings export: Save to row; first export asks for the document's folder once, files land in ./laser etc.; Settings → Export renames the folders
 - [ ] Title block Customer: type a long name while autosave runs: nothing gets overwritten (17303b2)
 - [ ] Brackets: "(" before 44+22 gives (44+22 without ), before a space or at the end ( ) (d75eb02)
