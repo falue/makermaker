@@ -180,6 +180,12 @@ Answers assumed where a request left a question open.
 - Closing a polygon inside sketch mode left sketch mode (checklist: "Closed inside sketch mode"); not reproduced on 2026-11-08; the exact steps are needed.
 
 ## Bug reports
+- Open from bug reports of 2026-11-16 to 18 (folders lost 2026-11-20; their designs were hasi.mmk, hasi new.mmk, HASI FINAL FINAL (FIANL).mmk):
+  - "Piece: this piece is gone" on shell back FINAL 2 still failed on 2026-11-20. Likely: the cut split the baked shell into two pieces, the hidden other one ("shell back FINAL", piece 0) a sliver without volume; since 2026-11-18 12:04 booleans leave such slivers out, so only one piece is left and index 1 is gone. The sliver's volume not confirmed.
+  - "Warning: 1 face has been skipped due to null triangulation" in the console on a 3D print export (shell left 2, hasi.mmk); that design now shows several "the cut came out wrong" errors on shell left 2's cuts.
+  - Not checked again (no error on 2026-11-20, geometry and timing not checked headless): a chamfer on shell back 2 took about 5 minutes; Body 361 showed an open face after a cut; a body joined to "m12 thread!" stopped short of the threads instead of overlapping; a cut by "lip correction" showed no loading bar, did nothing and its tool body went (folded).
+  - "Fix my object at that edge": the damaged corner of shell back FINAL's baked step (see Cut and sections, "Damaged baked solid"); needs the current file, not the copy of 2026-11-18.
+  - "Those orange 3D markers stay around" (2026-11-16): its folder stays in bug-reports/; the user specifies it later.
 - Online (a built app, no dev server) a report downloads as a ZIP (2026-11-20): it does not reach the repository (an issue) or a mail by itself.
 - The first picture is the 3D view only; the whole tab needs the browser's share prompt (a picture without it would need html2canvas: not approved).
 - Typed text shows only as a field's value when it changes; keys typed into a field do not, except Enter, Esc, Tab and shortcuts.
