@@ -100,7 +100,8 @@ export type DimMode = (typeof DIM_MODES)[number];
 /** Each mode's name in its note (see `modeNote`). */
 const DIM_NAMES: Record<DimMode, string> = { linear: 'Dimension: one at a time', chain: 'Dimension: chain (each from the last point, on one line)', cumulative: 'Dimension: cumulative (each from the first point, stacked)', angle: 'Dimension: an angle (two straight lines, then where its arc goes)' };
 /** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc; `seen`: all round as seen lines; `at`: a model circle's centre (world mm; seen slanted, an ellipse in an angled drawing). */
-type Round = { c: P2; r: number; full: boolean; seen: boolean; at?: V3 };
+/** A circle or arc of a drawing; `along`: an arc's own points (picture mm), unless arcs on its circle go all round. */
+type Round = { c: P2; r: number; full: boolean; seen: boolean; at?: V3; along?: P2[] };
 /** A model circle as an angled drawing shows it: its centre (picture and world mm), radius, the ellipse it makes (picture points). */
 type Ellipse = { c: P2; at: V3; r: number; pts: P2[]; full: boolean };
 /**
@@ -280,7 +281,7 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds' | 'segs'> {
   const pts: P2[] = [];
   const segs: [P2, P2][] = [];
   const rounds: Round[] = [];
-  const arcs: { c: P2; r: number; turn: number; hidden: boolean }[] = [];
+  const arcs: { c: P2; r: number; a0: number; a1: number; turn: number; hidden: boolean }[] = [];
   for (const c of l.lines) {
     if (c.circle) {
       const { c: m, r } = c.circle;
@@ -294,7 +295,7 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds' | 'segs'> {
       if (!q && (i < c.pts.length - 1 || !c.open)) pts.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]), segs.push([a, b]);
       const arc = q && 'mid' in q ? arcOf(a, q.mid, b) : null;
       if (!arc) return;
-      arcs.push({ c: arc.c, r: arc.r, turn: Math.abs(arc.a1 - arc.a0), hidden: !!c.hidden });
+      arcs.push({ ...arc, turn: Math.abs(arc.a1 - arc.a0), hidden: !!c.hidden });
       pts.push(arc.c);
       // its quadrant points along it (a slot's ends: the widest)
       const q4 = Math.PI / 2;
@@ -304,7 +305,11 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds' | 'segs'> {
   // arcs on one circle (as halves, say): a whole one when together they go all round
   const same = (a: { c: P2; r: number }) => arcs.filter((b) => dist(a.c, b.c) < 1e-3 && Math.abs(a.r - b.r) < 1e-3);
   const round = (of: typeof arcs) => of.reduce((n, b) => n + b.turn, 0) > 2 * Math.PI - 0.01;
-  for (const a of arcs) rounds.push({ c: a.c, r: a.r, full: round(same(a)), seen: round(same(a).filter((b) => !b.hidden)) });
+  for (const a of arcs) {
+    const full = round(same(a));
+    const along = full ? undefined : Array.from({ length: 25 }, (_, k) => a.a0 + ((a.a1 - a.a0) * k) / 24).map((t): P2 => [a.c[0] + a.r * Math.cos(t), a.c[1] + a.r * Math.sin(t)]);
+    rounds.push({ c: a.c, r: a.r, full, seen: round(same(a).filter((b) => !b.hidden)), along });
+  }
   return { pts, rounds, segs };
 }
 /** What can be done on the paper with no tool on, for the hint bar. */
@@ -972,14 +977,14 @@ export function drawingsUI(host: DrawingsHost) {
         }
     return best;
   }
-  /** The circle or arc of a straight drawing whose line passes nearest paper point `p` (within `PICK.snap` px). */
+  /** The circle or arc of a straight drawing whose line passes nearest paper point `p` (within `PICK.snap` px; an arc: along itself, not its whole circle). */
   function roundAt(p: P2): { view: string; round: Round } | null {
     let best: { view: string; round: Round } | null = null;
     let near = PICK.snap / pxPerMm();
     for (const [view, g] of geometry) {
       for (const round of g.rounds) {
         const d = Math.abs(dist(g.map(round.c), p) - round.r * g.scale);
-        if (d < near) [near, best] = [d, { view, round }];
+        if (d < near && (!round.along || Math.min(...round.along.map((q) => dist(g.map(q), p))) < near + (round.r * g.scale * Math.PI) / 24)) [near, best] = [d, { view, round }];
       }
       // an angled drawing's ellipses: by their nearest point
       for (const e of g.ellipses) {
