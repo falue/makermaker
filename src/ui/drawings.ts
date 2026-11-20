@@ -11,7 +11,7 @@ import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
 import { insideBox, insideCircle, mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedShading, placedView, viewMiddle, winAnsi, type Fill, type Page } from '../io/drawings';
 import { DOT_PX, type PaperOverlay } from '../viewer/paper';
-import { modeNote } from '../viewer/sketch';
+import { modeNote, SketchTool } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
 import { paramLookup } from '../doc/resolve';
 import { dimLabel, FRAME_GAP, framesOf, layout, linesBox, plain, PLAIN_TEXT, restyled, textBox, withParams, type Frame, type TextLine } from '../doc/text';
@@ -1693,14 +1693,20 @@ export function drawingsUI(host: DrawingsHost) {
     const t = chosen.length === 1 ? sheet()?.texts.find((x) => x.id === chosen[0] && x.elbow) : undefined;
     return t ? [[t.at[0] + t.elbow![0], t.at[1] + t.elbow![1]]] : [];
   }
-  /** The selected label's elbow dragged: its text beside the new elbow, one undo step. */
+  /** The selected label's elbow dragged: its text beside the new elbow, one undo step; with the Constrain key its leader turned to the angle step. */
   function dragElbow(id: string) {
     const tip = labelTips.get(id);
     if (!tip) return;
     let first = true;
     const move = (e: PointerEvent) => {
-      const p = paperAt(e);
+      let p = paperAt(e);
       if (!p) return;
+      if (role(e, 'constrain')) {
+        const step = (SketchTool.angleStep * Math.PI) / 180;
+        const a = Math.round(Math.atan2(p[1] - tip[1], p[0] - tip[0]) / step) * step;
+        const r = dist(p, tip);
+        p = [tip[0] + r * Math.cos(a), tip[1] + r * Math.sin(a)];
+      }
       change((x) => ({ ...x, texts: x.texts.map((t) => (t.id === id ? { ...t, ...besideElbow([+p[0].toFixed(2), +p[1].toFixed(2)], tip) } : t)) }), !first);
       first = false;
     };
