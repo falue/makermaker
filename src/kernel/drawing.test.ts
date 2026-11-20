@@ -9,6 +9,13 @@ const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-openc
 beforeAll(async () => setOC(await init({ wasmBinary: wasm })), 60_000);
 
 describe('drawing views', () => {
+  it("leaves out a round face's seam (a plain cylinder shows no line along its side)", () => {
+    // a cylinder lying along X, seen from the front a little turned: its seam faces the eye
+    const cyl = makeCylinder(35, 108, [0, 0, 0], [1, 0, 0]);
+    const long = project(cyl, [0.3, -1, 0.2]).lines.filter((l) => !l.circle && l.pts.length === 2 && Math.hypot(l.pts[1][0] - l.pts[0][0], l.pts[1][1] - l.pts[0][1]) > 50);
+    cyl.delete();
+    expect(long).toHaveLength(2); // its two outlines only
+  });
   it('shows what lies behind a see-through body, the darker the clearer it is', () => {
     // a small box behind a big plate, seen from the front: the plate hides it unless it is see-through
     const box = () => makeBox([10, 10, 10], [20, 20, 20]);

@@ -31,7 +31,7 @@ export type LineKind = 'sharp' | 'smooth' | 'seam' | 'outline';
  * OpenCascade's hidden line removal of `shape` seen from `eye`: `each` gets every edge of the kinds asked for (seen, and
  * hidden when `hidden`), in the picture plane (its x and y are the picture's, see `pictureAxes`). Edges are freed after.
  */
-export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: boolean, each: (edge: Edge, seen: boolean) => void, right?: V3, persp?: Perspective) {
+export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: boolean, each: (edge: Edge, seen: boolean, kind: LineKind) => void, right?: V3, persp?: Perspective) {
   const oc = getOC();
   const { eye: e, x } = pictureAxes(eye, right);
   // in perspective the picture plane goes through its middle, the eye `persp.far` in front of it; the shape is moved
@@ -57,7 +57,7 @@ export function hiddenLines(shape: Shape3D, eye: V3, kinds: LineKind[], hidden: 
       if (part.IsNull()) continue;
       for (const edge of cast(part).edges) {
         oc.BRepLib.BuildCurves3d(edge.wrapped);
-        each(edge, seen);
+        each(edge, seen, k);
         edge.delete();
       }
       part.delete();
@@ -336,6 +336,57 @@ function arcSpan(a: P2, mid: P2, b: P2) {
 }
 
 /**
+ * Whether a drawn line lies on a seam of `shape`: where a round face (a cylinder, cone, sphere …) closes on itself.
+ * OpenCascade draws a face's seam as a sharp edge (two faces meeting smoothly, as a circle's two halves pulled, do
+ * not show); its points all within a hair of a seam as seen from `eye`. A seam where the face turns away from the eye
+ * is its outline there too: kept.
+ */
+function seamsOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): (line: Cut) => boolean {
+  const oc = getOC();
+  const picture = pictureOf(eye, right, persp);
+  const e = pictureAxes(eye, right).eye;
+  const seams: P2[][] = [];
+  /** Whether the face turns away from the eye along the edge (at its middle): the seam is an outline there. */
+  const outline = (face: Shape3D['faces'][number], edge: Edge) => {
+    const at = edge.pointAt(0.5);
+    const n = face.normalAt(at);
+    const side = Math.abs(n.x * e[0] + n.y * e[1] + n.z * e[2]) < 1e-3;
+    [at, n].forEach((v) => v.delete());
+    return side;
+  };
+  for (const face of shape.faces) {
+    for (const edge of face.edges) {
+      if (oc.BRep_Tool.IsClosed(edge.wrapped, face.wrapped) && !oc.BRep_Tool.Degenerated(edge.wrapped) && !outline(face, edge))
+        seams.push(
+          Array.from({ length: 33 }, (_, i) => {
+            const v = edge.pointAt(i / 32);
+            const p = picture(v.toTuple());
+            v.delete();
+            return p;
+          }),
+        );
+      edge.delete();
+    }
+    face.delete();
+  }
+  if (!seams.length) return () => false;
+  const [lo, hi] = shape.boundingBox.bounds as [V3, V3];
+  const tol = Math.max(1e-4, 1e-5 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
+  const near = ([u, v]: P2, pts: P2[]) =>
+    pts.slice(1).some((b, i) => {
+      const a = pts[i];
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const t = Math.max(0, Math.min(1, ((u - a[0]) * dx + (v - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(u - a[0] - t * dx, v - a[1] - t * dy) <= tol;
+    });
+  return (line) => {
+    if (line.circle) return false;
+    const pts = [...line.pts, ...line.curves.flatMap((c) => (!c ? [] : 'mid' in c ? [c.mid] : []))];
+    return seams.some((s) => pts.every((p) => near(p, s)));
+  };
+}
+
+/**
  * A drawing view of `shape` seen from `eye` (toward the viewer): its sharp and smooth edges and outlines where they show,
  * and (`hidden`) where they are hidden behind it, in the picture plane (mm; x right, y up, see `pictureAxes`; `right`: its x); with `cut`
  * what it keeps, its cut faces to hatch (all of them, also where they lie behind other parts).
@@ -349,8 +400,10 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   const lines: DrawLine[] = [];
   // in perspective OpenCascade gives curves as coarse polygons: each drawn again from the model edge it lies on
   const exact = persp ? perspectiveCurves(part.shape, eye, right, persp) : null;
-  hiddenLines(part.shape, eye, ['sharp', 'smooth', 'outline'], hidden, (edge, seen) => {
+  const seam = seamsOf(part.shape, eye, right, persp);
+  hiddenLines(part.shape, eye, ['sharp', 'smooth', 'outline'], hidden, (edge, seen, kind) => {
     const line = (edge.geomType !== 'LINE' && exact?.line(edge)) || lineOf(edge);
+    if (kind === 'sharp' && seam(line)) return; // where a round face closes on itself: no edge of the model (an outline there stays)
     lines.push(seen ? line : { ...line, hidden: true });
   }, right, persp);
   exact?.done();
