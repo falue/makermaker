@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { builtFrom, contents, listedAfter, sketchesOf, tree } from './groups';
+import { builtFrom, contents, listedAfter, sketchesOf, tree, wholeGroups } from './groups';
 import { sampleDoc } from './sample';
 import type { Doc } from './types';
 
@@ -16,6 +16,12 @@ const doc = (): Doc => {
 };
 
 describe('groups', () => {
+  it('lets a group stand in for all its rows selected, all the way up', () => {
+    const d = doc();
+    const two = { ...d, bodies: [...d.bodies, { ...d.bodies[1], id: 'p2', group: 'b' }] };
+    expect(wholeGroups(two, ['x', 'p1'])).toEqual(['x', 'p1']); // p2 of B not picked
+    expect(wholeGroups(two, ['x', 'p1', 'p2'])).toEqual(['x', 'a']); // B whole, and so A (B is all it holds)
+  });
   it('lists groups with their contents; a missing group counts as none', () => {
     const rows = tree(doc(), new Set()).map((r) => `${r.depth}:${r.id}`);
     expect(rows.slice(0, 4)).toEqual(['0:a', '1:b', '2:p1', '0:p0']);

@@ -30,7 +30,7 @@ import { ASPECTS, shotCamera } from './viewer/render';
 import { emptyDoc, ex, newId, sampleDoc, unturned } from './doc/sample';
 import { faceAt, pushed, sideFrame } from './doc/pull';
 import { alignedFrames, bodyOrigin, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, toPlace, turnOf } from './doc/origins';
-import { builtFrom, carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, whyNotFold, within, withToolsFolded } from './doc/groups';
+import { builtFrom, carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, wholeGroups, whyNotFold, within, withToolsFolded } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature, TitleBlock, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
@@ -1291,6 +1291,7 @@ function select(id: string | null, how: Pick = false) {
   const list = doc.sketches.some((s) => s.id === id) ? doc.sketches.map((s) => s.id) : tree(doc, folded).map((r) => r.id);
   if (id === null) selected = how ? selected : [];
   else selected = picked(selected, list, id, how);
+  if (how) selected = wholeGroups(doc, selected); // all of a group picked: the group
   shapeSel = [];
   showSelection();
 }

@@ -197,6 +197,29 @@ export function contents(doc: Doc, ids: string[]): string[] {
   return [...new Set([...ids.filter((id) => !groups.has(id)), ...inside])];
 }
 
+/**
+ * `ids` with every group whose rows in the object list (its bodies but tool bodies, its groups) are all in it standing
+ * in for them, all the way up, in the place of the first of them.
+ */
+export function wholeGroups(doc: Doc, ids: string[]): string[] {
+  const tools = new Set(ownersOf(doc).keys());
+  let out = ids;
+  for (let grew = true; grew; ) {
+    grew = false;
+    const has = new Set(out);
+    for (const g of doc.groups) {
+      if (has.has(g.id)) continue;
+      const kids = [...doc.bodies.filter((b) => !tools.has(b.id) && b.group === g.id), ...doc.groups.filter((x) => x.parent === g.id)].map((o) => o.id);
+      if (!kids.length || !kids.every((k) => has.has(k))) continue;
+      const at = out.findIndex((id) => kids.includes(id));
+      out = [...out.slice(0, at).filter((id) => !kids.includes(id)), g.id, ...out.slice(at).filter((id) => !kids.includes(id))];
+      grew = true;
+      break;
+    }
+  }
+  return out;
+}
+
 /** A boolean's tool body freed: the booleans using it go, and it is a normal body again (shown, no longer folded). */
 export const freed = (doc: Doc, tool: string): Doc => ({
   ...doc,
