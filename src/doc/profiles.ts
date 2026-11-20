@@ -201,6 +201,28 @@ export function cornerLimits(p: P): { round: number; bevel: number }[] {
 }
 
 /**
+ * The corners as asked (`rs`, else R; order of `roundable`) after a round offset by `d` (outward): outer corners grow
+ * by it, inner ones shrink (at least 0); chamfers stay.
+ */
+export function offsetRadii(p: P, d: number): number[] {
+  const q = roundable(p);
+  if (!q) return [];
+  const all = 'r' in p ? (p.r ?? 0) : 0;
+  const rs = 'rs' in p ? p.rs : undefined;
+  const n = q.pts.length;
+  const ring = p.kind === 'polygon' ? flattened(p) : q.pts;
+  const ccw = ring.reduce((t, [x, y], i) => t + x * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * y, 0) > 0;
+  return q.pts.map((at, i) => {
+    const asked = rs?.[i] ?? all;
+    if (asked < 0) return asked;
+    const [, din] = sideDirs(q.pts[(i - 1 + n) % n], q.curves?.[(i - 1 + n) % n], at);
+    const [dout] = sideDirs(at, q.curves?.[i], q.pts[(i + 1) % n]);
+    const outer = din[0] * dout[1] - din[1] * dout[0] > 0 === ccw;
+    return Math.max(0, asked + (outer ? d : -d));
+  });
+}
+
+/**
  * The corners of a shape as asked (`rs`: each corner its own, else R for all), in the order of `roundable`: above 0
  * a radius, below 0 a chamfer of that length; each at most what its corner takes (`cornerLimits`; neighbours at
  * their most meet: the side between them goes, a slot's ends are half circles), so one too big leaves the others as

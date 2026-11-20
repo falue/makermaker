@@ -7,7 +7,7 @@ import { followPatterns } from './doc/sketchPattern';
 import { toBuild } from './doc/expand';
 import { add, BASE, capFrame, cross, startFrame, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, stepsOn, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
 import { History } from './doc/history';
-import { alignment, area, beside, bounds, lifted, movedLine, outlineLength, segments, segPoints, centre, bakeTurn, closedLoop, cornerLimits, curved, flattened, grown, mapPoints, offsetPath, roundable, type Align } from './doc/profiles';
+import { alignment, area, beside, bounds, lifted, movedLine, outlineLength, segments, segPoints, centre, bakeTurn, closedLoop, cornerLimits, curved, flattened, grown, mapPoints, offsetPath, offsetRadii, roundable, type Align } from './doc/profiles';
 import { pieces } from './doc/arrangement';
 import { boreFor, fitting, THREADS } from './doc/threads';
 import { EXACT_BOXED, EXACT_MOST } from './kernel/limits';
@@ -4820,27 +4820,42 @@ function offsetShapes(sketch: string) {
   const shown = viewer.sketches.find((v) => v.id === sketch)!.shapes.filter((q) => shapeSel.includes(q.id));
   const sources = doc0.sketches[k].shapes.filter((q) => shapeSel.includes(q.id));
   const ids = sources.map(() => newId());
+  // Round: every corner as far from the original's (outer ones grow, inner ones shrink); Sharp: corners as they were
+  let round = true;
+  type Shown = (typeof shown)[number];
+  const cornered = (q: Profile, p: Shown, d: number): Profile => {
+    if (!round || (q.kind !== 'rect' && q.kind !== 'ngon' && q.kind !== 'polygon')) return q;
+    const rs = offsetRadii(p, d);
+    if (q.kind === 'polygon' && q.pts.length !== rs.length) return q; // sides gone: corners no longer match
+    const { rs: _, ...rest } = q;
+    return rs.every((r) => r === rs[0]) ? { ...rest, r: len(rs[0] ?? 0) } : { ...rest, rs: rs.map((r) => len(r)) };
+  };
   // a shape the offset turns wholly inside out is left out (null)
   const made = (d: number): (Profile | null)[] =>
     sources.map((q, n) => {
       const p = shown.find((x) => x.id === q.id)!;
-      const id = ids[n];
-      if (q.kind === 'rect' && p.kind === 'rect') return { ...q, id, w: len(p.w + 2 * d), h: len(p.h + 2 * d), r: len(Math.max(0, p.r + d)), ...(p.rs ? { rs: p.rs.map((r) => len(Math.max(0, r + d))) } : {}) };
-      if (q.kind === 'circle' && p.kind === 'circle') return { ...q, id, d: len(Math.max(0.01, p.d + 2 * d)) };
-      if (q.kind === 'ngon' && p.kind === 'ngon') return { ...q, id, d: len(Math.max(0.01, p.d + (2 * d) / Math.cos(Math.PI / p.sides))) };
-      if ((q.kind === 'polygon' && p.kind === 'polygon') || (q.kind === 'line' && p.kind === 'line')) {
-        if (curved(p)) {
-          const { pts, curves } = offsetPath(p, d);
-          if (pts.length < 2) return null;
-          return { ...q, id, pts: roundPts(pts), curves: roundCurves(curves) } as Profile;
-        }
-      }
-      if (q.kind === 'polygon' && p.kind === 'polygon') return { ...q, id, pts: roundPts(grown(p.pts, d)) };
-      if (q.kind === 'line' && p.kind === 'line') return { ...q, id, pts: roundPts(beside(p.pts, d)) };
-      return { ...q, id };
+      const s = shaped(q, p, ids[n], d);
+      return s && cornered(s, p, d);
     });
+  const shaped = (q: Profile, p: Shown, id: string, d: number): Profile | null => {
+    if (q.kind === 'rect' && p.kind === 'rect') return { ...q, id, w: len(p.w + 2 * d), h: len(p.h + 2 * d) };
+    if (q.kind === 'circle' && p.kind === 'circle') return { ...q, id, d: len(Math.max(0.01, p.d + 2 * d)) };
+    if (q.kind === 'ngon' && p.kind === 'ngon') return { ...q, id, d: len(Math.max(0.01, p.d + (2 * d) / Math.cos(Math.PI / p.sides))) };
+    if ((q.kind === 'polygon' && p.kind === 'polygon') || (q.kind === 'line' && p.kind === 'line')) {
+      if (curved(p)) {
+        const { pts, curves } = offsetPath(p, d);
+        if (pts.length < 2) return null;
+        return { ...q, id, pts: roundPts(pts), curves: roundCurves(curves) } as Profile;
+      }
+    }
+    if (q.kind === 'polygon' && p.kind === 'polygon') return { ...q, id, pts: roundPts(grown(p.pts, d)) };
+    if (q.kind === 'line' && p.kind === 'line') return { ...q, id, pts: roundPts(beside(p.pts, d)) };
+    return { ...q, id };
+  };
   const hint = 'Offset: how far outside · type or scrub it; negative: inside, a line: to its left · [Enter] Finalize · [Esc] Abort';
+  let last = 2;
   const apply = (d: number) => {
+    last = d;
     const shapes = made(d);
     const kept = shapes.filter((x): x is Profile => !!x);
     const next = setIn(doc0, ['sketches', String(k), 'shapes'], [...doc0.sketches[k].shapes, ...kept]);
@@ -4852,7 +4867,13 @@ function offsetShapes(sketch: string) {
   };
   shapeSel = ids;
   apply(2);
-  valuePanel([{ label: 'Offset', value: fmt(2 / UNITS[doc0.units]) }], ([t]) => apply(length(t) ?? 0), (ok) => (ok ? render() : undo()), hint);
+  const corners = Object.assign(document.createElement('span'), { className: 'segmented' });
+  for (const [on, label, title] of [[true, 'Round', 'Round: every corner as far away as the sides, outer corners rounded'], [false, 'Sharp', 'Sharp: corners as they were, a box stays a box']] as const) {
+    const b = Object.assign(document.createElement('button'), { textContent: label, title, className: round === on ? 'on' : '' });
+    b.onclick = () => ((round = on), [...corners.children].forEach((x) => x.classList.toggle('on', x === b)), apply(last));
+    corners.append(b);
+  }
+  valuePanel([{ label: 'Offset', value: fmt(2 / UNITS[doc0.units]) }], ([t]) => apply(length(t) ?? 0), (ok) => (ok ? render() : undo()), hint, [corners]);
 }
 
 /**

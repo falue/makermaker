@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { alignment, bounds, closedLoop, cornerCuts, cornerLimits, cornerRadii, inside, nearestOnOutline, segments, sideDirs } from './profiles';
+import { alignment, bounds, closedLoop, cornerCuts, cornerLimits, cornerRadii, inside, nearestOnOutline, offsetRadii, segments, sideDirs } from './profiles';
 
 describe('profiles', () => {
+  it('grows outer corners and shrinks inner ones on a round offset, either way round, chamfers kept', () => {
+    const pts: [number, number][] = [[0, 0], [20, 0], [20, 10], [10, 10], [10, 20], [0, 20]]; // an L, its inner corner at (10, 10)
+    expect(offsetRadii({ kind: 'polygon', pts, r: 0, rot: 0 }, 2)).toEqual([2, 2, 2, 0, 2, 2]);
+    expect(offsetRadii({ kind: 'polygon', pts: [...pts].reverse(), r: 3, rot: 0 }, 2)).toEqual([5, 5, 1, 5, 5, 5]);
+    expect(offsetRadii({ kind: 'polygon', pts, r: 3, rs: [-1, 3, 3, 3, 3, 3], rot: 0 }, -2)).toEqual([-1, 1, 1, 5, 1, 1]);
+  });
   it('finds the loop lines close, either way round', () => {
     const lines = [
       { id: 'a', pts: [[0, 0], [10, 0]] as [number, number][] },
