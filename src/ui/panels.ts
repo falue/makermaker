@@ -312,6 +312,8 @@ export interface UIContext {
     setDims(ids: string[], fn: (d: Dimension) => Dimension): void;
     /** The selected drawings' automatic dimensions added again (width, height, holes), those each lacks. */
     autoDimensions(ids: string[]): void;
+    /** The selected drawings' dimensions removed, all of them. */
+    removeDimensions(ids: string[]): void;
     /** Texts `ids` shown in look `patch` at once (null: as they are), while it is being chosen. */
     previewTexts(ids: string[], patch: Partial<TextStyle> | null): void;
     editBlock(id: string): void;
@@ -985,6 +987,7 @@ export function commands(): Command[] {
   // the selected drawings' automatic dimensions again (otherwise their settings' button)
   const views = latest.drawings.open ? latest.drawings.chosen : [];
   if (views.length) out.set('automatic dimensions', { name: 'Automatic dimensions', hint: "Add the selected drawings' automatic dimensions again: width, height and holes (those each lacks)", run: () => latest!.drawings.autoDimensions(views) });
+  if (views.length) out.set('remove dimensions', { name: 'Remove dimensions', hint: "Remove all of the selected drawings' dimensions", run: () => latest!.drawings.removeDimensions(views) });
   return [...out.values()];
 }
 
@@ -2014,7 +2017,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
     h('div', { className: 'head' }, h('span', { className: 'title' }, views.length === 1 ? `${viewName(doc, views[0])} · ${s.name}` : `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale, scales)),
     h('div', { className: 'row' }, decimalsField(ctx, `sheets.${i}.decimals`, views.every((v) => v.decimals === views[0].decimals) ? views[0].decimals : null, s.decimals ?? doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => setViews((v) => ({ ...v, decimals })), "Decimal places its dimensions show (empty: its page's)"), styleField(views.every((v) => v.dimStyle === views[0].dimStyle) ? views[0].dimStyle : null, s.dimStyle ?? doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'its page', (dimStyle) => setViews((v) => ({ ...v, dimStyle })))),
-    h('div', { className: 'row' }, button('Automatic dimensions', () => ctx.drawings.autoDimensions(ids), `Add ${views.length === 1 ? 'its' : 'each one\'s'} automatic dimensions again: width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`)),
+    h('div', { className: 'row' }, button('Automatic dimensions', () => ctx.drawings.autoDimensions(ids), `Add ${views.length === 1 ? 'its' : 'each one\'s'} automatic dimensions again: width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`), button('Remove dimensions', () => ctx.drawings.removeDimensions(ids), `Remove all ${views.length === 1 ? 'its' : 'their'} dimensions, automatic and placed by hand (undo brings them back)`)),
     ...(views.every((v) => v.detail)
       ? [
           toggleRow('Line to it', 'A line from its circle on the drawing it shows again to it', same((v) => v.detail!.link), (link) => setViews((v) => ({ ...v, detail: { ...v.detail!, link } }))),

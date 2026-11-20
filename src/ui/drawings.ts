@@ -2025,6 +2025,14 @@ export function drawingsUI(host: DrawingsHost) {
       if (made.length) change((x) => ({ ...x, dims: [...x.dims, ...made] }));
       else host.notify(s?.views.some((v) => ids.includes(v.id) && straight(v)) ? 'Nothing to add: they have their automatic dimensions' : 'Automatic dimensions go on straight drawings: not turned, not in perspective, not the angled one', true);
     },
+    /** Drawings `ids` of the open page without their dimensions (all of them: automatic and placed by hand). */
+    removeDimensions(ids: string[]) {
+      const s = sheet();
+      const n = s?.dims.filter((d) => ids.includes(d.view)).length ?? 0;
+      if (!n) return host.notify('Nothing to remove: they have no dimensions', true);
+      change((x) => ({ ...x, dims: x.dims.filter((d) => !ids.includes(d.view)) }));
+      host.notify(`Removed ${n} dimension${n === 1 ? '' : 's'}`);
+    },
     /** Which point of the selection's box X / Y give and sizing keeps (-1, 0, 1 per axis; the reference diamond). */
     get paperRef() {
       return paperRef;
