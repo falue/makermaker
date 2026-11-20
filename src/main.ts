@@ -9271,15 +9271,21 @@ function renderAgain(id: string) {
   void allowRenderFolder();
   const running = jobs.get(id);
   if (running?.state === 'rendering') running.cancel = true;
-  jobs.set(id, { state: 'waiting', done: 0, again: true });
+  queueJob(id, { state: 'waiting', done: 0, again: true });
   render();
   run(renderQueue);
+}
+
+/** A render queued; the first after the queue was empty starts a new count for Render nice's "k/n images". */
+function queueJob(id: string, job: RenderJob) {
+  if (![...jobs.values()].some((j) => j.state === 'waiting' || j.state === 'rendering')) for (const j of jobs.values()) delete j.batch;
+  jobs.set(id, { ...job, batch: true });
 }
 
 /** Render nice: a new render of the view, queued. */
 async function shoot() {
   await allowRenderFolder();
-  jobs.set(await newShot(), { state: 'waiting', done: 0 });
+  queueJob(await newShot(), { state: 'waiting', done: 0 });
   render();
   await renderQueue();
 }

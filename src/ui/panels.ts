@@ -384,6 +384,8 @@ export interface RenderJob {
   cancel?: boolean;
   /** Rendered again: saves itself when done. */
   again?: boolean;
+  /** Queued since the queue was last empty (counts toward "k/n images"). */
+  batch?: boolean;
 }
 export type ShapeField = 'x' | 'y' | 'w' | 'h' | 'd' | 'rot';
 
@@ -812,7 +814,7 @@ function topbar(ctx: UIContext): Node[] {
     tool('unwrap', TIPS.unwrap, ctx.exportUnwrap),
     tool('drawing', ctx.drawings.active ? 'Drawings: back to the 3D model' : 'Drawings: show the pages (again: back to the 3D model); new pages by + in the Drawings tab', ctx.drawings.toggle, ctx.drawings.active),
     tool('snapshot', 'Snapshot: the bodies as a PNG with a transparent background, twice the screen resolution (no grid, sketches or selection); it also lands in the renders, ready to be rendered nicely', ctx.renderImage),
-    tool('renderNice', 'Render nice: the renders panel (path traced pictures of saved views)', ctx.renders.toggle, ctx.renders.open),
+    renderButton(ctx),
     tool('material', 'Materials: pick, change and save looks; import and export', () => ctx.openMaterials()),
     tool('theme', 'Light / dark', ctx.toggleTheme),
     tool('settings', 'Settings: units, ambient occlusion, background, light', ctx.openSettings),
@@ -1475,14 +1477,25 @@ function left(ctx: UIContext): Node[] {
   return [tabs, section];
 }
 
+/** Render nice in the top bar; while renders run, a ring around it fills with the one rendering, its tooltip says how far the queue is. */
+function renderButton(ctx: UIContext) {
+  const title = 'Render nice: the renders panel (path traced pictures of saved views)';
+  const b = tool('renderNice', title, ctx.renders.toggle, ctx.renders.open);
+  const jobs = [...ctx.renders.jobs].filter(([, j]) => j.batch);
+  const now = jobs.find(([, j]) => j.state === 'rendering');
+  if (!jobs.some(([, j]) => j.state === 'waiting' || j.state === 'rendering')) return b;
+  const ring = h('span', { className: 'ring' });
+  ring.dataset.queue = `${jobs.filter(([, j]) => j.state === 'done' || j.state === 'failed').length + 1}/${jobs.length} images`;
+  ring.dataset.title = title;
+  b.classList.add('rendering');
+  b.append(ring); // first: its progress sets the button's title
+  if (now) progressEl(ring, now[0], now[1].done);
+  else setProgress(ring, 0);
+  return b;
+}
+
 function right(ctx: UIContext): Node[] {
   if (ctx.renders.open) return rendersPanel(ctx);
-  // renders going on while the panel is closed: a status row on top
-  const busy = ctx.doc.renders.filter((r) => ['waiting', 'rendering'].includes(ctx.renders.jobs.get(r.id)?.state ?? ''));
-  const now = busy.find((r) => ctx.renders.jobs.get(r.id)!.state === 'rendering');
-  const status = busy.length
-    ? [h('button', { className: 'render-status', onclick: ctx.renders.toggle, title: 'Show the renders' }, `Rendering${busy.length > 1 ? ` (${busy.length} queued)` : ''}: `, now ? percent(now.id, ctx.renders.jobs.get(now.id)!.done) : '0 %')]
-    : [];
   // a row with a measure shows it in the view while hovered
   const infoRow = ([k, v, what]: [string, string, Measure?]) => {
     const cells = [h('dt', { innerHTML: sizeHtml(k) }), h('dd', {}, v)];
@@ -1494,7 +1507,7 @@ function right(ctx: UIContext): Node[] {
   const note = ctx.info?.note ? [h('p', { className: 'hint' }, ctx.info.note)] : [];
   const info = ctx.info ? [h('section', { className: 'info' }, h('h3', {}, `Info · ${ctx.info.title}`, ...aboutIcon), h('dl', {}, ...ctx.info.rows.flatMap(infoRow)), ...note)] : [];
   // on a page the model's selection and its info are not there
-  return [...status, ...(ctx.drawings.active ? drawingsPanel(ctx) : [...selectionPanel(ctx), ...info])];
+  return ctx.drawings.active ? drawingsPanel(ctx) : [...selectionPanel(ctx), ...info];
 }
 
 /**
@@ -1580,7 +1593,13 @@ function rendersPanel(ctx: UIContext): Node[] {
 /** A render's progress, marked so `showRenderProgress` updates it in place. */
 const progressEl = <T extends HTMLElement>(el: T, id: string, done: number) => ((el.dataset.progress = id), setProgress(el, done), el);
 const percent = (id: string, done: number) => progressEl(h('span'), id, done);
-const setProgress = (el: HTMLElement, done: number) => (el.classList.contains('fill') ? (el.style.width = `${done * 100}%`) : (el.textContent = `${Math.floor(done * 100)} %`));
+const setProgress = (el: HTMLElement, done: number) => {
+  const pct = `${Math.floor(done * 100)} %`;
+  if (el.classList.contains('fill')) el.style.width = `${done * 100}%`;
+  else if (el.classList.contains('ring')) el.style.setProperty('--done', String(done)), (el.parentElement ?? el).setAttribute('title', `${el.dataset.title} · ${pct} · ${el.dataset.queue}`);
+  else el.textContent = pct;
+  return el;
+};
 
 /** A render's progress shown again in place: drawing the panel anew would close an open dropdown. */
 export function showRenderProgress(id: string, done: number) {
