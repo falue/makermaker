@@ -6028,6 +6028,7 @@ function alignPlan(how: ObjectAlign) {
 
 /** Hovering an align choice: the objects shown where it moves them (translucent copies where they are) and the planes they line up on; null: back. */
 function previewAlign(how: ObjectAlign | null) {
+  viewer.previewMove(null); // first back where they are: the plan measures them there, not where a preview put them
   const plan = how && alignPlan(how);
   if (!plan || typeof plan === 'string') return viewer.previewMove(null), viewer.showAlignPlanes([]);
   const doc = history.current;

@@ -4784,6 +4784,7 @@ export class Viewer implements ToolView {
     const solid = g?.children[0] as THREE.Mesh | undefined;
     const index = solid?.geometry.index;
     if (!g || !solid || !index) return null;
+    g.updateMatrix(); // where it is now, also before the next frame
     const key = `${solid.geometry.id} ${g.matrix.elements.join()}`;
     const known = this.measured.get(id);
     if (known?.key === key) return known;
