@@ -34,6 +34,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - Reminder for the user (2026-11-14): sweeps and lofts now move by their own position and turn; in hugelshofen spiegelschrank.mmk "spout" had both changed while it stayed on its sketches, so it now sits off by them: set its Position and Rotation to 0 (or move it where it belongs).
 
 ## Pattern
+- A group patterned (2026-11-20): its bodies are placed by their own positions; sketches in it no body is made from stay where the original's are. Rotate (and the move command) still turn or move a group with its own origin by that origin, which a body pulled from a sketch fixed in the world (a work plane) does not follow: there it stays put.
 - Sketch pattern copies cannot be cut loose (only by deleting the original); typing into a copy or dragging it is undone at once. A second pattern of the same shapes needs them selected with another shape (else the first pattern opens). Copies carry no side formulas. Around a line in the sketch's plane turns around its start point.
 
 ## Thread
