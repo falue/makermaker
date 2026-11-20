@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Drawings: edges thinner (0.35), cut outlines still 0.7 (b8ba043)
+- [ ] Saved design, first PDF export: the top bar says what to pick; pick the document's folder: PDF in ./drawings; pick another folder: PDF there (and Save to shows it) (c8c2b6f)
 - [ ] Small title block (now 140 × 10): the customer small at the title cell's top right (where its label was), a Created by cell, Scale and Sheet narrower
 - [ ] Drawings: a plain cylinder (fuse hunt tube) shows no line along its side (b870631)
 - [ ] Drawings: select drawings / texts on a page, Align (X / Y min, middle, max, distribute, middle on first): they line up by their boxes, a drawing with its dimensions, which move along
