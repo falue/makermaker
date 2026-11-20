@@ -138,6 +138,7 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 - One colour or texture per part (vertex colours averaged); above 200 parts they merge by colour and texture. A texture's tint (colour factor, OBJ `Kd`) is not kept. SketchUp colorize is our reading, not checked against SketchUp, no test. 3MF textures: no test (needs DOMParser). An OBJ's .mtl counts only when dropped or picked with it. A textured material on a body without texture coordinates repeats every 12 mm. Big textures make big files.
 
 ## Speed
+- Dragging a drawing on a page (fuse hunt 2, 2026-11-20): ~100 ms per move after the fix below, about a third each the model's update, the page laid out again (`show`, `pageOf`) and the paper redrawn (`setPaper`); a drag could skip the model's update until let go.
 - Dragging bodies and editing sketches: not measured yet.
 - Creases on LIO: worked out on the main thread; the first time some single steps take 0.1–0.5 s (search trees of 40k–110k triangle meshes, a few heavy pairs: screws in their holes), so the view stutters a few times in those ~6 s. A worker would take them off.
 - A click on LIO: the view's redraw (outlines, ~20 ms) and the right panel and bars, rebuilt on every render (also when kernel boxes arrive).

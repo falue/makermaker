@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] fuse hunt 2, Drawings: dragging a drawing follows the pointer (was ~6 s per move); selecting bodies in the 3D view quick too
 - [ ] Export STEP with Plate selected: a dialog "Export Plate, or the full document?"; Enter / Export Plate: only Plate; Export full document: all shown bodies; Esc: nothing; nothing selected: exports at once as before (5b6016b)
 - [ ] ⌘-click a group's eye (or right-click → Show alone): only its contents show; again: all back
 - [ ] Pattern a group with Linked on: the copies fold under the original group, its link mark shows them (530ea44)

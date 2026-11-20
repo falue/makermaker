@@ -2911,7 +2911,12 @@ export class Viewer implements ToolView {
     let m = this.faded.get(id);
     if (!m) this.faded.set(id, (m = new THREE.MeshStandardMaterial({ roughness: 0.7, transparent: true, opacity, depthWrite: false })));
     const bumpy = !!m.normalMap;
-    m.copy(this.materialOf(id));
+    // without its userData: three copies that through JSON, turning the textures kept there (a look's shader uniforms) into PNG data each time
+    const src = this.materialOf(id);
+    const data = src.userData;
+    src.userData = {};
+    m.copy(src);
+    src.userData = data;
     if (bumpy !== !!m.normalMap) m.needsUpdate = true;
     m.setValues({ transparent: true, opacity, depthWrite: false });
     return m;
