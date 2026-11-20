@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Section view drawer on a drawing: a notch at the objects' middle per axis; a handle dragged near it snaps there (a click on the notch puts the nearest handle there)
 - [ ] Drawing selected, Shadows on: its faces shaded grey (light from the top left), lines over them; PDF and SVG show it too
 - [ ] Export (top bar): a small dialog, STEP / OBJ / STL / 3MF, with Only the selected when something is; the last format is first (Enter)
 - [ ] OBJ export (dialog or the 3D print panel): one .obj and its .mtl, bodies named and coloured; opens upright (Y up) in Blender

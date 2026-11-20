@@ -15,9 +15,9 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
   const loads: ((state: NonNullable<typeof start>) => void)[] = [];
   const panel = Object.assign(document.createElement('div'), { className: 'sections' });
   const tips: Record<Axis, [string, string]> = {
-    x: ['Show only a slice left to right', 'Drag the handles to cut the 3D view left / right (they snap at 0) · double-click to reset'],
-    y: ['Show only a slice front to back', 'Drag the handles to cut the 3D view front / back (they snap at 0) · double-click to reset'],
-    z: ['Show only a slice bottom to top', 'Drag the handles to cut the 3D view bottom / top (they snap at 0) · double-click to reset'],
+    x: ['Show only a slice left to right', 'Drag the handles to cut the 3D view left / right (they snap at 0 and at the middle of the objects) · double-click to reset'],
+    y: ['Show only a slice front to back', 'Drag the handles to cut the 3D view front / back (they snap at 0 and at the middle of the objects) · double-click to reset'],
+    z: ['Show only a slice bottom to top', 'Drag the handles to cut the 3D view bottom / top (they snap at 0 and at the middle of the objects) · double-click to reset'],
   };
   for (const axis of ['x', 'y', 'z'] as const) {
     const range = (value: number) => Object.assign(document.createElement('input'), { type: 'range', min: '0', max: '1000', value: String(value) });
@@ -25,10 +25,14 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
     const to = range(1000);
     const slider = Object.assign(document.createElement('span'), { className: 'dual', title: tips[axis][1] });
     const zero = Object.assign(document.createElement('span'), { className: 'zero' }); // a notch on the track where the handles snap to 0
-    slider.append(zero, from, to);
+    const middle = Object.assign(document.createElement('span'), { className: 'zero', title: 'The middle of the objects' }); // and one at the objects' middle
+    slider.append(zero, middle, from, to);
     const button = (text: string, title: string, onclick: () => void) => Object.assign(document.createElement('button'), { className: 'icon', textContent: text, title, onclick });
     let cut: [number, number] = start ? [...start.sections[axis]] : [-Infinity, Infinity];
     let span: [number, number] = [0, 1]; // mm the slider spans
+    let mid: number | null = null; // the objects' middle along it (mm)
+    /** Where the handles snap (mm): 0 and the objects' middle, those on the slider. */
+    const snaps = () => [0, ...(mid === null ? [] : [mid])].filter((mm) => mm > span[0] && mm < span[1]);
     const value = (mm: number) => (Number.isFinite(mm) ? Math.round(((mm - span[0]) / (span[1] - span[0] || 1)) * 1000) : mm < 0 ? 0 : 1000);
     const show = () => {
       [from.value, to.value] = cut.map((mm) => String(value(mm)));
@@ -40,6 +44,8 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
       slider.style.setProperty('--to', String(to.valueAsNumber / 1000));
       zero.hidden = !(span[0] < 0 && span[1] > 0);
       slider.style.setProperty('--zero', String(value(0) / 1000));
+      middle.hidden = mid === null || !snaps().includes(mid);
+      if (mid !== null) middle.style.left = `calc(7px + (100% - 14px) * ${value(mid) / 1000})`;
       return inverted;
     };
     const update = (moved?: HTMLInputElement) => {
@@ -49,11 +55,10 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
       if (moved) {
         const v = moved.valueAsNumber;
         const other = (moved === from ? to : from).valueAsNumber;
-        // within 6 px of 0 (and not past the other handle) it snaps to 0
-        const z = value(0);
+        // within 6 px of 0 or the objects' middle (and not past the other handle) it snaps there
         const reach = (6 * 1000) / Math.max(1, slider.clientWidth - 14);
-        const snap = span[0] < 0 && span[1] > 0 && Math.abs(v - z) <= reach && (moved === from ? z <= other : z >= other);
-        cut[moved === from ? 0 : 1] = snap ? 0 : v === 0 ? -Infinity : v === 1000 ? Infinity : span[0] + (v / 1000) * (span[1] - span[0]);
+        const snap = snaps().find((mm) => Math.abs(v - value(mm)) <= reach && (moved === from ? value(mm) <= other : value(mm) >= other));
+        cut[moved === from ? 0 : 1] = snap !== undefined ? snap : v === 0 ? -Infinity : v === 1000 ? Infinity : span[0] + (v / 1000) * (span[1] - span[0]);
       }
       const inverted = show();
       set(axis, ...(on.checked ? cut : ([-Infinity, Infinity] as const)), on.checked && inverted);
@@ -63,6 +68,7 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
     spans.push((box) => {
       if (!Number.isFinite(box.min[axis])) return;
       span = [Math.min(box.min[axis], ...cut.filter(Number.isFinite)), Math.max(box.max[axis], ...cut.filter(Number.isFinite))];
+      mid = (box.min[axis] + box.max[axis]) / 2;
       show();
     });
     loads.push((state) => {
@@ -85,9 +91,9 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
     to.oninput = () => update(to);
     // a click on the track moves the nearest handle there (the inputs only take clicks on their handles); on the 0 notch: to 0
     slider.onpointerdown = (e) => {
-      if (e.target !== slider && e.target !== zero) return;
+      if (e.target !== slider && e.target !== zero && e.target !== middle) return;
       const r = slider.getBoundingClientRect();
-      const v = e.target === zero ? value(0) : Math.round(Math.max(0, Math.min(1, (e.clientX - r.left - 7) / (r.width - 14))) * 1000);
+      const v = e.target === zero ? value(0) : e.target === middle ? value(mid!) : Math.round(Math.max(0, Math.min(1, (e.clientX - r.left - 7) / (r.width - 14))) * 1000);
       const near = Math.abs(v - from.valueAsNumber) < Math.abs(v - to.valueAsNumber) || v < from.valueAsNumber ? from : to;
       near.value = String(v);
       update(near);
