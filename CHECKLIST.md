@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Small title block (now 140 × 10): the customer small at the title cell's top right (where its label was), a Created by cell, Scale and Sheet narrower
+- [ ] Drawings: a plain cylinder (fuse hunt tube) shows no line along its side (b870631)
 - [ ] Drawings: select drawings / texts on a page, Align (X / Y min, middle, max, distribute, middle on first): they line up by their boxes, a drawing with its dimensions, which move along
 - [ ] Drawings, fuse hunt: what is inside the glass tube shows through it (black: glass is under 25 % opaque); a 60 % opaque material: lines behind it mid grey
 - [ ] Drawings: a section's cut faces are outlined thicker than the other edges (d95e52e)

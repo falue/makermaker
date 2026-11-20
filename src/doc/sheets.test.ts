@@ -73,8 +73,8 @@ describe('sheets', () => {
     const own = { ...PRESETS.small, id: 'mine', name: 'Mine', texts: [...PRESETS.small.texts, { ...PLAIN_TEXT, id: 'x', at: [0, 0] as [number, number], text: 'Rev {new var} of {sheets} · {$ply}', size: 3 }] };
     const edited = { ...PRESETS.iso, name: 'ISO, ours' };
     const doc: Doc = { ...emptyDoc(), titleBlocks: [edited, own] };
-    expect(titleBlocks(doc).map((b) => b.name)).toEqual(['ISO, ours', 'ISO 7200 with names (180 × 36)', 'Small title block (130 × 10)', 'No title block', 'Mine']);
-    expect(variables(own.texts)).toEqual(['title', 'customer', 'new var']); // {$ply}: a parameter, no value of its own
+    expect(titleBlocks(doc).map((b) => b.name)).toEqual(['ISO, ours', 'ISO 7200 with names (180 × 36)', 'Small title block (140 × 10)', 'No title block', 'Mine']);
+    expect(variables(own.texts)).toEqual(['title', 'customer', 'created by', 'new var']); // {$ply}: a parameter, no value of its own
     const sheet = withValue({ ...newSheet('P'), titleBlock: 'mine' }, 'new var', 'B');
     expect(filled('Rev {new var} of {sheets}', sheet, [sheet])).toBe('Rev B of 1');
     // a value set on a page goes on to the pages after it that had the same, a page's own stays; the title only there

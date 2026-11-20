@@ -49,7 +49,7 @@ export const FRAME = { left: 20, margin: 10, gap: 15 };
  * A preset's cell: its box ([x, y, w, h] mm from the block's bottom left), its label small at the top left (none: no
  * label), its variable's value (`value`: its text, else `{key}`) below it, or `at` (from the cell's bottom left) in `look`.
  */
-type Cell = { box: [number, number, number, number]; key?: string; label?: string; value?: string; at?: P2; look?: Partial<TextStyle>; labelRight?: boolean };
+type Cell = { box: [number, number, number, number]; key?: string; label?: string; value?: string; at?: P2; look?: Partial<TextStyle> };
 
 /** Segments of `lines` on one line merged where they touch or overlap (level and upright ones; slanted ones as they are). */
 function merged(lines: [P2, P2][]): [P2, P2][] {
@@ -79,9 +79,9 @@ function merged(lines: [P2, P2][]): [P2, P2][] {
 /** A preset title block from its cells (their lines merged), its texts in the look of ISO 7200: labels 1.8 mm, values 3.5 mm. */
 function preset(id: string, name: string, size: P2, cells: Cell[]): TitleBlock {
   const lines = merged(cells.flatMap(({ box: [x, y, w, h] }) => [[[x, y], [x + w, y]], [[x + w, y], [x + w, y + h]], [[x, y + h], [x + w, y + h]], [[x, y], [x, y + h]]] as [P2, P2][]));
-  // a label top left of its cell (`labelRight`: top right)
-  const texts = cells.flatMap(({ key, label, value, at, look, labelRight, box: [x, y, w, h] }): SheetText[] => [
-    ...(label ? [{ ...PLAIN_TEXT, id: `${key ?? label} label`, at: [labelRight ? x + w - 1.2 : x + 1.2, y + h - 2.4] as P2, text: label, size: 1.8, ...(labelRight ? { align: 'right' as const } : {}) }] : []),
+  // a label top left of its cell
+  const texts = cells.flatMap(({ key, label, value, at, look, box: [x, y, , h] }): SheetText[] => [
+    ...(label ? [{ ...PLAIN_TEXT, id: `${key ?? label} label`, at: [x + 1.2, y + h - 2.4] as P2, text: label, size: 1.8 }] : []),
     ...(key ? [{ ...PLAIN_TEXT, ...look, id: key, at: [x + (at?.[0] ?? 1.2), y + (at?.[1] ?? 1.8)] as P2, text: value ?? `{${key}}` }] : []),
   ]);
   return { id, name, size, lines, texts, images: [], border: true };
@@ -125,12 +125,14 @@ export const PRESETS: Record<string, TitleBlock> = {
     { box: [129, 18, 51, 9], key: 'document status', label: 'Document status' },
     ...isoLower(74),
   ]),
-  small: preset('small', 'Small title block (130 × 10)', [130, 10], [
+  // the customer small at the title cell's top right (a label's place and size)
+  small: preset('small', 'Small title block (140 × 10)', [140, 10], [
     { box: [0, 0, 60, 10], key: 'title', label: 'Title' },
-    { box: [0, 0, 60, 10], key: 'customer', label: 'Customer', labelRight: true, at: [58.8, 1.8], look: { align: 'right' } },
-    { box: [60, 0, 25, 10], key: 'scale', label: 'Scale', value: '{scale}' },
-    { box: [85, 0, 20, 10], key: 'sheet', label: 'Sheet', value: '{sheet}/{sheets}' },
-    { box: [105, 0, 25, 10], key: 'date', label: 'Date', value: '{date}' },
+    { box: [0, 0, 60, 10], key: 'customer', at: [58.8, 7.6], look: { size: 1.8, align: 'right' } },
+    { box: [60, 0, 30, 10], key: 'created by', label: 'Created by' },
+    { box: [90, 0, 13, 10], key: 'scale', label: 'Scale', value: '{scale}' },
+    { box: [103, 0, 12, 10], key: 'sheet', label: 'Sheet', value: '{sheet}/{sheets}' },
+    { box: [115, 0, 25, 10], key: 'date', label: 'Date', value: '{date}' },
   ]),
   none: preset('none', 'No title block', [0, 0], []),
 };
