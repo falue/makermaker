@@ -13,6 +13,13 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Drawings: a cropped section keeps its outermost upright lines (fuse hunt: the plates' lobes) (4a5a31e)
+- [ ] Draw on a sketch another body was pulled from and moved (Fuse at Z 42), pull it: the new body stays on the sketch (a3d264c)
+- [ ] View cube: click Right, then turn: no side stays missing (ec40ff3)
+- [ ] Select a group, Duplicate / ⌘C ⌘V / Pattern: copies of the whole group, as groups (addebaf)
+- [ ] Shift-click all rows of a group: the group gets selected (89d25fe)
+- [ ] Select a body with linked copies under it, Del: all of them go (f196a84)
+- [ ] New parameter: type "fudi 2", Enter: $fudi = 2 (e7425e5)
 - [ ] Light: a fresh browser's sun follows the camera; the material previews lit from the camera side (90abfb2)
 - [ ] Space box: type 2*$ply: "= 8 mm" in grey after it, the list says "Enter copies 8" and shows $ply with its value; type $ alone: all parameters listed, a click writes one in; Enter (or ⌘C / Ctrl+C) copies 8, paste it somewhere; a command name still finds commands (ed73b29)
 - [ ] Drawings: the top bar says "Drawing 3 objects…" while drawings are worked out (", adding auto measurements" for new ones) (52ad919)
