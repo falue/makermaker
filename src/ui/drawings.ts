@@ -52,6 +52,8 @@ export interface DrawingsHost {
     el: HTMLElement;
     activeTool: unknown;
     setPaper(id: string | null, page: Page | null, overlay?: PaperOverlay): void;
+    /** The pages besides the open one, see-through, each at `at` (paper mm from the open page's corner). */
+    setOtherPages(pages: { id: string; page: Page; at: P2 }[]): void;
     /** The view's switches top left: mode notes go above them. */
     toggles: HTMLElement;
     pointOnPlane(e: MouseEvent, at: Vector3, n: Vector3): Vector3 | null;
@@ -485,7 +487,7 @@ export function drawingsUI(host: DrawingsHost) {
     sayBusy();
     const p = asked.drawing();
     lines.set(asked.key, p);
-    void p.then((l) => (lines.set(asked.key, l), busy.delete(v.id), sayBusy(), show()));
+    void p.then((l) => (lines.set(asked.key, l), busy.delete(v.id), drawnVersion++, sayBusy(), show()));
     return p;
   };
   /** The top bar's loader while drawings are worked out (and their main sizes wait for them). */
@@ -739,6 +741,30 @@ export function drawingsUI(host: DrawingsHost) {
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */
+  /** Drawings worked out so far (counts up as each comes in): the other pages are laid out again then. */
+  let drawnVersion = 0;
+  /** The other pages as last laid out (by sheet id): drawn again only when their sheet or a drawing changed. */
+  const otherPages = new Map<string, { sheet: Sheet; version: number; page: Page }>();
+  /** Where the pages lie, one above the other (paper mm from the open page's corner): for clicks on them. */
+  let stack: { id: string; box: Box }[] = [];
+  /** All pages one above the other, 20 mm apart, in their order; the open one as it is, the others see-through behind it. */
+  function stackPages(s: Sheet) {
+    const all = sheets();
+    if (editing || !all.some((x) => x.id === s.id)) return (stack = []), host.viewer.setOtherPages([]);
+    const bottoms: number[] = [];
+    all.reduce((top, x) => (bottoms.push(top - paperSize(x)[1]), top - paperSize(x)[1] - 20), 0);
+    const mine = bottoms[all.findIndex((x) => x.id === s.id)];
+    stack = all.map((x, k) => ({ id: x.id, box: [0, bottoms[k] - mine, paperSize(x)[0], bottoms[k] - mine + paperSize(x)[1]] as Box }));
+    const pages = all.flatMap((x, k) => {
+      if (x.id === s.id) return [];
+      const kept = otherPages.get(x.id);
+      const page = kept?.sheet === x && kept.version === drawnVersion ? kept.page : pageOf(x, all).page;
+      otherPages.set(x.id, { sheet: x, version: drawnVersion, page });
+      return [{ id: x.id, page, at: [0, bottoms[k] - mine] as P2 }];
+    });
+    host.viewer.setOtherPages(pages);
+  }
+
   function show() {
     const s = sheet();
     if (!s) return;
@@ -770,6 +796,7 @@ export function drawingsUI(host: DrawingsHost) {
       const bs = ids.flatMap((id) => (b.has(id) ? [b.get(id)!] : []));
       return bs.length ? [[Math.min(...bs.map((x) => x[0])), Math.min(...bs.map((x) => x[1])), Math.max(...bs.map((x) => x[2])), Math.max(...bs.map((x) => x[3]))]] : [];
     };
+    stackPages(s);
     host.viewer.setPaper(s.id, page, { marks: [...whole.flatMap(round), ...[...chosen.filter((id) => !inWhole.has(id)), ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : []))], corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : []))], snaps });
     autoDim(s);
   }
@@ -1347,6 +1374,13 @@ export function drawingsUI(host: DrawingsHost) {
     if (!open || e.button !== 0 || host.viewer.activeTool || !(e.target instanceof HTMLCanvasElement)) return;
     const p = paperAt(e);
     if (!p) return;
+    // a click on another page of the stack opens it
+    const other = stack.find((x) => x.id !== open && p[0] >= x.box[0] && p[0] <= x.box[2] && p[1] >= x.box[1] && p[1] <= x.box[3]);
+    if (other && !breaking && !detailFrom && !dimMode) {
+      e.stopPropagation();
+      e.preventDefault();
+      return go(other.id);
+    }
     // the Break tool: a band dragged across a straight drawing is cut out of it
     if (breaking) {
       e.stopPropagation();

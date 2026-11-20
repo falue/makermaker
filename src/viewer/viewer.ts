@@ -1255,8 +1255,36 @@ export class Viewer implements ToolView {
 
   /** Shows a sheet instead of the model's surroundings (grid, origin), or (null) the model again. */
   /** `overlay`: what is drawn over it (see `PaperOverlay`). */
+  /** The other pages of the open one's sheet set (see `setOtherPages`), as last drawn: by id, the page and where. */
+  private others = new Map<string, { page: Page; at: [number, number]; group: THREE.Group }>();
+
+  /**
+   * The pages besides the open one, each at `at` (paper mm from the open page's bottom left), see-through (75 %):
+   * drawn again only where a page or its place changed. None: gone.
+   */
+  setOtherPages(pages: { id: string; page: Page; at: [number, number] }[]) {
+    const keep = new Set(pages.map((p) => p.id));
+    for (const [id, o] of this.others) if (!keep.has(id)) (this.paperView.remove(o.group), disposePaper(o.group), this.others.delete(id));
+    for (const { id, page, at } of pages) {
+      const was = this.others.get(id);
+      if (was?.page === page && was.at[0] === at[0] && was.at[1] === at[1]) continue;
+      if (was) this.paperView.remove(was.group), disposePaper(was.group);
+      const group = paperGroup(page, this.el.clientWidth, this.el.clientHeight, () => this.render());
+      group.position.set(at[0], at[1], -0.05);
+      group.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+        if (m) Object.assign(m, { transparent: true, opacity: m.opacity * 0.75 });
+      });
+      this.paperView.add(group);
+      this.others.set(id, { page, at, group });
+    }
+    this.render();
+  }
+
   setPaper(id: string | null, page: Page | null, overlay: PaperOverlay = {}) {
-    for (const g of this.paperView.children.splice(0)) disposePaper(g as THREE.Group);
+    const others = new Set([...this.others.values()].map((o) => o.group));
+    for (const g of this.paperView.children.filter((c) => !others.has(c as THREE.Group))) this.paperView.remove(g), disposePaper(g as THREE.Group);
+    if (!id || !page) this.setOtherPages([]);
     const was = !!this.sheet;
     this.sheet = id && page ? { id, w: page.size[0], h: page.size[1] } : null;
     this.paperSnaps = pageSnaps(this.sheet ? (overlay.snaps ?? []) : []);

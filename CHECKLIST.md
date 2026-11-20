@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Drawings with several pages: all lie one above the other (zoom out), the others see-through (75 %); a click on one opens it
+- [ ] Drawings tab: Save to at the bottom right above PDF / DXF / SVG and Export; Export as tall as those (08198eb)
 - [ ] Drawing with Hidden lines on: dashed lines lying on each other show as one dashed line (no near-solid stripes)
 - [ ] Section view drawer on a drawing: a notch at the objects' middle per axis; a handle dragged near it snaps there (a click on the notch puts the nearest handle there)
 - [ ] Drawing selected, Shadows on: its faces shaded grey (light from the top left), lines over them; PDF and SVG show it too
