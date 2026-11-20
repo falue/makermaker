@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hatchLines, hatchStyles, insideCircle, pageDxf, pagesPdf, pageSvg, placedView, strokes, winAnsi, type Page } from './drawings';
+import { hatchLines, hatchStyles, insideBox, insideCircle, pageDxf, pagesPdf, pageSvg, placedView, strokes, winAnsi, type Page } from './drawings';
 import { readFileSync } from 'node:fs';
 
 /** A TrueType font that comes with the packages: Monaco's icons (letters in the private use area). */
@@ -25,6 +25,11 @@ const page: Page = {
 };
 
 describe('drawing files', () => {
+  it('keeps a line lying on the edge of a crop, the crop rounded to 3 decimals (bug report 2026-11-20)', () => {
+    const up = { cut: { hole: false, pts: [[42.34712, 0], [42.34712, 10]] as [number, number][], curves: [null], open: true }, pen: 'seen' as const };
+    expect(insideBox([up], [-42.347, -5, 42.347, 20])).toHaveLength(1);
+    expect(insideBox([up], [-42.347, -5, 42.3, 20])).toHaveLength(0);
+  });
   it('places a view around its middle at its scale; hidden lines first', () => {
     const lines = page.lines.slice(0, 3);
     expect(lines.map((l) => l.pen)).toEqual(['hidden', 'seen', 'seen']);

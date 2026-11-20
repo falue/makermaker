@@ -126,8 +126,9 @@ export function insideCircle(lines: { cut: Cut; pen: Pen }[], c: P2, r: number):
   });
 }
 
-/** Lines kept inside box `b` (x0, y0, x1, y1; a cropped view's). */
-export function insideBox(lines: { cut: Cut; pen: Pen }[], [x0, y0, x1, y1]: [number, number, number, number]): { cut: Cut; pen: Pen }[] {
+/** Lines kept inside box `b` (x0, y0, x1, y1; a cropped view's), and on its sides within `near` mm (a crop is kept to 3 decimals: an outline on the edge stays). */
+export function insideBox(lines: { cut: Cut; pen: Pen }[], b: [number, number, number, number], near = 1e-3): { cut: Cut; pen: Pen }[] {
+  const [x0, y0, x1, y1] = [b[0] - near, b[1] - near, b[2] + near, b[3] + near];
   return clipped(lines, (p, q) => {
     // Liang–Barsky: the parameter range inside each side's half
     let [t0, t1] = [0, 1];
