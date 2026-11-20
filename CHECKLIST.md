@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] fuse hunt 2, Shadows: half as dark as before; the acrylic tube unshaded, the end caps and inside parts shaded through it
 - [ ] Drawings with several pages: all lie one above the other (zoom out), the others see-through (75 %); a click on one opens it
 - [ ] Drawings tab: Save to at the bottom right above PDF / DXF / SVG and Export; Export as tall as those (08198eb)
 - [ ] Drawing with Hidden lines on: dashed lines lying on each other show as one dashed line (no near-solid stripes)

@@ -349,7 +349,7 @@ function arcSpan(a: P2, mid: P2, b: P2) {
 
 /**
  * `shape`'s faces seen from `eye` shaded: each triangle facing the eye a grey by how it faces the light (from the top
- * left, a little toward the eye): 0.45 turned away … 1 facing it; triangles of a face in one tone (a curved one's in
+ * left, a little toward the eye): 0.725 turned away … 1 facing it; triangles of a face in one tone (a curved one's in
  * 12 steps) together, farthest first, so nearer ones are painted over them.
  */
 function shadingOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): { tris: number[]; tone: number }[] {
@@ -372,7 +372,7 @@ function shadingOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): { 
       const len = Math.hypot(...n) || 1;
       const facing = dot(n, e) / len;
       if (facing <= 1e-6) continue; // turned away: not seen
-      const tone = 0.45 + (0.55 * Math.round(11 * Math.max(0, dot(n, light) / len))) / 11; // 12 steps, 0.45 to 1
+      const tone = 0.725 + (0.275 * Math.round(11 * Math.max(0, dot(n, light) / len))) / 11; // 12 steps, 0.725 to 1 (soft)
       const g = byTone.get(tone) ?? byTone.set(tone, { tris: [], depth: 0, n: 0 }).get(tone)!;
       for (const p of [a, b, c]) g.tris.push(...picture(p));
       g.depth += dot([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], e);
@@ -534,6 +534,7 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
  * The drawing of `shapes` as one (each hides what lies behind it of the others, see `project`); see-through ones
  * (`opacity` under 1, in steps): per step drawn again without those that see-through or more, what then shows added
  * under the rest with a `shade`, the darker the less there was in front of it (1, black, behind a clear one).
+ * `shadows`: the fully opaque ones' faces shaded (see `shadingOf`).
  */
 export function projectSeeing(shapes: Shape3D[], opacity: number[], eye: V3, hidden: boolean, cut: DrawCut | null, right?: V3, perspective = false, shadows = false): ViewDrawing {
   const as = (of: Shape3D[], hide: boolean, shade = false) => {
@@ -544,7 +545,10 @@ export function projectSeeing(shapes: Shape3D[], opacity: number[], eye: V3, hid
       one.delete();
     }
   };
-  let drawing = as(shapes, hidden, shadows);
+  // shading only on what is fully opaque (a see-through body's grey would cover what shows through it)
+  const opaque = shapes.filter((_, k) => opacity[k] >= 1);
+  let drawing = as(shapes, hidden, shadows && opaque.length === shapes.length);
+  if (shadows && opaque.length && opaque.length < shapes.length) drawing = { ...drawing, shading: as(opaque, false, true).shading };
   for (const step of [...new Set(opacity.filter((o) => o < 1))].sort((a, b) => b - a)) {
     const behind = shapes.filter((_, k) => opacity[k] > step);
     if (behind.length) drawing = { ...drawing, lines: [...as(behind, false).lines.map((l) => ({ ...l, shade: 1 - step })), ...drawing.lines] };

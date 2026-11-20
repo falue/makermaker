@@ -21,7 +21,7 @@ describe('drawing views', () => {
     box.delete();
     expect(d.shading?.length).toBe(3); // three faces seen from the corner
     expect(new Set(d.shading!.map((g) => g.tone)).size).toBe(3);
-    expect(d.shading!.every((g) => g.tone >= 0.45 && g.tone <= 1 && g.tris.length % 6 === 0)).toBe(true);
+    expect(d.shading!.every((g) => g.tone >= 0.725 && g.tone <= 1 && g.tris.length % 6 === 0)).toBe(true);
     expect(project(makeBox([0, 0, 0], [1, 1, 1]), [1, -1, 1]).shading).toBeUndefined(); // off: none
   });
   it('draws the edges within a face thin, the contour as it is (a chamfered box)', () => {
@@ -54,6 +54,9 @@ describe('drawing views', () => {
     expect(clear.length).toBeGreaterThanOrEqual(4);
     expect(clear.every((l) => l.shade === 1)).toBe(true);
     expect(boxLines(projectSeeing([plate(), box()], [0.5, 1], [0, -1, 0], false, null)).every((l) => l.shade === 0.5)).toBe(true);
+    // shadows: only the opaque box is shaded, the clear plate in front of it not (its grey would cover the box)
+    const shaded = projectSeeing([plate(), box()], [0, 1], [0, -1, 0], false, null, undefined, false, true).shading!;
+    expect(shaded.flatMap((g) => g.tris.filter((_, i) => i % 2 === 0)).every((x) => x >= 10 - 1e-6 && x <= 20 + 1e-6)).toBe(true);
   });
   it('takes world z up, and world x right seen from above or below', () => {
     const axes = (eye: [number, number, number]) => Object.values(pictureAxes(eye)).slice(1).map((v) => v.map((n) => n + 0));
