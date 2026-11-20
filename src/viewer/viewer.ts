@@ -6795,7 +6795,8 @@ export class Viewer implements ToolView {
   /** Turns `cube` as `camera` looks (cube frame mirrored into CSS's y-down frame; inside a turned group standing upright to it: as turned from it). */
   private turnCube(cube: HTMLElement, camera: THREE.Camera) {
     const e = new THREE.Matrix4().makeRotationFromQuaternion(toCube.clone().multiply(this.upTurn().clone().invert()).multiply(camera.quaternion)).invert().elements;
-    cube.style.transform = `matrix3d(${e[0]},${-e[1]},${e[2]},0,${-e[4]},${e[5]},${-e[6]},0,${e[8]},${-e[9]},${e[10]},0,0,0,0,1)`;
+    // tilted a hair: a side seen exactly edge-on (looking straight at another) Chrome leaves unpainted, also once it turns back into view
+    cube.style.transform = `matrix3d(${e[0]},${-e[1]},${e[2]},0,${-e[4]},${e[5]},${-e[6]},0,${e[8]},${-e[9]},${e[10]},0,0,0,0,1) rotateX(0.02deg) rotateY(0.02deg)`;
   }
 
   /** A view cube's sides and corner spots in `cube`: a click looks from there (world direction; `side`: straight at a side). */
