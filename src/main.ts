@@ -2745,7 +2745,7 @@ function revolvePanel(sketch: string, shapes: string[], axis: { at: [number, num
   const doc = history.current;
   const feature: Feature = { id: newId(), type: 'revolve', source: { kind: 'sketch', sketch, shapes }, axis, angle: ex(360), mode: 'add' };
   const plane = doc.sketches.find((k) => k.id === sketch)!.plane;
-  const body = newBody(doc.bodies.length, [feature], plane.kind === 'base' ? doc.sketches.find((k) => k.id === sketch)!.group : null);
+  const body = { ...newBody(doc.bodies.length, [feature], plane.kind === 'base' ? doc.sketches.find((k) => k.id === sketch)!.group : null), ...carriedPlace(doc, sketch) };
   [selected, shapeSel] = [[body.id], []];
   commit({ ...doc, bodies: [...doc.bodies, body] });
   revolveEdit(feature.id, true);
@@ -7366,6 +7366,12 @@ function sketched(r: SketchResult): string {
   return id;
 }
 
+/** Where a body pulled from sketch `id` goes to lie on it as shown: as the body that carries the sketch (see `carrierOf`); none: nothing carries it. */
+function carriedPlace(doc: Doc, id: string) {
+  const c = doc.bodies.find((b) => b.id === carrierOf(doc, id));
+  return c ? { group: c.group, position: structuredClone(c.position), rotation: structuredClone(c.rotation) } : undefined;
+}
+
 /** `doc` with a drawn shape added to its sketch (a new one if needed) or pulled shapes and areas: the sketch, the shapes, the bodies made (null: none pulled). */
 function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: string[]; made: string[] | null } {
   const t = r.target;
@@ -7416,14 +7422,16 @@ function withSketched(doc: Doc, r: SketchResult): { doc: Doc; id: string; ids: s
       const k = a.at || !a.in.length ? -1 : parts.findIndex((p) => p.includes(a.in[0]));
       (areaParts.get(k) ?? areaParts.set(k, []).get(k)!).push(a);
     }
-    // on a base plane the bodies share the sketch's group (so both count from the same origin); drawn on a body, its group
+    // on a base plane the bodies share the sketch's group (so both count from the same origin); drawn on a body, its group;
+    // a sketch another body is pulled from (and so moves with): placed as that body, where the sketch is shown
     const on = sketch.plane.kind === 'cap' || sketch.plane.kind === 'side' ? sketch.plane.body : null;
     const host = doc.bodies.find((b) => b.id === (on ?? t.body));
-    const group = sketch.plane.kind === 'base' ? sketch.group : (host?.group ?? null);
+    const carried = carriedPlace({ ...doc, sketches }, id);
+    const group = carried ? carried.group : sketch.plane.kind === 'base' ? sketch.group : (host?.group ?? null);
     const made = (r.areas ? [...areaParts.values()].map((areas) => ({ shapes: ids, areas })) : parts.map((shapes) => ({ shapes, areas: undefined }))).map(({ shapes, areas }, k): Body => {
       const source: ExtrudeSource = { kind: 'sketch', sketch: id, shapes, areas };
       const feature: Feature = { id: newId(), type: 'extrude', source, ...depthOf(r.depth, r.depthTyped), ...back, mode: 'add', through: false };
-      return newBody(bodies.length + k, [feature], group);
+      return { ...newBody(bodies.length + k, [feature], group), ...carried };
     });
     // drawn on a moving part of a joint: they move with it, beside it in the joint (in its moving group: by the group)
     const joint = on && doc.joints.find((j) => j.children.includes(on));
