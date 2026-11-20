@@ -180,6 +180,6 @@ Answers assumed where a request left a question open.
 - Closing a polygon inside sketch mode left sketch mode (checklist: "Closed inside sketch mode"); not reproduced on 2026-11-08; the exact steps are needed.
 
 ## Bug reports
-- Online (a built app, no dev server) the bug button, ⌘B, its command and its hotkey row are hidden (2026-11-16): reports there should go straight to the GitHub repository (an issue) or out by mail or so; not built yet.
+- Online (a built app, no dev server) a report downloads as a ZIP (2026-11-20): it does not reach the repository (an issue) or a mail by itself.
 - The first picture is the 3D view only; the whole tab needs the browser's share prompt (a picture without it would need html2canvas: not approved).
 - Typed text shows only as a field's value when it changes; keys typed into a field do not, except Enter, Esc, Tab and shortcuts.
