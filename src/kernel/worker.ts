@@ -26,7 +26,7 @@ import type { SharedSolid } from './clashPool';
  */
 export type ExportFile = { name: string; data: ArrayBuffer };
 export type ExportFormat = 'stl' | '3mf' | 'svg' | 'dxf' | 'step';
-export type ExportBody = { name: string; /** shown on a laser sheet (`name`: for a file) */ label?: string; color: string; features: BuildFeature[]; place: Place; face?: { at: V3; n: V3 }; kerf?: number };
+export type ExportBody = { name: string; /** shown on a laser sheet (`name`: for a file) */ label?: string; color: string; features: BuildFeature[]; place: Place; face?: { at: V3; n: V3 }; kerf?: number; /** laser: in the key drawing */ keyed?: boolean };
 /** A body unwrapped (see `unwrap`); `error`: why it could not be. */
 export type Unwrapped = { name: string; pieces: UnwrapPiece[]; stretch: number; hollow?: boolean; side?: Side; error?: string };
 export type PrintCheck = { name: string; closed: boolean; manifold: boolean; sound: boolean; size: V3; error?: string };
@@ -101,18 +101,17 @@ function laserPieces(bodies: ExportBody[], failed: string[]) {
   const anchors: Anchor[] = [];
   const made: ExportBody[] = [];
   for (const body of bodies) {
-    const { name, label, features, place, face, kerf } = body;
+    const { name, label, features, place, face, kerf, keyed } = body;
     try {
       const { cuts, anchor } = laserPart(features, face);
       pieces.push({ name: label ?? name, cuts: withKerf(cuts, kerf ?? 0) });
-      anchors.push({ n: pieces.length, at: placed(place, anchor.at), dir: placed(place, anchor.dir, true) });
-      made.push(body);
+      if (keyed) anchors.push({ n: pieces.length, at: placed(place, anchor.at), dir: placed(place, anchor.dir, true) }), made.push(body);
     } catch (e) {
       failed.push(`${label ?? name} (${e instanceof Error ? e.message : `OpenCascade error ${e}`})`);
     }
   }
-  if (pieces.length < 2) return { pieces };
-  // numbered, with a key drawing of the bodies in the world
+  if (!made.length) return { pieces };
+  // numbered, with a key drawing of the keyed bodies in the world
   const world = placedShapes(made);
   const key = keyPiece(world, anchors);
   for (const s of world) s.delete();

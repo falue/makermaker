@@ -8941,7 +8941,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         notify(`Exported ${pieces.length} flat piece${pieces.length === 1 ? '' : 's'} of ${chosen.length} bod${chosen.length === 1 ? 'y' : 'ies'}${key ? ' and a key drawing' : ''} as ${files.length === 1 ? `one ${format.toUpperCase()} file` : `${files.length} ${format.toUpperCase()} files in a ZIP`}`);
       });
     const kerf = length(sheetValues().kerf) ?? 0;
-    void run(() => exportBodies(exportChoice.laser, chosen, (b) => ({ face: faces.get(b.id), kerf })));
+    void run(() => exportBodies(exportChoice.laser, chosen, (b) => ({ face: faces.get(b.id), kerf, keyed: keyed(b) })));
   };
   const keys = (e: KeyboardEvent) => {
     if (editingText()) return; // keys typed into a text area are its own
@@ -8966,6 +8966,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   const askedFor = (id: string) => JSON.stringify([sides.get(id) ?? null, limit()]);
   const unwrapAsked = new Map<string, string>();
   let stretchTimer = 0;
+  let stretchShown = false;
   const unwrapAsk = () => {
     const todo = bodies.filter((b) => on.has(b.id) && unwrapAsked.get(b.id) !== askedFor(b.id));
     if (!todo.length) return;
@@ -8988,9 +8989,10 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         return { ...p, name: `${p.body.name}${all.length > 1 ? ` ${i + 1}` : ''}${most > 0.0005 ? ` · stretch ${fmt(+(most * 100).toFixed(1))} %` : ''}` };
       });
   const unwrappedSheet = (of: Body[]) => sheetOf(unwrappedPieces(of));
-  // in the key drawing: a body of two or more pieces needs it; the checkbox overrides that (while the panel is open)
+  // in the key drawing: a body of two or more pieces needs it (laser: a body in a group with another one taken); the checkbox overrides that (while the panel is open)
   const keyOn = new Map<string, boolean>();
-  const keyed = (b: Body) => keyOn.get(b.id) ?? (unwraps.get(b.id)?.pieces.length ?? 0) > 1;
+  const keyed = (b: Body) =>
+    keyOn.get(b.id) ?? (kind === 'laser' ? !!b.group && bodies.some((o) => o !== b && o.group === b.group && on.has(o.id)) : (unwraps.get(b.id)?.pieces.length ?? 0) > 1);
   // the key drawing of the keyed ones of those switched on, each piece's number (as on the sheet) on its face: asked once per set (all unwrapped)
   let keyAsked: { key: string; piece: Promise<Piece | null>; done?: Piece | null } = { key: '', piece: Promise.resolve(null) };
   const unwrapKey = (chosen: Body[]) => {
@@ -9015,12 +9017,12 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   let kerfTimer = 0;
   const laserAsk = () => {
     const chosen = bodies.filter((b) => on.has(b.id));
-    const key = JSON.stringify([chosen.map((b) => b.id), [...faces], sheetValues().kerf]);
+    const key = JSON.stringify([chosen.map((b) => [b.id, keyed(b)]), [...faces], sheetValues().kerf]);
     if (key === laserKey) return;
     laserKey = key;
     if (!chosen.length) return (lasered = null), showPreview();
     const kerf = length(sheetValues().kerf) ?? 0;
-    void kernel.laser(chosen.map((b) => ({ name: b.id, label: b.name, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id), face: faces.get(b.id), kerf })), chosen.map((b) => b.id)).then((r) => {
+    void kernel.laser(chosen.map((b) => ({ name: b.id, label: b.name, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id), face: faces.get(b.id), kerf, keyed: keyed(b) })), chosen.map((b) => b.id)).then((r) => {
       if (key !== laserKey || !box.isConnected) return;
       lasered = r;
       showPreview();
@@ -9087,6 +9089,9 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   const draw = () => {
     localStorage.setItem('makermaker.export', JSON.stringify(exportChoice)); // what was chosen, for next time
     if (kind === 'unwrap') unwrapAsk(); // first: the rows show what is being unwrapped
+    // Max stretch only once some body needs stretch; kept as it was while unwrapping
+    const taken = bodies.filter((b) => on.has(b.id));
+    if (taken.every((b) => unwraps.has(b.id))) stretchShown = taken.some((b) => unwraps.get(b.id)!.stretch > 0.0005);
     const kerf = Object.assign(document.createElement('input'), {
       value: sheetValues().kerf,
       title: 'Kerf: how wide the beam cuts; the outline moves out by half, holes in, so the part comes out true',
@@ -9106,7 +9111,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const allKeyed = !!chosen.length && keyedCount === chosen.length;
     const keyToggle = Object.assign(document.createElement('label'), {
       className: 'export-toggle',
-      title: allKeyed ? 'Leave the key drawing out' : "Add a key drawing of all of them, the bodies seen from two sides with each piece's number on it (on by itself for bodies of two or more pieces)",
+      title: allKeyed ? 'Leave the key drawing out' : `Add a key drawing of all of them, the bodies seen from two sides with each piece's number on it (on by itself for ${kind === 'laser' ? 'bodies in a group with others taken' : 'bodies of two or more pieces'})`,
     });
     keyToggle.append(
       Object.assign(document.createElement('input'), { type: 'checkbox', checked: allKeyed, indeterminate: !!keyedCount && !allKeyed, onchange: () => (chosen.forEach((b) => keyOn.set(b.id, !allKeyed)), draw()) }),
@@ -9126,8 +9131,8 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const kerfLabel = scrubbed(kerf, Object.assign(document.createElement('span'), { textContent: 'Kerf' }), doc.units, 0.01); // tenths of a mm: 0.01 per px
     const stretchLabel = scrubbed(stretch, Object.assign(document.createElement('span'), { textContent: 'Max stretch', title: stretch.title }), 'mm', 0.1); // per cent, 0.1 per px
     foot.append(
-      ...(kind === 'laser' ? [cell(kerfLabel, kerf)] : []),
-      ...(kind === 'unwrap' ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' })), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', checking ? 'Checking the bodies first: a moment' : `Export the ones switched on (Enter)${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary', disabled: checking }));
+      ...(kind === 'laser' ? [cell(kerfLabel, kerf), keyToggle] : []),
+      ...(kind === 'unwrap' ? [...(stretchShown ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' }))] : []), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', checking ? 'Checking the bodies first: a moment' : `Export the ones switched on (Enter)${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary', disabled: checking }));
     const typing = box.querySelector<HTMLInputElement>('input.stretch');
     const caret = typing && typing === document.activeElement ? typing.selectionStart : null;
     box.replaceChildren(head, Object.assign(document.createElement('h4'), { className: 'export-sub', textContent: 'Available objects' }), Object.assign(document.createElement('div'), { className: 'export-rows' }), foot);
