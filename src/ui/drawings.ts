@@ -484,7 +484,8 @@ export function drawingsUI(host: DrawingsHost) {
    */
   const linesOf = (v: SheetView): ViewDrawing | Promise<ViewDrawing> | null => {
     if (v.locked) return v.locked;
-    const asked = host.project(live?.id === v.id ? { ...v, orbit: live.orbit } : v);
+    // being turned: without its shadows (quicker to follow); let go, they come back
+    const asked = host.project(live?.id === v.id ? { ...v, orbit: live.orbit, shadows: false } : v);
     if (!asked) return { lines: [], hatch: [], holes: [], corners: [] };
     const got = lines.get(asked.key);
     if (got) return got;
