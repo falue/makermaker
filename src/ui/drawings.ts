@@ -1521,7 +1521,8 @@ export function drawingsUI(host: DrawingsHost) {
 
   /**
    * Items `moving` of sheet `s` (as it was when they started moving) moved by `dx`, `dy` paper mm: views, texts,
-   * pictures, the title block (`BLOCK`); a linear dimension's line further off or nearer, a leader's or arc's end along.
+   * pictures, the title block (`BLOCK`); a linear dimension's line further off or nearer, a leader's or arc's end along
+   * (one whose drawing moves too goes along with it as it is: moved once more it went astray, as after a paste).
    */
   function shifted(s: Sheet, moving: string[], dx: number, dy: number) {
     const by = (a: P2): P2 => [+(a[0] + dx).toFixed(2), +(a[1] + dy).toFixed(2)];
@@ -1535,7 +1536,7 @@ export function drawingsUI(host: DrawingsHost) {
       ...(x.images ? { images: x.images.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.images, y.id)!.at) } : y)) } : {}),
       dims: x.dims.map((y) => {
         const o = moving.includes(y.id) && was(s.dims, y.id);
-        if (!o) return y;
+        if (!o || moving.includes(o.view)) return y;
         if (o.kind !== 'linear') return { ...y, at: by(o.at) };
         const g = geometry.get(o.view);
         if (!g) return y;
