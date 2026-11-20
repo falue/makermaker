@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Export (top bar): a small dialog, STEP / OBJ / STL / 3MF, with Only the selected when something is; the last format is first (Enter)
+- [ ] OBJ export (dialog or the 3D print panel): one .obj and its .mtl, bodies named and coloured; opens upright (Y up) in Blender
 - [ ] Drawings: a chamfered / filleted part: its contour 0.35, the chamfer and fillet lines inside it thin (0.25); two parts overlapping: the front one's outline stays 0.35
 - [ ] Drawings: edges thinner (0.35), cut outlines still 0.7 (b8ba043)
 - [ ] Saved design, first PDF export: the top bar says what to pick; pick the document's folder: PDF in ./drawings; pick another folder: PDF there (and Save to shows it) (c8c2b6f)

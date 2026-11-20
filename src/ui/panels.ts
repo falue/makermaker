@@ -253,7 +253,7 @@ export interface UIContext {
   exportPrint(): void;
   exportLaser(): void;
   exportUnwrap(): void;
-  exportStep(): void;
+  exportDialog(): void;
   /**
    * The Drawings workspace (src/ui/drawings.ts): the open page (null: the model shown), the drawings and texts selected
    * on it, its button, and what the Drawings tab and its panels do.
@@ -737,9 +737,9 @@ const button = (label: string, onclick: () => void, title = '') => h('button', {
 /** Tips of what the top bar and the File menu both offer. */
 const TIPS = {
   import: 'Import: or drop the file where it should go. STEP and native CAD files (Fusion, SolidWorks, CATIA, Inventor, FreeCAD, Rhino, IGES …) become solid bodies with their groups, names, colours and materials, STL, OBJ, 3MF, GLB and SketchUp (SKP) meshes, SVG and DXF a sketch 1:1, a picture (PNG, JPG, WebP, GIF) an image to calibrate',
-  export: 'Export STEP: one file with the selected bodies (else all shown ones) as named, coloured parts, as placed in the world (for other CAD tools)',
+  export: 'Export: STEP (solids for other CAD tools), OBJ, STL or 3MF (meshes), of the selected bodies or all shown ones, as placed in the world',
   versions: 'Versions: go back in time: the saved versions of this file, shown with a click, restored if you like',
-  print: 'Export for 3D print: the selected bodies (else all shown ones), each checked (closed, manifold, sound, its size), as placed in the world: one STL each (several zipped) or one 3MF',
+  print: 'Export for 3D print: the selected bodies (else all shown ones), each checked (closed, manifold, sound, its size), as placed in the world: one STL each (several zipped), one 3MF, or one OBJ with its colours',
   laser: 'Export for the laser: the selected bodies (else all shown ones) listed, switch any off; each the outline of a flat face (its biggest, or one clicked) at 1:1 without fillets and chamfers, kerf allowed for; SVG or DXF, several zipped',
   unwrap: 'Unwrap: the selected bodies (else all shown ones) laid out flat at 1:1, as a sewing pattern, a flat pattern or a paper net: flat faces as they are, cylinders and cones rolled out exactly, other curved faces flattened with a little stretch (shown in orange); faces joined into nets where they fold flat; SVG or DXF, cuts red, folds green',
 };
@@ -764,7 +764,7 @@ function fileMenu(ctx: UIContext) {
     menuItem('versions', 'Versions…', TIPS.versions, ctx.versions),
     h('hr'),
     menuItem('import', 'Import…', TIPS.import, ctx.importFile),
-    menuItem('export', 'Export STEP…', TIPS.export, ctx.exportStep),
+    menuItem('export', 'Export…', TIPS.export, ctx.exportDialog),
     menuItem('print', 'Export for 3D print…', TIPS.print, ctx.exportPrint),
     menuItem('laser', 'Export for the laser…', TIPS.laser, ctx.exportLaser),
     menuItem('unwrap', 'Export unwrapped…', TIPS.unwrap, ctx.exportUnwrap),
@@ -804,7 +804,7 @@ function topbar(ctx: UIContext): Node[] {
       ...(fileOpen ? [h('div', { className: 'flyout menu down' }, ...fileMenu(ctx))] : []),
     ),
     tool('import', TIPS.import, ctx.importFile),
-    tool('export', TIPS.export, ctx.exportStep),
+    tool('export', TIPS.export, ctx.exportDialog),
     tool('versions', TIPS.versions, ctx.versions),
     tool('terminal', 'Python terminal and scripts: model by typing, cad.box(80, 60, 40)', ctx.terminal.toggle, ctx.terminal.open),
     tool('bug', `Report a bug (${comboText(keysOf('reportBug')[0])}): your comment, screenshots, the design and the last things done, saved for fixing`, ctx.reportBug),

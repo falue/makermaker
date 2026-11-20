@@ -65,7 +65,7 @@ import { MAC, pressed, role, roleKeyName, send, type Action, comboText, keyOf, k
 import { openCommandBox } from './ui/commandBox';
 import { caret, installCompletion } from './ui/complete';
 import { installTooltips } from './ui/tooltip';
-import { ask } from './ui/ask';
+import { ask, askChecked } from './ui/ask';
 import { drawer } from './ui/drawer';
 import { keepInside } from './ui/inside';
 import { BUILT_IN_PHOTOS } from './ui/photospheres';
@@ -8915,7 +8915,7 @@ function render() {
     exportPrint: () => void exportPanel('print'),
     exportLaser: () => void exportPanel('laser'),
     exportUnwrap: () => void exportPanel('unwrap'),
-    exportStep: () => run(exportStep),
+    exportDialog: () => run(exportDialog),
     placeTop: (el) => (atTop(el), belowHint()), drawings: { open: drawings.open, typing: drawings.typing, get paperRef() { return drawings.paperRef; }, set paperRef(r) { drawings.paperRef = r; }, selectionBox: () => drawings.selectionBox(), get sizable() { return drawings.sizable; }, setBox: (f, v, live) => drawings.setBox(f, v, live), active: drawings.active, chosen: drawings.chosen, toggle: () => (drawings.toggle(), render()), add: () => drawings.add(), addEmpty: () => drawings.addEmpty(), pick: drawings.pick, choose: (id, ids) => drawings.choose(id, ids), keepFrame: (id) => drawings.keepFrame(id), hideViews: (ids, hide) => drawings.hideViews(ids, hide), lock: (ids, on) => void drawings.lock(ids, on), removeViews: drawings.removeViews, remove: drawings.remove, exportAs: (f) => void busyWith(`Exporting ${f.toUpperCase()}`, () => drawings.exportAs(f)), addView: drawings.addView, moveViews: drawings.moveViews, targets: () => drawings.targets(), setCut: (fn) => drawings.setCut(fn), pages: drawings.pages, get placing() { return viewer.activeTool === 'text'; }, placeText: () => (drawings.dimOff(), startTool('text', true), render()), get detailing() { return (detailing && viewer.activeTool === 'circle') || drawings.detailPending; }, get breaking() { return drawings.breaking; }, breakTool: () => (stopTool(), drawings.dimOff(), drawings.breakTool(), render()), detailTool: () => (stopTool(), drawings.dimOff(), (detailing = true), startTool('circle'), render()), dimMode: drawings.dimMode, dimTool: () => (stopTool(), drawings.dimTool()), setDims: drawings.setDims, autoDimensions: drawings.autoDimensions, removeDimensions: drawings.removeDimensions, previewTexts: drawings.previewTexts, editBlock: drawings.editBlock, get editingBlock() { return drawings.editing; }, rememberBlock, defaults: { dimStyle: settings.dimStyle, decimals: settings.decimals } },
     toggleTheme() {
       const theme = viewer.isDark ? 'light' : 'dark';
@@ -8998,12 +8998,24 @@ const nothingToExport = () =>
   !selected.length && !history.current.bodies.some((b) => b.visible) ? 'No objects visible, toggle them on' : `Nothing to export: select bodies that build (tool bodies are part of their owner)${meshesLeft()}`;
 
 /** STEP of the selection or of the whole document (all shown bodies), as asked when something is selected. */
-async function exportStep() {
+/** The format Export used last (this browser); its button is the dialog's first in line (Enter). */
+let exportFormat: 'step' | 'obj' | 'stl' | '3mf' = (localStorage.getItem('makermaker.exportFormat') as 'step' | null) ?? 'step';
+
+/** Export (top bar): a small dialog, a button per format (STEP, OBJ, STL, 3MF) and, something selected, Only the selected (else all shown). */
+async function exportDialog() {
   const picked = exportable();
-  if (!selected.length || !picked.length) return exportBodies('step');
+  const some = selected.length > 0 && picked.length > 0;
+  const formats = (['step', 'obj', 'stl', '3mf'] as const).filter((f) => f !== exportFormat).concat(exportFormat);
+  const what = { step: 'STEP: solids for other CAD tools', obj: 'OBJ: meshes with their colours (an .mtl beside it)', stl: 'STL: meshes, one file each', '3mf': '3MF: meshes in one file' };
   const name = picked.length === 1 ? picked[0].name : `the ${picked.length} selected objects`;
-  const answer = await ask('Export STEP', `Export ${name}, or the full document?`, ['Export full document', `Export ${name}`]);
-  if (answer !== null) await exportBodies('step', answer ? picked : exportable(false, []));
+  const text = formats.map((f) => what[f]).join(' · ');
+  const buttons = formats.map((f) => f.toUpperCase());
+  // something selected: whether only that (on first), else all shown ones
+  const r = some ? await askChecked('Export', text, buttons, { label: `Only ${name}`, on: true }) : await ask('Export', text, buttons).then((answer) => answer === null ? null : { answer, checked: false });
+  if (!r) return;
+  exportFormat = formats[r.answer];
+  localStorage.setItem('makermaker.exportFormat', exportFormat);
+  await exportBodies(exportFormat, some && r.checked ? picked : exportable(false, []));
 }
 
 /** Exports bodies (default: `exportable`) as files (`extra`: a laser face and kerf per body). */
@@ -9020,16 +9032,17 @@ async function exportBodies(format: ExportFormat, bodies = exportable(), extra: 
   const sheet = format === 'svg' || format === 'dxf';
   const kind: ExportKind = sheet ? 'laser' : format === 'step' ? 'step' : 'print';
   await allowFolder(kind); // asked at the click, before the work
-  const { files, failed } = await busyWith(`Exporting ${format.toUpperCase()}`, () => kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && settings.filesApart, bodies.map((b) => b.id)));
-  const type = { stl: 'model/stl', '3mf': 'model/3mf', step: 'model/step', svg: 'image/svg+xml', dxf: 'image/vnd.dxf' }[format];
+  const { files, failed } = await busyWith(`Exporting ${format.toUpperCase()}`, () => kernel.export(format, bodies.map((b, i) => ({ name: names[i], label: b.name, color: lookOf(history.current, b).color, features: built.get(b.id)!, place: bodyPlace(b.id), ...extra(b) })), sheet && settings.filesApart, bodies.map((b) => b.id), project()));
+  const type = { stl: 'model/stl', '3mf': 'model/3mf', obj: 'model/obj', step: 'model/step', svg: 'image/svg+xml', dxf: 'image/vnd.dxf' }[format];
   // laser: one sheet of all (named after the body when it is one), or a file per piece in a ZIP
   const keep = (blob: Blob, name: string) => keepFile(kind, blob, name);
   let where = '';
-  if (sheet && files.length === 1) where = await keep(new Blob([files[0].data], { type }), `${bodies.length === 1 ? names[0] : project()}.${format}`);
+  if (format === 'obj') for (const f of files) where = await keep(new Blob([f.data], { type: f.name.endsWith('.mtl') ? 'text/plain' : type }), f.name); // the OBJ and its material file, named in full
+  else if (sheet && files.length === 1) where = await keep(new Blob([files[0].data], { type }), `${bodies.length === 1 ? names[0] : project()}.${format}`);
   else if ((format === 'step' || format === '3mf') && files.length) where = await keep(new Blob([files[0].data], { type }), `${project()}.${format}`);
   else if (files.length === 1) where = await keep(new Blob([files[0].data], { type }), `${files[0].name}.${format}`);
   else if (files.length) where = await keep(new Blob([zipSync(Object.fromEntries(files.map((f) => [`${f.name}.${format}`, new Uint8Array(f.data)])))]), `${project()}_${format}.zip`);
-  notify(`${where ? `Saved to ${where}: ` : ''}Exported ${format === 'step' || format === '3mf' || (sheet && files.length === 1) ? `${bodies.length - failed.length} bodies as one ${format.toUpperCase()} file` : `${files.length} ${format.toUpperCase()} file${files.length === 1 ? '' : 's'}`}${failed.length ? `; could not make: ${failed.join(', ')}` : ''}${meshesLeft()}`, failed.length > 0);
+  notify(`${where ? `Saved to ${where}: ` : ''}Exported ${format === 'step' || format === '3mf' || format === 'obj' || (sheet && files.length === 1) ? `${bodies.length - failed.length} bodies as one ${format.toUpperCase()} file` : `${files.length} ${format.toUpperCase()} file${files.length === 1 ? '' : 's'}`}${failed.length ? `; could not make: ${failed.join(', ')}` : ''}${meshesLeft()}`, failed.length > 0);
 }
 
 /** The top bar's loader says `label` while `task` runs. */
@@ -9056,7 +9069,7 @@ function finishEdges(body: string, edges: [Vector3, Vector3][][]) {
 }
 
 /** The export panels' choices, remembered in this browser (kerf and Max stretch: in the design, `Doc.cutting`). */
-const exportChoice = { laser: 'svg' as 'svg' | 'dxf', unwrap: 'svg' as 'svg' | 'dxf', print: 'stl' as 'stl' | '3mf', ...(JSON.parse(localStorage.getItem('makermaker.export') ?? '{}') as object) };
+const exportChoice = { laser: 'svg' as 'svg' | 'dxf', unwrap: 'svg' as 'svg' | 'dxf', print: 'stl' as 'stl' | '3mf' | 'obj', ...(JSON.parse(localStorage.getItem('makermaker.export') ?? '{}') as object) };
 /** The design's kerf and Max stretch as typed (see `Doc.cutting`). */
 const sheetValues = () => ({ kerf: '0', stretch: '5', ...history.current.cutting });
 /** A kerf or Max stretch typed: into the design, no undo step of its own. */
@@ -9285,7 +9298,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
       document.createTextNode('Include key visual'),
     );
     const formats =
-      kind === 'print' ? segmented([['stl', 'STL'], ['3mf', '3MF']], () => exportChoice.print, (v) => (exportChoice.print = v)) : segmented([['svg', 'SVG'], ['dxf', 'DXF']], () => exportChoice[kind], (v) => (exportChoice[kind] = v));
+      kind === 'print' ? segmented([['stl', 'STL'], ['3mf', '3MF'], ['obj', 'OBJ']], () => exportChoice.print, (v) => (exportChoice.print = v)) : segmented([['svg', 'SVG'], ['dxf', 'DXF']], () => exportChoice[kind], (v) => (exportChoice[kind] = v));
     // its title centred, the close button at the right; "Available objects" over the rows; a footer: Kerf left, the formats and Export right
     const head = Object.assign(document.createElement('div'), { className: 'export-head' });
     head.append(Object.assign(document.createElement('h3'), { textContent: { laser: 'Laser export', unwrap: 'Unwrap export', print: '3D print export' }[kind] }), closeButton('Close (Esc)', close));

@@ -25,7 +25,7 @@ import type { SharedSolid } from './clashPool';
  * later: bodies whose meshes the client had cached: their solids are built once asked for (see `solidOf`).
  */
 export type ExportFile = { name: string; data: ArrayBuffer };
-export type ExportFormat = 'stl' | '3mf' | 'svg' | 'dxf' | 'step';
+export type ExportFormat = 'stl' | '3mf' | 'obj' | 'svg' | 'dxf' | 'step';
 export type ExportBody = { name: string; /** shown on a laser sheet (`name`: for a file) */ label?: string; color: string; features: BuildFeature[]; place: Place; face?: { at: V3; n: V3 }; kerf?: number; /** laser: in the key drawing */ keyed?: boolean };
 /** A body unwrapped (see `unwrap`); `error`: why it could not be. */
 export type Unwrapped = { name: string; pieces: UnwrapPiece[]; stretch: number; hollow?: boolean; side?: Side; error?: string };
@@ -35,7 +35,7 @@ export type Request =
   | { kind: 'build'; bodies: { id: string; features: BuildFeature[] }[]; tolerance: number }
   | { kind: 'later'; bodies: { id: string; features: BuildFeature[] }[] }
   | { kind: 'areas'; id: number; shapes: Resolved<Profile>[] }
-  | { kind: 'export'; format: ExportFormat; id: number; bodies: ExportBody[]; apart?: boolean }
+  | { kind: 'export'; format: ExportFormat; id: number; bodies: ExportBody[]; apart?: boolean; /** an OBJ's file name, without the extension */ base?: string }
   | { kind: 'check'; id: number; bodies: ExportBody[] }
   | { kind: 'unwrap'; id: number; bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[] }
   | { kind: 'laser'; id: number; bodies: ExportBody[] }
@@ -182,6 +182,25 @@ function threeMf(parts: { name: string; points: number[]; triangles: number[] }[
     '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
     '3D/3dmodel.model': strToU8(model),
   });
+}
+
+/**
+ * An OBJ of placed bodies (millimetres, Y up as OBJ files are read: our Z up turned), each its own named object in a
+ * material of its colour, and that material file (`base`.mtl, which the OBJ names); faces flat, no normals.
+ */
+function objOf(parts: { name: string; color: string; points: number[]; triangles: number[] }[], base: string): { obj: string; mtl: string } {
+  const material = (c: string) => `colour_${c.replace('#', '')}`;
+  const out = [`# makermaker, millimetres`, `mtllib ${base}.mtl`];
+  let first = 1;
+  for (const p of parts) {
+    out.push(`o ${p.name.replace(/\s+/g, '_') || 'body'}`, `usemtl ${material(p.color)}`);
+    for (let k = 0; k < p.points.length; k += 3) out.push(`v ${+p.points[k].toFixed(5)} ${+p.points[k + 2].toFixed(5)} ${+(-p.points[k + 1]).toFixed(5)}`);
+    for (let k = 0; k < p.triangles.length; k += 3) out.push(`f ${p.triangles[k] + first} ${p.triangles[k + 1] + first} ${p.triangles[k + 2] + first}`);
+    first += p.points.length / 3;
+  }
+  const rgb = (c: string) => [1, 3, 5].map((i) => (parseInt(c.slice(i, i + 2), 16) / 255).toFixed(4)).join(' ');
+  const mtl = [...new Set(parts.map((p) => p.color))].map((c) => `newmtl ${material(c)}\nKd ${rgb(c)}\nKa 0 0 0\nKs 0 0 0\nd 1\nillum 1`).join('\n\n');
+  return { obj: `${out.join('\n')}\n`, mtl: `${mtl}\n` };
 }
 
 const ready = init({ locateFile: () => wasmUrl }).then(setOC);
@@ -377,20 +396,25 @@ async function handle(data: Request) {
     for (const b of data.bodies) await loadImports(b.features);
     const files: ExportFile[] = [];
     const failed: string[] = [];
-    if (data.format === '3mf') {
-      const parts: { name: string; points: number[]; triangles: number[] }[] = [];
-      for (const { name, features, place } of data.bodies) {
+    if (data.format === '3mf' || data.format === 'obj') {
+      const parts: { name: string; color: string; points: number[]; triangles: number[] }[] = [];
+      for (const { name, color, features, place } of data.bodies) {
         let shape: Shape3D | undefined;
         try {
           shape = placeShape(buildBody(features), place);
-          parts.push({ name, ...printMesh(shape) });
+          parts.push({ name, color, ...printMesh(shape) });
         } catch {
           failed.push(name);
         } finally {
           shape?.delete();
         }
       }
-      if (parts.length) files.push({ name: 'model', data: threeMf(parts).buffer as ArrayBuffer });
+      if (parts.length && data.format === '3mf') files.push({ name: 'model', data: threeMf(parts).buffer as ArrayBuffer });
+      else if (parts.length) {
+        // the OBJ and its material file, named in full (it names the other)
+        const { obj, mtl } = objOf(parts, data.base ?? 'model');
+        files.push({ name: `${data.base ?? 'model'}.obj`, data: strToU8(obj).buffer as ArrayBuffer }, { name: `${data.base ?? 'model'}.mtl`, data: strToU8(mtl).buffer as ArrayBuffer });
+      }
       return postMessage({ kind: 'export', id: data.id, files, failed } satisfies Response, { transfer: files.map((f) => f.data) });
     }
     if (data.format === 'step') {
