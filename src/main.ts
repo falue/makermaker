@@ -10287,6 +10287,12 @@ const NUDGES: [Action, [number, number]][] = [
   ['nudgeDown', [0, -1]],
 ];
 
+// ⌘← / ⌘→ outside text fields (typing into a size label): not the browser's back and forward
+addEventListener('keydown', (e) => {
+  const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
+  if (e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !field) e.preventDefault();
+}, { capture: true });
+
 // app shortcuts (their keys: KEYS in ui/keys); tools, moves and picks in the 3D view see keys first
 addEventListener('keydown', (e) => {
   const tool = TOOL_KEYS.find(([a]) => pressed(e, a))?.[1];
