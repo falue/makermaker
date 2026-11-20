@@ -2026,6 +2026,42 @@ export function drawingsUI(host: DrawingsHost) {
       if (made.length) change((x) => ({ ...x, dims: [...x.dims, ...made] }));
       else host.notify(s?.views.some((v) => ids.includes(v.id) && straight(v)) ? 'Nothing to add: they have their automatic dimensions' : 'Automatic dimensions go on straight drawings: not turned, not in perspective, not the angled one', true);
     },
+    /**
+     * What is selected on the open page aligned by its boxes on the paper (as the model's Align: min, middle or max
+     * along X or Y onto that of all, equal gaps, or middles onto the first one's); a drawing's box with its dimensions,
+     * which go along with it. Z: nothing.
+     */
+    align(how: string) {
+      const s = sheet();
+      const k = how === 'first' ? -1 : 'XY'.indexOf(how.at(-1)!);
+      if (!s || (how !== 'first' && k < 0)) return;
+      const views = new Set(s.views.map((v) => v.id));
+      const units = chosen.filter((id) => boxes.has(id) && !s.dims.some((d) => d.id === id && chosen.includes(d.view)));
+      if (units.length < 2) return host.notify('Align: select two things on the page or more', true);
+      const boxOf = (id: string): Box => {
+        const all = [boxes.get(id)!, ...(views.has(id) ? s.dims.filter((d) => d.view === id && boxes.has(d.id)).map((d) => boxes.get(d.id)!) : [])];
+        return [Math.min(...all.map((b) => b[0])), Math.min(...all.map((b) => b[1])), Math.max(...all.map((b) => b[2])), Math.max(...all.map((b) => b[3]))];
+      };
+      const bs = units.map(boxOf);
+      const lo = (b: Box, a: number) => b[a];
+      const hi = (b: Box, a: number) => b[a + 2];
+      const mid = (b: Box, a: number) => (b[a] + b[a + 2]) / 2;
+      const shifts = bs.map((): P2 => [0, 0]);
+      if (how === 'first') bs.forEach((b, i) => (shifts[i] = [mid(bs[0], 0) - mid(b, 0), mid(bs[0], 1) - mid(b, 1)]));
+      else if (how.startsWith('spread')) {
+        const [from, to] = [Math.min(...bs.map((b) => lo(b, k))), Math.max(...bs.map((b) => hi(b, k)))];
+        const gap = (to - from - bs.reduce((n, b) => n + hi(b, k) - lo(b, k), 0)) / (bs.length - 1);
+        let at = from;
+        for (const i of bs.map((_, i) => i).sort((i, j) => lo(bs[i], k) - lo(bs[j], k))) {
+          shifts[i][k] = at - lo(bs[i], k);
+          at += hi(bs[i], k) - lo(bs[i], k) + gap;
+        }
+      } else {
+        const target = how.startsWith('min') ? Math.min(...bs.map((b) => lo(b, k))) : how.startsWith('max') ? Math.max(...bs.map((b) => hi(b, k))) : (Math.min(...bs.map((b) => lo(b, k))) + Math.max(...bs.map((b) => hi(b, k)))) / 2;
+        bs.forEach((b, i) => (shifts[i][k] = target - (how.startsWith('min') ? lo(b, k) : how.startsWith('max') ? hi(b, k) : mid(b, k))));
+      }
+      change((x) => units.reduce((y, id, i) => shifted(s, [id], shifts[i][0], shifts[i][1])(y), x));
+    },
     /** Drawings `ids` of the open page without their dimensions (all of them: automatic and placed by hand). */
     removeDimensions(ids: string[]) {
       const s = sheet();

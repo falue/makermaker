@@ -1032,12 +1032,13 @@ function menuItem(name: IconName, label: string, title: string, onclick: () => v
 }
 
 function alignTools(ctx: UIContext) {
-  const n = ctx.selected.length;
+  // on a page: what is selected there, along X and Y
+  const n = ctx.drawings.active ? ctx.drawings.chosen.length : ctx.selected.length;
   // per axis: the icons of incase's align menu (min, middle, max, distribute), the axis letter in its colour
   const icons: Record<'X' | 'Y' | 'Z', [IconName, IconName, IconName, IconName]> = { X: ['left', 'centerX', 'right', 'distributeX'], Y: ['bottom', 'centerY', 'top', 'distributeY'], Z: ['bottom', 'centerY', 'top', 'distributeY'] };
   const item = (how: ObjectAlign, name: IconName, label: string, title: string) =>
     Object.assign(menuItem(name, label, title, () => ctx.alignObjects(how), n < (how.startsWith('spread') ? 3 : 2)), { onmouseenter: () => ctx.previewAlign(how), onmouseleave: () => ctx.previewAlign(null) });
-  return (['X', 'Y', 'Z'] as const).flatMap((a) => {
+  return ((ctx.drawings.active ? ['X', 'Y'] : ['X', 'Y', 'Z']) as ('X' | 'Y' | 'Z')[]).flatMap((a) => {
     const [lo, mid, hi, spread] = icons[a];
     const k = axisHtml(a);
     return [

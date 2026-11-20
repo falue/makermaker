@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Drawings: select drawings / texts on a page, Align (X / Y min, middle, max, distribute, middle on first): they line up by their boxes, a drawing with its dimensions, which move along
 - [ ] Drawings, fuse hunt: what is inside the glass tube shows through it (black: glass is under 25 % opaque); a 60 % opaque material: lines behind it mid grey
 - [ ] Drawings: a section's cut faces are outlined thicker than the other edges (d95e52e)
 - [ ] Drawings: name a drawing (its panel's head, typed in place): its section lines on the other drawings show that name; empty: the letter again

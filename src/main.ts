@@ -6084,6 +6084,7 @@ function alignPlan(how: ObjectAlign) {
 
 /** Hovering an align choice: the objects shown where it moves them (translucent copies where they are) and the planes they line up on; null: back. */
 function previewAlign(how: ObjectAlign | null) {
+  if (drawings.active) return; // a page's items: no preview
   viewer.previewMove(null); // first back where they are: the plan measures them there, not where a preview put them
   const plan = how && alignPlan(how);
   if (!plan || typeof plan === 'string') return viewer.previewMove(null), viewer.showAlignPlanes([]);
@@ -6100,6 +6101,7 @@ function previewAlign(how: ObjectAlign | null) {
 
 /** Align (see `alignPlan`): one undo step. */
 function alignObjects(how: ObjectAlign) {
+  if (drawings.active) return drawings.align(how); // on a page: what is selected there
   previewAlign(null);
   const plan = alignPlan(how);
   if (typeof plan === 'string') return fail(plan);
