@@ -9,6 +9,15 @@ const wasm = readFileSync(createRequire(import.meta.url).resolve('replicad-openc
 beforeAll(async () => setOC(await init({ wasmBinary: wasm })), 60_000);
 
 describe('drawing views', () => {
+  it('shades the faces it sees, each in its grey, farthest first (shadows)', () => {
+    const box = makeBox([0, 0, 0], [40, 30, 20]);
+    const d = project(box, [1, -1, 1], false, null, undefined, false, true);
+    box.delete();
+    expect(d.shading?.length).toBe(3); // three faces seen from the corner
+    expect(new Set(d.shading!.map((g) => g.tone)).size).toBe(3);
+    expect(d.shading!.every((g) => g.tone >= 0.45 && g.tone <= 1 && g.tris.length % 6 === 0)).toBe(true);
+    expect(project(makeBox([0, 0, 0], [1, 1, 1]), [1, -1, 1]).shading).toBeUndefined(); // off: none
+  });
   it('draws the edges within a face thin, the contour as it is (a chamfered box)', () => {
     // a 40 × 30 × 20 box, all edges chamfered 2, from the front: its outline at x 0 / 40, z 0 / 20; the chamfers' lines 2 inside
     const box = makeBox([0, 0, 0], [40, 30, 20]).chamfer(2);

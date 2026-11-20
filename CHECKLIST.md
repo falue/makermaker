@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-20
+- [ ] Drawing selected, Shadows on: its faces shaded grey (light from the top left), lines over them; PDF and SVG show it too
 - [ ] Export (top bar): a small dialog, STEP / OBJ / STL / 3MF, with Only the selected when something is; the last format is first (Enter)
 - [ ] OBJ export (dialog or the 3D print panel): one .obj and its .mtl, bodies named and coloured; opens upright (Y up) in Blender
 - [ ] Drawings: a chamfered / filleted part: its contour 0.35, the chamfer and fillet lines inside it thin (0.25); two parts overlapping: the front one's outline stays 0.35

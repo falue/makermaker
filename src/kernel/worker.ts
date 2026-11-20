@@ -40,7 +40,7 @@ export type Request =
   | { kind: 'unwrap'; id: number; bodies: (Pick<ExportBody, 'name' | 'features'> & { side?: Side; limit?: number | null })[] }
   | { kind: 'laser'; id: number; bodies: ExportBody[] }
   | { kind: 'legend'; id: number; bodies: Pick<ExportBody, 'features' | 'place'>[]; anchors: (Anchor & { body: number })[] }
-  | { kind: 'project'; id: number; bodies: (Pick<ExportBody, 'features' | 'place'> & { /** in steps of 1/4, see main's `opacityStep` */ opacity?: number })[]; eye: V3; right: V3; hidden: boolean; cut: DrawCut | null; perspective: boolean }
+  | { kind: 'project'; id: number; bodies: (Pick<ExportBody, 'features' | 'place'> & { /** in steps of 1/4, see main's `opacityStep` */ opacity?: number })[]; eye: V3; right: V3; hidden: boolean; cut: DrawCut | null; perspective: boolean; shadows?: boolean }
   | { kind: 'measure'; id: number; asks: MeasureAsk[] }
   | { kind: 'outline'; id: number; features: BuildFeature[]; at: V3; n: V3; frame: { o: V3; x: V3; y: V3 } }
   | { kind: 'faceEdges'; id: number; features: BuildFeature[]; at: V3; n: V3 }
@@ -369,7 +369,7 @@ async function handle(data: Request) {
     let drawing: ViewDrawing = { lines: [], hatch: [], holes: [], corners: [] };
     if (shapes.length) {
       try {
-        drawing = projectSeeing(shapes, data.bodies.map((b) => b.opacity ?? 1), data.eye, data.hidden, data.cut, data.right, data.perspective);
+        drawing = projectSeeing(shapes, data.bodies.map((b) => b.opacity ?? 1), data.eye, data.hidden, data.cut, data.right, data.perspective, data.shadows);
       } catch {
         // nothing to draw
       }

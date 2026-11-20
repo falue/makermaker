@@ -2043,6 +2043,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
         })
       : []),
     toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
+    toggleRow('Shadows', "Its faces shaded grey by how they face the light (from the top left), under its lines: it looks solid", same((v) => !!v.shadows), (on) => setViews(({ shadows: _, ...v }) => (on ? { ...v, shadows: true } : v)), locked),
     toggleRow('Perspective', 'On: seen in perspective (the eye twice its size away); off: straight on (orthographic), as drawings usually are', same((v) => v.perspective), (on) => setViews((v) => ({ ...v, perspective: on })), locked),
     // turned by its blue point on the page: how far, and back
     ...(views.some((v) => v.orbit[0] || v.orbit[1])

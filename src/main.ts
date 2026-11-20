@@ -674,7 +674,7 @@ const drawings = drawingsUI({
     const { ids, bodies, eye, right } = seen;
     // cut along its group's axes as turned now (else the world's)
     const cut = drawCut(history.current, v.cut, v.group ? toPlace(groupPlace(v.group)) : undefined);
-    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place, b.opacity]), eye, right, v.hiddenLines, v.perspective, cut]), drawing: () => kernel.project(bodies, eye, right, v.hiddenLines, cut, v.perspective, ids) };
+    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place, b.opacity]), eye, right, v.hiddenLines, v.perspective, cut, !!v.shadows]), drawing: () => kernel.project(bodies, eye, right, v.hiddenLines, cut, v.perspective, ids, !!v.shadows) };
   },
   threadsOf(v) {
     const seen = viewBodies(v);

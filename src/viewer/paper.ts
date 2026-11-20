@@ -112,6 +112,17 @@ export function paperGroup(page: Page, w: number, h: number, redraw = () => {}):
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(pw + 2, ph + 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 }));
   shade.position.set(pw / 2 + 0.8, ph / 2 - 0.8, -0.1);
   group.add(shade, sheet, ...page.images.map((im) => imagePlane(im, redraw)));
+  // the drawings' shading: one flat mesh, its triangles painted in order (the later over the earlier), under the lines
+  if (page.fills?.length) {
+    const pos: number[] = [];
+    const col: number[] = [];
+    for (const { tris, color } of page.fills) {
+      const c = new THREE.Color(color);
+      for (let k = 0; k < tris.length; k += 2) pos.push(tris[k], tris[k + 1], 0.005), col.push(c.r, c.g, c.b);
+    }
+    const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false })));
+  }
   for (const { width, color, dash, fill, cuts } of strokes(page)) {
     // filled shapes (arrowheads): a flat mesh each, under their outline
     if (fill)

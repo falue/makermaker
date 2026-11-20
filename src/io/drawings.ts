@@ -21,7 +21,9 @@ export type LineLook = { width: number; color: string; dash: 'dashed' | 'dotted'
  * texts' lines as laid out (see `layout`) and what is drawn with them (`framesOf`: over the lines, under the texts),
  * its pictures (bottom left, size mm, data URL).
  */
-export type Page = { size: P2; lines: { cut: Cut; pen: Pen; look?: LineLook; fill?: boolean }[]; texts: TextLine[]; frames?: Frame[]; images: { at: P2; size: P2; src: string }[] };
+/** Triangles (paper mm, x, y per corner) filled in one colour: a drawing's shading. */
+export type Fill = { tris: number[]; color: string };
+export type Page = { size: P2; lines: { cut: Cut; pen: Pen; look?: LineLook; fill?: boolean }[]; texts: TextLine[]; frames?: Frame[]; images: { at: P2; size: P2; src: string }[]; /** drawn first, in order (the later over the earlier) */ fills?: Fill[] };
 
 /**
  * A page's lines by how they are drawn: each pen's (black), then each own look's; `dash`: mm on and off (dotted: a
@@ -57,6 +59,22 @@ export function viewMiddle(lines: DrawLine[]): P2 {
   return [(x0 + x1) / 2, (y0 + y1) / 2];
 }
 
+/** A grey (0 black … 1 white) as #rrggbb. */
+const grey = (k: number) => `#${Math.round(255 * Math.min(1, Math.max(0, k))).toString(16).padStart(2, '0').repeat(3)}`;
+
+/** A view's shaded faces on the sheet (see `ViewDrawing.shading`), placed as `placedView` places its lines; `keep`: which triangles (by their middle). */
+export function placedShading(view: Pick<SheetView, 'at' | 'scale'>, { lines, shading }: ViewDrawing, middle = viewMiddle(lines), keep: (p: P2) => boolean = () => true): Fill[] {
+  const [mx, my] = middle;
+  return (shading ?? []).flatMap(({ tris, tone }) => {
+    const out: number[] = [];
+    for (let t = 0; t < tris.length; t += 6) {
+      const pts = [0, 1, 2].map((j): P2 => [view.at[0] + (tris[t + 2 * j] - mx) * view.scale, view.at[1] + (tris[t + 2 * j + 1] - my) * view.scale]);
+      if (keep([(pts[0][0] + pts[1][0] + pts[2][0]) / 3, (pts[0][1] + pts[1][1] + pts[2][1]) / 3])) out.push(...pts.flat());
+    }
+    return out.length ? [{ tris: out, color: grey(tone) }] : [];
+  });
+}
+
 /**
  * A view on the sheet: its lines scaled around their middle (or `middle`, picture mm), which goes to its `at`; its parts' cut faces hatched
  * (`gap` paper mm apart), touching ones differently (see `hatchStyles`).
@@ -70,12 +88,12 @@ export function placedView(view: Pick<SheetView, 'at' | 'scale'>, { lines, hatch
   // hidden first, seen ones over them where they lie on each other, cut faces' outlines over those
   // seen through a see-through body: grey, as dark as it shows, under all the rest (the lightest first)
   const rank = (l: DrawLine) => (l.shade !== undefined ? -1 + l.shade : l.hidden ? 0 : l.section ? 2 : 1);
-  const grey = (k: number) => `#${Math.round(255 * (1 - k)).toString(16).padStart(2, '0').repeat(3)}`;
+  const dark = (k: number) => grey(1 - k);
   return [
     ...hatched,
     ...[...lines]
       .sort((a, b) => rank(a) - rank(b))
-      .map(({ hidden, section, shade, inner, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : section ? ('section' as const) : inner ? ('inner' as const) : ('seen' as const), ...(shade !== undefined && !hidden ? { look: { width: PENS[inner ? 'inner' : 'seen'].width, color: grey(shade), dash: null } } : {}) })),
+      .map(({ hidden, section, shade, inner, ...c }) => ({ cut: mapCut(c, f, view.scale), pen: hidden ? ('hidden' as const) : section ? ('section' as const) : inner ? ('inner' as const) : ('seen' as const), ...(shade !== undefined && !hidden ? { look: { width: PENS[inner ? 'inner' : 'seen'].width, color: dark(shade), dash: null } } : {}) })),
   ];
 }
 
@@ -215,12 +233,15 @@ export function pageSvg(page: Page, fonts = new Map<string, { name: string; data
   const groups = strokes(page).map(({ width, color, dash, fill, cuts }) => `\n  <g fill="${fill ? color : 'none'}" stroke="${color}" stroke-width="${f(width)}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash.map(f).join(' ')}"` : ''}>\n    ${cuts.map((c) => svgShape(mapCut(c, down))).join('\n    ')}\n  </g>`);
   const texts = page.texts.filter((t) => t.text).map((t) => `\n  <text x="${f(t.at[0])}" y="${f(h - t.at[1])}" font-size="${f(t.size)}" font-family="${xml(family(t.font))}"${strokedBold(t) ? ` stroke="${t.color}" stroke-width="${f(t.size * BOLD_STROKE)}" stroke-linejoin="round"` : t.bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''} fill="${t.color}"${t.turn ? ` transform="rotate(${f(-t.turn)} ${f(t.at[0])} ${f(h - t.at[1])})"` : ''}>${xml(t.text)}</text>`);
   const frames = (page.frames ?? []).map((fr) => `\n  <${fr.closed ? 'polygon' : 'polyline'} points="${fr.pts.map((p) => down(p).map(f).join(',')).join(' ')}" fill="${fr.fill ?? 'none'}"${fr.stroke ? ` stroke="${fr.stroke}" stroke-width="${f(fr.width ?? 0.35)}"` : ''}/>`);
+  // the drawings' shading first, in order; a hairline of the same grey closes the seams between triangles
+  const tri = (t: number[], k: number) => `M${f(t[k])} ${f(h - t[k + 1])}L${f(t[k + 2])} ${f(h - t[k + 3])}L${f(t[k + 4])} ${f(h - t[k + 5])}Z`;
+  const fills = (page.fills ?? []).map(({ tris, color }) => `\n  <path fill="${color}" stroke="${color}" stroke-width="0.05" d="${Array.from({ length: tris.length / 6 }, (_, k) => tri(tris, 6 * k)).join('')}"/>`);
   const images = page.images.map((im) => `\n  <image x="${f(im.at[0])}" y="${f(h - im.at[1] - im.size[1])}" width="${f(im.size[0])}" height="${f(im.size[1])}" preserveAspectRatio="none" xlink:href="${xml(im.src)}"/>`);
   const used = [...new Set(page.texts.map((t) => t.font))].filter((id) => fonts.has(id));
   const faces = used.length ? `\n  <style>${used.map((id) => `@font-face { font-family: "mm-${id}"; src: url(data:font/${fonts.get(id)!.format === 'truetype' ? 'ttf' : 'otf'};base64,${fonts.get(id)!.data}); }`).join(' ')}</style>` : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">${faces}
-  <rect width="${f(w)}" height="${f(h)}" fill="#ffffff"/>${images.join('')}${groups.join('')}${frames.join('')}${texts.join('')}
+  <rect width="${f(w)}" height="${f(h)}" fill="#ffffff"/>${images.join('')}${fills.join('')}${groups.join('')}${frames.join('')}${texts.join('')}
 </svg>
 `;
 }
@@ -366,6 +387,11 @@ export function pagesPdf(pages: Page[], pixels = new Map<string, Pixels>(), adde
     const ops = [`${f(pt)} 0 0 ${f(pt)} 0 0 cm`, '1 J 1 j'];
     const shown = page.images.filter((im) => pictures.has(im.src));
     for (const im of shown) ops.push(`q ${f(im.size[0])} 0 0 ${f(im.size[1])} ${f(im.at[0])} ${f(im.at[1])} cm /Im${pictures.get(im.src)} Do Q`);
+    // the drawings' shading first, in order (filled and outlined in its grey: no seams)
+    for (const { tris, color } of page.fills ?? []) {
+      ops.push(`${rgb(color)} rg ${rgb(color)} RG 0.05 w [] 0 d`);
+      for (let k = 0; k < tris.length; k += 6) ops.push(`${f(tris[k])} ${f(tris[k + 1])} m ${f(tris[k + 2])} ${f(tris[k + 3])} l ${f(tris[k + 4])} ${f(tris[k + 5])} l h B`);
+    }
     for (const { width, color, dash, fill, cuts } of strokes(page)) ops.push(`${rgb(color)} RG ${fill ? `${rgb(color)} rg ` : ''}${f(width)} w`, dash ? `[${dash.map(f).join(' ')}] 0 d` : '[] 0 d', ...cuts.map((c) => (fill ? pdfPath(c).replace(/h S$/, 'b') : pdfPath(c))).filter(Boolean));
     for (const fr of page.frames ?? []) {
       const path = `${fr.pts.map((p, k) => `${f(p[0])} ${f(p[1])} ${k ? 'l' : 'm'}`).join(' ')}${fr.closed ? ' h' : ''}`;

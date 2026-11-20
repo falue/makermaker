@@ -646,6 +646,8 @@ export interface SheetView {
   group: string | null;
   orbit: [number, number];
   perspective: boolean;
+  /** Its faces shaded grey by how they face the light (top left), under its lines. */
+  shadows?: boolean;
   /** Decimal places its dimensions show and their style (left out: its page's). */
   decimals?: number;
   dimStyle?: DimStyle;

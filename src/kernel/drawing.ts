@@ -76,7 +76,7 @@ type Perspective = { at: V3; far: number };
  * plane, model mm), its holes seen end on (see `holesOf`), its corners and circles (see `cornersOf`) and its picture's
  * x and y in the world (`axes`); those not in perspective.
  */
-export type ViewDrawing = { lines: DrawLine[]; hatch: number[][]; holes: { c: P2; r: number }[]; corners: { p: P2; at: V3 }[]; circles?: { c: V3; r: number; n: V3; pts?: V3[] }[]; axes?: [V3, V3] };
+export type ViewDrawing = { lines: DrawLine[]; /** faces shaded, farthest first: picture triangles (x, y per corner) in one grey each (0 black … 1 white) */ shading?: { tris: number[]; tone: number }[]; hatch: number[][]; holes: { c: P2; r: number }[]; corners: { p: P2; at: V3 }[]; circles?: { c: V3; r: number; n: V3; pts?: V3[] }[]; axes?: [V3, V3] };
 
 /**
  * A section of a drawing (mm): what is kept is the union of `boxes` (per axis [from, to], null open; in the axes of
@@ -336,6 +336,42 @@ function arcSpan(a: P2, mid: P2, b: P2) {
 }
 
 /**
+ * `shape`'s faces seen from `eye` shaded: each triangle facing the eye a grey by how it faces the light (from the top
+ * left, a little toward the eye): 0.45 turned away … 1 facing it; triangles of a face in one tone (a curved one's in
+ * 12 steps) together, farthest first, so nearer ones are painted over them.
+ */
+function shadingOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): { tris: number[]; tone: number }[] {
+  const picture = pictureOf(eye, right, persp);
+  const { eye: e, x, y } = pictureAxes(eye, right);
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const l = [0, 1, 2].map((i) => 0.6 * e[i] + 0.55 * y[i] - 0.45 * x[i]);
+  const light = l.map((v) => v / Math.hypot(...l));
+  const groups: { tris: number[]; tone: number; depth: number }[] = [];
+  const [lo, hi] = shape.boundingBox.bounds as [V3, V3];
+  const tolerance = Math.min(0.2, Math.max(0.02, 1e-3 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])));
+  for (const face of shape.faces) {
+    const m = face.mesh({ tolerance, angularTolerance: 0.2 });
+    face.delete();
+    const byTone = new Map<number, { tris: number[]; depth: number; n: number }>();
+    for (let t = 0; t < m.triangles.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((j) => [m.vertices[3 * m.triangles[t + j]], m.vertices[3 * m.triangles[t + j] + 1], m.vertices[3 * m.triangles[t + j] + 2]]);
+      const [u, v] = [b.map((q, i) => q - a[i]), c.map((q, i) => q - a[i])];
+      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const len = Math.hypot(...n) || 1;
+      const facing = dot(n, e) / len;
+      if (facing <= 1e-6) continue; // turned away: not seen
+      const tone = 0.45 + (0.55 * Math.round(11 * Math.max(0, dot(n, light) / len))) / 11; // 12 steps, 0.45 to 1
+      const g = byTone.get(tone) ?? byTone.set(tone, { tris: [], depth: 0, n: 0 }).get(tone)!;
+      for (const p of [a, b, c]) g.tris.push(...picture(p));
+      g.depth += dot([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], e);
+      g.n++;
+    }
+    for (const [tone, g] of byTone) groups.push({ tris: g.tris, tone, depth: g.depth / g.n });
+  }
+  return groups.sort((a, b) => a.depth - b.depth).map(({ tris, tone }) => ({ tris, tone }));
+}
+
+/**
  * Whether a seen line of `shape`'s drawing lies within a part's face (a chamfer's or fillet's edge, two faces
  * meeting) rather than on a contour: just beside its middle, both sides inside the same parts as seen from `eye` (each
  * solid's triangles, off by a 2000th of its size at most (0.01 to 0.2 mm), looked up in a grid of cells; beside: 3
@@ -450,7 +486,7 @@ function seamsOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): (lin
  * and (`hidden`) where they are hidden behind it, in the picture plane (mm; x right, y up, see `pictureAxes`; `right`: its x); with `cut`
  * what it keeps, its cut faces to hatch (all of them, also where they lie behind other parts).
  */
-export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | null = null, right?: V3, perspective = false): ViewDrawing {
+export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | null = null, right?: V3, perspective = false, shadows = false): ViewDrawing {
   const part = cut ? sectioned(shape, cut) : { shape, planes: [] };
   if (!part) return { lines: [], hatch: [], holes: [], corners: [] };
   // perspective: the eye twice the shape's size away from its middle
@@ -477,8 +513,9 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   const holes = perspective ? [] : holesOf(part.shape, eye, right);
   const { corners, circles } = perspective ? { corners: [], circles: [] } : cornersOf(part.shape, eye, right);
   const { x, y } = pictureAxes(eye, right);
+  const shading = shadows ? shadingOf(part.shape, eye, right, persp) : undefined;
   if (part.shape !== shape) part.shape.delete();
-  return { lines: hidden ? withoutDoubled(lines) : lines, hatch, holes, corners, circles, ...(perspective ? {} : { axes: [x, y] as [V3, V3] }) };
+  return { lines: hidden ? withoutDoubled(lines) : lines, ...(shading ? { shading } : {}), hatch, holes, corners, circles, ...(perspective ? {} : { axes: [x, y] as [V3, V3] }) };
 }
 
 /**
@@ -486,16 +523,16 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
  * (`opacity` under 1, in steps): per step drawn again without those that see-through or more, what then shows added
  * under the rest with a `shade`, the darker the less there was in front of it (1, black, behind a clear one).
  */
-export function projectSeeing(shapes: Shape3D[], opacity: number[], eye: V3, hidden: boolean, cut: DrawCut | null, right?: V3, perspective = false): ViewDrawing {
-  const as = (of: Shape3D[], hide: boolean) => {
+export function projectSeeing(shapes: Shape3D[], opacity: number[], eye: V3, hidden: boolean, cut: DrawCut | null, right?: V3, perspective = false, shadows = false): ViewDrawing {
+  const as = (of: Shape3D[], hide: boolean, shade = false) => {
     const one = drawingShape(of);
     try {
-      return project(one, eye, hide, cut, right, perspective);
+      return project(one, eye, hide, cut, right, perspective, shade);
     } finally {
       one.delete();
     }
   };
-  let drawing = as(shapes, hidden);
+  let drawing = as(shapes, hidden, shadows);
   for (const step of [...new Set(opacity.filter((o) => o < 1))].sort((a, b) => b - a)) {
     const behind = shapes.filter((_, k) => opacity[k] > step);
     if (behind.length) drawing = { ...drawing, lines: [...as(behind, false).lines.map((l) => ({ ...l, shade: 1 - step })), ...drawing.lines] };

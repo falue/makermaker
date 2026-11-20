@@ -266,8 +266,8 @@ export class Kernel {
   }
 
   /** A drawing view of `bodies` (placed) seen from `eye`, `right` its x (see `project`), hidden edges too when `hidden`, cut by `cut`. */
-  async project(bodies: (Pick<ExportBody, 'features' | 'place'> & { opacity?: number })[], eye: V3, right: V3, hidden: boolean, cut: DrawCut | null, perspective: boolean, ids: string[] = []): Promise<ViewDrawing> {
-    const answer = await this.ask(this.home(ids), { kind: 'project', id: this.nextAsk++, bodies, eye, right, hidden, cut, perspective });
+  async project(bodies: (Pick<ExportBody, 'features' | 'place'> & { opacity?: number })[], eye: V3, right: V3, hidden: boolean, cut: DrawCut | null, perspective: boolean, ids: string[] = [], shadows = false): Promise<ViewDrawing> {
+    const answer = await this.ask(this.home(ids), { kind: 'project', id: this.nextAsk++, bodies, eye, right, hidden, cut, perspective, shadows });
     return answer.kind === 'project' ? answer.drawing : { lines: [], hatch: [], holes: [], corners: [] };
   }
 
