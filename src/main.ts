@@ -9540,7 +9540,7 @@ async function exportDir(kind: ExportKind, create: boolean) {
 }
 
 /**
- * A file of `kind` kept: in its folder (Downloads instead, with a note, when that fails); without a folder downloaded
+ * A file of `kind` kept: in its folder (Downloads instead when that fails, why in what it returns); without a folder downloaded
  * when `fallback`, else only kept in the design (a render's small copy). Where it went, for a message.
  */
 async function keepFile(kind: ExportKind, blob: Blob, name: string, fallback = true): Promise<string> {
@@ -9561,8 +9561,10 @@ async function keepFile(kind: ExportKind, blob: Blob, name: string, fallback = t
   } catch (err) {
     folderLost.add(kind);
     download(blob, name);
-    notify(`Saved to Downloads: ${(err as Error).name === 'NotFoundError' ? `the folder "${where}" is gone` : (err as Error).message}. Pick it again under Save to`, true);
-    return 'Downloads';
+    // why, in the caller's message (renders have none: said here)
+    const why = `${(err as Error).name === 'NotFoundError' ? `the folder "${where}" is gone` : (err as Error).message}; pick it again under Save to`;
+    if (kind === 'renders') notify(`Saved to Downloads: ${why}`, true);
+    return `Downloads (${why})`;
   } finally {
     render();
   }
@@ -9674,15 +9676,27 @@ async function documentFolder() {
 }
 
 /**
- * Asked for at a click, so files of `kind` can be written later: permission for its folder, if one is set; its default
- * folder whose document folder this browser does not know yet: that folder (cancelled: Downloads, asked again next time).
+ * Asked for at a click, so files of `kind` can be written later: permission for its folder, if one is set; a folder
+ * found from the document's, which this browser does not know for this document yet (a copy, moved, new): a folder
+ * picked now. The document's: remembered, the files go beside it as set; any other: these files go there from now on
+ * (a picker cannot say what it asks for, so whatever is picked counts). Cancelled: Downloads, asked again next time.
  */
 async function allowFolder(kind: ExportKind) {
   if (!canUseFolders()) return;
-  // a folder found from the document's, which this browser does not know for this document yet (a copy, moved, new): asked for now
   const to = exportTarget(kind);
-  if (to && (to.kind !== 'picked' || to.path) && !(await knownDocFolder())) {
-    if (!(await documentFolder())) return;
+  const doc = file.handle;
+  if (doc && to && (to.kind !== 'picked' || to.path) && !(await knownDocFolder())) {
+    notify(`Pick the folder ${file.name} is in (${EXPORT_KINDS[kind].toLowerCase()} files then go to ./${settings.exportFolders[kind]} there), or any folder to put them in`);
+    const dir = await window.showDirectoryPicker!({ id: 'makermaker-document', mode: 'readwrite', startIn: doc }).catch(() => null);
+    [status, statusAction] = ['', null];
+    if (!dir) return render();
+    if (!(await holds(dir, doc))) {
+      await remember(pickedKey(kind), dir);
+      folderLost.delete(kind);
+      commit({ ...history.current, exportTo: { ...history.current.exportTo, [kind]: { kind: 'picked', name: dir.name } } });
+      return;
+    }
+    await rememberDocFolder(dir);
     if (!history.current.exportTo?.[kind]) return pickExportFolder(kind, 'folder');
   }
   const dir = await exportDir(kind, false).catch(() => null);
