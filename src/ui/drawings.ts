@@ -8,7 +8,7 @@ import type { Curve, Dimension, Doc, PageImage, SectionMark, Sheet, SheetText, S
 import { angular, arrowFill, arrowHead, DIM, dimText, linear, type DimStyle, linearSize, round, type DimDrawn } from '../doc/dims';
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
-import { boxOf, sketchCuts } from '../io/cutfile';
+import { boxOf, sketchCuts, type Cut } from '../io/cutfile';
 import { backdropBox, inSquircle, insideBox, insideCircle, mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedShading, squircle, placedView, viewMiddle, winAnsi, type Fill, type Page } from '../io/drawings';
 import { hash } from '../kernel/meshCache';
 import type { SavedDrawing } from '../io/design';
@@ -170,15 +170,17 @@ function shyWay(a: P2, b: P2, avoid: Box[]): { mid: P2 } | null {
 }
 
 /**
- * A label's leader from `end` to `tip` round what lies between (`avoid`): straight from `end`, straight into the tip,
- * at least `straight` mm each, an arc between meeting both tangentially (`from` … `to`, `mid`: its middle); both
- * straight parts turned off the line to the tip alike, the less the better, either side; null: the straight line is
- * clear (or none found).
+ * A label's leader from `end` to `tip`: never through `keep` (texts, dimension values), across as few drawing lines as
+ * it can (`crossings` counts them along a way); straight, or straight from `end` and straight into the tip, at least
+ * `straight` mm each, an arc between meeting both tangentially (`from` … `to`, `mid`: its middle), both straight parts
+ * turned off the line to the tip alike, the less the better (fewer crossings first); null: the straight line.
  */
-function shyLeader(end: P2, tip: P2, avoid: Box[], straight = 10): { from: P2; mid: P2; to: P2 } | null {
-  const clear = (pts: P2[]) => !avoid.some((box) => pts.slice(1).some((q, i) => crosses(pts[i], q, box)));
-  if (dist(end, tip) <= 2 * straight || clear([end, tip])) return null;
+function shyLeader(end: P2, tip: P2, keep: Box[], crossings: (pts: P2[]) => number, straight = 10): { from: P2; mid: P2; to: P2 } | null {
+  const clear = (pts: P2[]) => !keep.some((box) => pts.slice(1).some((q, i) => crosses(pts[i], q, box)));
+  const direct = clear([end, tip]) ? crossings([end, tip]) : Infinity;
+  if (dist(end, tip) <= 2 * straight || direct === 0) return null;
   const to = Math.atan2(tip[1] - end[1], tip[0] - end[0]);
+  let best: { from: P2; mid: P2; to: P2; cost: number } | null = null;
   for (let deg = 10; deg <= 80; deg += 5)
     for (const side of [1, -1]) {
       const t = (side * deg * Math.PI) / 180;
@@ -196,9 +198,41 @@ function shyLeader(end: P2, tip: P2, avoid: Box[], straight = 10): { from: P2; m
       const lw = Math.hypot(w[0], w[1]) || 1;
       const out = k / Math.cos(half) - k * Math.tan(half);
       const mid: P2 = [corner[0] + (w[0] / lw) * out, corner[1] + (w[1] / lw) * out];
-      if (clear([end, from]) && clear(arcPoints(from, mid, into)) && clear([into, tip])) return { from, mid, to: into };
+      const way = [end, ...arcPoints(from, mid, into), tip];
+      if (!clear(way)) continue;
+      const cost = crossings(way);
+      if (cost < (best?.cost ?? direct)) best = { from, mid, to: into, cost };
+      if (cost === 0) return best;
     }
-  return null;
+  return best;
+}
+
+/**
+ * How many of `segs` (paper mm) a way crosses, the last half millimetre before its end left out (its tip sits on a
+ * line); the segments sorted into a grid once, so many ways are counted quickly.
+ */
+function crossCounter(segs: [P2, P2][], cell = 5): (pts: P2[]) => number {
+  const grid = new Map<string, number[]>();
+  const key = (i: number, j: number) => `${i},${j}`;
+  const cells = (a: P2, b: P2, f: (k: string) => void) => {
+    for (let i = Math.floor(Math.min(a[0], b[0]) / cell); i <= Math.floor(Math.max(a[0], b[0]) / cell); i++)
+      for (let j = Math.floor(Math.min(a[1], b[1]) / cell); j <= Math.floor(Math.max(a[1], b[1]) / cell); j++) f(key(i, j));
+  };
+  segs.forEach(([a, b], n) => cells(a, b, (k) => (grid.get(k) ?? grid.set(k, []).get(k)!).push(n)));
+  const side = (a: P2, b: P2, p: P2) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  const cut = (p: P2, q: P2, [a, b]: [P2, P2]) => side(p, q, a) * side(p, q, b) < 0 && side(a, b, p) * side(a, b, q) < 0;
+  return (pts) => {
+    const way = pts.slice();
+    const [p, q] = way.slice(-2);
+    const l = dist(p, q);
+    if (l > 0.5) way[way.length - 1] = [q[0] - ((q[0] - p[0]) * 0.5) / l, q[1] - ((q[1] - p[1]) * 0.5) / l];
+    const hit = new Set<number>();
+    way.slice(1).forEach((b, i) => {
+      const a = way[i];
+      cells(a, b, (k) => grid.get(k)?.forEach((n) => !hit.has(n) && cut(a, b, segs[n]) && hit.add(n)));
+    });
+    return hit.size;
+  };
 }
 
 /** Where the lines through segments a and b meet; null: parallel. */
@@ -773,7 +807,7 @@ export function drawingsUI(host: DrawingsHost) {
       return lines;
     });
     // dimensions on drawings drawn now (on others they wait)
-    // labels steer round dimensions as ISO 129-1 lays them out, whatever their style (the same way in each)
+    // labels steer round dimensions' values as ISO 129-1 places them, whatever their style (the same way in each)
     const steer = new Map<string, Box>();
     const dims = s.dims.flatMap((d) => {
       const g = geo.get(d.view);
@@ -781,7 +815,7 @@ export function drawingsUI(host: DrawingsHost) {
       const threads = () => host.threadsOf(s.views.find((v) => v.id === d.view)!);
       const style = styleOf(s, d);
       const placed = dimOnPage(dimDrawn(d, g, threads, placesOf(s, d), style), d.textShift);
-      if (style !== 'iso129') steer.set(d.id, dimOnPage(dimDrawn(d, g, threads, placesOf(s, d), 'iso129'), d.textShift).box);
+      steer.set(d.id, style === 'iso129' ? placed.textBox : dimOnPage(dimDrawn(d, g, threads, placesOf(s, d), 'iso129'), d.textShift).textBox);
       valueBoxes.set(d.id, placed.textBox);
       out.set(d.id, placed.box);
       dimLines.set(d.id, placed.lines.map((l) => l.cut.pts));
@@ -807,11 +841,20 @@ export function drawingsUI(host: DrawingsHost) {
     // nearer end to the tip, round past what lies between (not the drawing it points at) after 10 mm straight, a
     // filled arrowhead there (ISO 129-1, as dimensions have)
     for (const { id, tip } of leaders) tips.set(id, tip);
+    const crossings = crossCounter(views.filter((l) => l.pen !== 'dim' && l.pen !== 'hatch' && l.pen !== 'tick').flatMap(({ cut }) => {
+      const c = cut as Cut;
+      const o = c.circle;
+      const pts = o ? Array.from({ length: 25 }, (_, k): P2 => [o.c[0] + o.r * Math.cos((k * Math.PI) / 12), o.c[1] + o.r * Math.sin((k * Math.PI) / 12)]) : c.open ? c.pts : [...c.pts, c.pts[0]];
+      return pts.slice(1).map((q, i): [P2, P2] => [pts[i], q]);
+    }));
     const labels = leaders.flatMap(({ id, on, tip, box: [x0, y0, x1], elbow }) => {
       const end: P2 = elbow ?? [tip[0] < (x0 + x1) / 2 ? x0 : x1, y0];
       const shelf: P2[] = elbow ? [elbow, [Math.abs(x0 - elbow[0]) > Math.abs(x1 - elbow[0]) ? x0 : x1, elbow[1]]] : [[x0, y0], [x1, y0]];
-      const avoid = [...out].map(([k, b]): [string, Box] => [k, steer.get(k) ?? b]).filter(([k, b]) => k !== id && !(tip[0] >= b[0] && tip[0] <= b[2] && tip[1] >= b[1] && tip[1] <= b[3])).map(([, b]) => b);
-      const bend = shyLeader(end, tip, avoid);
+      // never through a text (its own too: shrunk, its line starts at it) or a dimension's value, across few drawing lines
+      const holds = (b: Box) => tip[0] >= b[0] && tip[0] <= b[2] && tip[1] >= b[1] && tip[1] <= b[3];
+      const own = out.get(id);
+      const keep = [...s.texts.filter((t) => t.id !== id).flatMap((t) => (out.has(t.id) ? [out.get(t.id)!] : [])), ...steer.values(), ...(own ? [[own[0] + 0.3, own[1] + 0.3, own[2] - 0.3, own[3] - 0.3] as Box] : [])].filter((b) => !holds(b));
+      const bend = shyLeader(end, tip, keep, crossings);
       const back = bend ? bend.to : end;
       const open = (pts: P2[], curves?: ({ mid: P2 } | null)[]) => ({ cut: { hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true }, pen: 'dim' as const });
       // its tip as its style has it: ISO 129-1 a filled triangle, SIA 400 two lines
