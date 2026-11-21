@@ -393,6 +393,7 @@ What was tried and did not work, so it is not tried blindly again.
 Numbers behind changes already made; headless Chrome unless said.
 
 - A drawing turned by its blue point (2026-11-21, vitest, a filleted 120 × 60 × 20 plate with 4 holes): each new angle ~228 → ~134 ms; while turned it is drawn `quick` (`projectSeeing`): no thin edges within faces (`innerEdges`, its fine mesh ~110 ms of it) and nothing seen through (a hidden-line pass per see-through step); let go, all of it comes. Exact hidden-line removal (~145 ms) is the rest: the polygonal one (HLRBRep_PolyAlgo) is not in replicad's OpenCascade build.
+- A drawing's thin inner edges (2026-11-21, same plate): their fine mesh kept per bodies and cut in the worker (`meshes`, 16 kept), projected in plain loops: a full drawing at a new angle ~239 → ~169 ms (the inner edges ~110 → ~22 ms of it), the same edges found.
 - Drawing over LIO (364 bodies, 1600×1000, 2026-11-13): a pointer move away from the model ~80 → ~16 ms median, over it ~80 → ~22 ms (p90 ~165 → ~95 ms); over the dense middle ~27 → ~15.5 ms median, p90 ~82 → ~25 ms, the snap part ~23 → ~5.4 ms; the slowest move ~0.7 → ~0.19 s; the same snaps everywhere.
 - Clicks on LIO (2026-11-13): a list row ~11 ms median (was ~23–40), a body in the view ~12–16 ms (was ~22–43). LIO and blowout orbit at 60 fps in Shaded, Lines and Soft shadows (2026-11-10).
 - Live render on LIO: a camera or size restart reuses the BVH, no main-thread task over 50 ms (was ~1.1 s); a changed model ~1.1 s → ~0.23 + 0.12 s main thread (BVH in a worker, 2026-11-14).

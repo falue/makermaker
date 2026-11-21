@@ -390,35 +390,56 @@ function shadingOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): { 
  * solid's triangles, off by a 2000th of its size at most (0.01 to 0.2 mm), looked up in a grid of cells; beside: 3
  * times that). A contour has a part on one side only.
  */
-function innerEdges(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): (line: Cut) => boolean {
+function innerEdges(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective, key?: string): (line: Cut) => boolean {
   const picture = pictureOf(eye, right, persp);
   const N = 48;
+  // its solids' fine meshes: the same seen from anywhere, so kept by `key` (a drawing turned needs none anew)
+  const solids =
+    (key && meshes.get(key)) ||
+    shape.solids.map((solid) => {
+      const [lo, hi] = solid.boundingBox.bounds as [V3, V3];
+      const tolerance = Math.min(0.2, Math.max(0.01, 5e-4 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])));
+      const { vertices, triangles } = solid.mesh({ tolerance, angularTolerance: 0.1 });
+      solid.delete();
+      return { vertices, triangles, tolerance };
+    });
+  if (key) {
+    meshes.delete(key);
+    meshes.set(key, solids);
+    if (meshes.size > 16) meshes.delete(meshes.keys().next().value!);
+  }
   let off = 0.01;
-  const parts = shape.solids.map((solid) => {
-    const [lo, hi] = solid.boundingBox.bounds as [V3, V3];
-    const tolerance = Math.min(0.2, Math.max(0.01, 5e-4 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])));
-    off = Math.max(off, tolerance);
-    const m = solid.mesh({ tolerance, angularTolerance: 0.1 });
-    solid.delete();
-    const at = Array.from({ length: m.vertices.length / 3 }, (_, k) => picture([m.vertices[3 * k], m.vertices[3 * k + 1], m.vertices[3 * k + 2]]));
-    const xs = at.map((p) => p[0]);
-    const ys = at.map((p) => p[1]);
-    const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const parts = solids.map((m) => {
+    off = Math.max(off, m.tolerance);
+    // its corners in the picture (x, y each) and their box, in plain loops (a fine mesh has very many)
+    const n = m.vertices.length / 3;
+    const at = new Float64Array(2 * n);
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let k = 0; k < n; k++) {
+      const [x, y] = picture([m.vertices[3 * k], m.vertices[3 * k + 1], m.vertices[3 * k + 2]]);
+      at[2 * k] = x;
+      at[2 * k + 1] = y;
+      if (x < box[0]) box[0] = x;
+      if (y < box[1]) box[1] = y;
+      if (x > box[2]) box[2] = x;
+      if (y > box[3]) box[3] = y;
+    }
     const [w, h] = [(box[2] - box[0]) / N || 1, (box[3] - box[1]) / N || 1];
     const cell = (v: number, lo: number, d: number) => Math.max(0, Math.min(N - 1, Math.floor((v - lo) / d)));
     const grid = Array.from({ length: N * N }, () => [] as number[]);
-    for (let t = 0; t < m.triangles.length; t += 3) {
-      const tri = [at[m.triangles[t]], at[m.triangles[t + 1]], at[m.triangles[t + 2]]];
-      const [i0, i1] = [cell(Math.min(...tri.map((p) => p[0])), box[0], w), cell(Math.max(...tri.map((p) => p[0])), box[0], w)];
-      const [j0, j1] = [cell(Math.min(...tri.map((p) => p[1])), box[1], h), cell(Math.max(...tri.map((p) => p[1])), box[1], h)];
+    const tr = m.triangles;
+    for (let t = 0; t < tr.length; t += 3) {
+      const [a, b, c] = [2 * tr[t], 2 * tr[t + 1], 2 * tr[t + 2]];
+      const [i0, i1] = [cell(Math.min(at[a], at[b], at[c]), box[0], w), cell(Math.max(at[a], at[b], at[c]), box[0], w)];
+      const [j0, j1] = [cell(Math.min(at[a + 1], at[b + 1], at[c + 1]), box[1], h), cell(Math.max(at[a + 1], at[b + 1], at[c + 1]), box[1], h)];
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) grid[j * N + i].push(t);
     }
-    const side = (a: P2, b: P2, p: P2) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    const side = (a: number, b: number, u: number, v: number) => (at[b] - at[a]) * (v - at[a + 1]) - (at[b + 1] - at[a + 1]) * (u - at[a]);
     return ([u, v]: P2) => {
       if (u < box[0] || u > box[2] || v < box[1] || v > box[3]) return false;
       return grid[cell(v, box[1], h) * N + cell(u, box[0], w)].some((t) => {
-        const [a, b, c] = [at[m.triangles[t]], at[m.triangles[t + 1]], at[m.triangles[t + 2]]];
-        const [d1, d2, d3] = [side(a, b, [u, v]), side(b, c, [u, v]), side(c, a, [u, v])];
+        const [a, b, c] = [2 * tr[t], 2 * tr[t + 1], 2 * tr[t + 2]];
+        const [d1, d2, d3] = [side(a, b, u, v), side(b, c, u, v), side(c, a, u, v)];
         return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
       });
     };
@@ -499,7 +520,7 @@ function seamsOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): (lin
  * and (`hidden`) where they are hidden behind it, in the picture plane (mm; x right, y up, see `pictureAxes`; `right`: its x); with `cut`
  * what it keeps, its cut faces to hatch (all of them, also where they lie behind other parts).
  */
-export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | null = null, right?: V3, perspective = false, shadows = false, quick = false): ViewDrawing {
+export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | null = null, right?: V3, perspective = false, shadows = false, quick = false, key?: string): ViewDrawing {
   const part = cut ? sectioned(shape, cut) : { shape, planes: [] };
   if (!part) return { lines: [], hatch: [], holes: [], corners: [] };
   // perspective: the eye twice the shape's size away from its middle
@@ -516,7 +537,7 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   }, right, persp);
   exact?.done();
   // seen edges within a part's face (chamfers, fillets, faces meeting) thin; its contour as it is
-  const inner = quick ? null : innerEdges(part.shape, eye, right, persp);
+  const inner = quick ? null : innerEdges(part.shape, eye, right, persp, key);
   if (inner) for (const l of lines) if (!l.hidden && inner(l)) l.inner = true;
   // per solid: touching parts are hatched differently
   const solids = part.planes.length ? part.shape.solids : [];
@@ -531,18 +552,21 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   return { lines: hidden ? withoutDoubled(lines) : lines, ...(shading ? { shading } : {}), hatch, holes, corners, circles, ...(perspective ? {} : { axes: [x, y] as [V3, V3] }) };
 }
 
+/** Fine meshes of drawn shapes by their key (see `project`), the newest last, at most 16. */
+const meshes = new Map<string, { vertices: number[]; triangles: number[]; tolerance: number }[]>();
+
 /**
  * The drawing of `shapes` as one (each hides what lies behind it of the others, see `project`); see-through ones
  * (`opacity` under 1, in steps): per step drawn again without those that see-through or more, what then shows added
  * under the rest with a `shade`, the darker the less there was in front of it (1, black, behind a clear one).
  * `shadows`: the fully opaque ones' faces shaded (see `shadingOf`). `quick` (being turned): nothing seen through, no
- * thin edges within faces.
+ * thin edges within faces. `key`: what `shapes` and `cut` are (the same: their meshes are kept, see `innerEdges`).
  */
-export function projectSeeing(shapes: Shape3D[], opacity: number[], eye: V3, hidden: boolean, cut: DrawCut | null, right?: V3, perspective = false, shadows = false, quick = false): ViewDrawing {
+export function projectSeeing(shapes: Shape3D[], opacity: number[], eye: V3, hidden: boolean, cut: DrawCut | null, right?: V3, perspective = false, shadows = false, quick = false, key?: string): ViewDrawing {
   const as = (of: Shape3D[], hide: boolean, shade = false) => {
     const one = drawingShape(of);
     try {
-      return project(one, eye, hide, cut, right, perspective, shade, quick);
+      return project(one, eye, hide, cut, right, perspective, shade, quick, key && `${key}|${of.map((s) => shapes.indexOf(s)).join()}`);
     } finally {
       one.delete();
     }

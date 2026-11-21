@@ -369,7 +369,7 @@ async function handle(data: Request) {
     let drawing: ViewDrawing = { lines: [], hatch: [], holes: [], corners: [] };
     if (shapes.length) {
       try {
-        drawing = projectSeeing(shapes, data.bodies.map((b) => b.opacity ?? 1), data.eye, data.hidden, data.cut, data.right, data.perspective, data.shadows, data.quick);
+        drawing = projectSeeing(shapes, data.bodies.map((b) => b.opacity ?? 1), data.eye, data.hidden, data.cut, data.right, data.perspective, data.shadows, data.quick, JSON.stringify([data.bodies.map((b) => [b.features, b.place]), data.cut]));
       } catch {
         // nothing to draw
       }
