@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-21
+- [ ] Drawings: a section plane set with several drawings (or none) selected: each other drawing gets its section line once, one click selects and Del removes it (b8c4936)
 - [ ] Drawings list: rename a drawing by clicking its name again, by double-click, or Rename… in its right-click menu (several: counting on); emptied it shows its made-up name again (f9ea506)
 - [ ] Page and drawing panels: Decimals and Dimension style each on a row of their own (e4a8316)
 - [ ] Label: switching a page between ISO 129-1 and SIA 400 keeps every leader's way; ISO tips are filled triangles, SIA tips two lines (494fa3c)
