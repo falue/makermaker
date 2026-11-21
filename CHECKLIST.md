@@ -14,7 +14,6 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-21
 - [ ] Label: a leader bending round something runs 10 mm straight out of the text line and 10 mm straight into the arrow, the arc between without kinks (30b20da)
-- [ ] Drawings: in SIA 400, Ø / R leaders and angles have filled triangle arrows (4fe8c25)
 - [ ] Drawings saved with the file: save, open again: the pages' drawings show at once (no "Drawing … objects" loader); a model changed meanwhile: those drawn anew (69288fb)
 - [ ] Label: a leader bending round something meets its straight part without a kink (51b34e4)
 - [ ] Drawings: turning an angled drawing by its blue point shows the model shaded on the paper at once, smoothly; let go, the exact drawing replaces it where it was (dimensions come back) (1fa991d)

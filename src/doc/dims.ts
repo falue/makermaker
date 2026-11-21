@@ -104,13 +104,13 @@ export function angular(c: P2, a: P2, b: P2, r: number, reach: [number, number],
   // arrows along the arc, each pointing out at its end
   const [pa, qa] = [on(ta + DIM.arrow / r), on(tb - DIM.arrow / r)];
   const iso = style === 'iso129';
-  const lines: P2[][] = [[p, q]];
+  const lines: P2[][] = [[p, q], ...(iso ? [] : [arrowHead(p, pa), arrowHead(q, qa)])];
   const off = iso ? DIM.offIso : DIM.off;
   for (const [t, d] of [[ta, reach[0]], [tb, reach[1]]]) if (r > d + off) lines.push([on(t, d + off), on(t, r + DIM.over)]);
   // clear of the arc: as far out as half its box reaches along the middle's direction
   const tm = (ta + tb) / 2;
   const out = on(tm, r + DIM.lift + (width / 2) * Math.abs(Math.cos(tm)) + (DIM.text / 2) * Math.abs(Math.sin(tm)));
-  return { lines, ticks: [], fills: [arrowFill(p, pa), arrowFill(q, qa)], curves: [{ mid: m }], text: { at: [out[0] - width / 2, out[1] - DIM.text / 2], text: value, align: 'left' } };
+  return { lines, ticks: [], ...(iso ? { fills: [arrowFill(p, pa), arrowFill(q, qa)] } : {}), curves: [{ mid: m }], text: { at: [out[0] - width / 2, out[1] - DIM.text / 2], text: value, align: 'left' } };
 }
 
 /** A filled arrowhead at `tip` pointing away from `from` (ISO 129-1): a closed triangle `size` mm long, 30° wide. */
@@ -136,11 +136,12 @@ export function arrowHead(tip: P2, from: P2, size = DIM.arrow): P2[] {
  * `c`): a leader from the rim on that side, an arrow there pointing at the circle, a shoulder and the value on it
  * (outside: away from the circle, inside: towards its middle).
  */
-export function round(c: P2, r: number, at: P2, value: string, rim = add(c, unit(at), r)): DimDrawn {
+export function round(c: P2, r: number, at: P2, value: string, rim = add(c, unit(at), r), style: DimStyle = 'iso129'): DimDrawn {
   // `rim`: where its leader meets the line (given: an ellipse's, a circle seen slanted)
   const d = unit(at);
   const end = add(c, at);
   const side = (len(at) > len(sub(rim, c)) ? (end[0] >= c[0] ? 1 : -1) : d[0] > 0 ? -1 : 1) as 1 | -1;
   const shoulder: P2 = [end[0] + side * DIM.shoulder, end[1]];
-  return { lines: [[rim, end, shoulder]], ticks: [], fills: [arrowFill(rim, end)], text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
+  const iso = style === 'iso129';
+  return { lines: [[rim, end, shoulder], ...(iso ? [] : [arrowHead(rim, end)])], ticks: [], ...(iso ? { fills: [arrowFill(rim, end)] } : {}), text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
 }
