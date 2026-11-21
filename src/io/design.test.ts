@@ -75,6 +75,13 @@ describe('design file', () => {
     expect(() => unpack(zipSync({ 'document.json': strToU8(broken) }))).toThrow('blobs/9');
   });
 
+  it('keeps worked out drawings, their numbers to a thousandth', async () => {
+    const drawing = { lines: [{ hole: false, pts: [[0, 0], [10.123456, 3]] as [number, number][], curves: [null] }], hatch: [], holes: [], corners: [] };
+    const { drawings } = unpack(await pack(sampleDoc(), [], [], [{ key: 'abc', drawing }]));
+    expect(drawings).toEqual([{ key: 'abc', drawing: { ...drawing, lines: [{ ...drawing.lines[0], pts: [[0, 0], [10.123, 3]] }] } }]);
+    expect(unpack(await pack(sampleDoc(), [])).drawings).toEqual([]);
+  });
+
   it('rejects unknown schemas', async () => {
     const bytes = await pack({ ...sampleDoc(), schema: 9 as 39 }, []);
     expect(() => unpack(bytes)).toThrow('schema');

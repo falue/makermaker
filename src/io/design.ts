@@ -2,6 +2,10 @@ import { deflate, deflateSync, strFromU8, strToU8, unzipSync, Zip, type ZipInput
 import type { Doc } from '../doc/types';
 import { usedSurfaces } from '../doc/materials';
 import { decodeCached, encodeCached, hash, type Cached } from '../kernel/meshCache';
+import type { ViewDrawing } from '../kernel/drawing';
+
+/** A page's drawing as worked out, saved with the file (drawings.json): `key`, the hash of what it is drawn from (see the drawings' cache). */
+export type SavedDrawing = { key: string; drawing: ViewDrawing };
 
 export const EXTENSION = '.mmk';
 
@@ -54,9 +58,10 @@ const kept = {
 /**
  * ZIP with document.json, one history snapshot per save (their names in versions.json), blobs/: long texts (imported files, pictures), each stored
  * once however many versions hold it; `{ $blob: name }` stands in for them; meshes/: STEP bodies' meshes (see `Cached`), so opening need not read
- * their files again. `longFrom`: how long is long, in characters. Only document.json is deflated anew each time (see `kept`), big files in workers.
+ * their files again; drawings.json: the pages' drawings as worked out (`SavedDrawing`, numbers to a thousandth), so opening need not
+ * work them out again. `longFrom`: how long is long, in characters. Only document.json is deflated anew each time (see `kept`), big files in workers.
  */
-export async function pack(doc: Doc, versions: Version[], meshes: Cached[] = [], longFrom = 1024): Promise<Uint8Array> {
+export async function pack(doc: Doc, versions: Version[], meshes: Cached[] = [], drawings: SavedDrawing[] = [], longFrom = 1024): Promise<Uint8Array> {
   const used = new Map<string, Blob>();
   // `d` as JSON, its long texts as blobs (noted in `into`)
   const json = (d: Doc, into: Map<string, Blob>, indent?: number) =>
@@ -89,6 +94,7 @@ export async function pack(doc: Doc, versions: Version[], meshes: Cached[] = [],
     if (!kept.meshes.has(m)) kept.meshes.set(m, deflated(encodeCached(m)));
     files.push([`meshes/${i}`, kept.meshes.get(m)!]);
   });
+  if (drawings.length) files.push(['drawings.json', deflated(strToU8(JSON.stringify(drawings, (_, v) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v))))]);
   // texts that left the file are not kept; a kept version's are kept again
   kept.blobs = used;
   // zipped in order as each is ready
@@ -110,7 +116,7 @@ export async function pack(doc: Doc, versions: Version[], meshes: Cached[] = [],
   return out;
 }
 
-export function unpack(bytes: Uint8Array): { doc: Doc; versions: Version[]; meshes: Cached[] } {
+export function unpack(bytes: Uint8Array): { doc: Doc; versions: Version[]; meshes: Cached[]; drawings: SavedDrawing[] } {
   let files: ReturnType<typeof unzipSync>;
   try {
     files = unzipSync(bytes);
@@ -140,7 +146,8 @@ export function unpack(bytes: Uint8Array): { doc: Doc; versions: Version[]; mesh
   const meshes = Object.keys(files)
     .filter((k) => k.startsWith('meshes/'))
     .flatMap((k) => decodeCached(files[k]) ?? []);
-  return { doc: read('document.json'), versions, meshes };
+  const drawings: SavedDrawing[] = files['drawings.json'] ? JSON.parse(strFromU8(files['drawings.json'])) : [];
+  return { doc: read('document.json'), versions, meshes, drawings };
 }
 
 /** When a version was saved. */

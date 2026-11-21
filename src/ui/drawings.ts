@@ -10,6 +10,8 @@ import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
 import { backdropBox, inSquircle, insideBox, insideCircle, mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedShading, squircle, placedView, viewMiddle, winAnsi, type Fill, type Page } from '../io/drawings';
+import { hash } from '../kernel/meshCache';
+import type { SavedDrawing } from '../io/design';
 import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { modeNote, SketchTool } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
@@ -395,6 +397,8 @@ export function drawingsUI(host: DrawingsHost) {
   );
   /** Views by what they depend on (see `project`), asked once. */
   const lines = new Map<string, ViewDrawing | Promise<ViewDrawing>>();
+  /** Drawings saved with the file, by the hash of their key (see `SavedDrawing`): taken instead of working them out. */
+  let saved = new Map<string, ViewDrawing>();
   /** Where each view and text lies on the open sheet (paper mm), as last drawn. */
   let boxes = new Map<string, Box>();
   /** The selection's boxes as the panels last showed them (see `show`). */
@@ -548,6 +552,8 @@ export function drawingsUI(host: DrawingsHost) {
     const got = lines.get(asked.key);
     if (got) return got;
     if (busy.has(v.id)) return null;
+    const kept = saved.size ? saved.get(hash(asked.key)) : undefined;
+    if (kept) return lines.set(asked.key, kept), kept;
     busy.add(v.id);
     sayBusy();
     const p = asked.drawing();
@@ -2313,6 +2319,20 @@ export function drawingsUI(host: DrawingsHost) {
   }
 
   return {
+    /** Drawings saved with a file opened (see `SavedDrawing`), taken where what they show is the same still. */
+    useSaved(list: SavedDrawing[]) {
+      saved = new Map(list.map((d) => [d.key, d.drawing]));
+    },
+    /** The pages' drawings worked out as they show now, to save with the file. */
+    savedDrawings(): SavedDrawing[] {
+      const out = new Map<string, ViewDrawing>();
+      for (const v of sheets().flatMap((s) => s.views)) {
+        const key = !v.locked && host.project(v)?.key;
+        const d = key && lines.get(key);
+        if (d && !(d instanceof Promise)) out.set(hash(key), d);
+      }
+      return [...out].map(([key, drawing]) => ({ key, drawing }));
+    },
     /** What can be done on the paper, for the hint bar (the Dimension tool on: what it does next). */
     get hint() {
       if (dimMode) {
