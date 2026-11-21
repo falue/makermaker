@@ -12,6 +12,9 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ## Commits to check
 
+### 2026-11-21
+- [ ] Drawings: a body is fully see-through only with its material's See-through slider all the way right; a little less: what lies behind it shows dark grey, not black (1b47eb1)
+
 ### 2026-11-20
 - [ ] Dimension tool: an arc (fillet, slot end) turns orange only with the pointer near the arc itself, not on the rest of its circle (4c09164)
 - [ ] Drawings: a label's elbow handle dragged with Shift turns its leader to the angle step (b21221c)
