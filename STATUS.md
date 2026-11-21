@@ -378,6 +378,7 @@ Known and decided against; not loose ends.
 
 What was tried and did not work, so it is not tried blindly again.
 
+- A page's drawings worked out side by side (2026-11-21): a drawing sent to a free kernel worker when its bodies' home worker was busy. Slower: page 1 of drawing tests.mmk (13 drawings) ~1.3–1.6 s against ~1.0–1.1 s all in the home worker, as the free one first builds the bodies itself. Could pay off only for drawings much slower than building their bodies.
 - Thread as an exact sweep along `makeHelix` (`genericSweep`, 2026-11-07): this OpenCascade build cuts it wrongly (an M10 inside thread cut nothing, an M20 × 30 emptied the body).
 - Fillet size search with the quick box alone (`quickBox`): a spline face's reaches up to 18 mm out, a thin plate's R 32 came out 3.8 instead of 19.9; it now decides only where it is sure.
 - Interference: a direct distance test between solids was slower than the boolean on LIO (up to 67 s a pair) and misses a body nested in a compound; clipping both bodies to their shared box first gave mixed results.
