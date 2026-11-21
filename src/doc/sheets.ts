@@ -246,6 +246,10 @@ export const dateText = (d: Date, format = DATE_FORMAT) => {
 
 /** The id of a page's linear scale, as one thing on it (see `Sheet.scaleBar`). */
 export const SCALE_BAR = 'scale-bar';
+/** The id of drawing `view`'s squircle behind its shadows, as one thing on the page (see `SheetView.backdrop`). */
+export const backdropId = (view: string) => `${view}:squircle`;
+/** The drawing whose squircle `id` is, else null. */
+export const backdropView = (id: string) => (id.endsWith(':squircle') ? id.slice(0, -':squircle'.length) : null);
 
 /** Whether drawing `v` is seen straight (not turned, angled or in perspective): measured in it, its scale is the page's. */
 export const straightView = (v: SheetView) => !v.perspective && !v.orbit[0] && !v.orbit[1] && v.dir !== 'iso';

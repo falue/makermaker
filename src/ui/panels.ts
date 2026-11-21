@@ -5,7 +5,7 @@ import { ex, newFinish, newId } from '../doc/sample';
 import { originFrame, placedByOrigin, placementOf, turnOf } from '../doc/origins';
 import { Matrix4, Vector3 } from 'three';
 import { contents as inside, freed, groupCopiesOf, ownerOf, ownersOf, tree, whose, within, type Row } from '../doc/groups';
-import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, frame, SCALE_BAR } from '../doc/sheets';
+import { FIELDS, fieldOf, NO_CUT, PAPERS, PRESETS, parseScale, SCALES, scaleText, showsIn, titleBlockOf, titleBlocks, variables, withBlock, VIEW_NAMES, withShown, withValueOnward, frame, SCALE_BAR, backdropView } from '../doc/sheets';
 import { shapesIn } from '../doc/shapegroups';
 import { backdropCss } from '../viewer/sky';
 import type { Body, BooleanOp, Dimension, Doc, EdgeRule, Expr, Feature, Group, Joint, LinePen, Material, PageImage, Paper, Profile, ExportKind, ExportTo, SectionMark, Sheet, SheetText, SheetView, TitleBlock, Unit, ViewCut, ViewDir } from '../doc/types';
@@ -1766,6 +1766,8 @@ function drawingsPanel(ctx: UIContext, part: 'side' | 'float' = 'side'): Node[] 
   if (ctx.drawings.chosen.includes(SCALE_BAR)) return placed([h('div', { className: 'head' }, h('span', { className: 'title' }, 'Linear scale'), deleteButton('Delete the linear scale (Linear scale in the page settings brings it back)', () => ctx.drawings.removeViews([SCALE_BAR]))), h('p', { className: 'hint' }, "A bar per scale of the page's straight drawings · drag it on the page · [Del] removes it")]);
   const marks = (s.marks ?? []).filter((m) => ctx.drawings.chosen.includes(m.id));
   if (marks.length) return markPanel(ctx, s, i, marks, part);
+  const squircles = ctx.drawings.chosen.filter((id) => backdropView(id));
+  if (squircles.length) return placed([h('div', { className: 'head' }, h('span', { className: 'title' }, squircles.length === 1 ? 'Squircle' : `${squircles.length} squircles`), deleteButton('Delete (Squircle in its drawing\'s panel brings it back)', () => ctx.drawings.removeViews(squircles))), h('p', { className: 'hint' }, 'Behind a drawing with shadows · drag it to move · a corner sizes it ([Alt] from the middle) · [Del] removes it')]);
   const images = (s.images ?? []).filter((im) => ctx.drawings.chosen.includes(im.id));
   if (images.length) return placed(pagePicturePanel(ctx, images));
   if (float) return [];
@@ -2049,6 +2051,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
       : []),
     toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
     toggleRow('Shadows', "Its faces shaded grey by how they face the light (from the top left), under its lines: it looks solid", same((v) => !!v.shadows), (on) => setViews(({ shadows: _, ...v }) => (on ? { ...v, shadows: true } : v)), locked),
+    ...(views.some((v) => v.shadows) ? [toggleRow('Squircle', 'A light grey squircle behind its shadows: click it on the page to move it, size it by a corner, [Del] removes it; on again: round the drawing by itself', same((v) => v.backdrop !== false), (on) => setViews(({ backdrop: _, ...v }) => (on ? v : { ...v, backdrop: false })), locked)] : []),
     toggleRow('Perspective', 'On: seen in perspective (the eye twice its size away); off: straight on (orthographic), as drawings usually are', same((v) => v.perspective), (on) => setViews((v) => ({ ...v, perspective: on })), locked),
     // turned by its blue point on the page: how far, and back
     ...(views.some((v) => v.orbit[0] || v.orbit[1])

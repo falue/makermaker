@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
-import { EYES, fieldOf, filled, SCALE_BAR, straightView as straight, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, textVariables, variables, VIEW_X, withBlock, withValueOnward } from '../doc/sheets';
+import { backdropId, backdropView, EYES, fieldOf, filled, SCALE_BAR, straightView as straight, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, textVariables, variables, VIEW_X, withBlock, withValueOnward } from '../doc/sheets';
 import { picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
 import type { Curve, Dimension, Doc, PageImage, SectionMark, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
@@ -9,7 +9,7 @@ import { angular, arrowFill, arrowHead, DIM, dimText, linear, type DimStyle, lin
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
-import { backdrop, insideBox, insideCircle, mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedShading, placedView, viewMiddle, winAnsi, type Fill, type Page } from '../io/drawings';
+import { backdropBox, inSquircle, insideBox, insideCircle, mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedShading, squircle, placedView, viewMiddle, winAnsi, type Fill, type Page } from '../io/drawings';
 import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { modeNote, SketchTool } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
@@ -92,7 +92,7 @@ export type PageClip = { from: string; views: SheetView[]; texts: SheetText[]; d
 const PICK = { px: 8, snap: 6, orbit: 0.5, orbitStep: 5 };
 
 /** What lies on the paper: a view, a text, a dimension, a section line, a picture, a title block text holding a value (`hdr:` and its id), or the rest of the title block (`BLOCK`). */
-type Hit = { kind: 'view' | 'text' | 'dim' | 'mark' | 'image' | 'field' | 'block'; id: string };
+type Hit = { kind: 'view' | 'text' | 'dim' | 'mark' | 'image' | 'field' | 'block' | 'backdrop'; id: string };
 
 /** The Dimension tool's modes: one at a time, a chain (each from the last point, on one line), cumulative (each from the first point, stacked). */
 export const DIM_MODES = ['linear', 'chain', 'cumulative', 'angle'] as const;
@@ -618,7 +618,16 @@ export function drawingsUI(host: DrawingsHost) {
     const drawn = [...border.lines.map((pts) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen: 'drawn' as const })), ...blockShapes, ...host.sheetShapes(s.id).flatMap(shapeOnPage)];
     const fills: Fill[] = []; // the drawings' shading, drawn first
     const backdrops: Fill[] = []; // under it: each shaded drawing's squircle, before all of them (one never covers another's faces)
-    const shade = (faces: Fill[]) => faces.length && (backdrops.push(backdrop(faces)), fills.push(...faces));
+    const shade = (v: SheetView, faces: Fill[]) => {
+      if (!faces.length) return;
+      fills.push(...faces);
+      shadedFaces.set(v.id, faces);
+      if (v.backdrop === false) return;
+      const own = v.backdrop && ([v.at[0] + v.backdrop[0] * v.scale, v.at[1] + v.backdrop[1] * v.scale, v.at[0] + v.backdrop[2] * v.scale, v.at[1] + v.backdrop[3] * v.scale] as Box);
+      const box = own || backdropBox(faces);
+      backdrops.push(squircle(box));
+      out.set(backdropId(v.id), box);
+    };
     const views = s.views.flatMap((v) => {
       if (v.hidden) return []; // its eye off
       const { drawing: l, fresh } = viewLines(v);
@@ -679,10 +688,10 @@ export function drawingsUI(host: DrawingsHost) {
       const f = cropOf(v);
       if (f) {
         out.set(v.id, f);
-        shade(placedShading(v, l, mid, (p) => p[0] >= f[0] && p[0] <= f[2] && p[1] >= f[1] && p[1] <= f[3]));
+        shade(v, placedShading(v, l, mid, (p) => p[0] >= f[0] && p[0] <= f[2] && p[1] >= f[1] && p[1] <= f[3]));
         return insideBox(placedView(v, l, 2, mid), f);
       }
-      shade(placedShading(v, l, mid));
+      shade(v, placedShading(v, l, mid));
       const placed = placedView(v, l, 2, mid);
       // while turned by its point: its box as it was until let go
       if (placed.length) out.set(v.id, live?.id === v.id && boxes.has(v.id) ? boxes.get(v.id)! : (boxOf(placed.map((p) => p.cut)) as Box));
@@ -823,8 +832,9 @@ export function drawingsUI(host: DrawingsHost) {
     const seen = JSON.stringify(chosen.map((id) => b.get(id)));
     if (seen !== chosenBoxes) (chosenBoxes = seen), queueMicrotask(() => host.refresh());
     [boxes, geometry] = [b, geo];
-    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (s.marks ?? []).some((m) => m.id === id) || (id === SCALE_BAR && b.has(SCALE_BAR)) || (s.images ?? []).some((im) => im.id === id) || (id === BLOCK && b.has(BLOCK)));
+    chosen = chosen.filter((id) => s.views.some((v) => v.id === id) || s.texts.some((t) => t.id === id) || s.dims.some((d) => d.id === id) || (s.marks ?? []).some((m) => m.id === id) || (id === SCALE_BAR && b.has(SCALE_BAR)) || (s.images ?? []).some((im) => im.id === id) || (id === BLOCK && b.has(BLOCK)) || (!!backdropView(id) && b.has(id)));
     const one = chosen.length === 1 && s.views.some((v) => v.id === chosen[0]);
+    const sizing = one || (chosen.length === 1 && !!backdropView(chosen[0]));
     // one drawing selected: its blue point to turn it by, in its middle
     const box = one ? b.get(chosen[0]) : undefined;
     dot = box ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : null;
@@ -837,7 +847,7 @@ export function drawingsUI(host: DrawingsHost) {
       return bs.length ? [[Math.min(...bs.map((x) => x[0])), Math.min(...bs.map((x) => x[1])), Math.max(...bs.map((x) => x[2])), Math.max(...bs.map((x) => x[3]))]] : [];
     };
     stackPages(s);
-    host.viewer.setPaper(s.id, page, { marks: [...whole.flatMap(round), ...[...chosen.filter((id) => !inWhole.has(id)), ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : []))], corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : [])), ...pointHandles().map((h) => h.at), ...gapHandles().flatMap((h) => (`${h.id}:${h.k}` === onExt ? [h.at] : [])), ...valueHome(), ...elbowHandle()], snaps });
+    host.viewer.setPaper(s.id, page, { marks: [...whole.flatMap(round), ...[...chosen.filter((id) => !inWhole.has(id)), ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : []))], corners: sizing, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : [])), ...pointHandles().map((h) => h.at), ...gapHandles().flatMap((h) => (`${h.id}:${h.k}` === onExt ? [h.at] : [])), ...valueHome(), ...elbowHandle()], snaps });
     autoDim(s);
   }
 
@@ -1382,6 +1392,11 @@ export function drawingsUI(host: DrawingsHost) {
     if (text) return { kind: 'text', id: text.id };
     const image = [...(s.images ?? [])].reverse().find((im) => inBox(boxes.get(im.id)));
     if (image) return { kind: 'image', id: image.id };
+    const bg = [...s.views].reverse().find((v) => {
+      const b = boxes.get(backdropId(v.id));
+      return b && inSquircle(p, b) && !onFaces(v.id, p);
+    });
+    if (bg) return { kind: 'backdrop', id: backdropId(bg.id) };
     const view = [...s.views].reverse().find((v) => inBox(boxes.get(v.id)));
     if (view) return { kind: 'view', id: view.id };
     if (inBox(boxes.get(SCALE_BAR))) return { kind: 'image', id: SCALE_BAR };
@@ -1389,6 +1404,19 @@ export function drawingsUI(host: DrawingsHost) {
     if (field) return { kind: 'field', id: field.id };
     return inBox(boxes.get(BLOCK)) ? { kind: 'block', id: BLOCK } : null;
   };
+  /** Drawing `view`'s shaded faces as last drawn (paper mm), to tell its squircle from it. */
+  const shadedFaces = new Map<string, Fill[]>();
+  /** Whether paper point `p` lies on drawing `view`'s shaded faces. */
+  const onFaces = (view: string, p: P2) =>
+    (shadedFaces.get(view) ?? []).some(({ tris: t }) => {
+      for (let k = 0; k < t.length; k += 6) {
+        const s1 = (t[k + 2] - t[k]) * (p[1] - t[k + 1]) - (t[k + 3] - t[k + 1]) * (p[0] - t[k]);
+        const s2 = (t[k + 4] - t[k + 2]) * (p[1] - t[k + 3]) - (t[k + 5] - t[k + 3]) * (p[0] - t[k + 2]);
+        const s3 = (t[k] - t[k + 4]) * (p[1] - t[k + 5]) - (t[k + 1] - t[k + 5]) * (p[0] - t[k + 4]);
+        if ((s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)) return true;
+      }
+      return false;
+    });
   /** The only selected view's corner under `p`, if any. */
   /** The edge of the selected view's box at paper point `p` (0 left, 1 bottom, 2 right, 3 top; its corners not), else -1. */
   const edgeAt = (p: P2) => {
@@ -1400,7 +1428,7 @@ export function drawingsUI(host: DrawingsHost) {
     return inY && Math.abs(p[0] - b[0]) < reach ? 0 : inX && Math.abs(p[1] - b[1]) < reach ? 1 : inY && Math.abs(p[0] - b[2]) < reach ? 2 : inX && Math.abs(p[1] - b[3]) < reach ? 3 : -1;
   };
   const cornerAt = (p: P2) => {
-    const b = chosen.length === 1 && sheet()!.views.some((v) => v.id === chosen[0]) && boxes.get(chosen[0]);
+    const b = chosen.length === 1 && (sheet()!.views.some((v) => v.id === chosen[0]) || !!backdropView(chosen[0])) && boxes.get(chosen[0]);
     if (!b) return false;
     const reach = PICK.px / pxPerMm();
     return [b[0], b[2]].some((x) => Math.abs(p[0] - x) < reach) && [b[1], b[3]].some((y) => Math.abs(p[1] - y) < reach);
@@ -1545,7 +1573,7 @@ export function drawingsUI(host: DrawingsHost) {
       return;
     }
     const resizing = cornerAt(p);
-    const hit = resizing ? { kind: 'view' as const, id: chosen[0] } : under(p);
+    const hit: Hit | null = resizing ? { kind: backdropView(chosen[0]) ? 'backdrop' : 'view', id: chosen[0] } : under(p);
     if (!hit) return chosen.length && ((chosen = []), picked());
     e.stopPropagation();
     e.preventDefault();
@@ -1592,6 +1620,16 @@ export function drawingsUI(host: DrawingsHost) {
       if (!q) return;
       const join = !first;
       first = false;
+      const bgOf = backdropView(hit.id);
+      if (resizing && bgOf && start) {
+        // as a rectangle: the corner across stays (Alt: the middle)
+        const mid: P2 = [(start[0] + start[2]) / 2, (start[1] + start[3]) / 2];
+        const anchor: P2 = m.altKey ? mid : [p[0] < mid[0] ? start[2] : start[0], p[1] < mid[1] ? start[3] : start[1]];
+        const corner: P2 = m.altKey ? [2 * mid[0] - q[0], 2 * mid[1] - q[1]] : anchor;
+        const box: Box = [Math.min(q[0], corner[0]), Math.min(q[1], corner[1]), Math.max(q[0], corner[0]), Math.max(q[1], corner[1])];
+        if (box[2] - box[0] > 1 && box[3] - box[1] > 1) change((s) => ({ ...s, views: s.views.map((x) => (x.id === bgOf ? { ...x, backdrop: ownBackdrop(x, box) } : x)) }), join);
+        return;
+      }
       if (resizing && v && start) {
         // as a rectangle: the corner across stays (Alt: the middle); almost any scale, Shift: the standard ones
         const anchor: P2 = m.altKey ? v.at : [p[0] < (start[0] + start[2]) / 2 ? start[2] : start[0], p[1] < (start[1] + start[3]) / 2 ? start[3] : start[1]];
@@ -1634,14 +1672,23 @@ export function drawingsUI(host: DrawingsHost) {
    * pictures, the title block (`BLOCK`); a linear dimension's line further off or nearer, a leader's or arc's end along
    * (one whose drawing moves too goes along with it as it is: moved once more it went astray, as after a paste).
    */
+  /** Drawing `v`'s squircle filling paper box `b`, as it keeps it (picture mm from its middle). */
+  const ownBackdrop = (v: SheetView, b: Box): [number, number, number, number] => [0, 1, 2, 3].map((k) => +((b[k] - v.at[k % 2]) / v.scale).toFixed(3)) as [number, number, number, number];
+  /** The boxes as they were when sheet `s` was (a drag's start), for squircles moved from there. */
+  const boxesAt = new WeakMap<Sheet, Map<string, Box>>();
   function shifted(s: Sheet, moving: string[], dx: number, dy: number) {
+    const was0 = boxesAt.get(s) ?? boxesAt.set(s, new Map(boxes)).get(s)!;
     const by = (a: P2): P2 => [+(a[0] + dx).toFixed(2), +(a[1] + dy).toFixed(2)];
     const was = <T extends { id: string }>(list: T[] | undefined, id: string) => list?.find((x) => x.id === id);
     return (x: Sheet): Sheet => ({
       ...x,
       ...(moving.includes(BLOCK) ? { blockAt: by(borderOf(s).origin) } : {}),
       ...(moving.includes(SCALE_BAR) && s.scaleBar ? { scaleBar: { at: by(s.scaleBar.at) } } : {}),
-      views: x.views.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.views, y.id)!.at) } : y)),
+      views: x.views.map((y) => {
+        if (moving.includes(y.id)) return { ...y, at: by(was(s.views, y.id)!.at) };
+        const b = moving.includes(backdropId(y.id)) && was0.get(backdropId(y.id));
+        return b ? { ...y, backdrop: ownBackdrop(y, [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]) } : y;
+      }),
       texts: x.texts.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.texts, y.id)!.at) } : y)),
       ...(x.images ? { images: x.images.map((y) => (moving.includes(y.id) ? { ...y, at: by(was(s.images, y.id)!.at) } : y)) } : {}),
       dims: x.dims.map((y) => {
@@ -2026,7 +2073,7 @@ export function drawingsUI(host: DrawingsHost) {
   /** Views and texts `ids` of the open sheet deleted. */
   function removeViews(ids: string[]) {
     chosen = chosen.filter((id) => !ids.includes(id));
-    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)), ...(s.marks ? { marks: s.marks.filter((m) => ![m.id, m.of, m.on].some((id) => ids.includes(id))) } : {}), ...(s.groups ? { groups: s.groups.map((g) => g.filter((id) => !ids.includes(id))).filter((g) => g.length > 1) } : {}), ...(ids.includes(SCALE_BAR) ? { scaleBar: undefined } : {}), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)), ...(s.images ? { images: s.images.filter((im) => !ids.includes(im.id)) } : {}) }));
+    change((s) => ({ ...s, views: s.views.filter((v) => !ids.includes(v.id)).map((v) => (ids.includes(backdropId(v.id)) ? { ...v, backdrop: false as const } : v)), ...(s.marks ? { marks: s.marks.filter((m) => ![m.id, m.of, m.on].some((id) => ids.includes(id))) } : {}), ...(s.groups ? { groups: s.groups.map((g) => g.filter((id) => !ids.includes(id))).filter((g) => g.length > 1) } : {}), ...(ids.includes(SCALE_BAR) ? { scaleBar: undefined } : {}), texts: s.texts.filter((t) => !ids.includes(t.id)), dims: s.dims.filter((d) => !ids.includes(d.id) && !ids.includes(d.view)), ...(s.images ? { images: s.images.filter((im) => !ids.includes(im.id)) } : {}) }));
   }
 
   /** Every shown sheet, once all their views are worked out: one PDF, or an SVG or DXF each (several in a ZIP). */

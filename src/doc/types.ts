@@ -652,6 +652,11 @@ export interface SheetView {
   perspective: boolean;
   /** Its faces shaded grey by how they face the light (top left), under its lines. */
   shadows?: boolean;
+  /**
+   * With shadows, the light grey squircle behind it: its box (picture mm from its middle, so it moves and scales with
+   * it) as moved or sized on the page; left out: round its faces by itself; false: none (deleted).
+   */
+  backdrop?: [number, number, number, number] | false;
   /** Decimal places its dimensions show and their style (left out: its page's). */
   decimals?: number;
   dimStyle?: DimStyle;

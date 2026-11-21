@@ -77,16 +77,25 @@ export function placedShading(view: Pick<SheetView, 'at' | 'scale'>, { lines, sh
 }
 
 /**
- * A light grey squircle behind a drawing's shaded faces `fills` (drawn before every drawing's faces): their box plus
- * `pad` of its longer side all round, as wide and tall as that, then `size` of it (the drawing pokes out in places).
+ * The box of the light grey squircle behind a drawing's shaded faces `fills` (paper mm): their box plus `pad` of its
+ * longer side all round, then `size` of that round its middle (the drawing pokes out in places).
  */
-export function backdrop(fills: Fill[], pad = 0.06, size = 0.75, color = '#ededed', steps = 96): Fill {
+export function backdropBox(fills: Fill[], pad = 0.06, size = 0.75): [number, number, number, number] {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const { tris } of fills)
     for (let i = 0; i < tris.length; i += 2) [x0, y0, x1, y1] = [Math.min(x0, tris[i]), Math.min(y0, tris[i + 1]), Math.max(x1, tris[i]), Math.max(y1, tris[i + 1])];
   const m = pad * Math.max(x1 - x0, y1 - y0);
   const [cx, cy, a, b] = [(x0 + x1) / 2, (y0 + y1) / 2, size * ((x1 - x0) / 2 + m), size * ((y1 - y0) / 2 + m)];
-  // |x/a|^4 + |y/b|^4 = 1, as a fan of triangles from its middle
+  return [cx - a, cy - b, cx + a, cy + b];
+}
+
+/** Whether paper point `p` lies in the squircle filling box `b` (|x/a|⁴ + |y/b|⁴ ≤ 1). */
+export const inSquircle = (p: P2, [x0, y0, x1, y1]: [number, number, number, number]) =>
+  ((2 * p[0] - x0 - x1) / (x1 - x0)) ** 4 + ((2 * p[1] - y0 - y1) / (y1 - y0)) ** 4 <= 1;
+
+/** The squircle filling box `[x0, y0, x1, y1]` (paper mm), light grey, as a fan of triangles from its middle. */
+export function squircle([x0, y0, x1, y1]: [number, number, number, number], color = '#ededed', steps = 96): Fill {
+  const [cx, cy, a, b] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2];
   const at = (k: number): P2 => {
     const t = (2 * Math.PI * k) / steps;
     return [cx + a * Math.sign(Math.cos(t)) * Math.sqrt(Math.abs(Math.cos(t))), cy + b * Math.sign(Math.sin(t)) * Math.sqrt(Math.abs(Math.sin(t)))];
