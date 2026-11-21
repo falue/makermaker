@@ -349,8 +349,8 @@ function arcSpan(a: P2, mid: P2, b: P2) {
 
 /**
  * `shape`'s faces seen from `eye` shaded: each triangle facing the eye a grey by how it faces the light (from the top
- * left, a little toward the eye): 0.725 turned away … 1 facing it; triangles of a face in one tone (a curved one's in
- * 12 steps) together, farthest first, so nearer ones are painted over them.
+ * left, a little toward the eye): 0.725 turned away … 1 facing it, all lighter alike so the lightest is white;
+ * triangles of a face in one tone (a curved one's in 12 steps) together, farthest first, so nearer ones are painted over them.
  */
 function shadingOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): { tris: number[]; tone: number }[] {
   const picture = pictureOf(eye, right, persp);
@@ -380,7 +380,8 @@ function shadingOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): { 
     }
     for (const [tone, g] of byTone) groups.push({ tris: g.tris, tone, depth: g.depth / g.n });
   }
-  return groups.sort((a, b) => a.depth - b.depth).map(({ tris, tone }) => ({ tris, tone }));
+  const lift = 1 - Math.max(...groups.map((g) => g.tone));
+  return groups.sort((a, b) => a.depth - b.depth).map(({ tris, tone }) => ({ tris, tone: +(tone + lift).toFixed(4) }));
 }
 
 /**
