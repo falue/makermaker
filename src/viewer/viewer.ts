@@ -2006,7 +2006,7 @@ export class Viewer implements ToolView {
   /** The reference marks at the current zoom. */
   private drawRefs() {
     if (!this.refObjs.length) return;
-    for (const o of this.refObjs as THREE.LineSegments[]) {
+    for (const o of this.refObjs as (THREE.Points | LineSegments2)[]) {
       this.sketchView.remove(o);
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
@@ -2051,7 +2051,10 @@ export class Viewer implements ToolView {
         lines.push(at, tip, tip, back.clone().addScaledVector(side, wing), tip, back.addScaledVector(side, -wing));
       }
     }
-    const arrows = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines), new THREE.LineBasicMaterial({ color: 0x1d4ed8, depthTest: false }));
+    // as thick as the other handles' lines (a plain line is 1 px at most)
+    const thick = new LineMaterial({ color: 0x1d4ed8, linewidth: 2.5, depthTest: false });
+    thick.resolution.set(this.el.clientWidth, this.el.clientHeight);
+    const arrows = new LineSegments2(new LineSegmentsGeometry().setPositions(lines.flatMap((v) => v.toArray())), thick);
     return points.length ? [marks(points, 0x1d4ed8), arrows] : [];
   }
 
