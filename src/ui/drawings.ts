@@ -759,7 +759,7 @@ export function drawingsUI(host: DrawingsHost) {
     const doc = host.doc();
     const params = (text: string) => withParams(text, paramLookup(doc.params), doc.units);
     const own = textLook ? s.texts.map((t) => (textLook!.ids.includes(t.id) ? restyled(t, textLook!.patch, measureWidth) : t)) : s.texts;
-    const leaders: { id: string; tip: P2; box: Box; elbow?: P2 }[] = [];
+    const leaders: { id: string; on?: string; tip: P2; box: Box; elbow?: P2 }[] = [];
     const frames: Frame[] = [];
     const texts = [...border.texts, ...own].flatMap((t) => {
       // a title block's own page: its {variables} as typed
@@ -769,14 +769,19 @@ export function drawingsUI(host: DrawingsHost) {
       // a title block value left empty: where it would be, to find and double-click
       else if (variables([t]).length) out.set(t.id, linesBox(layout(t.text, t.at, t, measureWidth)));
       // being typed (still empty): its arrow already, its line from the elbow
-      if (t.leader && (lines.length || t.elbow)) leaders.push({ id: t.id, tip: (t.on && toPaper.get(t.on)?.(t.leader)) || t.leader, box: lines.length ? linesBox(lines) : [t.at[0], t.at[1], t.at[0], t.at[1]], ...(t.elbow ? { elbow: [t.at[0] + t.elbow[0], t.at[1] + t.elbow[1]] as P2 } : {}) });
+      if (t.leader && (lines.length || t.elbow)) leaders.push({ id: t.id, on: t.on, tip: (t.on && toPaper.get(t.on)?.(t.leader)) || t.leader, box: lines.length ? linesBox(lines) : [t.at[0], t.at[1], t.at[0], t.at[1]], ...(t.elbow ? { elbow: [t.at[0] + t.elbow[0], t.at[1] + t.elbow[1]] as P2 } : {}) });
       return lines;
     });
     // dimensions on drawings drawn now (on others they wait)
+    // labels steer round dimensions as ISO 129-1 lays them out, whatever their style (the same way in each)
+    const steer = new Map<string, Box>();
     const dims = s.dims.flatMap((d) => {
       const g = geo.get(d.view);
       if (!g) return [];
-      const placed = dimOnPage(dimDrawn(d, g, () => host.threadsOf(s.views.find((v) => v.id === d.view)!), placesOf(s, d), styleOf(s, d)), d.textShift);
+      const threads = () => host.threadsOf(s.views.find((v) => v.id === d.view)!);
+      const style = styleOf(s, d);
+      const placed = dimOnPage(dimDrawn(d, g, threads, placesOf(s, d), style), d.textShift);
+      if (style !== 'iso129') steer.set(d.id, dimOnPage(dimDrawn(d, g, threads, placesOf(s, d), 'iso129'), d.textShift).box);
       valueBoxes.set(d.id, placed.textBox);
       out.set(d.id, placed.box);
       dimLines.set(d.id, placed.lines.map((l) => l.cut.pts));
@@ -802,15 +807,18 @@ export function drawingsUI(host: DrawingsHost) {
     // nearer end to the tip, round past what lies between (not the drawing it points at) after 10 mm straight, a
     // filled arrowhead there (ISO 129-1, as dimensions have)
     for (const { id, tip } of leaders) tips.set(id, tip);
-    const labels = leaders.flatMap(({ id, tip, box: [x0, y0, x1], elbow }) => {
+    const labels = leaders.flatMap(({ id, on, tip, box: [x0, y0, x1], elbow }) => {
       const end: P2 = elbow ?? [tip[0] < (x0 + x1) / 2 ? x0 : x1, y0];
       const shelf: P2[] = elbow ? [elbow, [Math.abs(x0 - elbow[0]) > Math.abs(x1 - elbow[0]) ? x0 : x1, elbow[1]]] : [[x0, y0], [x1, y0]];
-      const avoid = [...out].filter(([k, b]) => k !== id && !(tip[0] >= b[0] && tip[0] <= b[2] && tip[1] >= b[1] && tip[1] <= b[3])).map(([, b]) => b);
+      const avoid = [...out].map(([k, b]): [string, Box] => [k, steer.get(k) ?? b]).filter(([k, b]) => k !== id && !(tip[0] >= b[0] && tip[0] <= b[2] && tip[1] >= b[1] && tip[1] <= b[3])).map(([, b]) => b);
       const bend = shyLeader(end, tip, avoid);
       const back = bend ? bend.to : end;
-      const arrow = arrowFill(tip, back);
       const open = (pts: P2[], curves?: ({ mid: P2 } | null)[]) => ({ cut: { hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true }, pen: 'dim' as const });
-      return [open(shelf), ...(bend ? [open([end, bend.from]), open([bend.from, bend.to], [{ mid: bend.mid }]), open([bend.to, tip])] : [open([end, tip])]), { cut: { hole: false, pts: arrow, curves: arrow.map(() => null) }, pen: 'dim' as const, fill: true }];
+      // its tip as its style has it: ISO 129-1 a filled triangle, SIA 400 two lines
+      const sia = ((on && s.views.find((v) => v.id === on)?.dimStyle) || s.dimStyle || host.doc().dimStyle || host.defaults().dimStyle) === 'sia400';
+      const fill = arrowFill(tip, back);
+      const arrow = sia ? open(arrowHead(tip, back)) : { cut: { hole: false, pts: fill, curves: fill.map(() => null) }, pen: 'dim' as const, fill: true };
+      return [open(shelf), ...(bend ? [open([end, bend.from]), open([bend.from, bend.to], [{ mid: bend.mid }]), open([bend.to, tip])] : [open([end, tip])]), arrow];
     });
     // each detail's circle on the drawing it shows again, and the line between them
     const marks = s.views.flatMap((v) => {
