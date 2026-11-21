@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-21
+- [ ] Hotkeys: 1 Line, 2 Rectangle, 3 Circle, 4 Polygon, 5 Sphere, R Rotate, L Distance measure, O Offset; on a page D Dimension, T Text (again: Label); tooltips and hints show these keys (4bb1ec5)
 - [ ] Sketch: a rectangle selected, a point picked on its reference diamond: the blue arrow is thick (2.5 px) (04db1a3)
 - [ ] Drawings: a selected dimension's gap handles (hover its extension line), its value's own place and a label's elbow are blue; measured points, tips and snap points orange (f527c85)
 - [ ] Handles and snap points one size (9 px) everywhere: sketch, 3D snapping, measure, move grips, paper rings and corners (11b0ba6)
