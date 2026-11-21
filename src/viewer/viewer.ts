@@ -12,7 +12,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import type { Backdrop, BasePlane, CameraState, Light, Views } from '../doc/types';
 import type { BodyMesh } from '../kernel/build';
 import { along, axisWheel, choose } from './gizmo';
-import { BASE, toWorld, type Frame } from '../doc/frames';
+import { BASE, toWorld, type Frame, type V3 } from '../doc/frames';
 import { arcOf, area, bounds, centre, edgeDistance, inside, bakeTurn, lifted, nearestOnOutline, nearBox, segments, segPoints, type DrawnProfile, type Seg } from '../doc/profiles';
 import { inGroup } from '../doc/shapegroups';
 import { anchorAt, angleAt, centreMoved, controlMoved, handlesOf, pointHandles, pointMoved, resized, rotated, simpleLine, sizeOf, smoothToggled, type Handle } from './shapes';
@@ -1327,9 +1327,68 @@ export class Viewer implements ToolView {
     this.render();
   }
 
+  /** A drawing being turned on the page (see `paperModel`): its bodies' meshes, drawn here instead of its lines. */
+  private turning = new THREE.Group();
+  /** Its faces as the drawing's shadows (0.725 turned away … 1 facing the light, from the top left) and its edges: made once (a new shader each frame was compiled each frame). */
+  private turnFaces = new THREE.ShaderMaterial({
+    vertexShader: 'varying vec3 vN; void main() { vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 vN; void main() { float t = 0.725 + 0.275 * max(0.0, dot(normalize(vN), normalize(vec3(-0.45, 0.55, 0.6)))); gl_FragColor = vec4(vec3(t), 1.0); }',
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+  });
+  private turnEdges = new THREE.LineBasicMaterial({ color: 0x000000 });
+  /**
+   * A drawing being turned on the page, as the graphics card draws its bodies `ids`: seen along `eye` (picture x
+   * `right`, y = eye × x), picture point `mid` (model mm; null: the middle of what it shows) moved by `pan` at paper
+   * point `at`, `scale` paper mm per model mm, faces shaded grey by how they face a light from the top left, the
+   * model's edges black; null: none.
+   */
+  paperModel(p: { ids: string[]; eye: V3; right: V3; mid: [number, number] | null; pan: [number, number]; at: [number, number]; scale: number } | null) {
+    this.turning.clear(); // the geometry is the body's, the materials kept
+    if (p) {
+      const e = new THREE.Vector3(...p.eye).normalize();
+      const x = new THREE.Vector3(...p.right).normalize();
+      const y = e.clone().cross(x);
+      this.scene.updateMatrixWorld();
+      const parts = p.ids.flatMap((id) => (this.bodies.get(id)?.children ?? []).filter((c) => c instanceof THREE.Mesh || c instanceof THREE.LineSegments));
+      // its middle as the drawing's: of the box its corners take in the picture
+      const pic = [Infinity, Infinity, -Infinity, -Infinity];
+      const q = new THREE.Vector3();
+      if (!p.mid)
+        for (const c of parts) {
+          const pos = (c as THREE.Mesh).geometry.attributes.position;
+          if (!(c instanceof THREE.Mesh) || !pos) continue;
+          for (let i = 0; i < pos.count; i++) {
+            q.fromBufferAttribute(pos, i).applyMatrix4(c.matrixWorld);
+            const [u, w] = [q.dot(x), q.dot(y)];
+            [pic[0], pic[1], pic[2], pic[3]] = [Math.min(pic[0], u), Math.min(pic[1], w), Math.max(pic[2], u), Math.max(pic[3], w)];
+          }
+        }
+      const m = p.mid ?? (pic[0] <= pic[2] ? [(pic[0] + pic[2]) / 2, (pic[1] + pic[3]) / 2] : [0, 0]);
+      const mid = [m[0] + p.pan[0], m[1] + p.pan[1]];
+      // its depth squeezed into half a millimetre over the paper (nearer the eye: higher)
+      const box = parts.reduce((b, c) => b.expandByObject(c), new THREE.Box3());
+      const along = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => new THREE.Vector3(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).dot(e));
+      const [lo, hi] = [Math.min(...along), Math.max(...along)];
+      const k = 0.5 / Math.max(hi - lo, 1e-6);
+      const s = p.scale;
+      const onPaper = new THREE.Matrix4().set(s * x.x, s * x.y, s * x.z, p.at[0] - s * mid[0], s * y.x, s * y.y, s * y.z, p.at[1] - s * mid[1], k * e.x, k * e.y, k * e.z, 0.05 - k * lo, 0, 0, 0, 1);
+      for (const c of parts) {
+        const copy = c instanceof THREE.Mesh ? new THREE.Mesh(c.geometry, this.turnFaces) : new THREE.LineSegments((c as THREE.LineSegments).geometry, this.turnEdges);
+        copy.matrixAutoUpdate = false;
+        copy.matrix.multiplyMatrices(onPaper, c.matrixWorld);
+        this.turning.add(copy);
+      }
+      if (!this.turning.parent) this.paperView.add(this.turning);
+    }
+    this.render();
+  }
+
   setPaper(id: string | null, page: Page | null, overlay: PaperOverlay = {}) {
     const others = new Set([...this.others.values()].map((o) => o.group));
-    for (const g of this.paperView.children.filter((c) => !others.has(c as THREE.Group))) this.paperView.remove(g), disposePaper(g as THREE.Group);
+    for (const g of this.paperView.children.filter((c) => !others.has(c as THREE.Group) && c !== this.turning)) this.paperView.remove(g), disposePaper(g as THREE.Group);
     if (!id || !page) this.setOtherPages([]);
     const was = !!this.sheet;
     this.sheet = id && page ? { id, w: page.size[0], h: page.size[1] } : null;

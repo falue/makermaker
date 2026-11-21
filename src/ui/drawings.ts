@@ -31,8 +31,9 @@ export interface DrawingsHost {
   /** The panels drawn again (what is selected on the paper changed). */
   refresh(): void;
   /** A view as the model is built now (its bodies, section and joints) and what it depends on; null: nothing of it built. */
-  /** `quick`: quicker, while it is turned (see `projectSeeing`). */
-  project(v: SheetView, quick?: boolean): { key: string; drawing: () => Promise<ViewDrawing> } | null;
+  project(v: SheetView): { key: string; drawing: () => Promise<ViewDrawing> } | null;
+  /** The bodies drawing `v` shows and where it looks from (`ViewDrawing`'s picture axes: eye, x `right`); null: none. */
+  seenAs(v: SheetView): { ids: string[]; eye: V3; right: V3 } | null;
   /** The threads seen end on in view `v`: their axis (picture mm), nominal radius and size ("M6"). */
   threadsOf(v: SheetView): { c: P2; r: number; size: string }[];
   /** The shapes of the sketches on sheet `id` (resolved, plane mm). */
@@ -68,6 +69,7 @@ export interface DrawingsHost {
     framePaper(box: [number, number, number, number]): void;
     /** The view moved by `dx`, `dy` mm, its look kept. */
     shiftView(dx: number, dy: number): void;
+    paperModel(p: { ids: string[]; eye: V3; right: V3; mid: [number, number] | null; pan: [number, number]; at: [number, number]; scale: number } | null): void;
   };
   /** Opening and closing the workspace: the camera onto the paper, or back (and the model shown again). */
   enter(size: P2): void;
@@ -487,16 +489,27 @@ export function drawingsUI(host: DrawingsHost) {
   const busy = new Set<string>();
   /** Texts of the open page shown in another look while it is being chosen (scrubbed, picked; not kept yet). */
   let textLook: { ids: string[]; patch: Partial<TextStyle> } | null = null;
-  /** A view being turned by its blue point: its turn so far (kept when let go). */
-  let live: { id: string; orbit: [number, number] } | null = null;
+  /**
+   * A view being turned by its blue point: its turn so far, drawn by the graphics card instead of its lines (see
+   * `paperModel`; no drawing worked out meanwhile); `done`: let go, until its drawing turned so is in.
+   */
+  let live: { id: string; orbit: [number, number]; done?: boolean } | null = null;
+  let modelShown = false;
+  /** The drawing being turned (see `live`) drawn by the graphics card, as turned now; none: away. */
+  const turnModel = () => {
+    const v = live && sheet()?.views.find((x) => x.id === live!.id);
+    const look = v && host.seenAs({ ...v, orbit: live!.orbit });
+    if (look || modelShown) host.viewer.paperModel(look ? { ...look, mid: v.mid ?? null, pan: v.pan ?? [0, 0], at: v.at, scale: v.scale } : null);
+    modelShown = !!look;
+  };
   /**
    * A view's drawing: its locked one, else asked once per state of what it shows (being turned: as turned now), one
    * at a time per view; null: its last one is still being worked out (the newest is asked once that one is in).
    */
   const linesOf = (v: SheetView): ViewDrawing | Promise<ViewDrawing> | null => {
     if (v.locked) return v.locked;
-    // being turned: quicker, no shadows (see `projectSeeing`); let go, all of it comes back
-    const asked = live?.id === v.id ? host.project({ ...v, orbit: live.orbit, shadows: false }, true) : host.project(v);
+    if (live?.id === v.id && !live.done) return null; // being turned: drawn by the graphics card
+    const asked = host.project(v);
     if (!asked) return { lines: [], hatch: [], holes: [], corners: [] };
     const got = lines.get(asked.key);
     if (got) return got;
@@ -632,6 +645,12 @@ export function drawingsUI(host: DrawingsHost) {
     const views = s.views.flatMap((v) => {
       if (v.hidden) return []; // its eye off
       const { drawing: l, fresh } = viewLines(v);
+      // being turned (or let go, its drawing not in yet): the graphics card draws it, its box as it was
+      if (live?.id === v.id && !(live.done && fresh)) {
+        if (boxes.has(v.id)) out.set(v.id, boxes.get(v.id)!);
+        return [];
+      }
+      if (live?.id === v.id) live = null;
       if (!fresh) waiting++;
       if (!l) return [];
       // a straight drawing's lines, circles and corners; a turned or angled one's corners (none in perspective)
@@ -822,6 +841,7 @@ export function drawingsUI(host: DrawingsHost) {
     const typed = typing?.field.open && s.texts.find((x) => x.id === typing!.id);
     if (typed) typing!.field.restyle(...screenOf(typed), typed.size * pxPerMm(), typed);
     const { page, boxes: b, geo, dimLines: lines, dimValues, tips } = pageOf(s, sheets());
+    turnModel();
     [values, labelTips, dimLines] = [dimValues, tips, lines];
     // what drawing tools snap to besides drawings: the border and title block, dimensions' lines, texts' outlines
     const around = ([x0, y0, x1, y1]: Box): P2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
@@ -1346,17 +1366,19 @@ export function drawingsUI(host: DrawingsHost) {
       turn = [round(v.orbit[0] + (m.clientX - x0) * PICK.orbit), Math.max(-90, Math.min(90, round(v.orbit[1] - (m.clientY - y0) * PICK.orbit)))];
       label.textContent = `↻ ${turn[0]}°  ↕ ${turn[1]}°`;
       Object.assign(label.style, { left: `${m.clientX + 14}px`, top: `${m.clientY + 14}px` });
-      // shown turned at once (drawn anew as fast as the worker gives it)
+      // shown turned at once, by the graphics card (the page drawn anew only the first time: without its lines)
+      const first = !live || live.id !== v.id || !!live.done;
       live = { id: v.id, orbit: turn };
-      frame ||= requestAnimationFrame(() => ((frame = 0), show()));
+      frame ||= requestAnimationFrame(() => ((frame = 0), first ? show() : turnModel()));
     };
     const up = () => {
       removeEventListener('pointermove', move, { capture: true });
       removeEventListener('pointerup', up, { capture: true });
       label.remove();
       document.body.style.cursor = canvas().style.cursor = '';
-      live = null;
-      if (turn !== v.orbit) change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, orbit: turn } : x)) }));
+      if (turn === v.orbit) return (live = null), show();
+      live = { id: v.id, orbit: turn, done: true };
+      change((s) => ({ ...s, views: s.views.map((x) => (x.id === v.id ? { ...x, orbit: turn } : x)) }));
     };
     addEventListener('pointermove', move, { capture: true });
     addEventListener('pointerup', up, { capture: true });
