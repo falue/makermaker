@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-21
+- [ ] Drawings list: rename a drawing by clicking its name again, by double-click, or Rename… in its right-click menu (several: counting on); emptied it shows its made-up name again (f9ea506)
+- [ ] Page and drawing panels: Decimals and Dimension style each on a row of their own (e4a8316)
 - [ ] Label: switching a page between ISO 129-1 and SIA 400 keeps every leader's way; ISO tips are filled triangles, SIA tips two lines (494fa3c)
 - [ ] Label: a leader bending round something runs 10 mm straight out of the text line and 10 mm straight into the arrow, the arc between without kinks (30b20da)
 - [ ] Drawings saved with the file: save, open again: the pages' drawings show at once (no "Drawing … objects" loader); a model changed meanwhile: those drawn anew (69288fb)
