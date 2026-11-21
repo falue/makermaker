@@ -170,35 +170,33 @@ function shyWay(a: P2, b: P2, avoid: Box[]): { mid: P2 } | null {
 }
 
 /**
- * A label's leader from `end` to `tip` round what lies between (`avoid`): `straight` mm straight on first, then an arc
- * meeting it tangentially (`turn`: where, `mid`: the arc's middle); the straight part turned off the line to the tip,
- * the less the better, either side; null: the straight line is clear (or none found).
+ * A label's leader from `end` to `tip` round what lies between (`avoid`): straight from `end`, straight into the tip,
+ * at least `straight` mm each, an arc between meeting both tangentially (`from` … `to`, `mid`: its middle); both
+ * straight parts turned off the line to the tip alike, the less the better, either side; null: the straight line is
+ * clear (or none found).
  */
-function shyLeader(end: P2, tip: P2, avoid: Box[], straight = 10): { turn: P2; mid: P2 } | null {
+function shyLeader(end: P2, tip: P2, avoid: Box[], straight = 10): { from: P2; mid: P2; to: P2 } | null {
   const clear = (pts: P2[]) => !avoid.some((box) => pts.slice(1).some((q, i) => crosses(pts[i], q, box)));
-  if (dist(end, tip) <= straight || clear([end, tip])) return null;
+  if (dist(end, tip) <= 2 * straight || clear([end, tip])) return null;
   const to = Math.atan2(tip[1] - end[1], tip[0] - end[0]);
   for (let deg = 10; deg <= 80; deg += 5)
     for (const side of [1, -1]) {
-      const a = to + (side * deg * Math.PI) / 180;
-      const d: P2 = [Math.cos(a), Math.sin(a)];
-      const turn: P2 = [end[0] + d[0] * straight, end[1] + d[1] * straight];
-      // the circle touching the straight part at `turn` through the tip: its centre across from it, toward the tip
-      const w: P2 = [tip[0] - turn[0], tip[1] - turn[1]];
-      let n: P2 = [-d[1], d[0]];
-      if (w[0] * n[0] + w[1] * n[1] < 0) n = [-n[0], -n[1]];
-      const wn = w[0] * n[0] + w[1] * n[1];
-      if (wn < 1e-9) continue;
-      const r = (w[0] * w[0] + w[1] * w[1]) / (2 * wn);
-      const c: P2 = [turn[0] + n[0] * r, turn[1] + n[1] * r];
-      // from the turn on along d round to the tip: its middle halfway round
-      const a0 = Math.atan2(turn[1] - c[1], turn[0] - c[0]);
-      const a1 = Math.atan2(tip[1] - c[1], tip[0] - c[0]);
-      const ccw = (turn[0] - c[0]) * d[1] - (turn[1] - c[1]) * d[0] > 0;
-      const round = (t: number) => ((t % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-      const sweep = ccw ? round(a1 - a0) : -round(a0 - a1);
-      const mid: P2 = [c[0] + r * Math.cos(a0 + sweep / 2), c[1] + r * Math.sin(a0 + sweep / 2)];
-      if (clear([end, turn]) && clear(arcPoints(turn, mid, tip))) return { turn, mid };
+      const t = (side * deg * Math.PI) / 180;
+      // out of `end` turned by t, into the tip turned back by t: the two lines meet at a corner, rounded off
+      const [d1, d2]: P2[] = [[Math.cos(to + t), Math.sin(to + t)], [Math.cos(to - t), Math.sin(to - t)]];
+      const corner = meet([end, [end[0] + d1[0], end[1] + d1[1]]], [tip, [tip[0] - d2[0], tip[1] - d2[1]]]);
+      if (!corner) continue;
+      const k = Math.min(dist(end, corner), dist(corner, tip)) - straight; // the corner's tangent length
+      if (k <= 0) continue;
+      const from: P2 = [corner[0] - d1[0] * k, corner[1] - d1[1] * k];
+      const into: P2 = [corner[0] + d2[0] * k, corner[1] + d2[1] * k];
+      // the arc's middle: from the corner toward the circle's centre, along the bisector
+      const half = (Math.PI - 2 * deg * (Math.PI / 180)) / 2; // half the corner's inner angle
+      const w = [-d1[0] + d2[0], -d1[1] + d2[1]];
+      const lw = Math.hypot(w[0], w[1]) || 1;
+      const out = k / Math.cos(half) - k * Math.tan(half);
+      const mid: P2 = [corner[0] + (w[0] / lw) * out, corner[1] + (w[1] / lw) * out];
+      if (clear([end, from]) && clear(arcPoints(from, mid, into)) && clear([into, tip])) return { from, mid, to: into };
     }
   return null;
 }
@@ -809,10 +807,10 @@ export function drawingsUI(host: DrawingsHost) {
       const shelf: P2[] = elbow ? [elbow, [Math.abs(x0 - elbow[0]) > Math.abs(x1 - elbow[0]) ? x0 : x1, elbow[1]]] : [[x0, y0], [x1, y0]];
       const avoid = [...out].filter(([k, b]) => k !== id && !(tip[0] >= b[0] && tip[0] <= b[2] && tip[1] >= b[1] && tip[1] <= b[3])).map(([, b]) => b);
       const bend = shyLeader(end, tip, avoid);
-      const back = bend ? arcPoints(bend.turn, bend.mid, tip).at(-2)! : end;
+      const back = bend ? bend.to : end;
       const arrow = arrowFill(tip, back);
       const open = (pts: P2[], curves?: ({ mid: P2 } | null)[]) => ({ cut: { hole: false, pts, curves: curves ?? pts.slice(1).map(() => null), open: true }, pen: 'dim' as const });
-      return [open(shelf), ...(bend ? [open([end, bend.turn]), open([bend.turn, tip], [{ mid: bend.mid }])] : [open([end, tip])]), { cut: { hole: false, pts: arrow, curves: arrow.map(() => null) }, pen: 'dim' as const, fill: true }];
+      return [open(shelf), ...(bend ? [open([end, bend.from]), open([bend.from, bend.to], [{ mid: bend.mid }]), open([bend.to, tip])] : [open([end, tip])]), { cut: { hole: false, pts: arrow, curves: arrow.map(() => null) }, pen: 'dim' as const, fill: true }];
     });
     // each detail's circle on the drawing it shows again, and the line between them
     const marks = s.views.flatMap((v) => {
