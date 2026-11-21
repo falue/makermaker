@@ -1442,34 +1442,47 @@ export function drawingsUI(host: DrawingsHost) {
   const pxPerMm = () => host.viewer.pixelsPerMm(new Vector3());
   /** The view's canvas (its pointer shows what a press does). */
   const canvas = () => host.viewer.el.querySelector('canvas') ?? host.viewer.el;
-  /** What lies under paper point `p`: texts first (they are small), then views, then the title block (its values first). */
-  const under = (p: P2): Hit | null => {
+  /**
+   * Everything under paper point `p`, the first what a click takes: dimensions (the nearest first), section lines, texts,
+   * pictures, drawings (inside their box), a drawing's squircle where it is seen (outside its drawing's box), the
+   * linear scale, the title block (its values first); Tab steps through the rest (see `cycle`).
+   */
+  const hitsAt = (p: P2): Hit[] => {
     const s = sheet()!;
     const reach = PICK.px / pxPerMm();
-    const inBox = (b: Box | undefined) => b && p[0] >= b[0] - reach && p[0] <= b[2] + reach && p[1] >= b[1] - reach && p[1] <= b[3] + reach;
-    // a dimension: the one whose lines lie nearest (one over another: the one pointed at), within 10 px of them, or its value
+    const inBox = (b: Box | undefined) => !!b && p[0] >= b[0] - reach && p[0] <= b[2] + reach && p[1] >= b[1] - reach && p[1] <= b[3] + reach;
+    // a dimension: within 10 px of its lines (one over another: the one pointed at first), or its value
     const near = (id: string) => Math.min(Infinity, ...(dimLines.get(id) ?? []).flatMap((pts) => pts.slice(1).map((q, i) => segDist(p, pts[i], q))));
-    const dim = s.dims.map((d) => ({ d, k: near(d.id) })).filter(({ d, k }) => k < 10 / pxPerMm() || inBox(valueBoxes.get(d.id))).sort((a, b) => a.k - b.k)[0]?.d;
-    if (dim) return { kind: 'dim', id: dim.id };
-    // a section line: near one of its lines
-    const mark = (s.marks ?? []).find((m) => (dimLines.get(m.id) ?? []).some((pts) => pts.some((q, i) => i > 0 && segDist(p, pts[i - 1], q) < reach)));
-    if (mark) return { kind: 'mark', id: mark.id };
-    const text = s.texts.find((t) => inBox(boxes.get(t.id)));
-    if (text) return { kind: 'text', id: text.id };
-    const image = [...(s.images ?? [])].reverse().find((im) => inBox(boxes.get(im.id)));
-    if (image) return { kind: 'image', id: image.id };
-    const bg = [...s.views].reverse().find((v) => {
-      const b = boxes.get(backdropId(v.id));
-      return b && inSquircle(p, b) && !onFaces(v.id, p);
-    });
-    if (bg) return { kind: 'backdrop', id: backdropId(bg.id) };
-    const view = [...s.views].reverse().find((v) => inBox(boxes.get(v.id)));
-    if (view) return { kind: 'view', id: view.id };
-    if (inBox(boxes.get(SCALE_BAR))) return { kind: 'image', id: SCALE_BAR };
+    const dims = s.dims.map((d) => ({ d, k: near(d.id) })).filter(({ d, k }) => k < 10 / pxPerMm() || inBox(valueBoxes.get(d.id))).sort((a, b) => a.k - b.k);
+    const views = [...s.views].reverse();
     const field = borderOf(s).texts.find((t) => variables([t]).length && inBox(boxes.get(t.id)));
-    if (field) return { kind: 'field', id: field.id };
-    return inBox(boxes.get(BLOCK)) ? { kind: 'block', id: BLOCK } : null;
+    return [
+      ...dims.map(({ d }): Hit => ({ kind: 'dim', id: d.id })),
+      ...(s.marks ?? []).filter((m) => (dimLines.get(m.id) ?? []).some((pts) => pts.some((q, i) => i > 0 && segDist(p, pts[i - 1], q) < reach))).map((m): Hit => ({ kind: 'mark', id: m.id })),
+      ...s.texts.filter((t) => inBox(boxes.get(t.id))).map((t): Hit => ({ kind: 'text', id: t.id })),
+      ...[...(s.images ?? [])].reverse().filter((im) => inBox(boxes.get(im.id))).map((im): Hit => ({ kind: 'image', id: im.id })),
+      ...views.filter((v) => inBox(boxes.get(v.id))).map((v): Hit => ({ kind: 'view', id: v.id })),
+      ...views.filter((v) => {
+        const b = boxes.get(backdropId(v.id));
+        return b && inSquircle(p, b) && !onFaces(v.id, p);
+      }).map((v): Hit => ({ kind: 'backdrop', id: backdropId(v.id) })),
+      ...(inBox(boxes.get(SCALE_BAR)) ? [{ kind: 'image', id: SCALE_BAR } as Hit] : []),
+      ...(field ? [{ kind: 'field', id: field.id } as Hit] : []),
+      ...(inBox(boxes.get(BLOCK)) ? [{ kind: 'block', id: BLOCK } as Hit] : []),
+    ];
   };
+  /** What a click at paper point `p` takes (see `hitsAt`). */
+  const under = (p: P2): Hit | null => hitsAt(p)[0] ?? null;
+  /** Tab on a page (`dir` 1, Shift: -1): the next of what lies under the pointer selected (see `hitsAt`); false: nothing there. */
+  function cycle(dir: 1 | -1) {
+    const p = lastMove && paperAt(lastMove);
+    const hits = p ? hitsAt(p).filter((h) => h.kind !== 'field') : [];
+    if (!hits.length) return false;
+    const at = hits.findIndex((h) => chosen.includes(h.id));
+    chosen = [hits[(at + dir + hits.length) % hits.length].id];
+    picked();
+    return true;
+  }
   /** Drawing `view`'s shaded faces as last drawn (paper mm), to tell its squircle from it. */
   const shadedFaces = new Map<string, Fill[]>();
   /** Whether paper point `p` lies on drawing `view`'s shaded faces. */
@@ -2325,6 +2338,7 @@ export function drawingsUI(host: DrawingsHost) {
   }
 
   return {
+    cycle,
     /** Drawings saved with a file opened (see `SavedDrawing`), taken where what they show is the same still. */
     useSaved(list: SavedDrawing[]) {
       saved = new Map(list.map((d) => [d.key, d.drawing]));

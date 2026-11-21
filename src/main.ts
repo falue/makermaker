@@ -10485,8 +10485,9 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'project')) projectTool();
   else if (pressed(e, 'sketch')) startNewSketch();
   else if (sketching && pressed(e, 'deselect')) sketchPath.length ? ((sketchPath = sketchPath.slice(0, -1)), (shapeSel = []), showSelection()) : exitSketch(); // up one sub-group, else out
-  else if (pressed(e, 'cycle')) viewer.cycle(1);
-  else if (pressed(e, 'cycleBack')) viewer.cycle(-1);
+  // on a page: through what lies under the pointer there
+  else if (pressed(e, 'cycle')) (drawings.active && drawings.cycle(1)) || viewer.cycle(1);
+  else if (pressed(e, 'cycleBack')) (drawings.active && drawings.cycle(-1)) || viewer.cycle(-1);
   else if (axis >= 0) (e.preventDefault(), moveAlong(axis, true)); // all three fields, the cursor in this one (the key is not typed into it)
   else if (pressed(e, 'move')) (e.preventDefault(), moveAlong(0, true));
   // arrows: 1 mm, Shift 10, Ctrl the minimum step
