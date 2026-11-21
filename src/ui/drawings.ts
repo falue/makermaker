@@ -1042,6 +1042,33 @@ export function drawingsUI(host: DrawingsHost) {
         }
     return best;
   }
+  /**
+   * A point the Dimension tool takes at paper point `p` (of drawing `only` if given), picture mm: a drawing's point
+   * (`pointAt`), else the nearest point of a straight drawing's line, else (`free`) where `p` is on a straight
+   * drawing, kept on it (it moves with it).
+   */
+  function dimPointAt(p: P2, only?: string, free = true): { view: string; pt: P2 } | null {
+    const named = pointAt(p, only);
+    if (named) return named;
+    const line = segAt(p, only);
+    if (line) {
+      const g = geometry.get(line.view)!;
+      const [a, b] = line.seg;
+      const [pa, pb] = [g.map(a), g.map(b)];
+      const d: P2 = [pb[0] - pa[0], pb[1] - pa[1]];
+      const t = Math.max(0, Math.min(1, dot2([p[0] - pa[0], p[1] - pa[1]], d) / (dot2(d, d) || 1)));
+      return { view: line.view, pt: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])] };
+    }
+    const v = free ? [...(sheet()?.views ?? [])].reverse().find((x) => (!only || x.id === only) && geometry.get(x.id)?.straight && ((b) => !!b && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3])(boxes.get(x.id))) : undefined;
+    if (!v) return null;
+    // the drawing's picture point there: its paper map turned back (it is a scale and a shift)
+    const g = geometry.get(v.id)!;
+    const o = g.map([0, 0]);
+    const [ex, ey] = [g.map([1, 0]), g.map([0, 1])].map((q): P2 => [q[0] - o[0], q[1] - o[1]]);
+    const det = ex[0] * ey[1] - ex[1] * ey[0];
+    const q: P2 = [p[0] - o[0], p[1] - o[1]];
+    return { view: v.id, pt: [+((q[0] * ey[1] - q[1] * ey[0]) / det).toFixed(4), +((ex[0] * q[1] - ex[1] * q[0]) / det).toFixed(4)] };
+  }
   /** The straight line of a straight drawing nearest paper point `p` (within `PICK.snap` px; of drawing `only` if given): its drawing and picture ends. */
   function segAt(p: P2, only?: string): { view: string; seg: [P2, P2] } | null {
     let best: { view: string; seg: [P2, P2] } | null = null;
@@ -1167,8 +1194,8 @@ export function drawingsUI(host: DrawingsHost) {
     preview = [];
     rings = [];
     // what a click takes next: a point (from the same drawing once one is picked), or a circle's line
-    const first = !st && (pointAt(p) ?? null);
-    const next = st && (st.kind === 'a' || st.kind === 'points') ? pointAt(p, st.view) : first;
+    const first = !st && !roundAt(p) ? dimPointAt(p) : null;
+    const next = st && (st.kind === 'a' || st.kind === 'points') ? dimPointAt(p, st.view, st.kind === 'a') : first;
     if (next) rings = [geometry.get(next.view)!.map(next.pt)];
     // an angle: the line under the pointer and those picked, orange
     if (dimMode === 'angle' && st?.kind !== 'lines') {
@@ -1193,13 +1220,6 @@ export function drawingsUI(host: DrawingsHost) {
     const d = wouldMake(p);
     const drawn = d && g && dimDrawn(d, g, () => host.threadsOf(sheet()!.views.find((v) => v.id === d.view)!), placesOf(sheet()!, d), styleOf(sheet()!, d));
     if (drawn) preview = [...(drawn.curves ? [arcPoints(drawn.lines[0][0], drawn.curves[0]!.mid, drawn.lines[0][1]), ...drawn.lines.slice(1)] : drawn.lines), ...drawn.ticks];
-    // the point taken the middle of circles or arcs or on one's line: their circles orange too (an angled drawing's: its ellipses)
-    if (next) {
-      const ng = geometry.get(next.view)!;
-      const at = (c: P2) => dist(c, next.pt) < 1e-6;
-      for (const o of ng.rounds.filter((r) => at(r.c) || Math.abs(dist(r.c, next.pt) - r.r) < 1e-6)) preview.push(Array.from({ length: 49 }, (_, k) => ng.map([o.c[0] + o.r * Math.cos((k * Math.PI) / 24), o.c[1] + o.r * Math.sin((k * Math.PI) / 24)])));
-      for (const e of ng.ellipses.filter((x) => at(x.c))) preview.push((e.full ? [...e.pts, e.pts[0]] : e.pts).map(ng.map));
-    }
     valueLabel.textContent = drawn ? drawn.text.text : '';
     if (drawn) Object.assign(valueLabel.style, { left: `${e.clientX + 14}px`, top: `${e.clientY + 14}px` }), document.body.append(valueLabel);
     else valueLabel.remove();
@@ -1314,22 +1334,23 @@ export function drawingsUI(host: DrawingsHost) {
       return;
     }
     if (st?.kind === 'points') {
-      const hit = pointAt(p, st.view);
+      const hit = dimPointAt(p, st.view, false); // a click where nothing snaps places the series
       if (hit && !st.pts.some((q) => dist(q, hit.pt) < 1e-6)) st.pts.push(hit.pt);
       else if (!hit && st.pts.length > 1) placeOnRelease();
       return;
     }
     if (!st) {
-      const hit = pointAt(p);
-      const o = !hit && roundAt(p);
+      // a drawing's point, else the circle or arc under the pointer, else a point on a line or anywhere on a straight drawing
+      const o = !pointAt(p) && roundAt(p);
+      const hit = o ? null : dimPointAt(p);
       if (hit && dimMode !== 'linear') dimStep = { kind: 'points', view: hit.view, pts: [hit.pt] };
       else if (hit) dimStep = { kind: 'a', view: hit.view, a: hit.pt };
       else if (o) dimStep = { kind: 'round', view: o.view, round: o.round };
-      else if (under(p)?.kind === 'view') host.notify('Dimensions go on drawings not in perspective', true);
+      else if (under(p)?.kind === 'view') host.notify(sheet()!.views.find((v) => v.id === under(p)!.id)?.perspective ? 'Dimensions go on drawings not in perspective' : 'On a turned or angled drawing a dimension goes between its corners and edge middles (they snap)', true);
       return;
     }
     if (st.kind === 'a') {
-      const hit = pointAt(p, st.view);
+      const hit = dimPointAt(p, st.view);
       if (hit && dist(hit.pt, st.a) > 1e-6) dimStep = { kind: 'ab', view: st.view, a: st.a, b: hit.pt };
       return;
     }
