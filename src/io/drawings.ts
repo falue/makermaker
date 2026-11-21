@@ -94,7 +94,7 @@ export const inSquircle = (p: P2, [x0, y0, x1, y1]: [number, number, number, num
   ((2 * p[0] - x0 - x1) / (x1 - x0)) ** 4 + ((2 * p[1] - y0 - y1) / (y1 - y0)) ** 4 <= 1;
 
 /** The squircle filling box `[x0, y0, x1, y1]` (paper mm), light grey, as a fan of triangles from its middle. */
-export function squircle([x0, y0, x1, y1]: [number, number, number, number], color = '#ededed', steps = 96): Fill {
+export function squircle([x0, y0, x1, y1]: [number, number, number, number], color = '#f6f6f6', steps = 96): Fill {
   const [cx, cy, a, b] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2];
   const at = (k: number): P2 => {
     const t = (2 * Math.PI * k) / steps;
