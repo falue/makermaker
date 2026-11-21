@@ -5728,7 +5728,7 @@ function loftTool() {
 }
 
 /**
- * Rotate (W): the selection (or what is clicked next) turns around an axis clicked next: an edge or line (around it),
+ * Rotate: the selection (or what is clicked next) turns around an axis clicked next: an edge or line (around it),
  * a circle or round edge (around its centre, square to it), or a point (Z through it; clicking it again: X, then Y);
  * selected sketch shapes turn in their plane (the click only sets the point); a whole sketch takes any axis (around its
  * normal its shapes turn, else its plane: a fixed one then, or its carrying body turns). Then the pointer turns it as the line tool
@@ -10475,6 +10475,10 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'extrude')) extrude();
   else if (pressed(e, 'revolve')) revolveTool();
   else if (pressed(e, 'rotate')) rotateTool();
+  else if (pressed(e, 'offset')) offsetTool();
+  // on a page: its Dimension and Text tools
+  else if (drawings.active && pressed(e, 'dimension')) stopTool(), drawings.dimTool(), render();
+  else if (drawings.active && pressed(e, 'pageText')) drawings.dimOff(), startTool('text', true), render();
   else if (pressed(e, 'joint')) jointTool();
   else if (pressed(e, 'loft')) loftTool();
   else if (pressed(e, 'bake')) bakeTool();

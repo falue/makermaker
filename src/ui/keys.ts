@@ -43,17 +43,17 @@ export const KEYS = {
   noLight: { chapter: 'View', name: 'No light', order: 30.8, default: [], hint: 'Switch the 3D view\'s light off (faces flat in their colours, unshaded) or on again; also in Settings → Light (no key by default)' },
   cycle: { chapter: 'View', name: 'Next object under the pointer', order: 31, default: [{ key: 'tab', shift: false }], hint: 'Select the next body, work plane, image or sketch under the pointer (a tool picking a face: the next face under it, behind the one lit; typing a size: Tab switches the side instead)' },
   cycleBack: { chapter: 'View', name: 'Previous object under the pointer', order: 32, default: [{ key: 'tab', shift: true }], hint: 'Select the previous body, work plane, image or sketch under the pointer (a tool picking a face: the previous face under it)' },
-  rect: { chapter: 'Draw', name: 'Rectangle', order: 40, default: [{ key: 'r' }], hint: 'Draw a rectangle (and pull it up, or keep it flat)' },
-  circle: { chapter: 'Draw', name: 'Circle', order: 41, default: [{ key: 'c' }], hint: 'Draw a circle (a cylinder when pulled)' },
-  ngon: { chapter: 'Draw', name: 'Regular polygon', order: 42, default: [{ key: 'n' }], hint: 'Draw a regular polygon' },
-  line: { chapter: 'Draw', name: 'Line', order: 43.5, default: [{ key: 'l' }], hint: 'Draw lines; again (or Alt): the next mode: one line per two clicks, free polygon, bezier curves, round arcs. Enter or Esc finishes a line, a click on its start closes it' },
+  rect: { chapter: 'Draw', name: 'Rectangle', order: 40, default: [{ key: '2' }], hint: 'Draw a rectangle (and pull it up, or keep it flat)' },
+  circle: { chapter: 'Draw', name: 'Circle', order: 41, default: [{ key: '3' }], hint: 'Draw a circle (a cylinder when pulled)' },
+  ngon: { chapter: 'Draw', name: 'Regular polygon', order: 42, default: [{ key: '4' }], hint: 'Draw a regular polygon' },
+  line: { chapter: 'Draw', name: 'Line', order: 43.5, default: [{ key: '1' }], hint: 'Draw lines; again (or Alt): the next mode: one line per two clicks, free polygon, bezier curves, round arcs. Enter or Esc finishes a line, a click on its start closes it' },
   construction: { chapter: 'Draw', name: 'Construction', order: 43.8, default: [{ key: 'q' }], hint: 'Switch selected sketch objects to construction lines and back; the next ones are drawn the same' },
-  sphere: { chapter: 'Draw', name: 'Sphere', order: 44, default: [{ key: 'o' }], hint: 'Draw a sphere from its centre' },
+  sphere: { chapter: 'Draw', name: 'Sphere', order: 44, default: [{ key: '5' }], hint: 'Draw a sphere from its centre' },
   sketch: { chapter: 'Draw', name: 'New sketch', order: 45, default: [{ key: 's' }], hint: 'A new sketch on a face or a base plane' },
   project: { chapter: 'Draw', name: 'Project', order: 45.5, default: [{ key: 'p' }], hint: 'In a sketch: faces, edges and points of bodies clicked become shapes in it, seen square onto its plane' },
   extrude: { chapter: 'Shape', name: 'Extrude', order: 46, default: [{ key: 'e' }], hint: 'Pull shapes or areas, or push and pull a face (a round face: its Ø, Alt: R or offset; a round edge picked: a cylinder\'s end or a hole\'s floor)' },
   joint: { chapter: 'Organize', name: 'Joint', order: 50.5, default: [{ key: 'j' }], hint: 'A hinge or slider: a parent that stays, objects that move, an axis, limits' },
-  rotate: { chapter: 'Move', name: 'Rotate', order: 54.9, default: [{ key: 'w' }], hint: 'Turn the selection around an axis through a pivot: the pointer, typed degrees, X / Y / Z, Set axis or Pivot' },
+  rotate: { chapter: 'Move', name: 'Rotate', order: 54.9, default: [{ key: 'r' }], hint: 'Turn the selection around an axis through a pivot: the pointer, typed degrees, X / Y / Z, Set axis or Pivot' },
   revolve: { chapter: 'Shape', name: 'Revolve', order: 46.2, default: [{ key: 'u' }], hint: 'Turn closed sketch shapes around a line or edge in their plane into a new body' },
   loft: { chapter: 'Shape', name: 'Loft', order: 46.4, default: [{ key: 'k' }], hint: 'A new body through closed sketch shapes of several sketches, clicked in order' },
   group: { chapter: 'Organize', name: 'Group', order: 50, default: [{ key: 'g', mod: true, shift: false }], hint: 'Group the selection (nothing selected: the objects clicked next)' },
@@ -84,7 +84,10 @@ export const KEYS = {
   baseline: { chapter: 'Drawing aids', name: 'Measure angle from', order: 78, default: [{ key: 'b' }], hint: 'Drawing a line, pointer on a straight line or edge: its angle counts from that line (again, or off a line: from the X axis)' },
   fixGuide: { chapter: 'Drawing aids', name: 'Fix guide line', order: 77, default: [{ key: 'g' }], hint: 'Drawing, pointer on a point: X and Y guides through it (again: they go). Drawing, pointer on a guide line (or the line it extends): it stays until G again or sketch mode ends' },
   toObject: { chapter: 'Shape', name: 'To object', order: 78, default: [{ key: 't' }], hint: 'Pulling (before typing a size): click a corner, edge or face, the pull reaches it' },
-  measureValue: { chapter: 'Shape', name: 'Distance measure', order: 78.5, default: [{ key: 'd' }], hint: 'Open the Distance measure tool, again: close it. Where T (to object) works: it opens, what you were doing waits; its Use puts the value measured at the cursor, to go on typing, or press T or this again' },
+  offset: { chapter: 'Shape', name: 'Offset / Shell', order: 78.4, default: [{ key: 'o' }], hint: 'Selected sketch shapes get outlines a distance outside (or inside); a body is hollowed to walls' },
+  dimension: { chapter: 'Draw', name: 'Dimension (on a page)', order: 44.5, default: [{ key: 'd' }], hint: 'On a page: the Dimension tool; again: its next mode' },
+  pageText: { chapter: 'Draw', name: 'Text (on a page)', order: 44.6, default: [{ key: 't' }], hint: 'On a page: the Text tool, a click places a text; again: Label (an arrow, then its text)' },
+  measureValue: { chapter: 'Shape', name: 'Distance measure', order: 78.5, default: [{ key: 'l' }], hint: 'Open the Distance measure tool, again: close it. Where T (to object) works: it opens, what you were doing waits; its Use puts the value measured at the cursor, to go on typing, or press T or this again' },
   bake: { chapter: 'Shape', name: 'Bake', order: 79, default: [], hint: 'The selected bodies (else the one clicked next) become one stored solid each: their steps go, so nothing is rebuilt or can fail; their tool bodies go (no key by default; also right-click on a body)' },
   pullPicked: { chapter: 'Shape', name: 'Pull picked areas', order: 74, default: [{ key: 'e' }], hint: 'Picking areas: pull the picked ones (as Confirm does)' },
 } satisfies Record<string, Binding>;
@@ -112,6 +115,9 @@ const keep = () => {
 
 /** `action`'s keys now: as set in Settings, else its defaults. */
 export const keysOf = (action: Action): Combo[] => custom.keys[action] ?? KEYS[action].default;
+
+/** `action`'s first key as it reads (rebound: the new one), for hints; none bound: ''. */
+export const keyName = (action: Action) => (keysOf(action)[0] ? comboText(keysOf(action)[0]) : '');
 
 /** Sets `action`'s keys (null: back to its defaults). */
 export function setKeys(action: Action, combos: Combo[] | null) {

@@ -16,7 +16,7 @@ import type { ToolKind } from '../viewer/sketch';
 import type { CappedEdge } from '../kernel/build';
 import { axisHtml, sizeHtml } from './axes';
 import { closeButton, deleteButton, icon, tool, type IconName } from './icons';
-import { comboText, KEYS, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
+import { comboText, KEYS, keyName, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
 import type { Command } from './commandBox';
 import { rocket } from './rocket';
 import { askText } from './ask';
@@ -582,7 +582,7 @@ export function renderUI(ctx: UIContext) {
   // the footer: the hints for what is selected (`base`: a running tool's own keys stand there meanwhile, see main's showHint)
   $('hint-count').textContent = ctx.count;
   const foot = $('hint-text');
-  foot.dataset.base = axisHtml(ctx.hint ?? (ctx.sketching ? SKETCH_HINT : hint(ctx.selected.length, ctx.shapes.length))).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>');
+  foot.dataset.base = axisHtml(ctx.hint ?? (ctx.sketching ? sketchHint() : hint(ctx.selected.length, ctx.shapes.length))).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>');
   foot.innerHTML = foot.dataset.base;
   rendering = false;
   const el = path && document.querySelector<HTMLInputElement>(`:is(input, textarea)[data-path="${CSS.escape(path)}"]`);
@@ -827,12 +827,14 @@ function topbar(ctx: UIContext): Node[] {
   ];
 }
 
-const SHAPES = [
-  ['rect', 'Rectangle (R)'],
-  ['circle', 'Circle (C)'],
-  ['ngon', 'Regular polygon (N)'],
-  ['line', 'Line (L): lines, a free polygon, bezier curves and round arcs; closed, an area to extrude'],
-] as const;
+/** The drawing tools' buttons: their names, keys as bound now. */
+const shapes = () =>
+  [
+    ['line', `Line (${keyName('line')}): lines, a free polygon, bezier curves and round arcs; closed, an area to extrude`],
+    ['rect', `Rectangle (${keyName('rect')})`],
+    ['circle', `Circle (${keyName('circle')})`],
+    ['ngon', `Regular polygon (${keyName('ngon')})`],
+  ] as const;
 
 /** Shapes with several drawing modes, and how to switch them. */
 const MODED = ['rect', 'circle', 'ngon', 'line'];
@@ -861,15 +863,15 @@ function toolbar(ctx: UIContext): Node[] {
   if (ctx.sketching)
     return [
       tool('select', 'Select (Esc stops sketching): pick and edit shapes', ctx.stopTool, !ctx.active),
-      ...SHAPES.map(([kind, title]) => moded(ctx, kind, tool(kind, `${title}: draw into the sketch${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind)))),
+      ...shapes().map(([kind, title]) => moded(ctx, kind, tool(kind, `${title}: draw into the sketch${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind)))),
       ...text,
       rocket(ctx.cheer),
     ];
   return [
     tool('sketch', 'New sketch (S): click a face or empty space, or a face first, then this; then draw shapes on it', ctx.newSketch, on('sketch')),
-    ...SHAPES.map(([kind, title]) => moded(ctx, kind, tool(kind, `${title}: draw one and pull it up (a click or Esc keeps it flat and starts sketching)${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind)))),
+    ...shapes().map(([kind, title]) => moded(ctx, kind, tool(kind, `${title}: draw one and pull it up (a click or Esc keeps it flat and starts sketching)${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind)))),
     ...text,
-    moded(ctx, 'sphere', tool('sphere', 'Sphere (O): drag from its centre on a face or the ground · this button again or Alt: two points across, three or four points, touching three planes', () => ctx.startTool('sphere'), on('sphere'))),
+    moded(ctx, 'sphere', tool('sphere', `Sphere (${keyName('sphere')}): drag from its centre on a face or the ground · this button again or Alt: two points across, three or four points, touching three planes`, () => ctx.startTool('sphere'), on('sphere'))),
     tool('plane', "Work plane: a green plane on a face clicked next (or the base plane facing you), moved by an offset (T: a point's distance, e.g. /2 for halfway); drawing tools draw on it", ctx.planeTool),
     h('hr'), // making above, organizing below
     tool(ctx.groupSelected ? 'ungroup' : 'group', ctx.groupSelected ? "Ungroup (⇧⌘G): the contents move to the group's parent, staying where they are" : 'Group (⌘G): the selection, or the objects clicked next (Enter groups them)', ctx.groupTool, on('group')),
@@ -919,7 +921,7 @@ function editbar(ctx: UIContext): Node[] {
     tool('target', 'Origin: the selected body or group (else the body clicked next) gets its origin where you click: a corner, centre or edge, or a face (Z out of it); nothing moves; Position and Rotation count from it', ctx.originTool),
     h('hr'),
     tool('move', 'Move (M): type distances along X, Y and Z (Tab: the next); the selection, or what is clicked next', ctx.moveTool, on('move')),
-    tool('rotate', 'Rotate (W): turn the selection (or what is clicked next) around an axis clicked next: an edge, line, circle or point', ctx.rotateTool),
+    tool('rotate', `Rotate (${keyName('rotate')}): turn the selection (or what is clicked next) around an axis clicked next: an edge, line, circle or point`, ctx.rotateTool),
     h(
       'div',
       { className: 'flyout-at' },
@@ -931,7 +933,7 @@ function editbar(ctx: UIContext): Node[] {
     ),
     tool('joint', 'Joint (J): a parent that stays (body or group), the objects that move, an axis (an edge, line or circle), hinge or slider with limits', ctx.jointTool),
     tool('entangle', 'Entangle: the selected objects (two or more) move and turn as one, at once; nothing selected: click them, then Enter', ctx.attachTool),
-    tool('measure', 'Distance measure (D): click an edge (its length) or two points (how far apart along X / Y / Z, and straight); a click on a value copies it', ctx.measureTool),
+    tool('measure', `Distance measure (${keyName('measureValue')}): click an edge (its length) or two points (how far apart along X / Y / Z, and straight); a click on a value copies it`, ctx.measureTool),
   ];
   // drawing mode: at the end the green button back to the model, as a sketch's
   return ctx.drawings.active ? [...tools, h('hr'), Object.assign(tool('leaveSketch', ctx.drawings.editingBlock ? 'Done: back to the page' : 'Leave drawing mode: back to the 3D model', ctx.drawings.toggle), { className: 'tool ok' })] : tools;
@@ -2357,8 +2359,8 @@ function groupContents(ctx: UIContext, id: string): Node[] {
   return [h('h3', {}, `Contents (${list.length})`), ...(list.length ? list : [h('p', { className: 'hint' }, 'Nothing in it yet.')])];
 }
 
-const SKETCH_HINT =
-  'Sketch group: [R] [C] [L] draw shapes (they stay flat) · click a shape to select it (a sub-group: all of it), double-click opens its sub-group · hover a line: drag its points, curve handles and arc middles · click an arc middle: type its diameter · click a curve handle: type its length, [Tab] its angle · double-click a point: smooth or sharp · [⌘G] groups shapes, [⇧⌘G] ungroups · [X] [Y] [Z] move by a typed distance · [E] extrude · [Esc] up a level or leaves';
+const sketchHint = () =>
+  `Sketch group: [${keyName('line')}] [${keyName('rect')}] [${keyName('circle')}] draw shapes (they stay flat) · click a shape to select it (a sub-group: all of it), double-click opens its sub-group · hover a line: drag its points, curve handles and arc middles · click an arc middle: type its diameter · click a curve handle: type its length, [Tab] its angle · double-click a point: smooth or sharp · [⌘G] groups shapes, [⇧⌘G] ungroups · [X] [Y] [Z] move by a typed distance · [E] extrude · [Esc] up a level or leaves`;
 
 function hint(selected: number, shapes: number) {
   if (shapes)

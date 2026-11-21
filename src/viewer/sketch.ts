@@ -11,7 +11,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import type { EdgePath } from '../kernel/paths';
-import { comboText, KEYS, keysOf, MODIFIER_NAMES, MODIFIER_SIGNS, pressed, role, roleKey, roleKeyName, type Action, type ModEvent } from '../ui/keys';
+import { comboText, KEYS, keyName, keysOf, MODIFIER_NAMES, MODIFIER_SIGNS, pressed, role, roleKey, roleKeyName, type Action, type ModEvent } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 import { caret, caretHtml, restOf, selectTyped } from '../ui/complete';
 import { inName } from '../doc/expr';
@@ -1184,7 +1184,7 @@ export class SketchTool implements Tool {
     const m = this.drawMode();
     const how = this.kind === 'line' ? ({ polygon: 'Click points', bezier: 'Click points, drag to pull handles', arc: 'Click a start and an end, then the bulge' }[m?.id ?? ''] ?? 'Click two points') : m?.lines ? 'Click a line' : m && m.clicks > 2 ? 'Click three times' : 'Drag (or click twice)';
     const modes = m ? ` · ${m.name} ([Alt], or the tool's button again: the next mode)` : '';
-    if (this.mode?.kind === 'draw') return `${how} to draw ${NAMES[this.kind!]}${modes} · [R] [C] [L] switch · snaps to corners and centres · [A] / [Shift A] more / fewer snap points on a line · [Ctrl] grid · [Esc] stops drawing shapes`;
+    if (this.mode?.kind === 'draw') return `${how} to draw ${NAMES[this.kind!]}${modes} · [${keyName('line')}] [${keyName('rect')}] [${keyName('circle')}] switch · snaps to corners and centres · [A] / [Shift A] more / fewer snap points on a line · [Ctrl] grid · [Esc] stops drawing shapes`;
     return `${how} to draw ${NAMES[this.kind!]}${modes}${target ? ` · on ${target.name}` : ''} · [Ctrl] precise · right-drag turns the view · [Esc] stops`;
   }
 
@@ -2144,7 +2144,7 @@ export class SketchTool implements Tool {
     this.phase = { kind: 'pull', target, drawn, shapes, raw: 0, depth: 0, typed: undefined };
     this.view.unflatten(v3(target.frame.n));
     this.view.lockPointer();
-    this.host.hint(PULL_HINT + (onBody(target) ? OP_HINT : '') + ' · click without pulling or [Esc]: keep it flat');
+    this.host.hint(pullHint() + (onBody(target) ? OP_HINT : '') + ' · click without pulling or [Esc]: keep it flat');
   }
 
   /** Centre of the pulled shapes, on the sketch plane (world). */
@@ -2599,11 +2599,11 @@ function bisector([a1, b1]: [UV, UV], [a2, b2]: [UV, UV], p: UV): { o: UV; v: UV
 }
 /** What the line tool says while drawing, by its mode. */
 function lineHint(mode?: string) {
-  const end = '[Alt] or [L] next mode · a click on the start closes it · [Enter], [Esc] or double-click finishes · [Backspace] removes the last';
+  const end = `[Alt] or [${keyName('line')}] next mode · a click on the start closes it · [Enter], [Esc] or double-click finishes · [Backspace] removes the last`;
   if (mode === 'bezier') return `A smooth point, drag: pull its handles · [Shift] handle in angle steps, [Ctrl] precise · ${end}`;
   if (mode === 'arc') return `Click the arc's end, or type its diameter · [Tab] its angle, [Enter] · [Shift] angle steps · ${end}`;
   const how = 'or type a length · [Tab] the angle, [Enter] · [Shift] angle steps, [Ctrl] precise (near a circle or curve: tangent to it) · [B] on a line: measure the angle from it';
-  return mode === 'polygon' ? `Click the next point, ${how} · ${end}` : `Click the end point, ${how} · [Alt] or [L] next mode · [Esc] Abort`;
+  return mode === 'polygon' ? `Click the next point, ${how} · ${end}` : `Click the end point, ${how} · [Alt] or [${keyName('line')}] next mode · [Esc] Abort`;
 }
 /** An angle (radians) in degrees, the short way: -180 to 180. */
 const deg = (rad: number) => ((((rad * 180) / Math.PI + 180) % 360) + 360) % 360 - 180;
@@ -2625,7 +2625,7 @@ const ARC_PX = 36;
 const straightKey = (k: string) => !k.startsWith('circle:') && !k.startsWith('curve:');
 /** Angle steps for Shift on lines and polygon sides, coarse to fine. */
 export const ANGLE_STEPS = [90, 45, 30, 15, 10, 5, 1];
-const PULL_HINT = 'Pull, or type a depth · [Tab] how far back · [T] to object · [D] measure · [Alt] held: both ways from the plane · [Shift] coarse · [Ctrl] precise · click or [Enter]: done';
+const pullHint = () => `Pull, or type a depth · [Tab] how far back · [${keyName('toObject')}] to object · [${keyName('measureValue')}] measure · [Alt] held: both ways from the plane · [Shift] coarse · [Ctrl] precise · click or [Enter]: done`;
 /** On a body: what P does. */
 export const OP_HINT = ' · [Alt] tapped: join / cut / new body';
 

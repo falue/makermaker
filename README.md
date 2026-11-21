@@ -36,7 +36,7 @@ It runs on your computer, also offline, and keeps your designs in ordinary files
 
 ## Get started
 
-Open MAKERMAKER in a Chromium-based browser (Chrome, Edge, Brave, Arc). Draw a rectangle with R, pull it up, click to finish. The bar at the bottom always says what the keys and clicks do right now; Settings → Hotkeys lists every key.
+Open MAKERMAKER in a Chromium-based browser (Chrome, Edge, Brave, Arc). Draw a rectangle with 2, pull it up, click to finish. The bar at the bottom always says what the keys and clicks do right now; Settings → Hotkeys lists every key.
 
 To run it yourself, see [STATUS.md](STATUS.md#develop).
 

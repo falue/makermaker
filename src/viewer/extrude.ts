@@ -6,12 +6,12 @@ import type { Area } from '../doc/types';
 import { area, inside, type DrawnProfile } from '../doc/profiles';
 import type { AreaMesh } from '../kernel/build';
 import { aimInto, FRONT, onBody, OP_HINT, planeHit, pullBy, pullCuts, pullEnds, pullName, pulled, pullKey, pullOp, pullTap, reachInto, shownNumber, sizeLabel, typeInto, uvOf, type PullOp, type Pulling, type Target, type Tool, type ToolHost, type ToolView } from './sketch';
-import { pressed, role, roleKeyName, toggles } from '../ui/keys';
+import { keyName, pressed, role, roleKeyName, toggles } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 
 const v3 = (a: V3) => new THREE.Vector3(...a);
 const PICK_HINT = 'Click a face or sketch to extrude · [Shift]-click: more (again: drops it) · double-click: everything inside a shape · a sketch in the list: all of it · [Enter] pulls them · [Esc] stops';
-const PULL_HINT = 'Pull, or type a depth · [Tab] how far back · [T] to object · [D] measure · [Alt] held: both ways from the plane · [Shift] coarse · [Ctrl] precise · click or [Enter]: done · [Esc] back to picking (picks kept, click more)';
+const pullHint = () => `Pull, or type a depth · [Tab] how far back · [${keyName('toObject')}] to object · [${keyName('measureValue')}] measure · [Alt] held: both ways from the plane · [Shift] coarse · [Ctrl] precise · click or [Enter]: done · [Esc] back to picking (picks kept, click more)`;
 
 /**
  * A face of a body: where it was clicked, its outward normal (world), which face of which mesh, the finish (fillet /
@@ -416,7 +416,7 @@ export class ExtrudeTool implements Tool {
 
   private pullHint() {
     const round = this.roundFace() ? ` · [${roleKeyName('centre')}] Ø, R or offset` : '';
-    return PULL_HINT + round + (this.switches() ? OP_HINT : '');
+    return pullHint() + round + (this.switches() ? OP_HINT : '');
   }
 
   /** Centre of a sketch's picked areas' corners, on its plane (world). */
