@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-21
+- [ ] Drawings: the squircle behind shadows: click where it shows (not on the drawing) selects it, drag moves, a corner sizes it (Alt: from the middle), Del removes, the drawing's Squircle switch brings it back; it is 25 % smaller than before (404f15b)
 - [ ] Drawings: a drawing with Shadows on sits on a light grey squircle (tall thin, long skinny, large parts; PDF and SVG too) (5d22395)
 - [ ] Drawings: a selected linear dimension's points each have a handle; dragged, it snaps to another point and the dimension measures to it (a chain's shared point moves both); the gap handle shows only with the pointer on its extension line (383cfaf)
 - [ ] Drawings: a body is fully see-through only with its material's See-through slider all the way right; a little less: what lies behind it shows dark grey, not black (1b47eb1)
