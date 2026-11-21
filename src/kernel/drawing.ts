@@ -499,7 +499,7 @@ function seamsOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): (lin
  * and (`hidden`) where they are hidden behind it, in the picture plane (mm; x right, y up, see `pictureAxes`; `right`: its x); with `cut`
  * what it keeps, its cut faces to hatch (all of them, also where they lie behind other parts).
  */
-export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | null = null, right?: V3, perspective = false, shadows = false): ViewDrawing {
+export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | null = null, right?: V3, perspective = false, shadows = false, quick = false): ViewDrawing {
   const part = cut ? sectioned(shape, cut) : { shape, planes: [] };
   if (!part) return { lines: [], hatch: [], holes: [], corners: [] };
   // perspective: the eye twice the shape's size away from its middle
@@ -516,8 +516,8 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
   }, right, persp);
   exact?.done();
   // seen edges within a part's face (chamfers, fillets, faces meeting) thin; its contour as it is
-  const inner = innerEdges(part.shape, eye, right, persp);
-  for (const l of lines) if (!l.hidden && inner(l)) l.inner = true;
+  const inner = quick ? null : innerEdges(part.shape, eye, right, persp);
+  if (inner) for (const l of lines) if (!l.hidden && inner(l)) l.inner = true;
   // per solid: touching parts are hatched differently
   const solids = part.planes.length ? part.shape.solids : [];
   const hatch = solids.map((s) => cutFaces(s, part.planes, eye, right, persp)).filter((t) => t.length);
@@ -535,13 +535,14 @@ export function project(shape: Shape3D, eye: V3, hidden = false, cut: DrawCut | 
  * The drawing of `shapes` as one (each hides what lies behind it of the others, see `project`); see-through ones
  * (`opacity` under 1, in steps): per step drawn again without those that see-through or more, what then shows added
  * under the rest with a `shade`, the darker the less there was in front of it (1, black, behind a clear one).
- * `shadows`: the fully opaque ones' faces shaded (see `shadingOf`).
+ * `shadows`: the fully opaque ones' faces shaded (see `shadingOf`). `quick` (being turned): nothing seen through, no
+ * thin edges within faces.
  */
-export function projectSeeing(shapes: Shape3D[], opacity: number[], eye: V3, hidden: boolean, cut: DrawCut | null, right?: V3, perspective = false, shadows = false): ViewDrawing {
+export function projectSeeing(shapes: Shape3D[], opacity: number[], eye: V3, hidden: boolean, cut: DrawCut | null, right?: V3, perspective = false, shadows = false, quick = false): ViewDrawing {
   const as = (of: Shape3D[], hide: boolean, shade = false) => {
     const one = drawingShape(of);
     try {
-      return project(one, eye, hide, cut, right, perspective, shade);
+      return project(one, eye, hide, cut, right, perspective, shade, quick);
     } finally {
       one.delete();
     }
@@ -550,6 +551,7 @@ export function projectSeeing(shapes: Shape3D[], opacity: number[], eye: V3, hid
   const opaque = shapes.filter((_, k) => opacity[k] >= 1);
   let drawing = as(shapes, hidden, shadows && opaque.length === shapes.length);
   if (shadows && opaque.length && opaque.length < shapes.length) drawing = { ...drawing, shading: as(opaque, false, true).shading };
+  if (quick) return drawing;
   for (const step of [...new Set(opacity.filter((o) => o < 1))].sort((a, b) => b - a)) {
     const behind = shapes.filter((_, k) => opacity[k] > step);
     if (behind.length) drawing = { ...drawing, lines: [...as(behind, false).lines.map((l) => ({ ...l, shade: 1 - step })), ...drawing.lines] };

@@ -668,13 +668,13 @@ const drawings = drawingsUI({
   doc: () => history.current,
   commit,
   refresh: () => renderSoon(),
-  project(v) {
+  project(v, quick = false) {
     const seen = viewBodies(v);
     if (!seen) return null;
     const { ids, bodies, eye, right } = seen;
     // cut along its group's axes as turned now (else the world's)
     const cut = drawCut(history.current, v.cut, v.group ? toPlace(groupPlace(v.group)) : undefined);
-    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place, b.opacity]), eye, right, v.hiddenLines, v.perspective, cut, !!v.shadows]), drawing: () => kernel.project(bodies, eye, right, v.hiddenLines, cut, v.perspective, ids, !!v.shadows) };
+    return { key: JSON.stringify([bodies.map((b) => [stepsKey(b.features), b.place, b.opacity]), eye, right, v.hiddenLines, v.perspective, cut, !!v.shadows, quick]), drawing: () => kernel.project(bodies, eye, right, v.hiddenLines, cut, v.perspective, ids, !!v.shadows, quick) };
   },
   threadsOf(v) {
     const seen = viewBodies(v);

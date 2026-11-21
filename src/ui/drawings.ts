@@ -31,7 +31,8 @@ export interface DrawingsHost {
   /** The panels drawn again (what is selected on the paper changed). */
   refresh(): void;
   /** A view as the model is built now (its bodies, section and joints) and what it depends on; null: nothing of it built. */
-  project(v: SheetView): { key: string; drawing: () => Promise<ViewDrawing> } | null;
+  /** `quick`: quicker, while it is turned (see `projectSeeing`). */
+  project(v: SheetView, quick?: boolean): { key: string; drawing: () => Promise<ViewDrawing> } | null;
   /** The threads seen end on in view `v`: their axis (picture mm), nominal radius and size ("M6"). */
   threadsOf(v: SheetView): { c: P2; r: number; size: string }[];
   /** The shapes of the sketches on sheet `id` (resolved, plane mm). */
@@ -494,8 +495,8 @@ export function drawingsUI(host: DrawingsHost) {
    */
   const linesOf = (v: SheetView): ViewDrawing | Promise<ViewDrawing> | null => {
     if (v.locked) return v.locked;
-    // being turned: without its shadows (quicker to follow); let go, they come back
-    const asked = host.project(live?.id === v.id ? { ...v, orbit: live.orbit, shadows: false } : v);
+    // being turned: quicker, no shadows (see `projectSeeing`); let go, all of it comes back
+    const asked = live?.id === v.id ? host.project({ ...v, orbit: live.orbit, shadows: false }, true) : host.project(v);
     if (!asked) return { lines: [], hatch: [], holes: [], corners: [] };
     const got = lines.get(asked.key);
     if (got) return got;
