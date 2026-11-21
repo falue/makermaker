@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-21
+- [ ] Label: a leader never runs through its own text, another text or a dimension's value; past a drawing it crosses as few lines as it can; dimension lines may be crossed (8fbfdf7)
 - [ ] Drawings: with shadows, rods passing through a cap no longer show through its front (fuse hunt CRAP: Fuse Assembly page) (701cb7f)
 - [ ] Extrude: the M5 rod's end face pulled as a new body: a new body, the rod unchanged, no "No outline found" (909256c)
 - [ ] Dimension tool: a click on a line between its points, or on empty space inside a straight drawing, takes that point (it moves with the drawing); a fillet's end point picked lights no orange circle; a circle shows orange only with the pointer on its line (4a04da9)
