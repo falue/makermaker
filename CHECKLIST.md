@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-21
+- [ ] Dimension tool: a click on a line between its points, or on empty space inside a straight drawing, takes that point (it moves with the drawing); a fillet's end point picked lights no orange circle; a circle shows orange only with the pointer on its line (4a04da9)
 - [ ] Drawings: clicking a shaded drawing (anywhere in its box) selects the drawing; Tab there selects its squircle, Tab again the drawing; Tab over a dimension on a drawing steps dimension → drawing (155af2d)
 - [ ] Hotkeys: 1 Line, 2 Rectangle, 3 Circle, 4 Polygon, 5 Sphere, R Rotate, L Distance measure, O Offset; on a page D Dimension, T Text (again: Label); tooltips and hints show these keys (4bb1ec5)
 - [ ] Sketch: a rectangle selected, a point picked on its reference diamond: the blue arrow is thick (2.5 px) (04db1a3)
