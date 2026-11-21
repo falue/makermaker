@@ -911,7 +911,7 @@ export function drawingsUI(host: DrawingsHost) {
       return bs.length ? [[Math.min(...bs.map((x) => x[0])), Math.min(...bs.map((x) => x[1])), Math.max(...bs.map((x) => x[2])), Math.max(...bs.map((x) => x[3]))]] : [];
     };
     stackPages(s);
-    host.viewer.setPaper(s.id, page, { marks: [...whole.flatMap(round), ...[...chosen.filter((id) => !inWhole.has(id)), ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : []))], corners: sizing, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : [])), ...pointHandles().map((h) => h.at), ...gapHandles().flatMap((h) => (`${h.id}:${h.k}` === onExt ? [h.at] : [])), ...valueHome(), ...elbowHandle()], snaps });
+    host.viewer.setPaper(s.id, page, { marks: [...whole.flatMap(round), ...[...chosen.filter((id) => !inWhole.has(id)), ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : []))], corners: sizing, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : [])), ...pointHandles().map((h) => h.at)], blueRings: [...gapHandles().flatMap((h) => (`${h.id}:${h.k}` === onExt ? [h.at] : [])), ...valueHome(), ...elbowHandle()], snaps });
     autoDim(s);
   }
 

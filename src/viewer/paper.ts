@@ -98,9 +98,9 @@ function imagePlane(im: Page['images'][number], redraw: () => void) {
 /**
  * What is drawn over a sheet: `marks` (x0, y0, x1, y1) outlined orange a little outside, with grips at their `corners`;
  * `dot`: the blue point a drawing turns by; `guides`: orange dashed lines a drag snapped to; `orange`: a tool's preview
- * (polylines); `rings`: snap points a tool would take; `snaps`: the page's own lines drawing tools snap to (paper mm).
+ * (polylines); `rings`: snap points a tool would take and main handles, `blueRings`: secondary handles; `snaps`: the page's own lines drawing tools snap to (paper mm).
  */
-export type PaperOverlay = { marks?: [number, number, number, number][]; corners?: boolean; dot?: P2 | null; guides?: [P2, P2][]; orange?: P2[][]; rings?: P2[]; snaps?: P2[][] };
+export type PaperOverlay = { marks?: [number, number, number, number][]; corners?: boolean; dot?: P2 | null; guides?: [P2, P2][]; orange?: P2[][]; rings?: P2[]; blueRings?: P2[]; snaps?: P2[][] };
 
 /** A sheet on screen (paper mm on the world's xy plane, its bottom left at the origin): white paper, its pictures, lines and texts. */
 export function paperGroup(page: Page, w: number, h: number, redraw = () => {}): THREE.Group {
@@ -168,7 +168,7 @@ export function paperGroup(page: Page, w: number, h: number, redraw = () => {}):
 }
 
 /** `overlay` over a sheet on screen, its grips, point, rings and dashes the same size on screen at `mmPerPx` (made anew when the zoom changes). */
-export function overlayGroup({ marks = [], corners = false, dot = null, guides = [], orange = [], rings = [] }: PaperOverlay, w: number, h: number, mmPerPx: number, redraw = () => {}): THREE.Group {
+export function overlayGroup({ marks = [], corners = false, dot = null, guides = [], orange = [], rings = [], blueRings = [] }: PaperOverlay, w: number, h: number, mmPerPx: number, redraw = () => {}): THREE.Group {
   const group = new THREE.Group();
   for (const mark of marks) {
     const [x0, y0, x1, y1] = mark;
@@ -191,8 +191,9 @@ export function overlayGroup({ marks = [], corners = false, dot = null, guides =
     material.resolution.set(w, h);
     group.add(new LineSegments2(new LineSegmentsGeometry().setPositions(orange.flatMap((pts) => pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.035, b[0], b[1], 0.035]))), material));
   }
-  // snap points as everywhere: orange squircles
+  // snap points and main handles as everywhere: orange squircles; secondary handles blue (as a sketch shape's turn handle)
   if (rings.length) group.add(squircles(rings.map(([x, y]) => new THREE.Vector3(x, y, 0.04)), 0xff8c1a));
+  if (blueRings.length) group.add(squircles(blueRings.map(([x, y]) => new THREE.Vector3(x, y, 0.04)), 0x1d4ed8));
   if (dot) {
     const material = new THREE.MeshBasicMaterial({ map: dotLook(redraw), transparent: true, depthWrite: false });
     material.userData.shared = true;
