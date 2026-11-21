@@ -7985,7 +7985,8 @@ async function startExtrude(start: { faces?: FaceItem[]; sketch?: string; shapes
       resize: (f) => (stopTool(), dragFinish(f.body, f.finish!, f.point)),
       done(r) {
         if (!r) return stopTool(), render();
-        if (r.op === 'new' && r.faces.length && !r.groups.length) return void facesAsBodies(r.faces, r.depth, r.back).then(() => startExtrude());
+        // faces into new bodies: the faces' live pull taken back first (it grew their own body meanwhile)
+        if (r.op === 'new' && r.faces.length && !r.groups.length) return undoLive(), void facesAsBodies(r.faces, r.depth, r.back).then(() => startExtrude());
         let doc = r.faces.length ? pulledFaces(r.faces, r.depth) : history.current;
         undoLive(); // the faces' live step: replaced by the whole pull
         const made: string[] = [];
