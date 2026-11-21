@@ -431,7 +431,7 @@ export class Viewer implements ToolView {
     this.editMark.clear();
     this.gripMark = null;
     if (edit?.lines.length) this.editMark.add(Object.assign(new LineSegments2(new LineSegmentsGeometry().setPositions(edit.lines.flat().flatMap((v) => v.toArray())), new LineMaterial({ color: 0xff8c1a, linewidth: 2, depthTest: false })), { renderOrder: 1e6 }));
-    if (edit?.points.length) this.editMark.add(Object.assign(marks(edit.points, 0xff8c1a, 9), { renderOrder: 1e6 }));
+    if (edit?.points.length) this.editMark.add(Object.assign(marks(edit.points, 0xff8c1a), { renderOrder: 1e6 }));
     this.render();
   }
 
@@ -487,7 +487,7 @@ export class Viewer implements ToolView {
       m.geometry.dispose();
       (m.material as THREE.Material).dispose();
     }
-    this.gripMark = grips.length ? Object.assign(marks(grips, 0x2fae5a, 11), { renderOrder: 1e6 }) : null;
+    this.gripMark = grips.length ? Object.assign(marks(grips, 0x2fae5a), { renderOrder: 1e6 }) : null;
     if (this.gripMark) (this.gripMark.userData.key = key), this.editMark.add(this.gripMark);
   }
 
@@ -1466,7 +1466,7 @@ export class Viewer implements ToolView {
         o.matrix.copy(place);
         this.imageMark.add(o);
       }
-      if (im.selected) this.imageMark.add(Object.assign(marks(corners.map((c) => c.clone().applyMatrix4(place)), 0x2f80ed, 9), { renderOrder: 1e6 }));
+      if (im.selected) this.imageMark.add(Object.assign(marks(corners.map((c) => c.clone().applyMatrix4(place)), 0x2f80ed), { renderOrder: 1e6 }));
     }
     this.joinSnaps();
     this.render();
@@ -1981,13 +1981,13 @@ export class Viewer implements ToolView {
     if (points.length) this.sketchView.add(marks(points, HELP_COLOR));
     if (controls.length) {
       // each handle on a thin line from the point it pulls at (the handle on the arc: none)
-      this.sketchView.add(marks(controls.map((c) => c.world), HELP_COLOR, 7), new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(this.stems(controls)), new THREE.LineBasicMaterial({ color: HELP_COLOR, depthTest: false })));
+      this.sketchView.add(marks(controls.map((c) => c.world), HELP_COLOR), new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(this.stems(controls)), new THREE.LineBasicMaterial({ color: HELP_COLOR, depthTest: false })));
     }
     if (turn.length) {
       // the line reaches in to the point the shape turns around (its centre), marked with a ring
       const h = this.handled()!;
       const pivot = new THREE.Vector3(...toWorld(h.sketch.frame, ...centre(h.shape)));
-      this.sketchView.add(marks(turn, 0x1d4ed8), marks([pivot], 0x1d4ed8, 9), new THREE.Line(new THREE.BufferGeometry().setFromPoints([pivot, turn[0]]), new THREE.LineBasicMaterial({ color: 0x1d4ed8, depthTest: false })));
+      this.sketchView.add(marks(turn, 0x1d4ed8), marks([pivot], 0x1d4ed8), new THREE.Line(new THREE.BufferGeometry().setFromPoints([pivot, turn[0]]), new THREE.LineBasicMaterial({ color: 0x1d4ed8, depthTest: false })));
     }
     this.sketchView.traverse((o) => (o.renderOrder = o instanceof THREE.Points || o.type === 'Line' || o.type === 'LineSegments' || o.type === 'Line2' ? 1e6 : 0));
     this.refObjs = refs;
@@ -2052,7 +2052,7 @@ export class Viewer implements ToolView {
       }
     }
     const arrows = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines), new THREE.LineBasicMaterial({ color: 0x1d4ed8, depthTest: false }));
-    return points.length ? [marks(points, 0x1d4ed8, 16), arrows] : [];
+    return points.length ? [marks(points, 0x1d4ed8), arrows] : [];
   }
 
   /**
@@ -2327,7 +2327,7 @@ export class Viewer implements ToolView {
     this.aimMark.clear();
     const s = e && this.snapAt(e, 10, skip);
     this.aimKey = s?.key ?? null;
-    if (s) this.aimMark.add(Object.assign(marks([s.at], 0xff8c1a, s.what.startsWith('on ') ? 8 : 12), { renderOrder: 1e6 }));
+    if (s) this.aimMark.add(Object.assign(marks([s.at], 0xff8c1a), { renderOrder: 1e6 }));
     // a line split with A: all its points
     if (s?.key && SketchTool.divisions.has(s.key)) {
       const dots = linePoints([...snapLines(this.sketches, this.edges()), ...this.imageSnaps.lines]).filter((q) => q.key === s.key).map((q) => q.at);
@@ -2445,7 +2445,7 @@ export class Viewer implements ToolView {
     this.measureLine.clear();
     this.measureLegs = [];
     if (!this.measureLine.parent) this.scene.add(this.measureLine);
-    if (a) this.measureLine.add(Object.assign(marks(b ? [a, b] : [a], 0xff8c1a, 9), { renderOrder: 1e6 }));
+    if (a) this.measureLine.add(Object.assign(marks(b ? [a, b] : [a], 0xff8c1a), { renderOrder: 1e6 }));
     if (a && b) {
       const add = (key: string, from: THREE.Vector3, to: THREE.Vector3, colours?: Float32Array) => {
         const material = new LineMaterial({ ...(colours ? { vertexColors: true } : { color: 0xff8c1a }), depthTest: false, depthWrite: false, transparent: true });
@@ -4762,7 +4762,7 @@ export class Viewer implements ToolView {
       // as the Distance measure draws one: a thin line, its two ends marked
       const material = new LineMaterial({ color: 0xff8c1a, depthTest: false, depthWrite: false, transparent: true });
       material.resolution.set(this.el.clientWidth, this.el.clientHeight);
-      this.measureMark.add(Object.assign(new LineSegments2(new LineSegmentsGeometry().setPositions([...a.toArray(), ...b.toArray()]), material), { renderOrder: 1e6 }), Object.assign(marks([a, b], 0xff8c1a, 9), { renderOrder: 1e6 }));
+      this.measureMark.add(Object.assign(new LineSegments2(new LineSegmentsGeometry().setPositions([...a.toArray(), ...b.toArray()]), material), { renderOrder: 1e6 }), Object.assign(marks([a, b], 0xff8c1a), { renderOrder: 1e6 }));
     }
     this.render();
   }
@@ -4776,7 +4776,7 @@ export class Viewer implements ToolView {
         const r = px / this.pixelsPerMm(p);
         return [0, 1, 2].flatMap((k) => [p.clone().addScaledVector(unit(k), -r), p.clone().addScaledVector(unit(k), r)]);
       });
-      this.measureMark.add(Object.assign(new LineSegments2(new LineSegmentsGeometry().setPositions(cross.flatMap((v) => v.toArray())), new LineMaterial({ color: 0xff8c1a, linewidth: 2, depthTest: false })), { renderOrder: 1e6 }), marks(all, 0xff8c1a, 10));
+      this.measureMark.add(Object.assign(new LineSegments2(new LineSegmentsGeometry().setPositions(cross.flatMap((v) => v.toArray())), new LineMaterial({ color: 0xff8c1a, linewidth: 2, depthTest: false })), { renderOrder: 1e6 }), marks(all, 0xff8c1a));
       this.measureMark.traverse((o) => (o.renderOrder = 1e6));
     }
     this.render();

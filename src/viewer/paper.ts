@@ -11,7 +11,7 @@ import { icon } from '../ui/icons';
 type P2 = [number, number];
 
 /** How the sheet looks on screen: text sharpness (canvas px per mm), a corner grip's and a snap point's size (px). */
-const LOOK = { textPx: 24, grip: 11, snap: 12 };
+const LOOK = { textPx: 24 };
 /** The radius (px) of the blue point a selected drawing turns by. */
 export const DOT_PX = 11;
 
@@ -176,7 +176,7 @@ export function overlayGroup({ marks = [], corners = false, dot = null, guides =
     material.resolution.set(w, h);
     group.add(new LineSegments2(new LineSegmentsGeometry().setPositions([x0, y0, 0.03, x1, y0, 0.03, x1, y0, 0.03, x1, y1, 0.03, x1, y1, 0.03, x0, y1, 0.03, x0, y1, 0.03, x0, y0, 0.03]), material));
     // its grips as a sketch shape's resize handles: orange squircles
-    if (corners) group.add(squircles([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => new THREE.Vector3(x, y, 0.03)), 0xff8c1a, LOOK.grip));
+    if (corners) group.add(squircles([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => new THREE.Vector3(x, y, 0.03)), 0xff8c1a));
   }
   if (guides.length) {
     const material = new LineMaterial({ color: 0xff8c1a, linewidth: 1, dashed: true, dashSize: 6 * mmPerPx, gapSize: 4 * mmPerPx });
@@ -192,7 +192,7 @@ export function overlayGroup({ marks = [], corners = false, dot = null, guides =
     group.add(new LineSegments2(new LineSegmentsGeometry().setPositions(orange.flatMap((pts) => pts.slice(1).flatMap((b, i) => [pts[i][0], pts[i][1], 0.035, b[0], b[1], 0.035]))), material));
   }
   // snap points as everywhere: orange squircles
-  if (rings.length) group.add(squircles(rings.map(([x, y]) => new THREE.Vector3(x, y, 0.04)), 0xff8c1a, LOOK.snap));
+  if (rings.length) group.add(squircles(rings.map(([x, y]) => new THREE.Vector3(x, y, 0.04)), 0xff8c1a));
   if (dot) {
     const material = new THREE.MeshBasicMaterial({ map: dotLook(redraw), transparent: true, depthWrite: false });
     material.userData.shared = true;

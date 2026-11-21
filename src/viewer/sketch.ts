@@ -1979,7 +1979,7 @@ export class SketchTool implements Tool {
     const ends = [pull, ...(ph.held?.adds ? [[from[0] * 2 - pull[0], from[1] * 2 - pull[1]] as UV] : [])].map((q) => v3(toWorld(f, ...q)));
     const m = new LineMaterial({ color: 0xff8c1a, linewidth: 1, depthTest: false });
     m.resolution.set(this.view.el.clientWidth, this.view.el.clientHeight);
-    this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions(ends.flatMap((q) => [...v3(toWorld(f, ...from)).toArray(), ...q.toArray()])), m), marks(ends, 0xff8c1a, 7));
+    this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions(ends.flatMap((q) => [...v3(toWorld(f, ...from)).toArray(), ...q.toArray()])), m), marks(ends, 0xff8c1a));
   }
 
   /** The directions Shift snaps to: short rays around the last corner, the one in use stronger. */
@@ -2226,7 +2226,7 @@ export class SketchTool implements Tool {
       if (sliding) {
         const lit = new LineMaterial({ color: 0xff8c1a, linewidth: 3, depthTest: false });
         lit.resolution.set(this.view.el.clientWidth, this.view.el.clientHeight);
-        this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions(sliding.line.flat().flatMap((v) => v.toArray())), lit), marks([v3(toWorld(f, ...ph.pts[0]))], 0xff8c1a, 12));
+        this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions(sliding.line.flat().flatMap((v) => v.toArray())), lit), marks([v3(toWorld(f, ...ph.pts[0]))], 0xff8c1a));
       }
       if (ph.kind === 'polygon' && ph.arc) {
         // an arc: its diameter in the pointer's note, its angle at its middle (a first arc's bulge: only its diameter)
@@ -2269,7 +2269,7 @@ export class SketchTool implements Tool {
     if (this.labelTip && this.labelAt && ph.kind === 'hover') {
       const lead = new LineMaterial({ color: 0xff8c1a, linewidth: 1.5, depthTest: false });
       lead.resolution.set(this.view.el.clientWidth, this.view.el.clientHeight);
-      this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions([...this.labelTip, ...this.labelAt.toArray()]), lead), marks([v3(this.labelTip)], 0xff8c1a, 10));
+      this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions([...this.labelTip, ...this.labelAt.toArray()]), lead), marks([v3(this.labelTip)], 0xff8c1a));
       // its angle from the X axis, as a line's
       const f = this.labelFrame;
       if (f) {
@@ -2287,7 +2287,7 @@ export class SketchTool implements Tool {
         lit.resolution.set(this.view.el.clientWidth, this.view.el.clientHeight);
         this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions(this.snapLine.flat().flatMap((v) => v.toArray())), lit));
       }
-      this.view.overlay.add(marks([this.snapped], 0xff8c1a, this.snapWhat?.startsWith('on ') ? 8 : 12));
+      this.view.overlay.add(marks([this.snapped], 0xff8c1a));
     }
     if (this.dots.length && ph.kind !== 'pull') this.view.overlay.add(marks(this.dots, 0xff8c1a, 7));
     // a tangent circle: the lines picked, and the one a click would pick
@@ -2336,7 +2336,7 @@ export class SketchTool implements Tool {
         this.view.overlay.add(mesh);
         label('Ø', ph.typed, ball.d, ball.center, ph.planes.length === 3);
       }
-      if (ph.pts.length) this.view.overlay.add(marks(ph.pts, 0xff8c1a, 10));
+      if (ph.pts.length) this.view.overlay.add(marks(ph.pts, 0xff8c1a));
       for (const q of ph.planes) {
         const patch = new THREE.Mesh(new THREE.CircleGeometry(18 / this.view.pixelsPerMm(q.at), 32), new THREE.MeshBasicMaterial({ color: 0xff8c1a, transparent: true, opacity: 0.6, depthTest: false, side: THREE.DoubleSide }));
         patch.position.copy(q.at);

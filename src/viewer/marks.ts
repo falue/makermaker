@@ -20,8 +20,11 @@ function squircleTexture(px = 64) {
   return squircle;
 }
 
-/** Screen-size squircle markers (handles, snap points), drawn over everything. */
-export function marks(points: THREE.Vector3[], color: number, size = 10) {
+/** The size (px) of every handle and snap point, everywhere. */
+export const MARK_PX = 9;
+
+/** Screen-size squircle markers (handles, snap points), drawn over everything; `size` only for hint dots smaller than a handle. */
+export function marks(points: THREE.Vector3[], color: number, size = MARK_PX) {
   return new THREE.Points(
     new THREE.BufferGeometry().setFromPoints(points),
     new THREE.PointsMaterial({ color, size, sizeAttenuation: false, depthTest: false, map: squircleTexture(), transparent: true, alphaTest: 0.5 }),
