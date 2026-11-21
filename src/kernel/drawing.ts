@@ -349,39 +349,56 @@ function arcSpan(a: P2, mid: P2, b: P2) {
 
 /**
  * `shape`'s faces seen from `eye` shaded: each triangle facing the eye a grey by how it faces the light (from the top
- * left, a little toward the eye): 0.725 turned away … 1 facing it, all lighter alike so the lightest is white;
- * triangles of a face in one tone (a curved one's in 12 steps) together, farthest first, so nearer ones are painted over them.
+ * left, a little toward the eye): 0.725 turned away … 1 facing it, all lighter alike so the lightest is white. Painted
+ * farthest first, triangle by triangle (one reaching far toward the eye cut along its longest side until it reaches
+ * no more than `piece` of the model's size, so a long rod does not paint over a cap in front of its middle);
+ * neighbours in one tone kept together.
  */
-function shadingOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective): { tris: number[]; tone: number }[] {
+function shadingOf(shape: Shape3D, eye: V3, right?: V3, persp?: Perspective, piece = 1 / 12): { tris: number[]; tone: number }[] {
   const picture = pictureOf(eye, right, persp);
   const { eye: e, x, y } = pictureAxes(eye, right);
   const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const l = [0, 1, 2].map((i) => 0.6 * e[i] + 0.55 * y[i] - 0.45 * x[i]);
   const light = l.map((v) => v / Math.hypot(...l));
-  const groups: { tris: number[]; tone: number; depth: number }[] = [];
   const [lo, hi] = shape.boundingBox.bounds as [V3, V3];
-  const tolerance = Math.min(0.2, Math.max(0.02, 1e-3 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])));
+  const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+  const tolerance = Math.min(0.2, Math.max(0.02, 1e-3 * size));
+  const reach = Math.max(size * piece, 1e-6);
+  const pieces: { pts: number[]; tone: number; depth: number }[] = [];
+  const add = (a: number[], b: number[], c: number[], tone: number): void => {
+    // reaching further toward the eye than `reach`: cut in two at the middle of its longest side
+    const [da, db, dc] = [dot(a, e), dot(b, e), dot(c, e)];
+    if (Math.max(da, db, dc) - Math.min(da, db, dc) > reach) {
+      const sides = [[a, b, c], [b, c, a], [c, a, b]].map(([p, q, r]) => ({ p, q, r, len: Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) }));
+      const s = sides.reduce((m, k) => (k.len > m.len ? k : m));
+      const m = [(s.p[0] + s.q[0]) / 2, (s.p[1] + s.q[1]) / 2, (s.p[2] + s.q[2]) / 2];
+      add(s.p, m, s.r, tone);
+      add(m, s.q, s.r, tone);
+      return;
+    }
+    pieces.push({ pts: [...picture(a), ...picture(b), ...picture(c)], tone, depth: dot([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], e) });
+  };
   for (const face of shape.faces) {
     const m = face.mesh({ tolerance, angularTolerance: 0.2 });
     face.delete();
-    const byTone = new Map<number, { tris: number[]; depth: number; n: number }>();
     for (let t = 0; t < m.triangles.length; t += 3) {
       const [a, b, c] = [0, 1, 2].map((j) => [m.vertices[3 * m.triangles[t + j]], m.vertices[3 * m.triangles[t + j] + 1], m.vertices[3 * m.triangles[t + j] + 2]]);
       const [u, v] = [b.map((q, i) => q - a[i]), c.map((q, i) => q - a[i])];
       const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
       const len = Math.hypot(...n) || 1;
-      const facing = dot(n, e) / len;
-      if (facing <= 1e-6) continue; // turned away: not seen
-      const tone = 0.725 + (0.275 * Math.round(11 * Math.max(0, dot(n, light) / len))) / 11; // 12 steps, 0.725 to 1 (soft)
-      const g = byTone.get(tone) ?? byTone.set(tone, { tris: [], depth: 0, n: 0 }).get(tone)!;
-      for (const p of [a, b, c]) g.tris.push(...picture(p));
-      g.depth += dot([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], e);
-      g.n++;
+      if (dot(n, e) / len <= 1e-6) continue; // turned away: not seen
+      add(a, b, c, 0.725 + (0.275 * Math.round(11 * Math.max(0, dot(n, light) / len))) / 11); // 12 steps, 0.725 to 1 (soft)
     }
-    for (const [tone, g] of byTone) groups.push({ tris: g.tris, tone, depth: g.depth / g.n });
   }
-  const lift = 1 - Math.max(...groups.map((g) => g.tone));
-  return groups.sort((a, b) => a.depth - b.depth).map(({ tris, tone }) => ({ tris, tone: +(tone + lift).toFixed(4) }));
+  pieces.sort((p, q) => p.depth - q.depth);
+  const lift = 1 - Math.max(...pieces.map((p) => p.tone));
+  const out: { tris: number[]; tone: number }[] = [];
+  for (const p of pieces) {
+    const tone = +(p.tone + lift).toFixed(4);
+    if (out.at(-1)?.tone === tone) out.at(-1)!.tris.push(...p.pts);
+    else out.push({ tris: [...p.pts], tone });
+  }
+  return out;
 }
 
 /**

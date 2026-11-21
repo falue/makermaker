@@ -19,8 +19,7 @@ describe('drawing views', () => {
     const box = makeBox([0, 0, 0], [40, 30, 20]);
     const d = project(box, [1, -1, 1], false, null, undefined, false, true);
     box.delete();
-    expect(d.shading?.length).toBe(3); // three faces seen from the corner
-    expect(new Set(d.shading!.map((g) => g.tone)).size).toBe(3);
+    expect(new Set(d.shading!.map((g) => g.tone)).size).toBe(3); // three faces seen from the corner, a grey each
     expect(d.shading!.every((g) => g.tone >= 0.725 && g.tone <= 1 && g.tris.length % 6 === 0)).toBe(true);
     expect(project(makeBox([0, 0, 0], [1, 1, 1]), [1, -1, 1]).shading).toBeUndefined(); // off: none
   });
