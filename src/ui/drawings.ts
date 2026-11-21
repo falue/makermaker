@@ -458,7 +458,7 @@ export function drawingsUI(host: DrawingsHost) {
       const t = Math.abs(((Math.atan2(q[1] - g.map(c)[1], q[0] - g.map(c)[0]) - along + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
       return t < best.t ? { q, t } : best;
     }, { q: g.map(c), t: Infinity }).q;
-    return round(g.map(c), now * g.scale, d.at, value, tip ?? undefined, style);
+    return round(g.map(c), now * g.scale, d.at, value, tip ?? undefined);
   };
   /**
    * Angle dimension `d` on paper: between its two lines (picture mm, `pts` two each), its arc around where they meet

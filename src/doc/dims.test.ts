@@ -56,12 +56,12 @@ describe('dimensions (ISO 129)', () => {
     const short = linear('h', [0, 0], [4, 0], 5, '4', 2);
     expect(Math.max(...short.fills![0].map((p) => p[0]))).toBe(0);
   });
-  it('draws a diameter leader: an arrow at the rim, the shoulder to the side the value is on', () => {
-    const d = round([0, 0], 5, [10, 10], 'Ø10', undefined, 'sia400');
-    const [leader, arrow] = d.lines;
+  it('draws a diameter leader: a filled arrow at the rim, the shoulder to the side the value is on', () => {
+    const d = round([0, 0], 5, [10, 10], 'Ø10');
+    const [leader] = d.lines;
     close(leader[0], [5 * Math.SQRT1_2, 5 * Math.SQRT1_2]);
     close(leader[2], [10 + DIM.shoulder, 10]);
-    expect(arrow[1]).toEqual(leader[0]);
+    expect(d.fills![0][0]).toEqual(leader[0]);
     expect(d.text).toEqual({ at: [10, 10 + DIM.lift], text: 'Ø10', align: 'left' });
     // to the left: the shoulder goes left, the value starts at its end
     expect(round([0, 0], 5, [-10, 0], 'R5').text.at[0]).toBe(-10 - DIM.shoulder);
