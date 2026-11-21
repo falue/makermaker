@@ -2667,14 +2667,17 @@ export function drawingsUI(host: DrawingsHost) {
       const ids = this.targets().map((v) => v.id);
       if (!ids.length) return;
       change((s) => {
-        // a plane just set: a section line on each straight drawing seeing it edge on, a new letter for each plane
+        // a plane just set: a section line on each straight drawing seeing it edge on, a new letter for each plane; one
+        // per plane on a drawing (several drawings cut by it at once each added theirs before)
         const marks = [...(s.marks ?? [])];
+        const lined = new Set<string>();
         for (const v of s.views.filter((x) => ids.includes(x.id))) {
           const after = fn(v.cut);
           for (const axis of ['x', 'y', 'z'] as const)
             for (const end of [0, 1] as const) {
               if (v.cut.sections[axis][end] !== null || after.sections[axis][end] === null) continue;
-              const on = s.views.filter((o) => o.id !== v.id && !o.detail && straight(o) && geometry.get(o.id)?.axes && planeIn(geometry.get(o.id)!.axes!, axis));
+              const on = s.views.filter((o) => o.id !== v.id && !lined.has(`${o.id}:${axis}:${end}`) && !o.detail && straight(o) && geometry.get(o.id)?.axes && planeIn(geometry.get(o.id)!.axes!, axis));
+              for (const o of on) lined.add(`${o.id}:${axis}:${end}`);
               const letter = [...'ABCDEFGHJKLMNPRSTUVWXYZ'].find((l) => !marks.some((m) => m.letter === l)) ?? '?';
               marks.push(...on.map((o) => ({ id: newId(), of: v.id, on: o.id, axis, end, letter })));
             }
