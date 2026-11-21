@@ -392,13 +392,17 @@ export function drawingsUI(host: DrawingsHost) {
    * (their true distance, at their picture points now); a diameter or radius of the circle around its centre as drawn
    * now (else as picked), a thread's size where one is seen end on there.
    */
+  /** A linear dimension's two points on paper now (between model corners: where those are drawn now). */
+  const endsOf = (d: Dimension, g: Geometry): [P2, P2] => {
+    const now = d.pts3 ? d.pts3.map((at, i) => g.corners.find((c) => Math.hypot(c.at[0] - at[0], c.at[1] - at[1], c.at[2] - at[2]) < 1e-4)?.p ?? d.pts[i]) : d.pts;
+    return [g.map(now[0]), g.map(now[1])];
+  };
   const dimDrawn = (d: Dimension, g: Geometry, threads: () => { c: P2; r: number; size: string }[], places = 2, style: DimStyle = 'iso129'): DimDrawn => {
     if (d.kind === 'linear') {
       const pts3 = d.pts3;
-      const now = pts3 ? pts3.map((at, i) => g.corners.find((c) => Math.hypot(c.at[0] - at[0], c.at[1] - at[1], c.at[2] - at[2]) < 1e-4)?.p ?? d.pts[i]) : d.pts;
       const size = pts3 ? Math.hypot(pts3[1][0] - pts3[0][0], pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]) : linearSize(d, d.pts[0], d.pts[1]);
       const value = d.text ? dimLabel(d.text, size, places, paramLookup(host.doc().params)) : dimText(size, places);
-      const [a, b] = [g.map(now[0]), g.map(now[1])];
+      const [a, b] = endsOf(d, g);
       return linear(d.dir, a, b, d.offset, value, measureWidth(value, DIM_LOOK), (pts3 && slantOf(g.axes, pts3, a, b, d.slant)) ?? undefined, style, d.gaps);
     }
     if (d.kind === 'angle') return angleDrawn(d, g, places, style);
@@ -831,7 +835,7 @@ export function drawingsUI(host: DrawingsHost) {
       return bs.length ? [[Math.min(...bs.map((x) => x[0])), Math.min(...bs.map((x) => x[1])), Math.max(...bs.map((x) => x[2])), Math.max(...bs.map((x) => x[3]))]] : [];
     };
     stackPages(s);
-    host.viewer.setPaper(s.id, page, { marks: [...whole.flatMap(round), ...[...chosen.filter((id) => !inWhole.has(id)), ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : []))], corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : [])), ...gapHandles().map((h) => h.at), ...valueHome(), ...elbowHandle()], snaps });
+    host.viewer.setPaper(s.id, page, { marks: [...whole.flatMap(round), ...[...chosen.filter((id) => !inWhole.has(id)), ...(hovered ? [hovered] : [])].flatMap((id) => (b.has(id) && !dimLines.has(id) ? [b.get(id)!] : []))], corners: one, dot, guides, orange: [...preview, ...chosen.flatMap((id) => dimLines.get(id) ?? [])], rings: [...rings, ...chosen.flatMap((id) => (tips.has(id) ? [tips.get(id)!] : [])), ...pointHandles().map((h) => h.at), ...gapHandles().flatMap((h) => (`${h.id}:${h.k}` === onExt ? [h.at] : [])), ...valueHome(), ...elbowHandle()], snaps });
     autoDim(s);
   }
 
@@ -1077,7 +1081,8 @@ export function drawingsUI(host: DrawingsHost) {
       if (!e.buttons) canvas().style.cursor = b ? corner : edge >= 0 ? (edge % 2 ? 'ns-resize' : 'ew-resize') : onDot ? 'grab' : ''; // a drag keeps its own
       const hit = under(p);
       const field = hit?.kind === 'field' ? hit.id : null;
-      if (field !== hovered) (hovered = field), (trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show())));
+      const ext = extUnder(p);
+      if (field !== hovered || ext !== onExt) (hovered = field), (onExt = ext), (trackFrame ||= requestAnimationFrame(() => ((trackFrame = 0), show())));
       return;
     }
     const st = dimStep;
@@ -1415,12 +1420,18 @@ export function drawingsUI(host: DrawingsHost) {
       e.preventDefault();
       return dragElbow(chosen[0]);
     }
-    // a selected linear dimension (a chain: each): an extension line's start grabbed moves along it
-    const handle = !dimMode && !breaking && !detailFrom ? gapHandles().find((h) => dist(h.at, p) < PICK.px / pxPerMm()) : undefined;
-    if (handle) {
-      e.stopPropagation();
-      e.preventDefault();
-      return dragGap(handle.id, handle.k, handle.dir, p);
+    // a selected linear dimension (a chain: each): a point it measures from grabbed snaps to another; the start of the
+    // extension line under the pointer moves along it (the nearer of the two)
+    if (!dimMode && !breaking && !detailFrom) {
+      const reach = PICK.px / pxPerMm();
+      const end = pointHandles().map((h) => ({ h, d: dist(h.at, p) })).sort((x, y) => x.d - y.d)[0];
+      const gap = gapHandles().filter((h) => `${h.id}:${h.k}` === onExt).map((h) => ({ h, d: dist(h.at, p) }))[0];
+      const pick = [end, gap].filter((x) => x && x.d < reach).sort((x, y) => x!.d - y!.d)[0];
+      if (pick) {
+        e.stopPropagation();
+        e.preventDefault();
+        return pick === gap ? dragGap(gap.h.id, gap.h.k, gap.h.dir, p) : dragPoint(end!.h.ends);
+      }
     }
     // a selected dimension's value grabbed moves by itself
     const value = !dimMode && !breaking && !detailFrom ? chosen.find((id) => {
@@ -1713,6 +1724,64 @@ export function drawingsUI(host: DrawingsHost) {
         p = [tip[0] + r * Math.cos(a), tip[1] + r * Math.sin(a)];
       }
       change((x) => ({ ...x, texts: x.texts.map((t) => (t.id === id ? { ...t, ...besideElbow([+p[0].toFixed(2), +p[1].toFixed(2)], tip) } : t)) }), !first);
+      first = false;
+    };
+    const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+    addEventListener('pointermove', move, { capture: true });
+    addEventListener('pointerup', up, { capture: true });
+  }
+  /** The selected linear dimension's extension line under the pointer ("id:k", see `gapHandles`): its start's handle shows. */
+  let onExt: string | null = null;
+  const extUnder = (p: P2): string | null => {
+    const h = gapHandles().find((x) => {
+      const [a, b] = dimLines.get(x.id)![x.k];
+      return segDist(p, a, b) < PICK.px / pxPerMm();
+    });
+    return h ? `${h.id}:${h.k}` : null;
+  };
+  /** The points the selected linear dimensions measure from, each a handle; a point two of a chain share: one for both. */
+  function pointHandles(): { at: P2; ends: { id: string; k: 0 | 1 }[] }[] {
+    const out: { at: P2; ends: { id: string; k: 0 | 1 }[] }[] = [];
+    for (const d of sheet()?.dims ?? []) {
+      const g = d.kind === 'linear' && chosen.includes(d.id) ? geometry.get(d.view) : undefined;
+      if (!g) continue;
+      endsOf(d, g).forEach((at, k) => {
+        const end = { id: d.id, k: k as 0 | 1 };
+        const same = out.find((h) => dist(h.at, at) < 1e-6);
+        if (same) same.ends.push(end);
+        else out.push({ at, ends: [end] });
+      });
+    }
+    return out;
+  }
+  /**
+   * The dimensions' points `ends` dragged: each snaps to a point of their drawing (as the Dimension tool picks one), one
+   * undo step; a horizontal or vertical one's line stays where it is, a gap moved stays as it is.
+   */
+  function dragPoint(ends: { id: string; k: 0 | 1 }[]) {
+    const s0 = sheet()!;
+    const view = s0.dims.find((d) => d.id === ends[0].id)!.view;
+    const g = geometry.get(view)!;
+    let first = true;
+    const move = (e: PointerEvent) => {
+      const p = paperAt(e);
+      const hit = p && pointAt(p, view);
+      if (!hit) return;
+      const at3 = g.straight ? undefined : g.corners.find((c) => dist(c.p, hit.pt) < 1e-6)?.at;
+      const moved = (d: Dimension): Dimension => {
+        const mine = ends.filter((x) => x.id === d.id);
+        if (!mine.length) return d;
+        const pts = d.pts.map((q, k) => (mine.some((x) => x.k === k) ? hit.pt : q)) as P2[];
+        if (dist(pts[0], pts[1]) < 1e-6) return d; // its two points one: as it was
+        const pts3 = d.pts3?.map((q, k) => (mine.some((x) => x.k === k) ? at3 : q));
+        const { pts3: _, slant: __, ...rest } = d;
+        const next: Dimension = { ...rest, pts, ...(pts3?.every(Boolean) ? { pts3: pts3 as V3[], ...(d.slant ? { slant: d.slant } : {}) } : {}) };
+        if (d.dir === 'aligned') return next;
+        const n = across(d.dir, [0, 0], [0, 0]);
+        const [a0, a1] = [endsOf(d, g)[0], endsOf(next, g)[0]];
+        return { ...next, offset: +(d.offset + (a0[0] - a1[0]) * n[0] + (a0[1] - a1[1]) * n[1]).toFixed(2) };
+      };
+      change((x) => ({ ...x, dims: x.dims.map((d) => moved(s0.dims.find((o) => o.id === d.id) ?? d)) }), !first);
       first = false;
     };
     const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
