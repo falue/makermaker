@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-21
+- [ ] Label: a leader bending round something meets its straight part without a kink (51b34e4)
 - [ ] Drawings: turning an angled drawing by its blue point shows the model shaded on the paper at once, smoothly; let go, the exact drawing replaces it where it was (dimensions come back) (1fa991d)
 - [ ] Drawings: turning an angled drawing by its blue point follows quicker; let go, its thin inner edges and see-through lines come back (1e854b6)
 - [ ] Drawings: with shadows, the lightest face of each drawing is pure white (827143f)
