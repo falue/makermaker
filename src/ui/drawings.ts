@@ -470,7 +470,7 @@ export function drawingsUI(host: DrawingsHost) {
     const now = d.pts3 ? d.pts3.map((at, i) => g.corners.find((c) => Math.hypot(c.at[0] - at[0], c.at[1] - at[1], c.at[2] - at[2]) < 1e-4)?.p ?? d.pts[i]) : d.pts;
     return [g.map(now[0]), g.map(now[1])];
   };
-  const dimDrawn = (d: Dimension, g: Geometry, threads: () => { c: P2; r: number; size: string }[], places = 2, style: DimStyle = 'iso129'): DimDrawn => {
+  const dimDrawn = (d: Dimension, g: Geometry, threads: () => { c: P2; r: number; size: string }[], places = 2, style: DimStyle = 'iso129', bendOf?: (elbow: P2, tip: P2) => { from: P2; mid: P2; to: P2 } | null): DimDrawn => {
     if (d.kind === 'linear') {
       const pts3 = d.pts3;
       const size = pts3 ? Math.hypot(pts3[1][0] - pts3[0][0], pts3[1][1] - pts3[0][1], pts3[1][2] - pts3[0][2]) : linearSize(d, d.pts[0], d.pts[1]);
@@ -490,7 +490,12 @@ export function drawingsUI(host: DrawingsHost) {
       const t = Math.abs(((Math.atan2(q[1] - g.map(c)[1], q[0] - g.map(c)[0]) - along + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
       return t < best.t ? { q, t } : best;
     }, { q: g.map(c), t: Infinity }).q;
-    return round(g.map(c), now * g.scale, d.at, value, tip ?? undefined, style);
+    // a label's leader: round what lies between (`bendOf`), as a label's
+    const [cp, r] = [g.map(c), now * g.scale];
+    const rim: P2 = tip ?? [cp[0] + (r * d.at[0]) / (Math.hypot(...d.at) || 1), cp[1] + (r * d.at[1]) / (Math.hypot(...d.at) || 1)];
+    const elbow: P2 = [cp[0] + d.at[0], cp[1] + d.at[1]];
+    const bend = bendOf?.(elbow, rim);
+    return round(cp, r, d.at, value, rim, style, measureWidth(value, DIM_LOOK), bend ? [elbow, ...arcPoints(bend.from, bend.mid, bend.to), rim] : undefined);
   };
   /**
    * Angle dimension `d` on paper: between its two lines (picture mm, `pts` two each), its arc around where they meet
@@ -807,15 +812,26 @@ export function drawingsUI(host: DrawingsHost) {
       return lines;
     });
     // dimensions on drawings drawn now (on others they wait)
+    const crossings = crossCounter(views.filter((l) => l.pen !== 'dim' && l.pen !== 'hatch' && l.pen !== 'tick').flatMap(({ cut }) => {
+      const c = cut as Cut;
+      const o = c.circle;
+      const pts = o ? Array.from({ length: 25 }, (_, k): P2 => [o.c[0] + o.r * Math.cos((k * Math.PI) / 12), o.c[1] + o.r * Math.sin((k * Math.PI) / 12)]) : c.open ? c.pts : [...c.pts, c.pts[0]];
+      return pts.slice(1).map((q, i): [P2, P2] => [pts[i], q]);
+    }));
     // labels steer round dimensions' values as ISO 129-1 places them, whatever their style (the same way in each)
     const steer = new Map<string, Box>();
+    // a diameter's or radius's leader as a label's: never through a text or a value before it, few drawing lines
+    const bendOf = (elbow: P2, tip: P2) => {
+      const holds = (b: Box) => tip[0] >= b[0] && tip[0] <= b[2] && tip[1] >= b[1] && tip[1] <= b[3];
+      return shyLeader(elbow, tip, [...s.texts.flatMap((t) => (out.has(t.id) ? [out.get(t.id)!] : [])), ...steer.values()].filter((b) => !holds(b)), crossings);
+    };
     const dims = s.dims.flatMap((d) => {
       const g = geo.get(d.view);
       if (!g) return [];
       const threads = () => host.threadsOf(s.views.find((v) => v.id === d.view)!);
       const style = styleOf(s, d);
-      const placed = dimOnPage(dimDrawn(d, g, threads, placesOf(s, d), style), d.textShift);
-      steer.set(d.id, style === 'iso129' ? placed.textBox : dimOnPage(dimDrawn(d, g, threads, placesOf(s, d), 'iso129'), d.textShift).textBox);
+      const placed = dimOnPage(dimDrawn(d, g, threads, placesOf(s, d), style, bendOf), d.textShift);
+      steer.set(d.id, style === 'iso129' ? placed.textBox : dimOnPage(dimDrawn(d, g, threads, placesOf(s, d), 'iso129', bendOf), d.textShift).textBox);
       valueBoxes.set(d.id, placed.textBox);
       out.set(d.id, placed.box);
       dimLines.set(d.id, placed.lines.map((l) => l.cut.pts));
@@ -841,12 +857,6 @@ export function drawingsUI(host: DrawingsHost) {
     // nearer end to the tip, round past what lies between (not the drawing it points at) after 10 mm straight, a
     // filled arrowhead there (ISO 129-1, as dimensions have)
     for (const { id, tip } of leaders) tips.set(id, tip);
-    const crossings = crossCounter(views.filter((l) => l.pen !== 'dim' && l.pen !== 'hatch' && l.pen !== 'tick').flatMap(({ cut }) => {
-      const c = cut as Cut;
-      const o = c.circle;
-      const pts = o ? Array.from({ length: 25 }, (_, k): P2 => [o.c[0] + o.r * Math.cos((k * Math.PI) / 12), o.c[1] + o.r * Math.sin((k * Math.PI) / 12)]) : c.open ? c.pts : [...c.pts, c.pts[0]];
-      return pts.slice(1).map((q, i): [P2, P2] => [pts[i], q]);
-    }));
     const labels = leaders.flatMap(({ id, on, tip, box: [x0, y0, x1], elbow }) => {
       const end: P2 = elbow ?? [tip[0] < (x0 + x1) / 2 ? x0 : x1, y0];
       const shelf: P2[] = elbow ? [elbow, [Math.abs(x0 - elbow[0]) > Math.abs(x1 - elbow[0]) ? x0 : x1, elbow[1]]] : [[x0, y0], [x1, y0]];
@@ -2013,7 +2023,7 @@ export function drawingsUI(host: DrawingsHost) {
   /** The selected dimensions' values' own places (where each is drawn unmoved), snap points. */
   function valueHome(): P2[] {
     return (sheet()?.dims ?? []).flatMap((d) => {
-      const b = chosen.includes(d.id) && valueBoxes.get(d.id);
+      const b = chosen.includes(d.id) && (d.kind === 'linear' || d.kind === 'angle') && valueBoxes.get(d.id);
       if (!b) return [];
       const [sx, sy] = d.textShift ?? [0, 0];
       return [[(b[0] + b[2]) / 2 - sx, (b[1] + b[3]) / 2 - sy] as P2];
@@ -2024,7 +2034,23 @@ export function drawingsUI(host: DrawingsHost) {
    * place it snaps back there, near the line its own place's baseline runs along onto that line (a guide shows it).
    */
   function dragValue(id: string, from: P2) {
-    const start = sheet()?.dims.find((d) => d.id === id)?.textShift ?? [0, 0];
+    const d0 = sheet()?.dims.find((d) => d.id === id);
+    // a diameter or radius: as a label's text, its elbow moves along (the value stays beside it)
+    if (d0 && d0.kind !== 'linear' && d0.kind !== 'angle') {
+      let first = true;
+      const move = (e: PointerEvent) => {
+        const p = paperAt(e);
+        if (!p) return;
+        const at: [number, number] = [+(d0.at[0] + p[0] - from[0]).toFixed(2), +(d0.at[1] + p[1] - from[1]).toFixed(2)];
+        change((x) => ({ ...x, dims: x.dims.map((d) => (d.id === id ? { ...d, at } : d)) }), !first);
+        first = false;
+      };
+      const up = () => (removeEventListener('pointermove', move, { capture: true }), removeEventListener('pointerup', up, { capture: true }));
+      addEventListener('pointermove', move, { capture: true });
+      addEventListener('pointerup', up, { capture: true });
+      return;
+    }
+    const start = d0?.textShift ?? [0, 0];
     const value = values.get(id);
     const [ux, uy] = value ? [Math.cos((value.turn * Math.PI) / 180), Math.sin((value.turn * Math.PI) / 180)] : [1, 0];
     const base: P2 = value ? [value.at[0] - start[0], value.at[1] - start[1]] : [0, 0]; // its own place's baseline start

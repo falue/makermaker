@@ -132,16 +132,16 @@ export function arrowHead(tip: P2, from: P2, size = DIM.arrow): P2[] {
 }
 
 /**
- * A diameter or radius dimension of a circle around paper point `c`, `r` paper mm, its value at `at` (paper, from
- * `c`): a leader from the rim on that side, an arrow there pointing at the circle, a shoulder and the value on it
- * (outside: away from the circle, inside: towards its middle).
+ * A diameter or radius as a label: its value on a shelf beside the elbow `c` + `at` (paper mm), away from the tip, a
+ * leader from the elbow to `rim` on the circle (`way`: bent round what lies between, elbow to rim; else straight),
+ * its tip ISO 129-1 a filled arrowhead, SIA 400 two lines. `width`: the value's width (mm).
  */
-export function round(c: P2, r: number, at: P2, value: string, rim = add(c, unit(at), r), style: DimStyle = 'iso129'): DimDrawn {
-  // `rim`: where its leader meets the line (given: an ellipse's, a circle seen slanted)
-  const d = unit(at);
-  const end = add(c, at);
-  const side = (len(at) > len(sub(rim, c)) ? (end[0] >= c[0] ? 1 : -1) : d[0] > 0 ? -1 : 1) as 1 | -1;
-  const shoulder: P2 = [end[0] + side * DIM.shoulder, end[1]];
+export function round(c: P2, r: number, at: P2, value: string, rim = add(c, unit(at), r), style: DimStyle = 'iso129', width = 0, way?: P2[]): DimDrawn {
+  const elbow = add(c, at);
+  const leader = way ?? [elbow, rim];
+  const left = rim[0] > elbow[0]; // the value on the side away from the tip
+  const far: P2 = [elbow[0] + (left ? -1 : 1) * (DIM.shoulder / 2 + width), elbow[1]];
+  const back = leader[leader.length - 2];
   const iso = style === 'iso129';
-  return { lines: [[rim, end, shoulder], ...(iso ? [] : [arrowHead(rim, end)])], ticks: [], ...(iso ? { fills: [arrowFill(rim, end)] } : {}), text: { at: [side > 0 ? end[0] : shoulder[0], end[1] + DIM.lift], text: value, align: 'left' } };
+  return { lines: [[elbow, far], leader, ...(iso ? [] : [arrowHead(rim, back)])], ticks: [], ...(iso ? { fills: [arrowFill(rim, back)] } : {}), text: { at: [left ? far[0] : elbow[0] + DIM.shoulder / 2, elbow[1] + DIM.lift], text: value, align: 'left' } };
 }

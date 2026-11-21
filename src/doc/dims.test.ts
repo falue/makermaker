@@ -56,14 +56,16 @@ describe('dimensions (ISO 129)', () => {
     const short = linear('h', [0, 0], [4, 0], 5, '4', 2);
     expect(Math.max(...short.fills![0].map((p) => p[0]))).toBe(0);
   });
-  it('draws a diameter leader: an arrow at the rim, the shoulder to the side the value is on', () => {
-    const d = round([0, 0], 5, [10, 10], 'Ø10', undefined, 'sia400');
-    const [leader, arrow] = d.lines;
-    close(leader[0], [5 * Math.SQRT1_2, 5 * Math.SQRT1_2]);
-    close(leader[2], [10 + DIM.shoulder, 10]);
-    expect(arrow[1]).toEqual(leader[0]);
-    expect(d.text).toEqual({ at: [10, 10 + DIM.lift], text: 'Ø10', align: 'left' });
-    // to the left: the shoulder goes left, the value starts at its end
-    expect(round([0, 0], 5, [-10, 0], 'R5').text.at[0]).toBe(-10 - DIM.shoulder);
+  it('draws a diameter as a label: its value on a shelf beside the elbow away from the tip, a leader to the rim', () => {
+    const d = round([0, 0], 5, [10, 10], 'Ø10', undefined, 'sia400', 8);
+    const [shelf, leader, arrow] = d.lines;
+    expect(shelf).toEqual([[10, 10], [10 + DIM.shoulder / 2 + 8, 10]]); // the tip lies left: the value right of the elbow
+    close(leader.at(-1)!, [5 * Math.SQRT1_2, 5 * Math.SQRT1_2]);
+    expect(arrow[1]).toEqual(leader.at(-1)); // SIA 400: two lines at the rim
+    expect(d.text).toEqual({ at: [10 + DIM.shoulder / 2, 10 + DIM.lift], text: 'Ø10', align: 'left' });
+    // the tip to the right: the value left of the elbow, ending at its shelf's far end; ISO: a filled arrowhead
+    const r = round([0, 0], 5, [-10, 0], 'R5', undefined, 'iso129', 4);
+    expect(r.text.at[0]).toBe(-10 - DIM.shoulder / 2 - 4);
+    expect(r.fills).toHaveLength(1);
   });
 });
