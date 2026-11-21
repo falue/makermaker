@@ -558,6 +558,16 @@ select:not([multiple]) {
   align-items: center;
   gap: 4px;
 }
+/* a label beside its list, in a panel's row: the list takes the rest */
+.row > .pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.row > .pair > select {
+  flex: 1;
+  min-width: 0;
+}
 .axis-move .cell {
   display: flex;
   align-items: center;

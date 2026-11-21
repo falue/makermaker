@@ -1867,10 +1867,10 @@ function decimalsField(ctx: UIContext, path: string, now: number | undefined | n
   return h('label', { className: 'field' }, h('span', {}, 'Decimals'), el);
 }
 
-/** A list of dimension styles: none chosen takes the one above (`inherited`, from `above`); null: they differ. */
+/** A list of dimension styles, labelled: none chosen takes the one above (`inherited`, from `above`); null: they differ. */
 function styleField(now: DimStyle | undefined | null, inherited: DimStyle, above: string, set: (style: DimStyle | undefined) => void) {
-  const options = { ...(now === null ? { mixed: 'Style: mixed' } : {}), '': `Style as ${above} (${DIM_STYLES[inherited]})`, ...DIM_STYLES } as Record<string, string>;
-  return select<string>(now === null ? 'mixed' : (now ?? ''), options, (v) => v !== 'mixed' && set((v || undefined) as DimStyle | undefined));
+  const options = { ...(now === null ? { mixed: 'mixed' } : {}), '': `As ${above} (${DIM_STYLES[inherited]})`, ...DIM_STYLES } as Record<string, string>;
+  return h('label', { className: 'pair' }, h('span', { className: 'hint' }, 'Dimension style'), select<string>(now === null ? 'mixed' : (now ?? ''), options, (v) => v !== 'mixed' && set((v || undefined) as DimStyle | undefined)));
 }
 
 /** Dimensions selected on a page: what the round ones show (Ø or R), how the linear ones measure, their decimals, delete. */
@@ -1985,7 +1985,7 @@ function pagePanel(ctx: UIContext, list: Sheet[]): Node[] {
     toggleRow('Border', 'The border around the paper (ISO 5457: 20 mm left, 10 mm elsewhere)', same((s) => s.border ?? titleBlockOf(doc, s.titleBlock).border), (border) => setAll((s) => ({ ...s, border }))),
     // above the title block at first; moved on the page as one, Del removes it
     toggleRow('Linear scale', 'A scale bar per scale of its straight drawings, stacked, above the title block (drag it anywhere; Del removes it)', same((s) => !!s.scaleBar), (on) => setAll((s) => ({ ...s, scaleBar: on ? { at: (([x, y]) => [x, y + titleBlockOf(doc, s.titleBlock).size[1] + 5] as [number, number])(frame(s, titleBlockOf(doc, s.titleBlock)).origin) } : undefined }))),
-    h('div', { className: 'row' }, decimalsField(ctx, 'pages.decimals', list.every((s) => s.decimals === list[0].decimals) ? list[0].decimals : null, doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => setAll((s) => ({ ...s, decimals })), "Decimal places its dimensions show (empty: the document's, set in Settings)"), styleField(list.every((s) => s.dimStyle === list[0].dimStyle) ? list[0].dimStyle : null, doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'the document', (dimStyle) => setAll((s) => ({ ...s, dimStyle })))),
+    h('div', { className: 'row' }, decimalsField(ctx, 'pages.decimals', list.every((s) => s.decimals === list[0].decimals) ? list[0].decimals : null, doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => setAll((s) => ({ ...s, decimals })), "Decimal places its dimensions show (empty: the document's, set in Settings)")), h('div', { className: 'row' }, styleField(list.every((s) => s.dimStyle === list[0].dimStyle) ? list[0].dimStyle : null, doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'the document', (dimStyle) => setAll((s) => ({ ...s, dimStyle })))),
     ...(fields.length ? [h('h3', {}, 'Title block'), ...fields] : []),
     h('p', { className: 'hint' }, `${one ? '' : 'Each change goes to all selected pages. '}A value per {variable} in the title block's texts; {title} is the page's name, {scale}, {sheet}, {sheets}, {date}, {documentName} and {lastSaved} fill in by themselves. A value typed goes on to the pages after it that had the same (a page's own value stays); a new page takes the last page's values. A double-click on a value on the paper edits it there too; Shift or ⌘ / Ctrl click in the Drawings tab selects more pages.`),
   ];
@@ -2033,7 +2033,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
   return [
     h('div', { className: 'head' }, views.length === 1 ? viewNameField(ctx, views[0], i, setViews) : h('span', { className: 'title' }, `${views.length} drawings · ${s.name}`), deleteButton(`Delete ${views.length === 1 ? 'this drawing' : `these ${views.length} drawings`} (undo brings ${views.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
     h('div', { className: 'row' }, dir, h('label', { className: 'field' }, h('span', {}, 'Scale'), scale, scales)),
-    h('div', { className: 'row' }, decimalsField(ctx, `sheets.${i}.decimals`, views.every((v) => v.decimals === views[0].decimals) ? views[0].decimals : null, s.decimals ?? doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => setViews((v) => ({ ...v, decimals })), "Decimal places its dimensions show (empty: its page's)"), styleField(views.every((v) => v.dimStyle === views[0].dimStyle) ? views[0].dimStyle : null, s.dimStyle ?? doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'its page', (dimStyle) => setViews((v) => ({ ...v, dimStyle })))),
+    h('div', { className: 'row' }, decimalsField(ctx, `sheets.${i}.decimals`, views.every((v) => v.decimals === views[0].decimals) ? views[0].decimals : null, s.decimals ?? doc.decimals ?? ctx.drawings.defaults.decimals, (decimals) => setViews((v) => ({ ...v, decimals })), "Decimal places its dimensions show (empty: its page's)")), h('div', { className: 'row' }, styleField(views.every((v) => v.dimStyle === views[0].dimStyle) ? views[0].dimStyle : null, s.dimStyle ?? doc.dimStyle ?? ctx.drawings.defaults.dimStyle, 'its page', (dimStyle) => setViews((v) => ({ ...v, dimStyle })))),
     h('div', { className: 'row' }, button('Automatic dimensions', () => ctx.drawings.autoDimensions(ids), `Add ${views.length === 1 ? 'its' : 'each one\'s'} automatic dimensions again: width, height and holes (those ${views.length === 1 ? 'it lacks' : 'each lacks'}), outside it`), button('Remove dimensions', () => ctx.drawings.removeDimensions(ids), `Remove all ${views.length === 1 ? 'its' : 'their'} dimensions, automatic and placed by hand (undo brings them back)`)),
     ...(views.every((v) => v.detail)
       ? [
