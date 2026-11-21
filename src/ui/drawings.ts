@@ -9,7 +9,7 @@ import { angular, arrowFill, arrowHead, DIM, dimText, linear, type DimStyle, lin
 import { arcOf } from '../doc/profiles';
 import type { TextStyle } from '../doc/text';
 import { boxOf, sketchCuts } from '../io/cutfile';
-import { insideBox, insideCircle, mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedShading, placedView, viewMiddle, winAnsi, type Fill, type Page } from '../io/drawings';
+import { backdrop, insideBox, insideCircle, mapCut, pageDxf, pagesPdf, pageSvg, PENS, placedShading, placedView, viewMiddle, winAnsi, type Fill, type Page } from '../io/drawings';
 import { DOT_PX, type PaperOverlay } from '../viewer/paper';
 import { modeNote, SketchTool } from '../viewer/sketch';
 import { pixelsOf } from '../io/raster';
@@ -617,6 +617,8 @@ export function drawingsUI(host: DrawingsHost) {
     const blockShapes = s.block ? [] : host.sheetShapes(s.titleBlock).flatMap(shapeOnPage).map((l) => ({ ...l, cut: mapCut(l.cut, ([x, y]) => [x + ox, y + oy]) }));
     const drawn = [...border.lines.map((pts) => ({ cut: { hole: false, pts, curves: pts.slice(1).map(() => null), open: true }, pen: 'drawn' as const })), ...blockShapes, ...host.sheetShapes(s.id).flatMap(shapeOnPage)];
     const fills: Fill[] = []; // the drawings' shading, drawn first
+    const backdrops: Fill[] = []; // under it: each shaded drawing's squircle, before all of them (one never covers another's faces)
+    const shade = (faces: Fill[]) => faces.length && (backdrops.push(backdrop(faces)), fills.push(...faces));
     const views = s.views.flatMap((v) => {
       if (v.hidden) return []; // its eye off
       const { drawing: l, fresh } = viewLines(v);
@@ -677,10 +679,10 @@ export function drawingsUI(host: DrawingsHost) {
       const f = cropOf(v);
       if (f) {
         out.set(v.id, f);
-        fills.push(...placedShading(v, l, mid, (p) => p[0] >= f[0] && p[0] <= f[2] && p[1] >= f[1] && p[1] <= f[3]));
+        shade(placedShading(v, l, mid, (p) => p[0] >= f[0] && p[0] <= f[2] && p[1] >= f[1] && p[1] <= f[3]));
         return insideBox(placedView(v, l, 2, mid), f);
       }
-      fills.push(...placedShading(v, l, mid));
+      shade(placedShading(v, l, mid));
       const placed = placedView(v, l, 2, mid);
       // while turned by its point: its box as it was until let go
       if (placed.length) out.set(v.id, live?.id === v.id && boxes.has(v.id) ? boxes.get(v.id)! : (boxOf(placed.map((p) => p.cut)) as Box));
@@ -764,7 +766,7 @@ export function drawingsUI(host: DrawingsHost) {
     // its own pictures, for picking too
     const images = s.images ?? [];
     for (const im of images) out.set(im.id, [im.at[0], im.at[1], im.at[0] + im.size[0], im.at[1] + im.size[1]]);
-    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines), ...markLines, ...(bars?.lines ?? [])], texts: [...texts, ...dims.flatMap((d) => d.texts), ...markTexts, ...(bars?.texts ?? [])], frames, images: [...border.images, ...images], ...(fills.length ? { fills } : {}) }, boxes: out, waiting, geo, dimLines, dimValues, tips };
+    return { page: { size: paperSize(s), lines: [...drawn, ...views, ...marks, ...labels, ...dims.flatMap((d) => d.lines), ...markLines, ...(bars?.lines ?? [])], texts: [...texts, ...dims.flatMap((d) => d.texts), ...markTexts, ...(bars?.texts ?? [])], frames, images: [...border.images, ...images], ...(fills.length ? { fills: [...backdrops, ...fills] } : {}) }, boxes: out, waiting, geo, dimLines, dimValues, tips };
   };
 
   /** The open sheet drawn on the paper, the selected views and texts marked. */

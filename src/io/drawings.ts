@@ -73,19 +73,19 @@ export function placedShading(view: Pick<SheetView, 'at' | 'scale'>, { lines, sh
     }
     return out.length ? [{ tris: out, color: grey(tone) }] : [];
   });
-  return faces.length ? [backdrop(faces), ...faces] : [];
+  return faces;
 }
 
 /**
- * A light grey squircle behind shaded faces `fills`: their box plus `pad` of its longer side all round, as wide and
- * tall as that (corners of the drawing may poke out).
+ * A light grey squircle behind a drawing's shaded faces `fills` (drawn before every drawing's faces): their box plus
+ * `pad` of its longer side all round, as wide and tall as that, then `size` of it (the drawing pokes out in places).
  */
-function backdrop(fills: Fill[], pad = 0.06, color = '#ededed', steps = 96): Fill {
+export function backdrop(fills: Fill[], pad = 0.06, size = 0.75, color = '#ededed', steps = 96): Fill {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const { tris } of fills)
     for (let i = 0; i < tris.length; i += 2) [x0, y0, x1, y1] = [Math.min(x0, tris[i]), Math.min(y0, tris[i + 1]), Math.max(x1, tris[i]), Math.max(y1, tris[i + 1])];
   const m = pad * Math.max(x1 - x0, y1 - y0);
-  const [cx, cy, a, b] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 + m, (y1 - y0) / 2 + m];
+  const [cx, cy, a, b] = [(x0 + x1) / 2, (y0 + y1) / 2, size * ((x1 - x0) / 2 + m), size * ((y1 - y0) / 2 + m)];
   // |x/a|^4 + |y/b|^4 = 1, as a fan of triangles from its middle
   const at = (k: number): P2 => {
     const t = (2 * Math.PI * k) / steps;
