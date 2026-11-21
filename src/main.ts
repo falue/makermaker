@@ -591,8 +591,8 @@ function drawingOf(doc: Doc, ids: string[]) {
   return { objects, frame: frame && doc.groups.some((g) => g.id === frame) ? frame : null, box: boxes.reduce((a, b) => a.union(b), new Box3()) };
 }
 
-/** A body's opacity in a drawing, in steps: under 25 % none (fully see-through), then 25, 50, 75 %; only 100 % hides what is behind it. */
-const opacityStep = (o: number) => (o >= 1 ? 1 : Math.max(0, Math.floor(o * 4) / 4));
+/** A body's opacity in a drawing, in steps: only 0 % fully see-through, up to 25 % as 25, then 50, 75 % (above that too); only 100 % hides what is behind it. */
+const opacityStep = (o: number) => (o >= 1 ? 1 : o <= 0 ? 0 : Math.min(0.75, Math.ceil(o * 4) / 4));
 
 /**
  * The bodies drawing `v` shows as the model is built now (tool and mesh-only bodies left out), placed with its own
