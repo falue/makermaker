@@ -592,7 +592,7 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   rename: {
-    doc: 'Renames bodies, sketches, groups, work planes, images or drawing pages: all alike, or, when the name ends in a number or a single letter after a space, counting on in the order given (Leg 1, Leg 2 …; Side A, Side B …).',
+    doc: 'Renames bodies, sketches, groups, work planes, images, drawing pages or drawings: all alike, or, when the name ends in a number or a single letter after a space, counting on in the order given (Leg 1, Leg 2 …; Side A, Side B …).',
     params: [{ name: 'ids', type: 'ids', doc: 'what, in order' }, { name: 'name', type: 'string', doc: 'the new name (the first one\'s)' }],
     run: (doc, a) => {
       const ids = a.ids as string[];
@@ -600,7 +600,7 @@ export const COMMANDS: Record<string, Command> = {
         const i = ids.indexOf(o.id);
         return i < 0 ? o : { ...o, name: inSeries(a.name as string, i) };
       };
-      return { doc: { ...doc, bodies: doc.bodies.map(to), sketches: doc.sketches.map(to), groups: doc.groups.map(to), planes: doc.planes.map(to), images: doc.images.map(to), ...(doc.sheets ? { sheets: doc.sheets.map(to) } : {}) } };
+      return { doc: { ...doc, bodies: doc.bodies.map(to), sketches: doc.sketches.map(to), groups: doc.groups.map(to), planes: doc.planes.map(to), images: doc.images.map(to), ...(doc.sheets ? { sheets: doc.sheets.map((s) => ({ ...to(s), views: s.views.map((v) => (ids.includes(v.id) ? { ...v, name: inSeries(a.name as string, ids.indexOf(v.id)) } : v)) })) } : {}) } };
     },
   },
   color: {

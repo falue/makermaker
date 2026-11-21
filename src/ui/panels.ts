@@ -501,15 +501,15 @@ const release = () => {
 addEventListener('pointerup', release, { capture: true });
 addEventListener('pointercancel', release, { capture: true });
 
-/** What has a name Rename… changes: bodies, groups, sketches, work planes, images, pages. */
-const named = (doc: Doc) => [...doc.bodies, ...doc.groups, ...doc.sketches, ...doc.planes, ...doc.images, ...(doc.sheets ?? [])];
+/** What has a name Rename… changes: bodies, groups, sketches, work planes, images, pages, drawings (theirs: from what they show). */
+const named = (doc: Doc) => [...doc.bodies, ...doc.groups, ...doc.sketches, ...doc.planes, ...doc.images, ...(doc.sheets ?? []), ...(doc.sheets ?? []).flatMap((s) => s.views.map((v) => ({ id: v.id, name: viewName(doc, v) })))];
 
 /**
  * Row `id`'s Rename…: with more selected along (pages: more open), a dialog gives them all one name, counting on in list
  * order (see `inSeries`); alone, its name field opens in place.
  */
 function renameItem(ctx: UIContext, id: string): MenuItem {
-  const chosen = ctx.drawings.pages.includes(id) ? ctx.drawings.pages : ctx.selected;
+  const chosen = ctx.drawings.pages.includes(id) ? ctx.drawings.pages : ctx.drawings.chosen.includes(id) ? ctx.drawings.chosen : ctx.selected;
   if (!chosen.includes(id) || chosen.length < 2) return { label: 'Rename…', title: 'Edit its name in place (Enter saves it)', run: () => ((renaming = id), renderUI(latest!)) };
   const names = new Map(named(ctx.doc).map((o) => [o.id, o.name]));
   // rows shown top to bottom, then the rest of the selection
@@ -1206,10 +1206,11 @@ function left(ctx: UIContext): Node[] {
    * A row's name: a plain click on the name of the only selected row (`only`) edits it in place (Enter or leaving the
    * field saves it, Esc keeps it); `at`: where the name is stored.
    */
-  const nameOf = (id: string, name: string, at: string[], only = () => latest!.selected.length === 1 && latest!.selected[0] === id) => {
+  /** A row's name: clicked once more while it alone is selected (`only`), edited in place; `at`: where it is kept, or what keeps it. */
+  const nameOf = (id: string, name: string, at: string[] | ((text: string) => void), only = () => latest!.selected.length === 1 && latest!.selected[0] === id) => {
     if (renaming !== id)
       return h('span', { className: 'name', textContent: name, onclick: (e) => only() && !toggles(e) && (renaming = id) });
-    const el = input(`list.${id}`, name, (text) => ((renaming = null), ctx.commit(setIn(doc, at, text))));
+    const el = input(`list.${id}`, name, (text) => ((renaming = null), typeof at === 'function' ? at(text) : ctx.commit(setIn(doc, at, text))));
     el.className = 'rename';
     el.addEventListener('blur', () => !rendering && renaming === id && ((renaming = null), renderUI(latest!)));
     return el;
@@ -1409,7 +1410,11 @@ function left(ctx: UIContext): Node[] {
     takesDrawings(page, s.id);
     const drawn = (v: SheetView) => {
       const on = ctx.drawings.open === s.id && ctx.drawings.chosen.includes(v.id);
-      const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), h('span', { className: 'name', textContent: `${viewName(ctx.doc, v)}${v.orbit[0] || v.orbit[1] ? ' ↻' : ''}${v.perspective ? ' (perspective)' : ''}` }));
+      // its name as an object's: clicked again while it alone is selected, typed in place (empty: from what it shows)
+      const rename = (text: string) => ctx.commit({ ...doc, sheets: (doc.sheets ?? []).map((x) => (x.id !== s.id ? x : { ...x, views: x.views.map((y) => (y.id !== v.id ? y : text.trim() && text.trim() !== viewName(doc, { ...y, name: undefined }) ? { ...y, name: text.trim() } : (({ name: _, ...rest }) => rest)(y))) })) });
+      const alone = () => ctx.drawings.open === s.id && ctx.drawings.chosen.length === 1 && ctx.drawings.chosen[0] === v.id;
+      const turned = `${v.orbit[0] || v.orbit[1] ? ' ↻' : ''}${v.perspective ? ' (perspective)' : ''}`;
+      const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), nameOf(v.id, viewName(ctx.doc, v), rename, alone), ...(turned && renaming !== v.id ? [h('small', { textContent: turned })] : []));
       item.title = 'Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more) · drag onto another page: it moves there (the selected ones with it)';
       const lock = v.locked ? [h('span', { className: 'lock-mark', innerHTML: icon('lock'), title: 'Locked: as it was when locked, the model\'s changes not taken' })] : [];
       // its eye: on the page or not (V does the same for the selected ones)
