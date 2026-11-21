@@ -65,7 +65,7 @@ const grey = (k: number) => `#${Math.round(255 * Math.min(1, Math.max(0, k))).to
 /** A view's shaded faces on the sheet (see `ViewDrawing.shading`), placed as `placedView` places its lines; `keep`: which triangles (by their middle). */
 export function placedShading(view: Pick<SheetView, 'at' | 'scale'>, { lines, shading }: ViewDrawing, middle = viewMiddle(lines), keep: (p: P2) => boolean = () => true): Fill[] {
   const [mx, my] = middle;
-  return (shading ?? []).flatMap(({ tris, tone }) => {
+  const faces = (shading ?? []).flatMap(({ tris, tone }) => {
     const out: number[] = [];
     for (let t = 0; t < tris.length; t += 6) {
       const pts = [0, 1, 2].map((j): P2 => [view.at[0] + (tris[t + 2 * j] - mx) * view.scale, view.at[1] + (tris[t + 2 * j + 1] - my) * view.scale]);
@@ -73,6 +73,25 @@ export function placedShading(view: Pick<SheetView, 'at' | 'scale'>, { lines, sh
     }
     return out.length ? [{ tris: out, color: grey(tone) }] : [];
   });
+  return faces.length ? [backdrop(faces), ...faces] : [];
+}
+
+/**
+ * A light grey squircle behind shaded faces `fills`: their box plus `pad` of its longer side all round, as wide and
+ * tall as that (corners of the drawing may poke out).
+ */
+function backdrop(fills: Fill[], pad = 0.06, color = '#ededed', steps = 96): Fill {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { tris } of fills)
+    for (let i = 0; i < tris.length; i += 2) [x0, y0, x1, y1] = [Math.min(x0, tris[i]), Math.min(y0, tris[i + 1]), Math.max(x1, tris[i]), Math.max(y1, tris[i + 1])];
+  const m = pad * Math.max(x1 - x0, y1 - y0);
+  const [cx, cy, a, b] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 + m, (y1 - y0) / 2 + m];
+  // |x/a|^4 + |y/b|^4 = 1, as a fan of triangles from its middle
+  const at = (k: number): P2 => {
+    const t = (2 * Math.PI * k) / steps;
+    return [cx + a * Math.sign(Math.cos(t)) * Math.sqrt(Math.abs(Math.cos(t))), cy + b * Math.sign(Math.sin(t)) * Math.sqrt(Math.abs(Math.sin(t)))];
+  };
+  return { tris: Array.from({ length: steps }, (_, k) => [cx, cy, ...at(k), ...at(k + 1)]).flat(), color };
 }
 
 /**
