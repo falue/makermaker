@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-21
+- [ ] Sketch: a rectangle selected, a point picked on its reference diamond: the blue arrow is thick (2.5 px) (04db1a3)
 - [ ] Drawings: a selected dimension's gap handles (hover its extension line), its value's own place and a label's elbow are blue; measured points, tips and snap points orange (f527c85)
 - [ ] Handles and snap points one size (9 px) everywhere: sketch, 3D snapping, measure, move grips, paper rings and corners (11b0ba6)
 - [ ] Drawings: a section plane set with several drawings (or none) selected: each other drawing gets its section line once, one click selects and Del removes it (b8c4936)
