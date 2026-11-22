@@ -7,8 +7,6 @@
   --text: #222;
   --muted: #777;
   --accent: #3b6fd8;
-  /* a second ring round the field being typed into, apart from what lies behind it */
-  --ring: #c8c8c4;
   --error: #c62828;
   --field: #ffffff;
   --field-invalid: #fff4f4;
@@ -29,7 +27,6 @@
 /* dark: by the system unless the theme button set light; or set dark */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --ring: #555;
     --axis-x: #ff6b5e;
     --axis-x2: #ffb03b;
     --axis-y: #4cd36b;
@@ -50,7 +47,6 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --ring: #555;
   --axis-x: #ff6b5e;
   --axis-x2: #ffb03b;
   --axis-y: #4cd36b;
@@ -1204,7 +1200,7 @@ canvas.drawing,
 }
 .size-label.active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--ring);
+  box-shadow: 0 0 0 2px var(--panel); /* a second ring in the columns' colour, apart from what lies behind */
 }
 /* the others while one is typed into: grey */
 .size-labels:has(.size-label.active) .size-label:not(.active) {
