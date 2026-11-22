@@ -1200,7 +1200,7 @@ canvas.drawing,
 }
 .size-label.active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--panel); /* a second ring in the columns' colour, apart from what lies behind */
+  box-shadow: 0 0 0 4px var(--panel); /* a second ring in the columns' colour, apart from what lies behind */
 }
 /* the others while one is typed into: grey */
 .size-labels:has(.size-label.active) .size-label:not(.active) {
