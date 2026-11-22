@@ -1957,7 +1957,7 @@ export function drawingsUI(host: DrawingsHost) {
     return out;
   }
   /**
-   * The dimensions' points `ends` dragged: each snaps to a point of their drawing (as the Dimension tool picks one), one
+   * The dimensions' points `ends` dragged, live: each where the Dimension tool would pick one (a point, on a line, free on a straight drawing), one
    * undo step; a horizontal or vertical one's line stays where it is, a gap moved stays as it is.
    */
   function dragPoint(ends: { id: string; k: 0 | 1 }[]) {
@@ -1967,7 +1967,7 @@ export function drawingsUI(host: DrawingsHost) {
     let first = true;
     const move = (e: PointerEvent) => {
       const p = paperAt(e);
-      const hit = p && pointAt(p, view);
+      const hit = p && dimPointAt(p, view); // as the tool picks: a point, else on a line, else free on a straight drawing
       if (!hit) return;
       const at3 = g.straight ? undefined : g.corners.find((c) => dist(c.p, hit.pt) < 1e-6)?.at;
       const moved = (d: Dimension): Dimension => {
