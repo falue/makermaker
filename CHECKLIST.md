@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-21
+- [ ] Drawings: a selected dimension's end point dragged follows the pointer smoothly, the value changing live; near a point of the drawing it snaps (777653f)
 - [ ] Drawings: Ø and R dimensions look and behave as labels: value on a shelf, leader bending round texts and values, ISO triangle / SIA lines; drag the value: the elbow moves with it (1def54b)
 - [ ] Drawing a rectangle: the size field being typed into has a grey ring round its blue border (light and dark mode), the other field's text is grey (c798580)
 - [ ] Label: a leader never runs through its own text, another text or a dimension's value; past a drawing it crosses as few lines as it can; dimension lines may be crossed (8fbfdf7)
