@@ -8,7 +8,7 @@
   --muted: #777;
   --accent: #3b6fd8;
   /* a second ring round the field being typed into, apart from what lies behind it */
-  --ring: #555;
+  --ring: #c8c8c4;
   --error: #c62828;
   --field: #ffffff;
   --field-invalid: #fff4f4;
@@ -29,7 +29,7 @@
 /* dark: by the system unless the theme button set light; or set dark */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --ring: #c8c8c4;
+    --ring: #555;
     --axis-x: #ff6b5e;
     --axis-x2: #ffb03b;
     --axis-y: #4cd36b;
@@ -50,7 +50,7 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --ring: #c8c8c4;
+  --ring: #555;
   --axis-x: #ff6b5e;
   --axis-x2: #ffb03b;
   --axis-y: #4cd36b;
