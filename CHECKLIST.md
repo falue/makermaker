@@ -12,6 +12,9 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ## Commits to check
 
+### 2026-11-24
+- [ ] Scale (edit bar after Rotate): a body scales evenly from its middle or a clicked corner, % and mm, Esc puts it back; sketch shapes per axis with the chain off (circles become ellipses); ZOO "Scaled 150 %: block with a hole" step panel (5a9c7ae)
+
 ### 2026-11-21
 - [ ] Drawings: a selected dimension's end point dragged follows the pointer smoothly, the value changing live; near a point of the drawing it snaps (777653f)
 - [ ] Drawings: Ø and R dimensions look and behave as labels: value on a shelf, leader bending round texts and values, ISO triangle / SIA lines; drag the value: the elbow moves with it (1def54b)
