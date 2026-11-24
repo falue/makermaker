@@ -981,3 +981,52 @@ export function beside(pts: [number, number][], d: number): [number, number][] {
     return [p[0] + m[0] * k, p[1] + m[1] * k];
   });
 }
+
+/** The arc from `a` through `mid` to `b` as cubic beziers of at most 90° each (within 0.03 % of the circle). */
+function arcBeziers(a: UV, mid: UV, b: UV): Seg[] {
+  const arc = arcOf(a, mid, b);
+  if (!arc) return [{ a, b }];
+  const n = Math.max(1, Math.ceil(Math.abs(arc.a1 - arc.a0) / (Math.PI / 2) - 1e-9));
+  const step = (arc.a1 - arc.a0) / n;
+  const k = (4 / 3) * Math.tan(step / 4) * arc.r; // signed: the way it runs
+  const at = (t: number): UV => [arc.c[0] + arc.r * Math.cos(t), arc.c[1] + arc.r * Math.sin(t)];
+  return Array.from({ length: n }, (_, i) => {
+    const [t0, t1] = [arc.a0 + i * step, arc.a0 + (i + 1) * step];
+    const [p, q] = [i ? at(t0) : a, i === n - 1 ? b : at(t1)];
+    return { a: p, b: q, c: { c1: [p[0] - k * Math.sin(t0), p[1] + k * Math.cos(t0)], c2: [q[0] + k * Math.sin(t1), q[1] - k * Math.cos(t1)] } };
+  });
+}
+
+/**
+ * The shape scaled from `at` by `sx` along its plane's x and `sy` along its y (both above 0), exact; `sizes` dropped
+ * (its sides' lengths change). Scaled unevenly, a shape with a circle, arc, rounding, or a turned rectangle or regular
+ * polygon becomes a polygon of its sides (`segments`), arcs as beziers (within 0.03 %).
+ */
+export function scaledShape(p: P, at: UV, [sx, sy]: UV): P {
+  const f = ([x, y]: UV): UV => [at[0] + (x - at[0]) * sx, at[1] + (y - at[1]) * sy];
+  const { sizes: _, ...q } = p as P & { sizes?: unknown };
+  const c = 'x' in p ? f([p.x, p.y]) : at;
+  if (Math.abs(sx - sy) < 1e-12) {
+    const rs = 'rs' in p && p.rs ? { rs: p.rs.map((r) => r * sx) } : {};
+    if (q.kind === 'line') return mapPoints(q, f);
+    if (q.kind === 'polygon') return { ...mapPoints(q, f), r: q.r * sx, ...rs };
+    if (q.kind === 'circle') return { ...q, x: c[0], y: c[1], d: q.d * sx };
+    if (q.kind === 'ngon') return { ...q, x: c[0], y: c[1], d: q.d * sx, ...(q.r === undefined ? {} : { r: q.r * sx }), ...rs };
+    return { ...q, x: c[0], y: c[1], w: q.w * sx, h: q.h * sx, r: q.r * sx, ...rs };
+  }
+  const round = ('r' in q && !!q.r) || ('rs' in q && !!q.rs?.some(Boolean));
+  const arcs = 'curves' in q && !!q.curves?.some((k) => k && 'mid' in k);
+  if (q.kind === 'line' && !arcs) return mapPoints(q, f);
+  if (q.kind === 'polygon' && !round && !arcs) return mapPoints(bakeTurn(q), f);
+  if (q.kind === 'rect' && !round && Math.abs(Math.sin((q.rot * Math.PI) / 90)) < 1e-12) {
+    const along = Math.abs(Math.cos((q.rot * Math.PI) / 180)) > 0.5; // its width along x
+    return { ...q, x: c[0], y: c[1], w: q.w * (along ? sx : sy), h: q.h * (along ? sy : sx) };
+  }
+  const keep = { ...(q.construction ? { construction: true } : {}), ...(q.group ? { group: q.group } : {}), ...(q.pen ? { pen: q.pen } : {}) };
+  if (q.kind === 'ngon' && !round) return { kind: 'polygon', pts: corners(q).map(f), r: 0, rot: 0, ...keep };
+  const sides = segments(q).flatMap((g) => (g.c && 'mid' in g.c ? arcBeziers(g.a, g.c.mid, g.b) : [g]));
+  const pts = sides.map((g) => f(g.a));
+  const curves = sides.map((g) => (g.c && 'c1' in g.c ? { c1: f(g.c.c1), c2: f(g.c.c2) } : null));
+  if (q.kind === 'line') return { ...q, pts: [...pts, f(sides.at(-1)!.b)], curves };
+  return { kind: 'polygon', pts, curves, r: 0, rot: 0, ...keep };
+}

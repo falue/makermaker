@@ -253,6 +253,13 @@ function laserTests(): Body[] {
   ];
 }
 
+/** A test piece for Scale: a block with a hole, scaled to 150 % from a bottom corner (its step panel tells how much). */
+function scaleTest(): Body {
+  const block = solid('Scaled 150 %: block with a hole', '#c7b3dc', [-40, 410, 0], [rect(20, 20)], 10);
+  const hole: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: block.features[0].id }, profiles: [circle(0, 0, 8)] }, depth: ex(10), flip: true, mode: 'cut', through: false };
+  return { ...block, features: [...block.features, hole, { id: newId(), type: 'scale', at: [-10, -10, 0], by: 1.5 }] };
+}
+
 /** A test piece for the unwrap export: a lamp shade (a cone cut off, revolved), rolled out exactly round its apex. */
 function unwrapTest(): Body {
   const shade: Profile = { id: newId(), kind: 'polygon', pts: [[0, 0], [22, 0], [12, 30], [0, 30]], r: ex(0), rot: ex(0) };
@@ -477,7 +484,7 @@ export function sampleDoc(): Doc {
     schema: 39,
     units: 'mm',
     params: { $ply: ex('4mm') },
-    bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...shellCoatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest(), arm],
+    bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...shellCoatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest(), scaleTest(), arm],
     sketches: [
       outline,
       {

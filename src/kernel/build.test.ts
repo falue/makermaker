@@ -438,6 +438,14 @@ describe('buildBody', () => {
     m.done();
   });
 
+  it('scales a body evenly from a point, a fillet before it scaled along', () => {
+    const m = built([base(100), corners, { id: 's', type: 'scale', at: [50, 30, 0], by: 2 } as BuildFeature]);
+    expect(m.box.bounds[0]).toEqual([expect.closeTo(-150, 3), expect.closeTo(-90, 3), expect.closeTo(0, 3)]); // -50..50 × -30..30 × 0..4 from (50, 30, 0)
+    expect(m.box.bounds[1][2]).toBeCloseTo(8, 3);
+    expect(m.faces).toBe(10); // the 4 fillets still there
+    m.done();
+  });
+
   it('hollows a body to walls, its top left open', () => {
     const box = built([base(100, 20), { id: 'h', type: 'shell', thickness: 2, open: [[0, 0, 20]] } as BuildFeature]);
     expect(box.box.width).toBeCloseTo(100, 3); // the walls go inside: the outside stays

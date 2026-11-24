@@ -34,6 +34,11 @@ Only what is still open: limits of finished work, things not tried yet, ideas wa
 ## Rotate and the angle control
 - Reminder for the user (2026-11-14): sweeps and lofts now move by their own position and turn; in hugelshofen spiegelschrank.mmk "spout" had both changed while it stayed on its sketches, so it now sits off by them: set its Position and Rotation to 0 (or move it where it belongs).
 
+## Scale
+- Bodies scale only evenly: per axis needs `BRepBuilderAPI_GTransform`, missing from replicad-opencascadejs 1.1.0 like Delete Face's class (the same rebuild would bring both; 2026-11-24).
+- A sketch on a face of a scaled (or mirrored) body keeps the face's place before the step: cap and side frames come from the extrusion, not from steps after it.
+- Sketch shapes scale in their plane only: the plane itself (a base plane's offset), a 3D line's heights and a group's free sketches stay; typed expressions and side sizes become plain numbers. No Copy option, no key (toolbar and command box only).
+
 ## Pattern
 - A group patterned (2026-11-20): its bodies are placed by their own positions; sketches in it no body is made from stay where the original's are. Rotate (and the move command) still turn or move a group with its own origin by that origin, which a body pulled from a sketch fixed in the world (a work plane) does not follow: there it stays put.
 - Sketch pattern copies cannot be cut loose (only by deleting the original); typing into a copy or dragging it is undone at once. A second pattern of the same shapes needs them selected with another shape (else the first pattern opens). Copies carry no side formulas. Around a line in the sketch's plane turns around its start point.

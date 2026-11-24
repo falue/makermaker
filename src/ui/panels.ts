@@ -145,6 +145,8 @@ export interface UIContext {
   patternTool(): void;
   threadTool(): void;
   rotateTool(): void;
+  /** Scale the selection from a point (see `scaleTool` in main). */
+  scaleTool(): void;
   /** Aligns the selected objects (bodies, groups as one, whole sketches) by their boxes; see `alignObjects` in main. */
   alignObjects(how: ObjectAlign): void;
   /** Hovering an align choice: what it would do, shown (null: back). */
@@ -922,6 +924,7 @@ function editbar(ctx: UIContext): Node[] {
     h('hr'),
     tool('move', 'Move (M): type distances along X, Y and Z (Tab: the next); the selection, or what is clicked next', ctx.moveTool, on('move')),
     tool('rotate', `Rotate (${keyName('rotate')}): turn the selection (or what is clicked next) around an axis clicked next: an edge, line, circle or point`, ctx.rotateTool),
+    tool('scale', 'Scale: the selection (or what is clicked next) bigger or smaller from a point (its middle, or a corner, edge or face clicked): in % or as sizes, per axis, chained axes change together; bodies only evenly', ctx.scaleTool),
     h(
       'div',
       { className: 'flyout-at' },

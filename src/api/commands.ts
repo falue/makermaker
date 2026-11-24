@@ -1,5 +1,5 @@
 import { assignMaterial, changeLook, findMaterial, lookOf, SURFACES } from '../doc/materials';
-import { listedAfter, ownersOf, sourceSketch, unlinkedFrom, withToolsFolded } from '../doc/groups';
+import { contents, listedAfter, ownersOf, sourceSketch, unlinkedFrom, withToolsFolded } from '../doc/groups';
 import { BASE } from '../doc/frames';
 import { ballAcross, ballOnFour, ballOnThree, ballsInCorner } from '../viewer/shapes';
 import { attach, jointsWithout } from '../doc/joints';
@@ -11,6 +11,7 @@ import { paramLookup, resolve } from '../doc/resolve';
 import { workFrame } from '../doc/workplane';
 import { patterned, patternMoves } from '../doc/sketchPattern';
 import { autoSheet, FIRST_PAGE, PAPERS, titleBlockOf } from '../doc/sheets';
+import { scaledShape, type DrawnProfile } from '../doc/profiles';
 import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Paper, Profile, Sketch, SketchPattern, SketchPlacement, Unit } from '../doc/types';
 
 /**
@@ -372,6 +373,54 @@ export const COMMANDS: Record<string, Command> = {
           groups: doc.groups.map((g) => (groups.has(g.id) && g.origin.kind === 'custom' ? { ...g, origin: { ...g.origin, position: moved(g.origin.position) } } : g)),
         },
       };
+    },
+  },
+  scale: {
+    doc: "Scales bodies and groups (the bodies in them) evenly by `by` (1.5: 150 %) from a point of the world: each body gets a Scale step (a linked copy's source scales its copies too; a boolean's tool body goes with its body).",
+    params: [{ name: 'ids', type: 'ids', doc: 'the bodies and groups' }, { name: 'at', type: 'point3', doc: 'the point that stays, [x, y, z] mm in the world' }, { name: 'by', type: 'number', doc: 'the factor, above 0' }],
+    run: (doc, a) => {
+      const by = num(a.by);
+      if (!(by > 0)) throw new Error('scale: "by" must be above 0');
+      for (const id of a.ids as string[]) if (!doc.groups.some((g) => g.id === id)) bodyOf(doc, id);
+      const bodies = new Set(contents(doc, a.ids as string[]).filter((id) => doc.bodies.some((b) => b.id === id)));
+      const owner = ownersOf(doc);
+      // their steps run with their source's or owner's, scaled there
+      for (const b of doc.bodies) if ((b.link && bodies.has(b.link)) || bodies.has(owner.get(b.id) ?? '')) bodies.delete(b.id);
+      const world = placesOf(doc).world;
+      const at = new Vector3(...xyz(a.at));
+      const step = (b: Body): Feature => ({ id: newId(), type: 'scale', at: at.clone().applyMatrix4((world.get(b.id) ?? new Matrix4()).clone().invert()).toArray().map((v) => +v.toFixed(6)) as [number, number, number], by });
+      return { doc: { ...doc, bodies: doc.bodies.map((b) => (bodies.has(b.id) ? { ...b, features: [...b.features, step(b)] } : b)) } };
+    },
+  },
+  'scale-shapes': {
+    doc: "Scales a sketch's shapes (all, or those named) in its plane from a point, by a factor along its X and one along its Y (1.5: 150 %); unevenly, circles, arcs, roundings and turned shapes become polygons with curved sides. Their values become plain numbers.",
+    params: [
+      { name: 'sketch', type: 'id', doc: 'the sketch' },
+      { name: 'at', type: 'point2', doc: 'the point that stays, [x, y] mm in the sketch' },
+      { name: 'by', type: 'point2', doc: '[along X, along Y], each above 0' },
+      { name: 'shapes', type: 'ids', doc: 'which shapes (all if left out)', optional: true },
+    ],
+    run: (doc, a) => {
+      const k = sketchOf(doc, a.sketch);
+      const by = (a.by as unknown[]).map((v) => num(v)) as [number, number];
+      if (!by.every((v) => v > 0)) throw new Error('scale-shapes: each factor must be above 0');
+      const at = (a.at as unknown[]).map((v) => num(v)) as [number, number];
+      const which = a.shapes as string[] | undefined;
+      const lookup = paramLookup(doc.params);
+      const r6 = ([x, y]: [number, number]): [number, number] => [+x.toFixed(6), +y.toFixed(6)];
+      // the scaled shape in mm as a profile again: lengths as numbers in mm
+      const written = (q: Profile, d: DrawnProfile): Profile => {
+        const out: Record<string, unknown> = { id: q.id };
+        for (const [key, v] of Object.entries(d))
+          out[key] = typeof v === 'number' ? len(v) : key === 'rs' ? (v as number[]).map(len) : key === 'pts' ? (v as [number, number][]).map(r6) : key === 'curves' ? (v as (Curve | null)[]).map((c) => c && ('c1' in c ? { c1: r6(c.c1), c2: r6(c.c2) } : { mid: r6(c.mid) })) : v;
+        return out as Profile;
+      };
+      const shapes = doc.sketches[k].shapes.map((q) => {
+        if (which && !which.includes(q.id)) return q;
+        const { id: _, ...d } = resolve(q, lookup, '', new Map());
+        return written(q, scaledShape(d as DrawnProfile, at, by));
+      });
+      return { doc: { ...doc, sketches: doc.sketches.map((s, i) => (i === k ? { ...s, shapes } : s)) } };
     },
   },
   'set-origin': {

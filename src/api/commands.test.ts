@@ -116,6 +116,34 @@ describe('shared', () => {
   });
 });
 
+describe('scale', () => {
+  it('gives each body a Scale step from the point in its own coordinates; a linked copy goes with its source', () => {
+    const { doc, results } = script([
+      ['box', { length: 10, width: 10, height: 10, at: [10, 0, 0] }],
+      ['group', (r) => ({ ids: [r[0]] })],
+    ]);
+    const copy = { ...doc.bodies[0], id: 'copy', link: doc.bodies[0].id, features: [] };
+    const next = runCommand({ ...doc, bodies: [...doc.bodies, copy] }, 'scale', { ids: [results[1] as string, 'copy'], at: [0, 5, 0], by: 1.5 }).doc;
+    expect(next.bodies[0].features.at(-1)).toMatchObject({ type: 'scale', at: [-10, 5, 0], by: 1.5 });
+    expect(next.bodies[1].features).toEqual([]);
+    expect(() => runCommand(doc, 'scale', { ids: [doc.bodies[0].id], at: [0, 0, 0], by: 0 })).toThrow('above 0');
+  });
+
+  it("scales a sketch's shapes: evenly exact, unevenly a circle as curves, a straight rect by its sides", () => {
+    const { doc, results } = script([
+      ['sketch', { plane: 'xy' }],
+      ['circle', (r) => ({ sketch: r[0], x: 10, y: 0, diameter: 10 })],
+      ['rectangle', (r) => ({ sketch: r[0], x: 0, y: 10, width: 4, height: 2 })],
+    ]);
+    const even = runCommand(doc, 'scale-shapes', { sketch: results[0], at: [0, 0], by: [2, 2] }).doc.sketches[0].shapes;
+    expect(even[0]).toMatchObject({ kind: 'circle', x: { e: '20' }, d: { e: '20' } });
+    const [c, r] = runCommand(doc, 'scale-shapes', { sketch: results[0], at: [0, 0], by: [2, 1] }).doc.sketches[0].shapes;
+    expect(c.kind === 'polygon' && [c.pts.length, c.curves?.every((k) => k && 'c1' in k)]).toEqual([4, true]);
+    expect(c.kind === 'polygon' && c.pts).toEqual([[30, 0], [20, 5], [10, 0], [20, -5]]); // an ellipse 20 × 10 around (20, 0)
+    expect(r).toMatchObject({ kind: 'rect', x: { e: '0' }, y: { e: '10' }, w: { e: '8' }, h: { e: '2' } });
+  });
+});
+
 describe('move', () => {
   it('moves a group with what it holds, also a group inside it', () => {
     const body = (id: string, group: string | null) => ({ id, group, features: [], position: [{ e: '1', u: 'mm' }, { e: '0', u: 'mm' }, { e: '0', u: 'mm' }] });

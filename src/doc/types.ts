@@ -165,6 +165,9 @@ export type CoatFeature = { id: string; type: 'coat'; thickness: Expr; corners: 
 /** The body mirrored across a plane (body-local: through `o`, normal `n`). */
 export type MirrorFeature = { id: string; type: 'mirror'; o: [number, number, number]; n: [number, number, number] };
 
+/** The body scaled evenly by `by` (1.5: 150 %) from point `at` (body-local). */
+export type ScaleFeature = { id: string; type: 'scale'; at: [number, number, number]; by: number };
+
 /**
  * A real thread (body-local): along `dir` from `at` (the middle of a hole's or shaft's end), `length` long, on the
  * round surface of radius `r` (a hole's: `inside`, cut outward into its wall; a shaft's: cut inward), with the ISO
@@ -235,6 +238,7 @@ export type Feature =
   | ShellFeature
   | CoatFeature
   | MirrorFeature
+  | ScaleFeature
   | ThreadFeature
   | BulgeFeature
   | PushFeature
@@ -288,7 +292,7 @@ export type LoftIn = { id: string; type: 'loft'; sections: { frame: Omit<FramePl
 export type SweepIn = { id: string; type: 'sweep'; profile: Profile; path: { frame: Omit<FramePlane, 'kind'>; profile: Profile } };
 /** A bulge with sketch shapes on their frame (body-local), as the kernel builds it. */
 export type BulgeIn = Omit<BulgeFeature, 'on'> & { on: Exclude<BulgeFeature['on'], { kind: 'sketch' }> | { kind: 'frame'; frame: Omit<FramePlane, 'kind'>; profiles: Profile[] } };
-export type BuildIn = ExtrudeIn | SphereFeature | FinishFeature | StepFeature | SplitIn | RevolveIn | LoftIn | SweepIn | ShellFeature | CoatFeature | MirrorFeature | ThreadFeature | BulgeIn | PushFeature | DiameterFeature | DraftFeature | PieceFeature;
+export type BuildIn = ExtrudeIn | SphereFeature | FinishFeature | StepFeature | SplitIn | RevolveIn | LoftIn | SweepIn | ShellFeature | CoatFeature | MirrorFeature | ScaleFeature | ThreadFeature | BulgeIn | PushFeature | DiameterFeature | DraftFeature | PieceFeature;
 
 export interface Body {
   id: string;

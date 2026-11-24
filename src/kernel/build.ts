@@ -202,12 +202,13 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
     all[id] = [...(all[id] ?? []), { from, to }];
   };
   // unbaked finishes wait (see above; their edges picked on the body before them), except those before a shell, coat
-  // or mirror: they run before it, so it hollows or mirrors them too (a mirror: the modeled threads before it too)
+  // , mirror or scale: they run before it, so it hollows, mirrors or scales them too (a mirror or scale: the modeled threads before it too)
   let early = new Set<string>();
   // a join keeps the finishes before it on what was there: the joined body's edges stay as they are
-  const takesFinishes = (s: BuildFeature) => s.type === 'shell' || s.type === 'coat' || s.type === 'mirror' || (s.type === 'boolean' && s.op === 'union');
+  const carries = (s: BuildFeature) => s.type === 'mirror' || s.type === 'scale';
+  const takesFinishes = (s: BuildFeature) => s.type === 'shell' || s.type === 'coat' || carries(s) || (s.type === 'boolean' && s.op === 'union');
   const before = (is: (s: BuildFeature) => boolean) => new Set(features.flatMap((s, n) => (is(s) ? features.slice(0, n).map((f) => f.id) : [])));
-  const [shelled, mirrored] = [before(takesFinishes), before((s) => s.type === 'mirror')];
+  const [shelled, mirrored] = [before(takesFinishes), before(carries)];
   const unbaked = (s: BuildFeature): s is Of<'finish'> => s.type === 'finish' && s.enabled && !s.baked && !shelled.has(s.id);
   const waits = (s: BuildFeature) => s.type === 'push' || s.type === 'diameter' || s.type === 'draft' || (s.type === 'finish' && !(s.enabled && s.baked));
   // picked edges' finishes with another step to come: they run before it, one run (`queue`) at a time
@@ -274,14 +275,14 @@ export function buildBody(features: BuildFeature[], finishing?: Finishing, slow?
           finishAll(run);
           for (const f of run) early.add(f.id);
         }
-        if (s.type === 'mirror') {
+        if (s.type === 'mirror' || s.type === 'scale') {
           for (const f of features.slice(0, n)) if (f.type === 'thread' && !early.has(f.id)) apply(f.id, (cur) => thread(cur, f, leftOut(f.id)), false), early.add(f.id);
-          apply(s.id, (cur) => cur!.clone().mirror(s.n, s.o), false, true);
+          apply(s.id, (cur) => carried(cur!.clone(), s), false, true);
           if (finishing) {
-            finishing.bases = finishing.bases.map((b) => b.mirror(s.n, s.o));
-            // their lines where they are now (`mid` stays: left out edges are matched before the mirror)
-            const across = (p: V3) => sub(p, scale(norm(s.n), 2 * dot(sub(p, s.o), norm(s.n))));
-            finishing.edges = finishing.edges.map((e) => ({ ...e, pts: e.pts.map(across) }));
+            finishing.bases = finishing.bases.map((b) => carried(b, s));
+            // their lines where they are now (`mid` stays: left out edges are matched before the step)
+            const to = (p: V3) => (s.type === 'mirror' ? sub(p, scale(norm(s.n), 2 * dot(sub(p, s.o), norm(s.n)))) : add(s.at, scale(sub(p, s.at), s.by)));
+            finishing.edges = finishing.edges.map((e) => ({ ...e, pts: e.pts.map(to) }));
           }
         }
         if (s.type === 'extrude') apply(s.id, (cur) => extrude(cur, s, plan.get(s.id), circles, missed(s.id)));
@@ -1843,7 +1844,7 @@ const thin = (shape: Shape3D) => !(2 * measureVolume(shape) > 1e-4 * measureArea
  */
 function roundByParts(features: BuildFeature[], t: number): Shape3D | null {
   // a finish before an earlier shell, coat or mirror ran before that
-  if (features.some((s, n) => unbakedFinish(s) && features.slice(n + 1).some((f) => f.type === 'shell' || f.type === 'coat' || f.type === 'mirror'))) return null;
+  if (features.some((s, n) => unbakedFinish(s) && features.slice(n + 1).some((f) => f.type === 'shell' || f.type === 'coat' || f.type === 'mirror' || f.type === 'scale'))) return null;
   const parts = joinedParts([...features.filter((s) => !unbakedFinish(s)), ...features.filter(unbakedFinish)]);
   if (!parts) return null;
   const coats: Shape3D[] = [];
@@ -1877,14 +1878,14 @@ function roundByParts(features: BuildFeature[], t: number): Shape3D | null {
 /**
  * The solids `features` joined, each built alone, together making the body: the body before its last join and the
  * joined body, each taken apart the same way again, then all cut by the steps after that join (a cut, intersection,
- * split or mirror of a join is the join of each part's; one taking off only a layer under 0.1 µm thick, float noise
+ * split, mirror or scale of a join is the join of each part's; one taking off only a layer under 0.1 µm thick, float noise
  * along a face it just touches, is left out there). A finish on picked edges among those takes from each part what it
  * took from the joined body, and what it added is a part of its own (`finishChange`). Null: no join, another step
  * after it, or a finish by a rule or a modelled thread (they run last, on the joined body).
  */
 function joinedParts(features: BuildFeature[]): Shape3D[] | null {
   const j = features.findLastIndex((s) => s.type === 'boolean' && s.op === 'union');
-  const cuts = (s: BuildFeature) => (s.type === 'boolean' && s.op !== 'union') || s.type === 'split' || s.type === 'mirror' || ((s.type === 'extrude' || s.type === 'revolve') && s.mode === 'cut' && s.plane.kind !== 'cap');
+  const cuts = (s: BuildFeature) => (s.type === 'boolean' && s.op !== 'union') || s.type === 'split' || s.type === 'mirror' || s.type === 'scale' || ((s.type === 'extrude' || s.type === 'revolve') && s.mode === 'cut' && s.plane.kind !== 'cap');
   const picked = (s: BuildFeature) => s.type === 'finish' && (!s.enabled || typeof s.edges === 'object');
   if (j < 0 || !features.slice(j + 1).every((s) => cuts(s) || picked(s))) return null;
   if (features.some((s) => (unbakedFinish(s) && !picked(s)) || s.type === 'thread')) return null;
@@ -1925,7 +1926,7 @@ function joinedParts(features: BuildFeature[]): Shape3D[] | null {
         const next =
           s.type === 'boolean' ? boolean(p, s)
           : s.type === 'split' ? (attempt(() => split(p, s)) ?? (makeCompound([]) as unknown as Shape3D)) // nothing kept
-          : s.type === 'mirror' ? p.clone().mirror(s.n, s.o)
+          : s.type === 'mirror' || s.type === 'scale' ? carried(p.clone(), s)
           : s.type === 'extrude' ? extrude(p, s, frame, [])
           : revolve(p, s as Of<'revolve'>, frame);
         // what it took off when that is next to nothing, worked out the other way round (a cut of two alike solids fails)
@@ -2501,6 +2502,9 @@ function square(pl: Place) {
   const turned = (v: V3) => add(add(scale(v, c), scale(cross(n, v), sn)), scale(n, dot(n, v) * (1 - c)));
   return !pl.angle || ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as V3[]).every((v) => turned(v).every((x) => Math.abs(x) < 1e-6 || Math.abs(Math.abs(x) - 1) < 1e-6));
 }
+
+/** `shape` (taken) mirrored or scaled by its step. */
+const carried = (shape: Shape3D, s: Of<'mirror'> | Of<'scale'>) => (s.type === 'mirror' ? shape.mirror(s.n, s.o) : shape.scale(s.by, s.at));
 
 /** One of a shape's separate solids (see `PieceFeature`). */
 function piece(shape: Shape3D | null, s: Of<'piece'>): Shape3D {

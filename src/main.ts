@@ -4274,6 +4274,8 @@ function editStep(body: string, id: string) {
       return stepPanel(id, `Piece: which piece the body keeps (by their middles along X, then Y, then Z)${end}`, [{ key: 'index', label: 'Piece', int: true, value: String(f.index + 1), put: (t) => Math.max(0, Math.round(Number(t)) - 1), title: 'Piece: which one it keeps, counted from 1' }]);
     case 'mirror':
       return stepPanel(id, `Mirror: across the plane it was made with${end}`, [], { extra: () => [panelNote('Mirrored across the plane it was made with')] });
+    case 'scale':
+      return stepPanel(id, `Scale: from the point it was made with${end}`, [], { extra: () => [panelNote(`Scaled to ${fmt(f.by * 100)} % from the point it was made with`)] });
     case 'mesh':
       return stepPanel(id, `Mesh: its scale${end}`, [{ key: 'scale', label: 'Scale', raw: true }], { extra: () => [panelNote(`Imported from ${f.source}: a mesh, no CAD operations on it yet`)] });
     case 'step':
@@ -6024,6 +6026,177 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   } else return setAxis();
   apply(angle);
   turnPick();
+}
+
+/** Scale's sizes in percent (else absolute): its switch (this session). */
+let scalePercent = true;
+
+/**
+ * Scale: the selection (or what is clicked next) grows or shrinks from a point: its middle first, a click on a corner,
+ * edge or face takes that one. A panel at the top: % / mm, then a field per axis (empty: that axis stays as it is)
+ * with a chain between neighbours: chained fields change together. Bodies (a group: its bodies) only scale evenly, all
+ * chained; sketch shapes along the two axes of their plane. Live; Enter or ✓ keeps it (one undo step), Esc puts it back.
+ */
+function scaleTool() {
+  const doc0 = history.current;
+  const sketch = activeSketch();
+  const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
+  // a sketch selected alone (not drawing in it): all its shapes
+  const shapes = shapeSel.length ? shapeSel : sketching ? [] : (doc0.sketches.find((s) => s.id === sketch)?.shapes.map((q) => q.id) ?? []);
+  const flat = !!sketch && !!frame && shapes.length > 0;
+  const ids = selected.filter((id) => [...doc0.bodies, ...doc0.groups].some((o) => o.id === id));
+  if (!flat && !ids.length) {
+    if (selected.length) return fail('Scale: select bodies, groups or sketch shapes');
+    pending = { tool: 'move', pick: (id) => (cancelPending(), (selected = [id]), showSelection(), scaleTool()) };
+    toolHint = 'Scale: click what to scale · [Esc] Abort';
+    return render();
+  }
+  // the world axes it takes: shapes their plane's two (those nearest its X and Y), bodies all three
+  const nearest = (v: V3, not = -1) => [0, 1, 2].filter((k) => k !== not).reduce((a, k) => (Math.abs(v[k]) > Math.abs(v[a]) ? k : a));
+  const planeAxes = flat ? [nearest(frame!.x)] : [];
+  if (flat) planeAxes.push(nearest(frame!.y, planeAxes[0]));
+  const axes = flat ? [...planeAxes].sort() : [0, 1, 2];
+  const spans = [0, 1, 2].map((k) => extentAlong(k));
+  const size = spans.map((r) => (r ? r[1] - r[0] : 0)); // before the preview changes them
+  const middle = spans.every(Boolean) ? new Vector3(...spans.map((r) => (r![0] + r![1]) / 2)) : new Vector3();
+  let pivot = middle.clone();
+  const units = () => history.current.units;
+  const fields: (HTMLInputElement | null)[] = [null, null, null];
+  const chains: HTMLButtonElement[] = [];
+  /** Axis `k`'s factor: 1 when empty, null when not a size above 0. */
+  const factor = (k: number) => {
+    const text = fields[k]?.value.trim().replace(/%$/, '');
+    if (!text) return 1;
+    const v = length(text);
+    const f = v === null ? null : scalePercent ? v / UNITS[units()] / 100 : size[k] > 1e-9 ? v / size[k] : null;
+    return f !== null && f > 0 ? f : null;
+  };
+  /** Factor `f` as axis `k`'s field shows it. */
+  const shown = (k: number, f: number) => fmt(scalePercent ? f * 100 : (size[k] * f) / UNITS[units()]);
+  let pushed = false;
+  const show = () => {
+    const by = [0, 1, 2].map(factor);
+    axes.forEach((k) => fields[k]!.classList.toggle('invalid', by[k] === null));
+    viewer.showPoint(pivot);
+    if (by.some((f) => f === null)) return;
+    const next = by.every((f) => f === 1)
+      ? doc0
+      : flat
+        ? runCommand(doc0, 'scale-shapes', { sketch, shapes, at: uvOf(frame!, pivot), by: planeAxes.map((k) => by[k]) }).doc
+        : runCommand(doc0, 'scale', { ids, at: pivot.toArray(), by: by[0] }).doc;
+    if (pushed) history.replace(next);
+    else if (next !== doc0) history.push(next), (pushed = true);
+    update();
+  };
+  /** Field `k` typed in: the fields chained to it take its factor. */
+  const typed = (k: number) => {
+    const f = factor(k);
+    if (f !== null) for (const j of linked(k)) fields[j]!.value = fields[k]!.value.trim() ? shown(j, f) : '';
+    show();
+  };
+  /** The axes chained to `k` (through the chains between neighbours), itself left out. */
+  const linked = (k: number) => {
+    const i = axes.indexOf(k);
+    let [lo, hi] = [i, i];
+    while (lo > 0 && chains[lo - 1].classList.contains('on')) lo--;
+    while (hi < axes.length - 1 && chains[hi].classList.contains('on')) hi++;
+    return axes.slice(lo, hi + 1).filter((j) => j !== k);
+  };
+  let ended = false;
+  const finish = (ok: boolean) => {
+    if (ended) return;
+    ended = true;
+    box.remove();
+    removeEventListener('keydown', keys, { capture: true });
+    removeEventListener('pointerup', refocus, true);
+    viewer.aiming = null;
+    viewer.aimAt(null);
+    viewer.cancelFacePick();
+    viewer.showPoint(null);
+    tips.cursorTip(null);
+    toolHint = null;
+    const kept = ok && [0, 1, 2].some((k) => factor(k) !== 1) && [0, 1, 2].every((k) => factor(k) !== null);
+    if (pushed && !kept) return undo();
+    render();
+  };
+  const keys = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || editingText()) return;
+    if (pressed(e, 'confirm')) finish(true);
+    else if (pressed(e, 'cancel')) finish(false);
+    else if (e.key === 'Tab' && document.activeElement instanceof HTMLInputElement && fields.includes(document.activeElement)) {
+      const i = axes.indexOf(fields.indexOf(document.activeElement));
+      const next = fields[axes[(i + (e.shiftKey ? axes.length - 1 : 1)) % axes.length]]!;
+      next.focus();
+      next.select();
+    } else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  // a click in the view only picks the point: the field typed in last gets the focus back
+  let last: HTMLInputElement | null = null;
+  const refocus = () => setTimeout(() => !ended && !box.contains(document.activeElement) && last?.focus());
+  const watch = () =>
+    viewer.pickFace((face) => {
+      if (ended) return;
+      if (!face) return finish(false); // Esc
+      if (face.snap) (pivot = face.snap.clone()), show();
+      watch();
+    }, true);
+  viewer.aiming = (s) => tips.cursorTip(s && `${s.what}\nScale from here`); // only where a click takes a point
+  const box = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel' });
+  const unit = Object.assign(document.createElement('span'), { className: 'segmented' });
+  const unitButton = (percent: boolean, text: string, title: string) =>
+    panelButton(text, title, () => {
+      if (percent === scalePercent) return;
+      const by = axes.map(factor);
+      scalePercent = percent;
+      axes.forEach((k, i) => (fields[k]!.value = fields[k]!.value.trim() && by[i] !== null ? shown(k, by[i]!) : fields[k]!.value));
+      placeholders();
+      [...unit.children].forEach((b) => b.classList.toggle('on', b === (percent ? pc : mm)));
+      last?.focus();
+    });
+  const pc = unitButton(true, '%', 'Percent: how big it gets, 100 % as it is');
+  const mm = unitButton(false, units(), 'Absolute: the size it gets along each axis');
+  pc.classList.toggle('on', scalePercent);
+  mm.classList.toggle('on', !scalePercent);
+  unit.append(pc, mm);
+  const placeholders = () => axes.forEach((k) => (fields[k]!.placeholder = scalePercent ? '100 %' : `${fmt(size[k] / UNITS[units()])} ${units()}`));
+  box.append(unit);
+  for (const [i, k] of axes.entries()) {
+    if (i) {
+      const chain = Object.assign(document.createElement('button'), { className: 'icon on', innerHTML: icon('link'), disabled: !flat, title: flat ? 'Chained: these two change together' : 'Bodies only scale evenly: all three change together' });
+      chain.onclick = () => {
+        const chained = chain.classList.toggle('on');
+        chain.innerHTML = icon(chained ? 'link' : 'unlink');
+        chain.title = chained ? 'Chained: these two change together' : 'Apart: each changes alone';
+        last?.focus();
+      };
+      chains.push(chain);
+      box.append(chain);
+    }
+    const input = Object.assign(document.createElement('input'), { spellcheck: false });
+    input.dataset.complete = '';
+    input.dataset.grow = '70';
+    input.oninput = () => typed(k);
+    input.onfocus = () => (last = input);
+    fields[k] = input;
+    box.append(cell(Object.assign(document.createElement('span'), { className: `axis-${'xyz'[k]}`, textContent: 'XYZ'[k] }), input));
+  }
+  placeholders();
+  box.append(
+    panelButton('Middle', 'Scale from the middle of the selection again (a click in the view: from that point)', () => ((pivot = middle.clone()), show(), last?.focus())),
+    panelButton('✓', 'Keep it (Enter); Esc: Abort', () => finish(true)),
+  );
+  document.body.append(box);
+  atTop(box);
+  addEventListener('keydown', keys, { capture: true });
+  addEventListener('pointerup', refocus, true);
+  toolHint = 'Scale: type sizes (empty: that axis stays) · click a corner, edge or face to scale from it (first: the middle) · [Enter] Finalize · [Esc] Abort';
+  render();
+  watch();
+  viewer.aiming(viewer.aimHere());
+  show();
+  fields[axes[0]]!.focus();
 }
 
 /** An object's box in the world: a body's, a group's bodies', a sketch's shapes' (`shapes`: only those); null: nothing there. */
@@ -8795,6 +8968,7 @@ function render() {
     patternTool: () => patternTool(),
     threadTool,
     rotateTool: () => rotateTool(),
+    scaleTool,
     alignObjects,
     previewAlign,
     jointTool: () => jointTool(),
