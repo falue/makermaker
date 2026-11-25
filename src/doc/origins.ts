@@ -71,6 +71,41 @@ export function lengthBy(x: Expr, mm: number, by: number, units: Unit): Expr {
   return isPlain(x.e) ? ex(fmt((mm + by) / UNITS[units]), units) : { e: `${x.e} ${by < 0 ? '-' : '+'} ${fmt(Math.abs(by) / UNITS[x.u])}`, u: x.u };
 }
 
+/** `placementIn` as numbers: mm and degrees. */
+export function placeNumbers(parent: Matrix4, world: Matrix4) {
+  const [at, q] = [new Vector3(), new Quaternion()];
+  parent.clone().invert().multiply(world).decompose(at, q, new Vector3());
+  const e = new Euler().setFromQuaternion(q, 'ZYX');
+  const deg = (r: number) => (r * 180) / Math.PI;
+  return { at: at.toArray(), turn: { rx: deg(e.x), ry: deg(e.y), rz: deg(e.z) } };
+}
+
+export type Placement = { position: [Expr, Expr, Expr]; rotation: { rx: Expr; ry: Expr; rz: Expr } };
+
+/**
+ * `placementIn`, written over `stored` so its expressions stay: a value that did not change as it was, a changed one
+ * with the change added (`$x` becomes `$x + 5`, see `lengthBy`, `turnedBy`). `typed`: an angle typed as an
+ * expression; when the turn changed one angle by it alone, that angle gets it (`$a`, `30 + $a`) and follows it.
+ * Null: `stored` does not resolve.
+ */
+export function placementOver(stored: Placement, parent: Matrix4, world: Matrix4, lookup: Lookup, units: Unit, typed?: { text: string; deg: number }): Placement | null {
+  const errors = new Map<string, string>();
+  const was = resolve({ position: stored.position, rotation: stored.rotation }, lookup, '', errors);
+  if (errors.size) return null;
+  const now = placeNumbers(parent, world);
+  const change = (d: number) => (Math.abs(d) < 1e-6 ? 0 : d); // not the decomposition's noise
+  const position = stored.position.map((x, k) => lengthBy(x, was.position[k], change(now.at[k] - was.position[k]), units)) as Placement['position'];
+  const keys = ['rx', 'ry', 'rz'] as const;
+  const wrap = (d: number) => d - 360 * Math.round(d / 360);
+  const by = keys.map((k) => change(wrap(now.turn[k] - was.rotation[k])));
+  const turned = by.flatMap((d, i) => (d ? [i] : []));
+  const sign = typed && turned.length === 1 ? [1, -1].find((s) => Math.abs(wrap(by[turned[0]] - s * typed.deg)) < 1e-6) : undefined;
+  const term = typed && (/^\$?\w+$/.test(typed.text) ? typed.text : `(${typed.text})`);
+  const withTyped = (x: Expr): Expr => ({ e: isPlain(x.e) && +x.e === 0 ? `${sign! < 0 ? '-' : ''}${term}` : `${x.e} ${sign! < 0 ? '-' : '+'} ${term}`, u: x.u });
+  const rotation = Object.fromEntries(keys.map((k, i) => [k, sign && i === turned[0] ? withTyped(stored.rotation[k]) : turnedBy(stored.rotation[k], was.rotation[k], by[i])])) as Placement['rotation'];
+  return { position, rotation };
+}
+
 /**
  * Own placements in `doc`: a custom group origin moved and turned in its parent's, a body's position and turn in its
  * group; bad values into `errors`. `still`: the bodies whose position or turn is no number.

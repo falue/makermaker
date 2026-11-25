@@ -29,7 +29,7 @@ import { openMaterials } from './ui/materials';
 import { ASPECTS, shotCamera } from './viewer/render';
 import { emptyDoc, ex, newId, sampleDoc, unturned } from './doc/sample';
 import { faceAt, pushed, sideFrame } from './doc/pull';
-import { alignedFrames, bodyOrigin, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, toPlace, turnOf } from './doc/origins';
+import { alignedFrames, bodyOrigin, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, placementOver, placeNumbers, toPlace, turnOf } from './doc/origins';
 import { builtFrom, carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, wholeGroups, whyNotFold, within, withToolsFolded } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
 import type { CoatFeature, TitleBlock, ViewCut } from './doc/types';
@@ -3073,11 +3073,8 @@ function valuePanel(fields: { label: string; value: string; reach?: (p: Vector3)
 
 /** A world placement as the position and Rotation X° / Y° / Z° of something whose position counts from `parent`. */
 function placementIn(parent: Matrix4, world: Matrix4) {
-  const [at, q] = [new Vector3(), new Quaternion()];
-  parent.clone().invert().multiply(world).decompose(at, q, new Vector3());
-  const e = new Euler().setFromQuaternion(q, 'ZYX');
-  const deg = (r: number) => ex(fmt((r * 180) / Math.PI));
-  return { position: at.toArray().map((v) => len(v)) as [Expr, Expr, Expr], rotation: { rx: deg(e.x), ry: deg(e.y), rz: deg(e.z) } };
+  const { at, turn } = placeNumbers(parent, world);
+  return { position: at.map((v) => len(v)) as [Expr, Expr, Expr], rotation: { rx: ex(fmt(turn.rx)), ry: ex(fmt(turn.ry)), rz: ex(fmt(turn.rz)) } };
 }
 
 /** A panel (cut, rotate, joint, values, move) at the top of the view, below its switches, centred left of the view cube (`cube` px); its contents wrap rather than reach under it. */
@@ -5808,9 +5805,15 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
       }));
     }
     const turn = new Matrix4().makeTranslation(at).multiply(new Matrix4().makeRotationAxis(dir, (angle * Math.PI) / 180)).multiply(new Matrix4().makeTranslation(at.clone().negate()));
+    // an angle typed as an expression stays in the turns (see `placementOver`)
+    const text = typed ? input.value.trim() : '';
+    const asTyped = text && !isPlain(text) ? { text, deg: angle } : undefined;
     let next = doc0;
     for (const id of ids) {
-      const { position, rotation } = placementIn(parents.get(id)!, turn.clone().multiply(start.get(id)!));
+      const [b, o] = [doc0.bodies.find((x) => x.id === id), doc0.groups.find((x) => x.id === id)?.origin];
+      const stored = b ?? (o?.kind === 'custom' ? o : undefined);
+      const world = turn.clone().multiply(start.get(id)!);
+      const { position, rotation } = (stored && placementOver(stored, parents.get(id)!, world, paramLookup(doc0.params), doc0.units, asTyped)) || placementIn(parents.get(id)!, world);
       const i = next.bodies.findIndex((b) => b.id === id);
       if (i >= 0) next = setIn(setIn(next, ['bodies', String(i), 'rotation'], rotation), ['bodies', String(i), 'position'], position);
       const g = next.groups.findIndex((x) => x.id === id);
@@ -5857,7 +5860,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const apply = (a: number) => {
     angle = a;
     if (!warned && !copy.checked && !inPlane() && turnedSketches.some(stuck)) (warned = true), fail('A sketch extruded by the body it lies on only turns in its plane');
-    input.value = fmt(a);
+    if (!typed) input.value = fmt(a); // typed: as typed (a parameter stays one)
     const next = copy.checked ? copied(a) : turned(a);
     if (history.current !== doc0) history.replace(next);
     else history.push(next);
