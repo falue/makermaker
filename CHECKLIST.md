@@ -12,6 +12,9 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ## Commits to check
 
+### 2026-11-25
+- [ ] Parameters in any case: with $fuseDia, type `$fusedia` or `$FUSEDIA` in a value: it takes $fuseDia's value; `$fu` + Tab completes it; adding `$FuseDia` in the list says it exists (552f881)
+
 ### 2026-11-24
 - [ ] Scale (edit bar after Rotate): a body scales evenly from its middle or a clicked corner, % and mm, Esc puts it back; sketch shapes per axis with the chain off (circles become ellipses); ZOO "Scaled 150 %: block with a hole" step panel (5a9c7ae)
 
