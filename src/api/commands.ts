@@ -9,7 +9,7 @@ import { ex, newId, unturned } from '../doc/sample';
 import { evalLength, isPlain, UNITS } from '../doc/expr';
 import { paramLookup, paramName, resolve } from '../doc/resolve';
 import { workFrame } from '../doc/workplane';
-import { patterned, patternMoves } from '../doc/sketchPattern';
+import { patterned } from '../doc/sketchPattern';
 import { autoSheet, FIRST_PAGE, PAPERS, titleBlockOf } from '../doc/sheets';
 import { scaledShape, type DrawnProfile } from '../doc/profiles';
 import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Paper, Profile, Sketch, SketchPattern, SketchPlacement, Unit } from '../doc/types';
@@ -264,7 +264,7 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   sketch_pattern: {
-    doc: "Copies of sketch shapes in their sketch, in a grid along its X / Y or around a point in it; the copies follow the originals (editing one changes them). With `pattern`: changes that pattern instead (copies added or removed as the count asks).",
+    doc: "Copies of sketch shapes in their sketch, in a grid along its X / Y or around a point in it; the copies follow the originals (editing one changes them). Counts, gaps and degrees may be expressions ('$n'): the pattern follows its parameters, copies added or removed as the count asks. With `pattern`: changes that pattern instead.",
     params: [
       { name: 'sketch', type: 'id', doc: 'the sketch' },
       { name: 'shapes', type: 'ids', doc: 'the shapes to repeat (with `pattern`: its own if left out)', optional: true },
@@ -278,6 +278,7 @@ export const COMMANDS: Record<string, Command> = {
       { name: 'at', type: 'point2', doc: 'around: the point turned around, [x, y] mm in the sketch (left out: its origin)', optional: true },
       { name: 'turnCopies', type: 'boolean', doc: 'around: the copies turn with it (left out: true), else they only move', optional: true },
       { name: 'pattern', type: 'id', doc: 'an existing pattern of the sketch to change', optional: true },
+      { name: 'units', type: 'enum', values: ['mm', 'cm', 'm', 'in', 'ft'], doc: "the unit of bare numbers in `gap`'s expressions (left out: mm)", optional: true },
     ],
     run: (doc, a) => {
       const i = sketchOf(doc, a.sketch);
@@ -287,16 +288,18 @@ export const COMMANDS: Record<string, Command> = {
       const of = (a.shapes as string[] | undefined) ?? old?.of ?? [];
       const originals = of.map((id) => s.shapes.find((q) => q.id === id));
       if (!of.length || originals.some((q) => !q)) throw new Error('sketch_pattern: "shapes" should be shapes of that sketch');
-      const p2 = (v: unknown, fallback: [number, number]): [number, number] => (Array.isArray(v) ? [num(v[0]), num(v[1])] : fallback);
-      const how = a.mode === 'grid' ? { mode: 'grid' as const, pcs: p2(a.pcs, [3, 1]), gap: p2(a.gap, [5, 5]), overall: !!a.overall, turn: num(a.turnEach) } : { mode: 'around' as const, count: num(a.count, 6), angle: num(a.angle, 360), at: p2(a.at, [0, 0]), turn: a.turnCopies !== false };
-      // its copies' ids: the old ones where there are, those no longer wanted go
-      const copies = patternMoves({ id: '', of, copies: [], ...how }, [0, 0, 0, 0]).map((_, k) => of.map((_, n) => old?.copies[k]?.[n] ?? newId()));
-      const kept = new Set(copies.flat());
-      const gone = new Set(old?.copies.flat().filter((id) => !kept.has(id)));
-      const made = copies.flatMap((c) => c.flatMap((id, n) => (s.shapes.some((q) => q.id === id) ? [] : [{ ...structuredClone(originals[n]!), id }])));
-      const pattern: SketchPattern = { id: old?.id ?? newId(), of, copies, ...how };
+      // a number: as given (mm, counts, degrees); an expression: kept, a gap's bare numbers in `units`
+      const value = (v: unknown, fallback: number, unit: Unit = 'mm'): Expr => (v === undefined ? ex(fallback) : typeof v === 'number' ? ex(+v.toFixed(6)) : ex(String(v), unit));
+      const two = (v: unknown, fallback: [number, number], unit?: Unit): [Expr, Expr] => [0, 1].map((k) => value(Array.isArray(v) ? v[k] : undefined, fallback[k], unit)) as [Expr, Expr];
+      const u = (a.units as Unit | undefined) ?? 'mm';
+      const how = a.mode === 'grid' ? { mode: 'grid' as const, pcs: two(a.pcs, [3, 1]), gap: two(a.gap, [5, 5], u), overall: !!a.overall, turn: value(a.turnEach, 0) } : { mode: 'around' as const, count: value(a.count, 6), angle: value(a.angle, 360), at: (Array.isArray(a.at) ? [num(a.at[0]), num(a.at[1])] : [0, 0]) as [number, number], turn: a.turnCopies !== false };
+      const errors = new Map<string, string>();
+      resolve(how, paramLookup(doc.params), '', errors);
+      if (errors.size) throw new Error(`sketch_pattern: ${[...errors].map(([k, m]) => `${k.slice(1)}: ${m}`).join('; ')}`);
+      // its copies (the old ones' ids kept) as many as its values ask for: `patterned` adds and drops them
+      const pattern: SketchPattern = { id: old?.id ?? newId(), of, copies: old?.copies ?? [], ...how };
       const patterns = old ? s.patterns!.map((p) => (p.id === old.id ? pattern : p)) : [...(s.patterns ?? []), pattern];
-      const sketch = patterned({ ...s, shapes: [...s.shapes.filter((q) => !gone.has(q.id)), ...made], patterns }, paramLookup(doc.params), doc.units);
+      const sketch = patterned({ ...s, patterns }, paramLookup(doc.params), doc.units);
       return { doc: { ...doc, sketches: doc.sketches.map((x, k) => (k === i ? sketch : x)) }, result: pattern.id };
     },
   },

@@ -85,11 +85,12 @@ export interface Sketch {
 
 /**
  * Copies of sketch shapes `of` that follow them (see `patterned`): `copies`, per copy in pattern order, its shapes' ids
- * as in `of`. Grid: `pcs` along X / Y (negative: the other way), `gap` between copies in mm (`overall`: from the
- * first's start to the last's end), each copy turned `turn`° more around the originals' middle. Around: `count` with
- * the originals over `angle`° (360: evenly all round) around plane point `at`; `turn`: the copies turn with it.
+ * as in `of`, as many as its values ask for (parameters too). Grid: `pcs` along X / Y (negative: the other way), `gap`
+ * between copies (`overall`: from the first's start to the last's end), each copy turned `turn`° more around the
+ * originals' middle. Around: `count` with the originals over `angle`° (360: evenly all round) around plane point `at`;
+ * `turn`: the copies turn with it. Counts and degrees are numbers in mm Exprs, as a revolve's angle.
  */
-export type SketchPattern = { id: string; of: string[]; copies: string[][] } & ({ mode: 'grid'; pcs: [number, number]; gap: [number, number]; overall: boolean; turn: number } | { mode: 'around'; count: number; angle: number; at: [number, number]; turn: boolean });
+export type SketchPattern = { id: string; of: string[]; copies: string[][] } & ({ mode: 'grid'; pcs: [Expr, Expr]; gap: [Expr, Expr]; overall: boolean; turn: Expr } | { mode: 'around'; count: Expr; angle: Expr; at: [number, number]; turn: boolean });
 
 /** Which edges a finish takes: by rule, or picked ones (`pts`: per edge, points along it in body coordinates). */
 /** Picked edges: polylines where they were picked and, per polyline, the normals of the faces that met there: they find the edge again when an edit moves it. */

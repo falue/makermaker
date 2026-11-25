@@ -1,7 +1,8 @@
 import { moved, rotated } from '../viewer/shapes';
 import { fmt, UNITS, type Lookup } from './expr';
 import { bounds, centre, mapPoints, type DrawnProfile } from './profiles';
-import { paramLookup, resolve } from './resolve';
+import { paramLookup, resolve, type Resolved } from './resolve';
+import { newId } from './sample';
 import type { Doc, Profile, Sketch, SketchPattern, Unit } from './types';
 
 type UV = [number, number];
@@ -18,7 +19,7 @@ function turnAround([x, y]: UV, deg: number): Move {
 }
 
 /** Each copy's move (the originals left out), for originals within `box` ([x0, y0, x1, y1]). */
-export function patternMoves(p: SketchPattern, box: [number, number, number, number]): Move[] {
+export function patternMoves(p: Resolved<SketchPattern>, box: [number, number, number, number]): Move[] {
   const mid: UV = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
   const out: Move[] = [];
   if (p.mode === 'around') {
@@ -62,27 +63,41 @@ function copied(q: Profile, r: DrawnProfile, m: Move, copy: Profile, units: Unit
 }
 
 /**
- * The sketch with its patterns' copies made anew from their originals (unchanged ones stay the same objects). A copy
- * deleted stays gone; a pattern with no original or no copy left goes; one whose originals do not resolve waits.
+ * The sketch with its patterns' copies made anew from their originals (unchanged ones stay the same objects), as many
+ * as their values ask for now: copies added (new ids) or dropped. A copy deleted stays gone; a pattern with no original
+ * or no copy left goes; one whose originals or values do not resolve waits.
  */
 export function patterned(s: Sketch, lookup: Lookup, units: Unit): Sketch {
   if (!s.patterns?.length) return s;
   const byId = new Map(s.shapes.map((q) => [q.id, q]));
-  const patterns = s.patterns.filter((p) => p.of.some((id) => byId.has(id)) && p.copies.some((c) => c.some((id) => byId.has(id))));
   const fresh = new Map<string, Profile>();
+  const gone = new Set<string>();
+  const patterns: SketchPattern[] = [];
   // in the order made: a pattern of copies sees them made anew
-  for (const p of patterns) {
-    const originals = p.of.map((id) => byId.get(id));
+  for (const was of s.patterns) {
+    const originals = was.of.map((id) => byId.get(id));
+    if (!originals.some(Boolean)) continue;
     const errors = new Map<string, string>();
+    const how = resolve(was, lookup, '', errors);
     const resolved = originals.map((q) => q && (resolve(q, lookup, '', errors) as DrawnProfile));
-    if (errors.size) continue;
+    if (errors.size) {
+      if (was.copies.some((c) => c.some((id) => byId.has(id)))) patterns.push(was);
+      continue;
+    }
     const box = resolved.reduce<[number, number, number, number]>((b, r) => {
       if (!r) return b;
       const [x0, y0, x1, y1] = bounds(r);
       return [Math.min(b[0], x0), Math.min(b[1], y0), Math.max(b[2], x1), Math.max(b[3], y1)];
     }, [Infinity, Infinity, -Infinity, -Infinity]);
-    patternMoves(p, box).forEach((m, k) =>
-      p.copies[k]?.forEach((id, n) => {
+    const moves = patternMoves(how, box);
+    // a copy more: new shapes (placed below); one fewer: its shapes go
+    const copies = moves.length === was.copies.length ? was.copies : moves.map((_, k) => was.copies[k] ?? was.of.map(() => newId()));
+    for (const id of was.copies.slice(moves.length).flat()) gone.add(id), byId.delete(id);
+    copies.slice(was.copies.length).forEach((c) => c.forEach((id, n) => originals[n] && byId.set(id, { ...structuredClone(originals[n]), id })));
+    if (!copies.some((c) => c.some((id) => byId.has(id)))) continue;
+    patterns.push(copies === was.copies ? was : { ...was, copies });
+    moves.forEach((m, k) =>
+      copies[k].forEach((id, n) => {
         const [copy, q, r] = [byId.get(id), originals[n], resolved[n]];
         if (!copy || !q || !r) return;
         const made = copied(q, r, m, copy, units);
@@ -92,9 +107,11 @@ export function patterned(s: Sketch, lookup: Lookup, units: Unit): Sketch {
       }),
     );
   }
-  if (!fresh.size && patterns.length === s.patterns.length) return s;
+  const kept = new Set(s.shapes.map((q) => q.id));
+  const added = [...byId.values()].filter((q) => !kept.has(q.id));
+  if (!fresh.size && !gone.size && !added.length && patterns.every((p, i) => p === s.patterns![i]) && patterns.length === s.patterns.length) return s;
   const { patterns: _p, ...rest } = s;
-  return { ...rest, shapes: s.shapes.map((q) => fresh.get(q.id) ?? q), ...(patterns.length ? { patterns } : {}) };
+  return { ...rest, shapes: [...s.shapes.filter((q) => !gone.has(q.id)).map((q) => fresh.get(q.id) ?? q), ...added.map((q) => fresh.get(q.id) ?? q)], ...(patterns.length ? { patterns } : {}) };
 }
 
 /** A changed document's sketch patterns made anew (see `patterned`), where their sketch or the parameters changed. */

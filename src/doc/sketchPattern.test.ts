@@ -64,4 +64,24 @@ describe('sketch patterns', () => {
     expect(gone.sketches[0].patterns).toBeUndefined();
     expect(gone.sketches[0].shapes).toHaveLength(2);
   });
+
+  it('counts, gaps and degrees as parameters: the pattern follows them, copies added or dropped', () => {
+    const { doc, sketch, rect } = start();
+    const params = (n: string, g: string) => ({ ...doc.params, $n: ex(n), $g: ex(g, 'cm') });
+    const withParams = { ...doc, params: params('3', '0.5') };
+    const made = runCommand(withParams, 'sketch_pattern', { sketch, shapes: [rect], mode: 'grid', pcs: ['$n', 1], gap: ['$g', 0], units: 'cm' });
+    expect(shapes(made.doc).map((q) => q.x)).toEqual([0, 15, 30]);
+    // more: copies added at their places; fewer: dropped, the first ones keep their ids
+    const more = followPatterns({ ...made.doc, params: params('4', '1') }, made.doc);
+    expect(shapes(more).map((q) => q.x)).toEqual([0, 20, 40, 60]);
+    const fewer = followPatterns({ ...more, params: params('2', '1') }, more);
+    expect(shapes(fewer).map((q) => q.x)).toEqual([0, 20]);
+    expect(fewer.sketches[0].shapes[1].id).toBe(made.doc.sketches[0].shapes[1].id);
+    expect(fewer.sketches[0].patterns![0].copies).toHaveLength(1);
+    // a gap typed in cm stays as typed
+    const p = made.doc.sketches[0].patterns![0];
+    expect(p.mode === 'grid' && [p.pcs[0], p.gap[0]]).toEqual([ex('$n'), ex('$g', 'cm')]);
+    // an unknown name: refused
+    expect(() => runCommand(withParams, 'sketch_pattern', { sketch, shapes: [rect], mode: 'around', count: '$nope' })).toThrow(/count: unknown name/);
+  });
 });

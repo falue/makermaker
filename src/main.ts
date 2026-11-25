@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import './style.css';
-import { evalLength, evalQuantity, fmt, inName, isPlain, negated, UNITS } from './doc/expr';
+import { displayText, evalLength, evalQuantity, fmt, inName, isPlain, negated, UNITS } from './doc/expr';
 import { followSizes, sideNow, sizedAround } from './doc/sizes';
 import { followPatterns } from './doc/sketchPattern';
 import { toBuild } from './doc/expand';
@@ -2991,7 +2991,7 @@ function valuePanel(fields: { label: string; value: string; reach?: (p: Vector3)
   const box = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel' });
   const inputs = fields.map((f) => Object.assign(document.createElement('input'), { value: f.value, spellcheck: false }));
   let last = inputs[0];
-  const valid = (k: number) => (fields[k].int ? Number.isFinite(Number(inputs[k].value || '0')) : length(inputs[k].value || '0') !== null);
+  const valid = (k: number) => (fields[k].int ? number(inputs[k].value || '0') !== null : length(inputs[k].value || '0') !== null);
   // typed: `wait` ms for the next key, so "16" builds once, not "1" first; scrubbing and To object at once, Enter now
   let typed = 0;
   const emit = () => (clearTimeout(typed), (typed = 0), inputs.every((_, k) => valid(k)) && change(inputs.map((i) => i.value || '0')));
@@ -3252,11 +3252,12 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   };
   const apply = () => {
     // counts and degrees as numbers, the spacings as lengths (mm)
-    const v = texts.map((t, i) => (mode === 'grid' && i >= dims && i < 2 * dims ? (length(t) ?? 0) : Number(t) || 0));
+    const v = texts.map((t, i) => (mode === 'grid' && i >= dims && i < 2 * dims ? (length(t || '0') ?? 0) : (number(t || '0') ?? 0)));
     if (on) {
-      // a pattern step in the sketch: its copies follow the shapes
-      const how = mode === 'around' ? { count: v[0], angle: v[1], at: [axis!.at.x, axis!.at.y], turnCopies } : { pcs: [v[0], v[1]], gap: [v[2], v[3]], overall, turnEach: v[4] };
-      const next = runCommand(doc0, 'sketch_pattern', { sketch: on.sketch, shapes: sources, mode, ...how, ...(editing ? { pattern: editing.id } : {}) }).doc;
+      // a pattern step in the sketch: its copies follow the shapes, and the texts typed (parameters too)
+      const t = texts.map((x) => x || '0');
+      const how = mode === 'around' ? { count: t[0], angle: t[1], at: [axis!.at.x, axis!.at.y], turnCopies } : { pcs: [t[0], t[1]], gap: [t[2], t[3]], overall, turnEach: t[4] };
+      const next = runCommand(doc0, 'sketch_pattern', { sketch: on.sketch, shapes: sources, mode, ...how, units: doc0.units, ...(editing ? { pattern: editing.id } : {}) }).doc;
       if (history.current === doc0) history.push(next);
       else history.replace(next);
       return update();
@@ -3297,8 +3298,8 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
     switcher.append(b);
   });
   /** How many along axis `k`, and which way (negative: the other way). */
-  const pcs = (k: number) => Math.max(1, Math.abs(Math.round(Number(texts[k]) || 1)));
-  const way = (k: number) => (Math.round(Number(texts[k]) || 1) < 0 ? -1 : 1);
+  const pcs = (k: number) => Math.max(1, Math.abs(Math.round(number(texts[k]) || 1)));
+  const way = (k: number) => (Math.round(number(texts[k]) || 1) < 0 ? -1 : 1);
   /** How far from the selection's start a point lies along axis `k` (mm): the gap, or overall, that ends the last copy there. */
   const reach = (k: number) => (p: Vector3) => {
     const q = local(p);
@@ -3306,18 +3307,14 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
     return [overall ? d : pcs(k) > 1 ? (d - pcs(k) * size.getComponent(k)) / (pcs(k) - 1) : 0]; // replaces the field's value
   };
   const axes = ['X', 'Y', 'Z'].slice(0, dims);
-  /** A changed grid's gap along `k` (mm; an overall size as its gap: Overall is switched on below). */
-  const gapOf = (g: Extract<SketchPattern, { mode: 'grid' }>, k: number) => {
-    const n = Math.max(1, Math.abs(Math.round(g.pcs[k])));
-    return !g.overall ? g.gap[k] : n > 1 ? (g.gap[k] - n * size.getComponent(k)) / (n - 1) : 0;
-  };
+  // a changed pattern's values as typed (a parameter stays one)
   const fields =
     mode === 'around'
-      ? [{ label: 'Count', value: was?.mode === 'around' ? fmt(was.count) : '6', raw: true, int: true }, { label: 'Angle °', value: was?.mode === 'around' ? fmt(was.angle) : '360', raw: true }]
+      ? [{ label: 'Count', value: was?.mode === 'around' ? was.count.e : '6', raw: true, int: true }, { label: 'Angle °', value: was?.mode === 'around' ? was.angle.e : '360', raw: true }]
       : [
-          ...axes.map((a, k) => ({ label: `${a} pcs`, value: was?.mode === 'grid' ? fmt(was.pcs[k]) : k ? '1' : '3', raw: true, int: true, title: `${a} pcs: how many along ${a} (negative: the other way)` })),
-          ...axes.map((a, k) => ({ label: `${a} gap`, value: fmt((was?.mode === 'grid' ? gapOf(was, k) : 5) / u), reach: reach(k), title: `${a} gap: between the copies` })),
-          { label: 'Turn each °', value: was?.mode === 'grid' ? fmt(was.turn) : '0', raw: true, title: 'Turn each °: every copy turned this much more than the one before, around its middle' },
+          ...axes.map((a, k) => ({ label: `${a} pcs`, value: was?.mode === 'grid' ? was.pcs[k].e : k ? '1' : '3', raw: true, int: true, title: `${a} pcs: how many along ${a} (negative: the other way)` })),
+          ...axes.map((a, k) => ({ label: `${a} gap`, value: was?.mode === 'grid' ? displayText(was.gap[k], doc0.units) : fmt(5 / u), reach: reach(k), title: `${a} gap: between the copies` })),
+          { label: 'Turn each °', value: was?.mode === 'grid' ? was.turn.e : '0', raw: true, title: 'Turn each °: every copy turned this much more than the one before, around its middle' },
         ];
   const link = checkbox('Linked', 'The copies are linked copies: they share their steps, editing one edits all of them', linkedCopies, (on) => ((linkedCopies = on), apply()));
   // around: another axis, the values kept
@@ -3341,11 +3338,8 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
       ? null
       : checkbox('Overall', 'The spacing fields are the whole size from the first copy\'s start to the last one\'s end, not the gap between copies', false, (on) => {
           overall = on;
+          overallLabels();
           panel.inputs.slice(dims, 2 * dims).forEach((input, k) => {
-            const label = input.previousElementSibling as HTMLElement;
-            // overall: the whole size, L / W / H; else the gap along X / Y / Z
-            label.innerHTML = sizeHtml(on ? 'LWH'[k] : `${'XYZ'[k]} gap`);
-            label.title = input.title = on ? `${'LWH'[k]}: from the first copy's start to the last one's end` : `${'XYZ'[k]} gap: between the copies`;
             // the same spacing, written the other way: overall = pcs × size + (pcs − 1) × gap
             const [n, s, v] = [pcs(k), size.getComponent(k), length(input.value || '0') ?? 0];
             input.value = fmt((on ? n * s + (n - 1) * v : n > 1 ? (v - n * s) / (n - 1) : 0) / u);
@@ -3358,14 +3352,23 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   const panel = valuePanel(fields, change, (ok) => (angles?.end(), ok ? render() : history.current !== doc0 ? undo() : render()), mode === 'around' ? `${what} around: how many, over how many degrees · counting the original · [{confirm}] Finalize · [{cancel}] Abort` : `${what} grid: counts and gaps · along ${axes.join(' / ')}, the gap between copies (or Overall), a turn per copy · [{confirm}] Finalize · [{cancel}] Abort`, extra, [switcher]);
   // between the fields: Overall before the distances, Set axis before the angle
   panel.inputs[mode === 'around' ? 1 : dims].parentElement!.before(overallBox ?? setAxis);
+  /** The spacing fields' labels: overall the whole size, L / W / H; else the gap along X / Y / Z. */
+  function overallLabels() {
+    panel.inputs.slice(dims, 2 * dims).forEach((input, k) => {
+      const label = input.previousElementSibling as HTMLElement;
+      label.innerHTML = sizeHtml(overall ? 'LWH'[k] : `${'XYZ'[k]} gap`);
+      label.title = input.title = overall ? `${'LWH'[k]}: from the first copy's start to the last one's end` : `${'XYZ'[k]} gap: between the copies`;
+    });
+  }
   texts = fields.map((f) => f.value);
-  if (was?.mode === 'grid' && was.overall) overallBox!.querySelector('input')!.click();
+  // a changed overall pattern: its fields hold the overall sizes already
+  if (was?.mode === 'grid' && was.overall) (overall = true), (overallBox!.querySelector('input')!.checked = true), overallLabels();
   // around: the sweep, from the selection's middle; grid: each copy's turn, while it is in use
   const turnField = panel.inputs[mode === 'around' ? 1 : 2 * dims];
   const angles = angleControl({
     input: turnField,
     axis: () => {
-      if (mode === 'grid') return document.activeElement === turnField || (Number(turnField.value) || 0) !== 0 ? { at: world(box.getCenter(new Vector3())), dir: worldDir(new Vector3(0, 0, 1)), zero: worldDir(new Vector3(1, 0, 0)) } : null;
+      if (mode === 'grid') return document.activeElement === turnField || (number(turnField.value) ?? 0) !== 0 ? { at: world(box.getCenter(new Vector3())), dir: worldDir(new Vector3(0, 0, 1)), zero: worldDir(new Vector3(1, 0, 0)) } : null;
       if (!axis) return null;
       const mid = box.getCenter(new Vector3());
       const at = axis.at.clone().addScaledVector(axis.dir, mid.clone().sub(axis.at).dot(axis.dir));

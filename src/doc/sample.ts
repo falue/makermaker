@@ -177,7 +177,7 @@ function shapeTests(): Sketch[] {
 function patternTest(): Sketch {
   const hole: Profile = { id: newId(), kind: 'circle', x: ex(-200), y: ex(-120), d: ex('2*$ply') };
   const copies = [1, 2, 3].map((k): Profile => ({ ...hole, id: newId(), x: ex(-200 + 14 * k) }));
-  const pattern = { id: newId(), of: [hole.id], copies: copies.map((c) => [c.id]), mode: 'grid' as const, pcs: [4, 1] as [number, number], gap: [6, 6] as [number, number], overall: false, turn: 0 };
+  const pattern = { id: newId(), of: [hole.id], copies: copies.map((c) => [c.id]), mode: 'grid' as const, pcs: [ex(4), ex(1)] as [Expr, Expr], gap: [ex(6), ex(6)] as [Expr, Expr], overall: false, turn: ex(0) };
   return { id: newId(), name: 'Pattern of holes', group: null, groups: [], plane: { kind: 'base', axis: 'xy', offset: ex(0) }, shapes: [hole, ...copies], visible: true, patterns: [pattern] };
 }
 
