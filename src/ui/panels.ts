@@ -425,8 +425,33 @@ let pageFormat: PageFormat = (['pdf', 'dxf', 'svg'] as const).find((f) => f === 
 /** Opens tab `tab` of the left column (shown at the next render). */
 export function showTab(tab: LeftTab) {
   leftTab = tab;
+  beforeDollar = null;
   localStorage.setItem('makermaker.leftTab', tab);
 }
+
+/** The tab open before a `$` typed in a field showed Parameters (null: none shown so): back to it when no such field has the focus. */
+let beforeDollar: LeftTab | null = null;
+const dollarField = (el: EventTarget | null) => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value.includes('$') && !el.closest('#left');
+const showLeft = (tab: LeftTab) => {
+  leftTab = tab;
+  leftBuilt = null;
+  if (latest) $('left').replaceChildren(...left(latest));
+  paintPair();
+};
+document.addEventListener('input', (e) => {
+  if (beforeDollar || leftTab === 'params' || !dollarField(e.target)) return;
+  beforeDollar = leftTab;
+  showLeft('params');
+});
+// checked after the focus settled: a render puts it into the field's new copy; into the list: Parameters stays
+document.addEventListener('focusout', () =>
+  setTimeout(() => {
+    if (!beforeDollar || dollarField(document.activeElement)) return;
+    const back = beforeDollar;
+    beforeDollar = null;
+    if (!document.activeElement?.closest('#left')) showLeft(back);
+  }),
+);
 
 /** The tab that lists `id`: a body or group Objects; a body's sketch Objects unless Aids is open; a free sketch, work plane or image Aids; else null. */
 export function tabOf(doc: Doc, id: string): LeftTab | null {
