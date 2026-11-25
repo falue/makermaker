@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-25
+- [ ] Move (M) with `$fuse` typed in X: the body's Position X shows `$fuse` (or `25 + $fuse`, `$x + $fuse`); change $fuse: it follows. Same with Copy checked, and for a group with a custom origin. Plain numbers typed still give plain numbers (f0d5384)
+- [ ] fuse holders.mmk (fuse hunt 2): change $fuse or $pufferCondensed or $steg: the columns and bridges shift along X and keep touching (positions rewritten as parameters)
 - [ ] Parameters: with $fuseDia, type `fusedia 8` in the new-parameter field + Enter: $fuseDia becomes 8 (no second one) and its field has the focus; `fusedia` alone + Enter: just focuses it (2565091)
 - [ ] Type `$` in any value field (Objects tab open): the left column shows Parameters; leave the field: Objects again; click into the Parameters list meanwhile: it stays (d0d0214)
 - [ ] Parameters in any case: with $fuseDia, type `$fusedia` or `$FUSEDIA` in a value: it takes $fuseDia's value; `$fu` + Tab completes it; adding `$FuseDia` in the list says it exists (552f881)
