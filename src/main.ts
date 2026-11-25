@@ -3,6 +3,7 @@ import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import './style.css';
 import { displayText, evalLength, evalQuantity, fmt, inName, isPlain, negated, UNITS } from './doc/expr';
 import { followSizes, sideNow, sizedAround } from './doc/sizes';
+import { followBodyPatterns } from './doc/bodyPattern';
 import { followPatterns } from './doc/sketchPattern';
 import { toBuild } from './doc/expand';
 import { add, BASE, capFrame, cross, startFrame, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, stepsOn, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
@@ -40,7 +41,7 @@ import { defaultFont } from './doc/text';
 import { fontSource } from './ui/textStyle';
 import { autoSheet, FIRST_PAGE, newSheet, NO_CUT, shownBodies, titleBlockOf, viewAxes } from './doc/sheets';
 import { stepsKey } from './kernel/key';
-import type { Area, Backdrop, Body, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, ExportKind, ExportTo, Sketch, SketchPattern, SketchPlacement, SheetView, SplitFeature, ThreadFeature, Unit } from './doc/types';
+import type { Area, Backdrop, Body, BodyPattern, BulgeFeature, CameraState, DraftFeature, FingersFeature, ImageRef, Joint, Material, PhotoSphere, WorkPlane, BooleanOp, Curve, Doc, Expr, ExtrudeSource, Feature, Group, Profile, SideSize, RenderShot, ExportKind, ExportTo, Sketch, SketchPattern, SketchPlacement, SheetView, SplitFeature, ThreadFeature, Unit } from './doc/types';
 import { openFile, readHandle, saveFile, type OpenedFile } from './io/access';
 import { addVersion, EXTENSION, pack, unpack, versionDate, type Version } from './io/design';
 import { pairKey, type ClashAsk, type ClashHit, type ClashResult } from './kernel/clash';
@@ -135,7 +136,7 @@ const cubeDoc = (units?: Unit) => runCommand(emptyDoc(units), 'box', { length: 5
 /** Per shape (by id): the reference point of its fields (-1, 0, 1 per own axis; default the centre). */
 const shapeRefs = new Map<string, [number, number]>();
 const refOf = (id: string): [number, number] => shapeRefs.get(id) ?? [0, 0];
-const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, (next, prev) => followPatterns(followSizes(next, prev, (id) => shapeRefs.get(id)), prev));
+const history = new History<Doc>(import.meta.env.DEV ? sampleDoc() : cubeDoc(), 200, (next, prev) => followBodyPatterns(followPatterns(followSizes(next, prev, (id) => shapeRefs.get(id)), prev), prev));
 /** Selected objects (bodies and sketches) and, inside a single selected sketch, its selected shapes. */
 let selected: string[] = history.current.bodies.slice(0, 1).map((p) => p.id);
 let shapeSel: string[] = [];
@@ -3132,22 +3133,29 @@ function checkbox(label: string, title: string, on: boolean, change: (on: boolea
  * pattern step in the sketch (`sketch_pattern`), its copies following the originals. Shapes selected of one such
  * pattern only (originals or copies): that pattern again, to change (`editing`).
  */
-function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid', editing?: SketchPattern) {
+function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid', editing?: SketchPattern | BodyPattern) {
+  const doc = history.current;
+  const bodyEdit = editing && 'linked' in editing ? editing : undefined;
+  const sketchEdit = editing && !('linked' in editing) ? editing : undefined;
   const sketch = activeSketch();
   const frame = viewer.sketches.find((v) => v.id === sketch)?.frame;
-  const own = history.current.sketches.find((s) => s.id === sketch);
+  const own = bodyEdit ? undefined : doc.sketches.find((s) => s.id === sketch);
   // a sketch selected alone (not drawing in it): all its shapes
-  const shapes = !own ? [] : editing ? editing.of : shapeSel.length ? shapeSel : sketching ? [] : own.shapes.map((q) => q.id);
+  const shapes = !own ? [] : sketchEdit ? sketchEdit.of : shapeSel.length ? shapeSel : sketching ? [] : own.shapes.map((q) => q.id);
   const on = sketch && frame && shapes.length ? { sketch, frame } : undefined;
   if (on && !editing && shapeSel.length) {
     const of = own!.patterns?.find((p) => shapeSel.every((id) => p.of.includes(id) || p.copies.some((c) => c.includes(id))));
     if (of) return patternTool(of.mode, of);
   }
-  if (on && editing?.mode === 'around' && mode === 'around') return patternPanel(shapes, mode, { at: new Vector3(...toWorld(on.frame, editing.at[0], editing.at[1])), dir: new Vector3(...on.frame.n), what: 'its centre' }, on, editing);
+  if (on && sketchEdit?.mode === 'around' && mode === 'around') return patternPanel(shapes, mode, { at: new Vector3(...toWorld(on.frame, sketchEdit.at[0], sketchEdit.at[1])), dir: new Vector3(...on.frame.n), what: 'its centre' }, on, sketchEdit);
+  // bodies and groups of one body pattern selected (originals or copies): that pattern changed
+  const ofPattern = (p: BodyPattern, id: string) => p.of.includes(id) || p.copies.some((c) => c.some(([o, copy]) => copy === id && p.of.includes(o)));
+  const stored = !on && !editing && selected.length ? doc.bodyPatterns?.find((p) => selected.every((id) => ofPattern(p, id))) : undefined;
+  if (stored) return patternTool(stored.mode, stored);
+  if (bodyEdit?.mode === 'around' && mode === 'around') return patternPanel(bodyEdit.of, mode, { at: new Vector3(...bodyEdit.at), dir: new Vector3(...bodyEdit.dir), what: 'its axis' }, undefined, bodyEdit);
   // an Alt-picked edge: around it; groups whole (with all they hold), bodies not in one of them
-  const doc = history.current;
   const inGroups = new Set(contents(doc, selected.filter((id) => doc.groups.some((g) => g.id === id))));
-  const sources = on ? shapes : selected.filter((id) => doc.groups.some((g) => g.id === id) || (doc.bodies.some((b) => b.id === id) && !inGroups.has(id)));
+  const sources = on ? shapes : bodyEdit ? bodyEdit.of : selected.filter((id) => doc.groups.some((g) => g.id === id) || (doc.bodies.some((b) => b.id === id) && !inGroups.has(id)));
   if (!sources.length) {
     const picked: string[] = [];
     pending = {
@@ -3192,8 +3200,8 @@ function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid',
   patternPanel(sources, 'grid', undefined, on, editing);
 }
 
-/** `sources`: bodies and groups, or with `on` shapes of that sketch (worked in its plane's coordinates: u, v, its normal Z); `editing`: a pattern of that sketch, changed (its values first, when of this mode). */
-function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxis, on?: { sketch: string; frame: Frame }, editing?: SketchPattern) {
+/** `sources`: bodies and groups, or with `on` shapes of that sketch (worked in its plane's coordinates: u, v, its normal Z); `editing`: a pattern of that sketch, or of those bodies, changed (its values first, when of this mode). */
+function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxis, on?: { sketch: string; frame: Frame }, editing?: SketchPattern | BodyPattern) {
   const doc0 = history.current;
   const u = UNITS[doc0.units];
   const f = on?.frame;
@@ -3222,67 +3230,27 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   let [turnCopies, overall] = [was?.mode === 'around' ? was.turn : true, false];
   let texts: string[] = [];
   const gridGroup = newId();
-  /** Each copy's move for these values (the original left out). */
-  const moves = (v: number[]): Matrix4[] => {
-    const out: Matrix4[] = [];
-    if (mode === 'around' && axis) {
-      const [count, angle] = [Math.max(1, Math.round(v[0])), v[1]];
-      const step = Math.abs(angle) >= 360 ? angle / count : angle / Math.max(1, count - 1);
-      for (let k = 1; k < count; k++) {
-        const turn = new Matrix4().makeTranslation(axis.at).multiply(new Matrix4().makeRotationAxis(axis.dir, (k * step * Math.PI) / 180)).multiply(new Matrix4().makeTranslation(axis.at.clone().negate()));
-        // not turned: only moved where their middle goes
-        out.push(turnCopies ? turn : new Matrix4().makeTranslation(middle.clone().applyMatrix4(turn).sub(middle)));
-      }
-      return out;
-    }
-    const counts = [0, 1, 2].map((k) => (k < dims ? pcs(k) : 1));
-    const steps = [0, 1, 2].map((k) => (k < dims ? way(k) * (overall ? (v[dims + k] - size.getComponent(k)) / Math.max(1, counts[k] - 1) : size.getComponent(k) + v[dims + k]) : 0));
-    let index = 0;
-    for (let z = 0; z < counts[2]; z++)
-      for (let y = 0; y < counts[1]; y++)
-        for (let x = 0; x < counts[0]; x++) {
-          if (!index++) continue;
-          const spin = new Matrix4().makeTranslation(middle).multiply(new Matrix4().makeRotationZ((((index - 1) * v[2 * dims]) * Math.PI) / 180)).multiply(new Matrix4().makeTranslation(middle.clone().negate()));
-          out.push(new Matrix4().makeTranslation(x * steps[0], y * steps[1], z * steps[2]).multiply(spin));
-        }
-    return out;
-  };
+  // a body pattern's copies: linked or not (changed later: the copies added from then on)
+  let linked = editing && 'linked' in editing ? editing.linked : linkedCopies;
   const apply = () => {
-    // counts and degrees as numbers, the spacings as lengths (mm)
-    const v = texts.map((t, i) => (mode === 'grid' && i >= dims && i < 2 * dims ? (length(t || '0') ?? 0) : (number(t || '0') ?? 0)));
+    // a pattern step: its copies follow what they copy, and the texts typed (parameters too)
+    const t = texts.map((x) => x || '0');
     if (on) {
-      // a pattern step in the sketch: its copies follow the shapes, and the texts typed (parameters too)
-      const t = texts.map((x) => x || '0');
       const how = mode === 'around' ? { count: t[0], angle: t[1], at: [axis!.at.x, axis!.at.y], turnCopies } : { pcs: [t[0], t[1]], gap: [t[2], t[3]], overall, turnEach: t[4] };
       const next = runCommand(doc0, 'sketch_pattern', { sketch: on.sketch, shapes: sources, mode, ...how, units: doc0.units, ...(editing ? { pattern: editing.id } : {}) }).doc;
       if (history.current === doc0) history.push(next);
       else history.replace(next);
       return update();
     }
-    const made: [string, string][] = [];
-    const taken = takenOf(doc0, sources);
-    const all = moves(v).map((move, k) => {
-      const c = copiesOf(doc0, taken.bodies, taken.sketches, ` ${k + 2}`, linkedCopies, taken.groups);
-      made.push(...c.pairs);
-      // every body copied where the move puts it, by its own position (a group's too: its origin stays, as a body pulled
-      // from a sketch fixed in the world would not follow it)
-      const from = new Map(c.pairs.map(([a, b]) => [b, a]));
-      return {
-        bodies: c.bodies.map((b) => {
-          const was = bodyPlaces.get(from.get(b.id)!);
-          return was ? { ...b, ...placementIn(parentPlace(from.get(b.id)!), move.clone().multiply(was)) } : b;
-        }),
-        sketches: c.sketches,
-        groups: c.groups,
-      };
-    });
-    const copies = { bodies: all.flatMap((c) => c.bodies), sketches: all.flatMap((c) => c.sketches), groups: all.flatMap((c) => c.groups) };
-    let next = listedAfter(withOwnTools({ ...doc0, bodies: [...doc0.bodies, ...copies.bodies], sketches: [...doc0.sketches, ...copies.sketches], groups: [...doc0.groups, ...copies.groups] }, copies.bodies.map((c) => c.id)), made);
-    // unlinked grid: the originals and their copies in one group "Grid", where the first original was
-    if (mode === 'grid' && !linkedCopies && all.length) {
+    const how = mode === 'around' ? { count: t[0], angle: t[1], at: axis!.at.toArray(), dir: axis!.dir.toArray(), turnCopies } : { pcs: t.slice(0, 3), gap: t.slice(3, 6), size: size.toArray(), overall, turnEach: t[6] };
+    const made = runCommand(doc0, 'body_pattern', { ids: sources, mode, ...how, mid: middle.toArray(), linked, units: doc0.units, ...(editing ? { pattern: editing.id } : {}) });
+    let next = made.doc;
+    const copies = next.bodyPatterns?.find((p) => p.id === made.result)?.copies.flatMap((c) => c.filter(([o]) => sources.includes(o)).map(([, id]) => id)) ?? [];
+    // a new unlinked grid: the originals and their copies in one group "Grid", where the first original was
+    if (!editing && mode === 'grid' && !linked && copies.length) {
       const parent = doc0.bodies.find((b) => b.id === sources[0])?.group ?? doc0.groups.find((g) => g.id === sources[0])?.parent ?? null;
       const group: Group = { id: gridGroup, name: 'Grid', parent, visible: true, origin: { kind: 'parent' }, order: rank(doc0, sources[0]) };
-      next = movedInto({ ...next, groups: [...next.groups, group] }, [...sources, ...topCopies(copies)], gridGroup, groupPlace(parent));
+      next = movedInto({ ...next, groups: [...next.groups, group] }, [...sources, ...copies], gridGroup, groupPlace(parent));
     }
     if (history.current === doc0) history.push(next);
     else history.replace(next);
@@ -3313,7 +3281,7 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
           ...axes.map((a, k) => ({ label: `${a} gap`, value: was?.mode === 'grid' ? displayText(was.gap[k], doc0.units) : fmt(5 / u), reach: reach(k), title: `${a} gap: between the copies` })),
           { label: 'Turn each °', value: was?.mode === 'grid' ? was.turn.e : '0', raw: true, title: 'Turn each °: every copy turned this much more than the one before, around its middle' },
         ];
-  const link = checkbox('Linked', 'The copies are linked copies: they share their steps, editing one edits all of them', linkedCopies, (on) => ((linkedCopies = on), apply()));
+  const link = checkbox('Linked', editing ? 'The copies added from now on are linked copies: they share their steps' : 'The copies are linked copies: they share their steps, editing one edits all of them', linked, (on) => ((linked = linkedCopies = on), apply()));
   // around: another axis, the values kept
   const setAxis = panelButton('Set axis', 'Click another axis: an edge or line, a circle (its centre) or a point (Z through it)', () => {
     toolHint = 'Pattern around: click the new axis · [{cancel}] keeps this one';

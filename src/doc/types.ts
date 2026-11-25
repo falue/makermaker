@@ -163,6 +163,20 @@ export type ShellFeature = { id: string; type: 'shell'; thickness: Expr; open: [
  */
 export type CoatFeature = { id: string; type: 'coat'; thickness: Expr; corners: 'sharp' | 'round'; exclude: { at: [number, number, number]; n: [number, number, number] }[]; skin?: boolean };
 
+/**
+ * Copies of bodies and groups `of` (the Pattern tool) that follow them: `copies`, per copy in pattern order, the pairs
+ * [original, copy] of every body and group copied (`of` and what is inside them). As many as its values ask for
+ * (parameters too), each placed in the world where its original is, moved by the pattern. Grid: `pcs` along X / Y / Z
+ * (negative: the other way), `gap` between copies (`overall`: from the first's start to the last's end) counting from
+ * `size`, the originals' size when it was set (mm), each copy turned `turn`° more around `mid` (world). Around: `count`
+ * with the originals over `angle`° (360: evenly all round) around the world axis through `at` along `dir`; `turn`:
+ * the copies turn with it, else they only move (by `mid`). `linked`: its copies are linked copies. Counts and degrees
+ * are numbers in mm Exprs, as a revolve's angle.
+ */
+export type BodyPattern = { id: string; of: string[]; copies: [string, string][][]; linked: boolean; mid: [number, number, number] } & (
+  | { mode: 'grid'; pcs: [Expr, Expr, Expr]; gap: [Expr, Expr, Expr]; overall: boolean; turn: Expr; size: [number, number, number] }
+  | { mode: 'around'; count: Expr; angle: Expr; at: [number, number, number]; dir: [number, number, number]; turn: boolean }
+);
 /** The body mirrored across a plane (body-local: through `o`, normal `n`). */
 export type MirrorFeature = { id: string; type: 'mirror'; o: [number, number, number]; n: [number, number, number] };
 
@@ -756,6 +770,8 @@ export interface Doc {
   bodies: Body[];
   sketches: Sketch[];
   groups: Group[];
+  /** Patterns of bodies and groups, in the order made: their copies follow them (see `patternedBodies`). */
+  bodyPatterns?: BodyPattern[];
   sections: Section[];
   joints: Joint[];
   planes: WorkPlane[];

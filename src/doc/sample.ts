@@ -1,4 +1,4 @@
-import type { Doc, Expr, Body, Group, Joint, Profile, Sketch, Feature, Unit, Material, WorkPlane, Sheet, SheetView, SheetText, Dimension } from './types';
+import type { BodyPattern, Doc, Expr, Body, Group, Joint, Profile, Sketch, Feature, Unit, Material, WorkPlane, Sheet, SheetView, SheetText, Dimension } from './types';
 import { PLAIN_TEXT } from './text';
 
 export const ex = (e: string | number, u: Unit = 'mm'): Expr => ({ e: String(e), u });
@@ -260,6 +260,14 @@ function scaleTest(): Body {
   return { ...block, features: [...block.features, hole, { id: newId(), type: 'scale', at: [-10, -10, 0], by: ex(1.5) }] };
 }
 
+/** A body pattern: a peg and its copies 6 apart along X, $pegs in all (change $pegs: copies come and go). */
+function bodyPatternTest(): { bodies: Body[]; pattern: BodyPattern } {
+  const peg = solid('Peg 1', '#a9c4d8', [-40, 460, 0], [circle(0, 0, 8)], 12);
+  const copies = [1, 2, 3].map((k): Body => ({ ...peg, id: newId(), name: `Peg ${k + 1}`, position: [ex(-40 + 14 * k), ex(460), ex(0)] }));
+  const pattern: BodyPattern = { id: newId(), of: [peg.id], copies: copies.map((c) => [[peg.id, c.id]]), linked: false, mid: [-40, 460, 0], mode: 'grid', pcs: [ex('$pegs'), ex(1), ex(1)], gap: [ex(6), ex(6), ex(6)], size: [8, 8, 12], overall: false, turn: ex(0) };
+  return { bodies: [peg, ...copies], pattern };
+}
+
 /** A test piece for the unwrap export: a lamp shade (a cone cut off, revolved), rolled out exactly round its apex. */
 function unwrapTest(): Body {
   const shade: Profile = { id: newId(), kind: 'polygon', pts: [[0, 0], [22, 0], [12, 30], [0, 30]], r: ex(0), rot: ex(0) };
@@ -479,12 +487,14 @@ export function sampleDoc(): Doc {
   // its hole an M16 thread (shown, not modelled): a drawing's Ø dimension on it reads M16
   const arm = lever();
   const page = leverPage(arm.id);
+  const pegs = bodyPatternTest();
   const nut: Body = { ...hex, features: [...hex.features, { id: newId(), type: 'thread', at: [0, 0, 0], dir: [0, 0, 1], r: 7, inside: true, size: 'M16', d: ex(16), pitch: ex(2), length: ex(10), modeled: false }] };
   return {
     schema: 39,
     units: 'mm',
-    params: { $ply: ex('4mm') },
-    bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...shellCoatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest(), scaleTest(), arm],
+    params: { $ply: ex('4mm'), $pegs: ex('4') },
+    bodyPatterns: [pegs.pattern],
+    bodies: [plate, disc, pin, block, ball, nut, ...materialTests, ...edgeTests(), ...cutTest(), split.body, ...hinged.bodies, bulgeTest(), ...fingerTests(), ...coatTests(), ...shellCoatTests(), ...attached.bodies, ...clash.bodies, stepsTest(), ...turned.bodies, ...linkTest(), ...laserTests(), unwrapTest(), scaleTest(), ...pegs.bodies, arm],
     sketches: [
       outline,
       {

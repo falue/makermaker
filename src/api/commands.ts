@@ -9,11 +9,12 @@ import { ex, newId, unturned } from '../doc/sample';
 import { evalLength, isPlain, UNITS } from '../doc/expr';
 import { paramLookup, paramName, resolve } from '../doc/resolve';
 import { workFrame } from '../doc/workplane';
+import { patternedBodies } from '../doc/bodyPattern';
 import { inSeries } from '../doc/copies';
 import { patterned } from '../doc/sketchPattern';
 import { autoSheet, FIRST_PAGE, PAPERS, titleBlockOf } from '../doc/sheets';
 import { scaledShape, type DrawnProfile } from '../doc/profiles';
-import type { Body, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Paper, Profile, Sketch, SketchPattern, SketchPlacement, Unit } from '../doc/types';
+import type { Body, BodyPattern, CoatFeature, Curve, Doc, Expr, Feature, Group, Material, MaterialLook, Paper, Profile, Sketch, SketchPattern, SketchPlacement, Unit } from '../doc/types';
 
 /**
  * The CAD command API: every modelling command as a pure step from one document to the next, described well enough
@@ -34,6 +35,16 @@ const len = (v: unknown): Expr => ex(typeof v === 'number' ? +v.toFixed(6) : Str
 const deg = len;
 const num = (v: unknown, fallback = 0) => (typeof v === 'number' ? v : v === undefined ? fallback : Number(v));
 const xyz = (v: unknown): [number, number, number] => (Array.isArray(v) ? [num(v[0]), num(v[1]), num(v[2])] : [0, 0, 0]);
+/** A value given: a number as it is (mm, a count, degrees), an expression kept (its bare numbers in `unit`); left out: `fallback`. */
+const given = (v: unknown, fallback: number, unit: Unit = 'mm'): Expr => (v === undefined ? ex(fallback) : typeof v === 'number' ? ex(+v.toFixed(6)) : ex(String(v), unit));
+/** `given` for each of `fallback`'s values (`v`: a list of them). */
+const givenAll = (v: unknown, fallback: number[], unit?: Unit) => fallback.map((f, k) => given(Array.isArray(v) ? v[k] : undefined, f, unit));
+/** Throws when values of command `name` do not resolve (an unknown name …). */
+function resolves(name: string, values: object, doc: Doc) {
+  const errors = new Map<string, string>();
+  resolve(values, paramLookup(doc.params), '', errors);
+  if (errors.size) throw new Error(`${name}: ${[...errors].map(([k, m]) => `${k.slice(1)}: ${m}`).join('; ')}`);
+}
 
 /** The command's input checked against its parameters: a missing one that is needed, or a wrong type, throws. */
 function check(name: string, c: Command, args: Args) {
@@ -275,19 +286,49 @@ export const COMMANDS: Record<string, Command> = {
       const of = (a.shapes as string[] | undefined) ?? old?.of ?? [];
       const originals = of.map((id) => s.shapes.find((q) => q.id === id));
       if (!of.length || originals.some((q) => !q)) throw new Error('sketch_pattern: "shapes" should be shapes of that sketch');
-      // a number: as given (mm, counts, degrees); an expression: kept, a gap's bare numbers in `units`
-      const value = (v: unknown, fallback: number, unit: Unit = 'mm'): Expr => (v === undefined ? ex(fallback) : typeof v === 'number' ? ex(+v.toFixed(6)) : ex(String(v), unit));
-      const two = (v: unknown, fallback: [number, number], unit?: Unit): [Expr, Expr] => [0, 1].map((k) => value(Array.isArray(v) ? v[k] : undefined, fallback[k], unit)) as [Expr, Expr];
       const u = (a.units as Unit | undefined) ?? 'mm';
-      const how = a.mode === 'grid' ? { mode: 'grid' as const, pcs: two(a.pcs, [3, 1]), gap: two(a.gap, [5, 5], u), overall: !!a.overall, turn: value(a.turnEach, 0) } : { mode: 'around' as const, count: value(a.count, 6), angle: value(a.angle, 360), at: (Array.isArray(a.at) ? [num(a.at[0]), num(a.at[1])] : [0, 0]) as [number, number], turn: a.turnCopies !== false };
-      const errors = new Map<string, string>();
-      resolve(how, paramLookup(doc.params), '', errors);
-      if (errors.size) throw new Error(`sketch_pattern: ${[...errors].map(([k, m]) => `${k.slice(1)}: ${m}`).join('; ')}`);
+      const how = a.mode === 'grid' ? { mode: 'grid' as const, pcs: givenAll(a.pcs, [3, 1]) as [Expr, Expr], gap: givenAll(a.gap, [5, 5], u) as [Expr, Expr], overall: !!a.overall, turn: given(a.turnEach, 0) } : { mode: 'around' as const, count: given(a.count, 6), angle: given(a.angle, 360), at: (Array.isArray(a.at) ? [num(a.at[0]), num(a.at[1])] : [0, 0]) as [number, number], turn: a.turnCopies !== false };
+      resolves('sketch_pattern', how, doc);
       // its copies (the old ones' ids kept) as many as its values ask for: `patterned` adds and drops them
       const pattern: SketchPattern = { id: old?.id ?? newId(), of, copies: old?.copies ?? [], ...how };
       const patterns = old ? s.patterns!.map((p) => (p.id === old.id ? pattern : p)) : [...(s.patterns ?? []), pattern];
       const sketch = patterned({ ...s, patterns }, paramLookup(doc.params), doc.units);
       return { doc: { ...doc, sketches: doc.sketches.map((x, k) => (k === i ? sketch : x)) }, result: pattern.id };
+    },
+  },
+  body_pattern: {
+    doc: "Copies of bodies and groups in a grid along X / Y / Z or around an axis, stored: counts, gaps and degrees may be expressions ('$n'), and the copies follow (added or dropped as the count asks, placed where their originals are, moved by the pattern). With `pattern`: changes that pattern instead.",
+    params: [
+      { name: 'ids', type: 'ids', doc: 'the bodies and groups to repeat (with `pattern`: its own if left out)', optional: true },
+      { name: 'mode', type: 'enum', values: ['grid', 'around'], doc: 'a grid or around an axis' },
+      { name: 'pcs', type: 'point3', doc: 'grid: [along X, Y, Z] counting the originals, negative: the other way (left out: [3, 1, 1])', optional: true },
+      { name: 'gap', type: 'point3', doc: 'grid: [X, Y, Z] mm between copies (left out: 5)', optional: true },
+      { name: 'size', type: 'point3', doc: "grid: the originals' size along X / Y / Z, mm, the gap counts from (left out: 0, the gap is the step)", optional: true },
+      { name: 'overall', type: 'boolean', doc: "grid: `gap` is the whole size from the first copy's start to the last one's end", optional: true },
+      { name: 'turnEach', type: 'number', doc: 'grid: degrees each copy turns more than the one before, around `mid` (Z)', optional: true },
+      { name: 'count', type: 'number', doc: 'around: how many, counting the originals (left out: 6)', optional: true },
+      { name: 'angle', type: 'number', doc: 'around: degrees from the originals to the last copy; 360: evenly all round (left out)', optional: true },
+      { name: 'at', type: 'point3', doc: 'around: a point of the axis, [x, y, z] mm in the world (left out: the origin)', optional: true },
+      { name: 'dir', type: 'point3', doc: 'around: the axis direction (left out: [0, 0, 1])', optional: true },
+      { name: 'turnCopies', type: 'boolean', doc: 'around: the copies turn with it (left out: true), else they only move', optional: true },
+      { name: 'mid', type: 'point3', doc: "the originals' middle in the world, mm: what Turn each turns around and unturned copies move by (left out: the first one's origin)", optional: true },
+      { name: 'linked', type: 'boolean', doc: 'the copies are linked copies, sharing their steps (left out: false)', optional: true },
+      { name: 'pattern', type: 'id', doc: 'an existing body pattern to change', optional: true },
+      { name: 'units', type: 'enum', values: ['mm', 'cm', 'm', 'in', 'ft'], doc: "the unit of bare numbers in `gap`'s expressions (left out: mm)", optional: true },
+    ],
+    run: (doc, a) => {
+      const old = a.pattern === undefined ? undefined : doc.bodyPatterns?.find((p) => p.id === a.pattern);
+      if (a.pattern !== undefined && !old) throw new Error(`body_pattern: no pattern "${String(a.pattern)}"`);
+      const of = (a.ids as string[] | undefined) ?? old?.of ?? [];
+      if (!of.length || of.some((id) => !doc.bodies.some((b) => b.id === id) && !doc.groups.some((g) => g.id === id))) throw new Error('body_pattern: "ids" should be bodies or groups');
+      const u = (a.units as Unit | undefined) ?? 'mm';
+      const how = a.mode === 'grid' ? { mode: 'grid' as const, pcs: givenAll(a.pcs, [3, 1, 1]) as [Expr, Expr, Expr], gap: givenAll(a.gap, [5, 5, 5], u) as [Expr, Expr, Expr], size: a.size === undefined ? ([0, 0, 0] as [number, number, number]) : xyz(a.size), overall: !!a.overall, turn: given(a.turnEach, 0) } : { mode: 'around' as const, count: given(a.count, 6), angle: given(a.angle, 360), at: xyz(a.at), dir: a.dir === undefined ? ([0, 0, 1] as [number, number, number]) : xyz(a.dir), turn: a.turnCopies !== false };
+      resolves('body_pattern', how, doc);
+      const first = placesOf(doc).world.get(of[0]);
+      const mid = a.mid === undefined ? ((first ? new Vector3().setFromMatrixPosition(first).toArray() : [0, 0, 0]) as [number, number, number]) : xyz(a.mid);
+      const pattern: BodyPattern = { id: old?.id ?? newId(), of, copies: old?.copies ?? [], linked: !!a.linked, mid, ...how };
+      const bodyPatterns = old ? doc.bodyPatterns!.map((p) => (p.id === old.id ? pattern : p)) : [...(doc.bodyPatterns ?? []), pattern];
+      return { doc: patternedBodies({ ...doc, bodyPatterns }), result: pattern.id };
     },
   },
   extrude: {
