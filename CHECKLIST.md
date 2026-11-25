@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-25
+- [ ] Type `$` in any value field (Objects tab open): the left column shows Parameters; leave the field: Objects again; click into the Parameters list meanwhile: it stays (d0d0214)
 - [ ] Parameters in any case: with $fuseDia, type `$fusedia` or `$FUSEDIA` in a value: it takes $fuseDia's value; `$fu` + Tab completes it; adding `$FuseDia` in the list says it exists (552f881)
 
 ### 2026-11-24
