@@ -10,8 +10,8 @@ import { keyName, pressed, role, roleKeyName, toggles } from '../ui/keys';
 import { keepInside } from '../ui/inside';
 
 const v3 = (a: V3) => new THREE.Vector3(...a);
-const PICK_HINT = 'Click a face or sketch to extrude · [Shift]-click: more (again: drops it) · double-click: everything inside a shape · a sketch in the list: all of it · [Enter] pulls them · [Esc] stops';
-const pullHint = () => `Pull, or type a depth · [Tab] how far back · [${keyName('toObject')}] to object · [${keyName('measureValue')}] measure · [Alt] held: both ways from the plane · [Shift] coarse · [Ctrl] precise · click or [Enter]: done · [Esc] back to picking (picks kept, click more)`;
+const PICK_HINT = 'Click a face or sketch to extrude · [{add}]-click: more (again: drops it) · double-click: everything inside a shape · a sketch in the list: all of it · [{confirm}] pulls them · [{cancel}] stops';
+const pullHint = () => `Pull, or type a depth · [{otherSide}] how far back · [{toObject}] to object · [{measureValue}] measure · [{centre}] held: both ways from the plane · [{constrain}] coarse · [{precise}] precise · click or [{confirm}]: done · [{cancel}] back to picking (picks kept, click more)`;
 
 /**
  * A face of a body: where it was clicked, its outward normal (world), which face of which mesh, the finish (fillet /
@@ -241,7 +241,7 @@ export class ExtrudeTool implements Tool {
         // the next click picks how far: the pointer shows again for it
         this.reaching = true;
         this.view.unlockPointer();
-        this.host.hint('To object: click a corner, edge or face · its distance goes into the size (type on to calculate with it) · [Esc] Abort');
+        this.host.hint('To object: click a corner, edge or face · its distance goes into the size (type on to calculate with it) · [{cancel}] Abort');
         return this.aim(this.view.aimHere()), true;
       }
       if (this.roundFace() && e.key === roleKeyName('centre')) return (p.tap ||= !e.repeat), true;
@@ -415,7 +415,7 @@ export class ExtrudeTool implements Tool {
   }
 
   private pullHint() {
-    const round = this.roundFace() ? ` · [${roleKeyName('centre')}] Ø, R or offset` : '';
+    const round = this.roundFace() ? ` · [{centre}] Ø, R or offset` : '';
     return pullHint() + round + (this.switches() ? OP_HINT : '');
   }
 
@@ -477,7 +477,7 @@ export class ExtrudeTool implements Tool {
     this.view.markFaces(p ? [] : this.faces, hover && 'face' in hover ? hover.face : null);
     // pulling: while aiming what the pointer reaches (what T does is in the size label)
     const pulling = p && this.reaching && [this.aimed, 'Its distance goes into the size'].filter(Boolean).join('\n');
-    this.host.cursorTip(p ? pulling || null : this.count() ? 'Hit Enter to start extruding' : null);
+    this.host.cursorTip(p ? pulling || null : this.count() ? `Hit ${keyName('confirm')} to start extruding` : null);
     this.labels.replaceChildren();
     if (p) {
       // the depth at the end, how far back behind the plane (when it reaches back or is typed into)

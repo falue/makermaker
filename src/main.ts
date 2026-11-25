@@ -61,7 +61,7 @@ import { sectionControls } from './ui/sections';
 import { explodeTree } from './viewer/explode';
 import { EXPORT_KINDS, loadSettings, openSettings, saveSettings } from './ui/settings';
 import { pythonTerminal } from './ui/terminal';
-import { MAC, pressed, role, roleKeyName, send, type Action, comboText, keyName, keyOf, keysOf } from './ui/keys';
+import { pressed, role, roleKeyName, send, type Action, comboText, keyOf, keysOf, withKeys } from './ui/keys';
 import { openCommandBox } from './ui/commandBox';
 import { caret, installCompletion } from './ui/complete';
 import { installTooltips } from './ui/tooltip';
@@ -434,7 +434,7 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
         if (phase === 'done') stopTool(), render();
       },
       {
-        hint: 'Drag up: fillet, down: chamfer · [Shift] coarse · [Ctrl] precise · type a size (minus: chamfer) · release or [Enter]: done · [Esc] Abort',
+        hint: 'Drag up: fillet, down: chamfer · [{constrain}] coarse · [{precise}] precise · type a size (minus: chamfer) · release or [{confirm}]: done · [{cancel}] Abort',
         label: (mm, typed) => `${mm >= 0 ? 'Fillet' : 'Chamfer'} ${typed === undefined ? Math.abs(mm).toFixed(2) : caret(typed)}`,
         endOnUp: true,
       },
@@ -1485,7 +1485,7 @@ function applyBoolean(op: BooleanOp) {
         applyBoolean(op);
       },
     };
-    toolHint = `Click the body that keeps the result · then the ones to ${{ union: 'join', subtract: 'cut it', intersect: 'intersect' }[op]} · [Enter] applies · [Esc] Abort`;
+    toolHint = `Click the body that keeps the result · then the ones to ${{ union: 'join', subtract: 'cut it', intersect: 'intersect' }[op]} · [{confirm}] applies · [{cancel}] Abort`;
     return showSelection();
   }
   const [target, ...tools] = ids;
@@ -1900,7 +1900,7 @@ function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: {
         if (selected.length) moveAlong(first, all, start);
       },
     };
-    toolHint = `Click what to move${all ? '' : ` along ${'XYZ'[first]}`} · Shift / ${MAC ? '⌘' : 'Ctrl'}-click several, then [Enter] · [Esc] Abort`;
+    toolHint = `Click what to move${all ? '' : ` along ${'XYZ'[first]}`} · [{add}] / [{addOne}]-click several, then [{confirm}] · [{cancel}] Abort`;
     return render();
   }
   const fields: (HTMLInputElement | null)[] = [null, null, null];
@@ -2089,7 +2089,7 @@ function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: {
   const linkedLabel = Object.assign(document.createElement('label'), { title: 'Copies are linked copies: they share their steps, editing one edits all of them', hidden: !made });
   linkedLabel.append(linked, 'Linked');
   // copies made already (Duplicate, paste): no Copy; Linked only while their sources are there
-  box.append(toObject, fromTo, ...(made ? [] : [copyLabel]), ...(made && !made.sources.length ? [] : [linkedLabel]), panelButton('✓', 'Move it (Enter); Esc: Abort', () => confirm()));
+  box.append(toObject, fromTo, ...(made ? [] : [copyLabel]), ...(made && !made.sources.length ? [] : [linkedLabel]), panelButton('✓', 'Move it ({confirm}); {cancel}: Abort', () => confirm()));
   if (all) [2, 1, 0].forEach(open); // all three, then the cursor goes to `first`
   open(first);
   show();
@@ -2339,7 +2339,7 @@ function cutTool(note = '') {
   if (face && bodies.length > 1) bodies = bodies.filter((b) => b !== face.body);
   if (!bodies.length) {
     pending = { tool: 'cut', pick: (id) => (cancelPending(), (selected = [id]), showSelection(), cutTool()) };
-    toolHint = 'Click the body to cut · [Esc] Abort';
+    toolHint = 'Click the body to cut · [{cancel}] Abort';
     return render();
   }
   [selected, shapeSel] = [bodies, []];
@@ -2389,7 +2389,7 @@ function cutTool(note = '') {
     const y = n.clone().cross(x);
     viewer.showCut([[o.clone().sub(x).sub(y), o.clone().add(x).sub(y), o.clone().add(x).add(y), o.clone().sub(x).add(y)]]);
   };
-  toolHint = note + 'Click where to cut · [Esc] done · a face, work plane or empty space: straight, on its plane · a sketch line or shape: along it · a ball or cylinder: along its surface · [Shift]-click a body: cut it too, or not · [Esc] Abort';
+  toolHint = note + 'Click where to cut · [{cancel}] done · a face, work plane or empty space: straight, on its plane · a sketch line or shape: along it · a ball or cylinder: along its surface · [{add}]-click a body: cut it too, or not · [{cancel}] Abort';
   render();
   viewer.pickFace((face) => {
     toolHint = null;
@@ -2469,7 +2469,7 @@ function cutPanel(bodies: string[], cutters: Map<string, SplitFeature['cutter']>
   };
   cutting = { chunks: chunkIds, bodies, refresh };
   [selected, shapeSel] = [bodies, []];
-  const hint = `Cut${bodies.length > 1 ? ` ${bodies.length} bodies` : ''}: set the offset, pick what stays · type or scrub it, ${keyName('toObject')}: to object${cutter.kind === 'plane' ? ' · the turn (Set axis: what it turns around)' : ''} · [Enter] cuts, then the next · [Esc] Abort`;
+  const hint = `Cut${bodies.length > 1 ? ` ${bodies.length} bodies` : ''}: set the offset, pick what stays · type or scrub it, {toObject}: to object${cutter.kind === 'plane' ? ' · the turn (Set axis: what it turns around)' : ''} · [{confirm}] cuts, then the next · [{cancel}] Abort`;
   toolHint = hint;
   /** The chunks cut by the cutter as typed, those to be deleted see-through red; the cutting surface shown. */
   const show = () => {
@@ -2602,7 +2602,7 @@ function cutPanel(bodies: string[], cutters: Map<string, SplitFeature['cutter']>
   const setAxis = () => {
     angles?.disarm();
     picking = true;
-    toolHint = 'Click what the plane turns around · an edge or line, or a circle (its centre) · [Esc] keeps the axis';
+    toolHint = 'Click what the plane turns around · an edge or line, or a circle (its centre) · [{cancel}] keeps the axis';
     render();
     const mid = whole.getCenter(new Vector3());
     const size = (whole.getSize(new Vector3()).length() || 100) * 0.72;
@@ -2705,7 +2705,7 @@ function cutPanel(bodies: string[], cutters: Map<string, SplitFeature['cutter']>
       ? [cell(...turnField, angles!.buttons()), Object.assign(document.createElement('button'), { className: 'set-axis', textContent: 'Set axis', title: 'Click an edge or line (the plane turns around it) or a circle (around its centre)', onclick: setAxis })]
       : []),
     segmented,
-    panelButton('✓', 'Cut, then the next cut can start (Enter); Esc: Abort', () => void finish(true)),
+    panelButton('✓', 'Cut, then the next cut can start ({confirm}); {cancel}: Abort', () => void finish(true)),
   );
   choose(keep);
   atTop(box);
@@ -2728,7 +2728,7 @@ function revolveTool() {
   const chosen = own.filter((q) => shapeSel.includes(q.id));
   const shapes = chosen.length ? chosen : own;
   if (!s || !shapes.length) {
-    toolHint = 'Revolve: click a closed sketch shape · inside or its outline · [Esc] Abort';
+    toolHint = 'Revolve: click a closed sketch shape · inside or its outline · [{cancel}] Abort';
     render();
     return viewer.pickFace((face) => {
       toolHint = null;
@@ -2759,7 +2759,7 @@ function revolveTool() {
   }
   const picked = pickedAxis();
   if (picked) return viewer.dropPicked(), around(picked);
-  toolHint = "Revolve: click the axis · a sketch line or a body edge in the shapes' plane · [Esc] Abort";
+  toolHint = "Revolve: click the axis · a sketch line or a body edge in the shapes' plane · [{cancel}] Abort";
   render();
   viewer.pickAxis(around, (a) => (tips.cursorTip(a ? `${a.what}\nThe shapes turn around it` : null), viewer.showAxis(a, new Vector3(...f.o), 200)));
 }
@@ -2787,7 +2787,7 @@ function revolveEdit(id: string, fresh = false) {
   const src = f.source;
   const first = path![3] === '0';
   let angles: ReturnType<typeof angleControl> | null = null;
-  const panel = stepPanel(id, `Revolve: type or scrub the angle, or turn it with its button${first ? '' : ' · Add or Cut'} · [Enter] Finalize · [Esc] Abort`, [{ key: 'angle', label: 'Angle °', raw: true, title: 'Angle °: how far the shapes turn around the axis' }], {
+  const panel = stepPanel(id, `Revolve: type or scrub the angle, or turn it with its button${first ? '' : ' · Add or Cut'} · [{confirm}] Finalize · [{cancel}] Abort`, [{ key: 'angle', label: 'Angle °', raw: true, title: 'Angle °: how far the shapes turn around the axis' }], {
     choices: first ? [] : [{ key: 'mode', options: [['add', 'Add', 'It adds to the body'], ['cut', 'Cut', 'It cuts the body']] }],
     fix: (d) => (angles?.show(), d),
     done: () => angles?.end(),
@@ -2825,7 +2825,7 @@ const editingText = () => {
 const untyped = (input: HTMLInputElement) => document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === input.value.length;
 
 /** What angle steps a pointer turn has, for hints. */
-const angleKeys = () => `[Shift] ${SketchTool.angleStep}° steps, [A] / [Shift A] finer / coarser, [Ctrl] ${settings.minAngle}°`;
+const angleKeys = () => `[{constrain}] ${SketchTool.angleStep}° steps, [{moreSnaps}] / [{fewerSnaps}] finer / coarser, [{precise}] ${settings.minAngle}°`;
 
 /**
  * The one way to change an angle, around `axis` (null: none now; `zero`: where 0° lies, else where the pointer starts):
@@ -2863,7 +2863,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
     if (!click) return;
     viewer.cancelFacePick();
     [picks, before, hintBefore] = [true, input.value, toolHint];
-    toolHint = `Move around the axis to turn · click keeps it · ${angleKeys()} · [Esc] Abort`;
+    toolHint = `Move around the axis to turn · click keeps it · ${angleKeys()} · [{cancel}] Abort`;
     render();
     viewer.pickFace((face) => {
       if (!picks) return;
@@ -2899,7 +2899,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
         done();
       }, true);
     };
-    toolHint = 'To object: click where it is now, then where it goes · their angle goes into the field · [Esc] Abort';
+    toolHint = 'To object: click where it is now, then where it goes · their angle goes into the field · [{cancel}] Abort';
     render();
     next();
   };
@@ -3052,7 +3052,7 @@ function valuePanel(fields: { label: string; value: string; reach?: (p: Vector3)
     end(pressed(e, 'confirm'));
   };
   // the most important first: `fields` in order, then `extra`; `before` only when a choice matters more than any value
-  box.append(...before, ...cells, ...extra, panelButton('✓', 'Keep it (Enter); Esc: Abort', () => end(true)));
+  box.append(...before, ...cells, ...extra, panelButton('✓', 'Keep it ({confirm}); {cancel}: Abort', () => end(true)));
   document.body.append(box);
   atTop(box);
   // centred again when its width changes (fields shown or hidden after it opened)
@@ -3172,14 +3172,14 @@ function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid',
         else render();
       },
     };
-    toolHint = 'Pattern: click the bodies to repeat (a second click drops it) or a sketch · [Enter] Finalize · [Esc] Abort';
+    toolHint = 'Pattern: click the bodies to repeat (a second click drops it) or a sketch · [{confirm}] Finalize · [{cancel}] Abort';
     return render();
   }
   if (mode === 'around') {
     // an edge Alt-picked first is the axis
     const picked = pickedAxis();
     if (picked) return viewer.dropPicked(), patternPanel(sources, 'around', picked, on, editing);
-    toolHint = on ? 'Pattern around: click the centre · a circle or arc (its centre), a point, or an edge through the sketch · [Esc] Abort' : 'Pattern around: click the axis · an edge or line, a circle (its centre) or a point (Z through it) · [Esc] Abort';
+    toolHint = on ? 'Pattern around: click the centre · a circle or arc (its centre), a point, or an edge through the sketch · [{cancel}] Abort' : 'Pattern around: click the axis · an edge or line, a circle (its centre) or a point (Z through it) · [{cancel}] Abort';
     render();
     return viewer.pickAxis(
       (a) => {
@@ -3322,7 +3322,7 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   const link = checkbox('Linked', 'The copies are linked copies: they share their steps, editing one edits all of them', linkedCopies, (on) => ((linkedCopies = on), apply()));
   // around: another axis, the values kept
   const setAxis = panelButton('Set axis', 'Click another axis: an edge or line, a circle (its centre) or a point (Z through it)', () => {
-    toolHint = 'Pattern around: click the new axis · [Esc] keeps this one';
+    toolHint = 'Pattern around: click the new axis · [{cancel}] keeps this one';
     render();
     viewer.pickAxis(
       (a) => {
@@ -3355,7 +3355,7 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   // sketch shapes are not linked
   const extra = [...(mode === 'around' ? [checkbox('Turn copies', 'Copies turn with the pattern (else only move)', turnCopies, (on) => ((turnCopies = on), apply()))] : []), ...(on ? [] : [link])];
   const what = editing ? 'Change pattern' : 'Pattern';
-  const panel = valuePanel(fields, change, (ok) => (angles?.end(), ok ? render() : history.current !== doc0 ? undo() : render()), mode === 'around' ? `${what} around: how many, over how many degrees · counting the original · [Enter] Finalize · [Esc] Abort` : `${what} grid: counts and gaps · along ${axes.join(' / ')}, the gap between copies (or Overall), a turn per copy · [Enter] Finalize · [Esc] Abort`, extra, [switcher]);
+  const panel = valuePanel(fields, change, (ok) => (angles?.end(), ok ? render() : history.current !== doc0 ? undo() : render()), mode === 'around' ? `${what} around: how many, over how many degrees · counting the original · [{confirm}] Finalize · [{cancel}] Abort` : `${what} grid: counts and gaps · along ${axes.join(' / ')}, the gap between copies (or Overall), a turn per copy · [{confirm}] Finalize · [{cancel}] Abort`, extra, [switcher]);
   // between the fields: Overall before the distances, Set axis before the angle
   panel.inputs[mode === 'around' ? 1 : dims].parentElement!.before(overallBox ?? setAxis);
   texts = fields.map((f) => f.value);
@@ -3465,7 +3465,7 @@ function projectTool() {
     });
   }
   projecting = true;
-  toolHint = 'Project: click faces, edges and points of bodies: they become shapes in the sketch, seen square onto its plane · double-click an edge: the edges it runs on with · [Esc] Done';
+  toolHint = 'Project: click faces, edges and points of bodies: they become shapes in the sketch, seen square onto its plane · double-click an edge: the edges it runs on with · [{cancel}] Done';
   viewer.aiming = (a) => tips.cursorTip(a ? `${a.what}\nProject into the sketch${alongEdge(a.what) ? '\nDouble-click: with the edges it runs on with' : ''}` : null);
   const next = () =>
     viewer.pickFace(async (p) => {
@@ -3539,7 +3539,7 @@ function mirrorTool() {
     // an edge Alt-picked first is the line
     const line = pickedAxis();
     if (line) return viewer.dropPicked(), across(line);
-    toolHint = 'Mirror: click the line or edge to mirror across · [Esc] Abort';
+    toolHint = 'Mirror: click the line or edge to mirror across · [{cancel}] Abort';
     render();
     const option = mirrorOption(false);
     return viewer.pickAxis((a) => (option.remove(), across(a)), (a) => (tips.cursorTip(a ? `${a.what}\nMirror across it` : null), viewer.showAxis(a, a?.at, 60)));
@@ -3561,7 +3561,7 @@ function mirrorTool() {
         else render();
       },
     };
-    toolHint = 'Mirror: click the bodies to mirror (a second click drops it) · [Enter] Finalize · or select sketch shapes first · [Esc] Abort';
+    toolHint = 'Mirror: click the bodies to mirror (a second click drops it) · [{confirm}] Finalize · or select sketch shapes first · [{cancel}] Abort';
     return render();
   }
   const mirrored = (point: Vector3, normal: Vector3) => {
@@ -3582,7 +3582,7 @@ function mirrorTool() {
   // a face Alt-picked first is the plane (with nothing else selected: its own body mirrored across it)
   const face = viewer.pickedFaceItems()[0];
   if (face) return viewer.dropPicked(), mirrored(face.point, face.n);
-  toolHint = 'Mirror: click the face or an orange middle plane to mirror across · empty space: the base plane facing you · [Esc] Abort';
+  toolHint = 'Mirror: click the face or an orange middle plane to mirror across · empty space: the base plane facing you · [{cancel}] Abort';
   render();
   const option = mirrorOption(true);
   // three planes through the bodies' middle, square to X, Y and Z, a little bigger than they are: a click mirrors across one
@@ -3617,7 +3617,7 @@ function threadTool() {
   if (own) return viewer.dropPicked(), threadPanel(own.f.body, own.t!);
   const face = chosen.find((f) => f.round);
   if (face) return viewer.dropPicked(), threadOn(face.body, face.round!, face.point);
-  toolHint = 'Thread: click a round face · of a hole or a shaft · or a thread: edit it · [Esc] Abort';
+  toolHint = 'Thread: click a round face · of a hole or a shaft · or a thread: edit it · [{cancel}] Abort';
   render();
   viewer.pickFace((face) => {
     toolHint = null;
@@ -3864,7 +3864,7 @@ function threadPanel(body: string, id: string, fresh = false) {
     ],
     write,
     (ok) => (ok ? render() : fresh || history.current !== doc0 ? undo() : render()),
-    `Thread ${feature.inside ? 'in a hole: Modelled or Pilot (tap-drill hole)' : 'on a shaft: Modelled or Plain'} · pick its size · Custom: type Ø and pitch · the ${where} fits it · its length (${keyName('toObject')}: to a point) · [Enter] Finalize · [Esc] Abort`,
+    `Thread ${feature.inside ? 'in a hole: Modelled or Pilot (tap-drill hole)' : 'on a shaft: Modelled or Plain'} · pick its size · Custom: type Ø and pitch · the ${where} fits it · its length ({toObject}: to a point) · [{confirm}] Finalize · [{cancel}] Abort`,
     [],
     [kinds, systems, pick],
   );
@@ -3890,7 +3890,7 @@ function bulgeTool() {
   const last = viewer.lastFaceItem();
   const face = viewer.pickedFaceItems()[0] ?? (last && selected.includes(last.body) ? last : null);
   if (face) return viewer.dropPicked(), bulgeOn(face);
-  toolHint = 'Bulge: click a face or sketch shape · a flat face domes, a round one swells · a closed sketch shape: a dome of its own · [Esc] Abort';
+  toolHint = 'Bulge: click a face or sketch shape · a flat face domes, a round one swells · a closed sketch shape: a dome of its own · [{cancel}] Abort';
   render();
   viewer.pickFace(
     (picked) => {
@@ -3912,7 +3912,7 @@ function draftTool() {
   const last = viewer.lastFaceItem();
   const face = viewer.pickedFaceItems()[0] ?? (last && selected.includes(last.body) ? last : null);
   if (face) return viewer.dropPicked(), draftOn(face);
-  toolHint = 'Draft: click the face to draft (a flat one) · [Esc] Abort';
+  toolHint = 'Draft: click the face to draft (a flat one) · [{cancel}] Abort';
   render();
   viewer.pickFace((picked) => {
     toolHint = null;
@@ -4036,7 +4036,7 @@ function draftPanel(body: string, id: string, fresh = false, degPerPx = 0.2) {
       if (ok || !(fresh || history.current !== doc0)) render();
       else undo();
     },
-    'Draft: drag the body up / down or type the angle (inward; negative: outward) · [Shift] angle steps, [A] / [Shift A] finer / coarser, [Ctrl] precise · Set axis: the hinge it turns about (its bottom side first) · [Enter] Finalize · [Esc] Abort',
+    'Draft: drag the body up / down or type the angle (inward; negative: outward) · [{constrain}] angle steps, [{moreSnaps}] / [{fewerSnaps}] finer / coarser, [{precise}] precise · Set axis: the hinge it turns about (its bottom side first) · [{confirm}] Finalize · [{cancel}] Abort',
     [setAxis],
   );
   const angles = angleControl({ input: panel.inputs[0], axis: hinge, idle: () => !picking });
@@ -4180,7 +4180,7 @@ function bulgePanel(body: string, id: string, fresh = false) {
     ],
     write,
     (ok) => (ok ? render() : fresh || history.current !== doc0 ? undo() : render()),
-    `Bulge: where its peak is · X / Y / Z from the middle; across the face: its height (negative: a dent) · ${keyName('toObject')}: the height to a point · Fullness: -4 pointy, 0 pillow, 1 dome, 4 flat top · [Enter] Finalize · [Esc] Abort`,
+    `Bulge: where its peak is · X / Y / Z from the middle; across the face: its height (negative: a dent) · {toObject}: the height to a point · Fullness: -4 pointy, 0 pillow, 1 dome, 4 flat top · [{confirm}] Finalize · [{cancel}] Abort`,
   );
 }
 
@@ -4261,7 +4261,7 @@ function editStep(body: string, id: string) {
   const path = stepPath(doc, id);
   const f = path && (getIn(doc, path) as Feature);
   if (!f) return;
-  const end = ' · [Enter] Finalize · [Esc] Abort';
+  const end = ' · [{confirm}] Finalize · [{cancel}] Abort';
   const name = (q: { sketch: string }) => doc.sketches.find((k) => k.id === q.sketch)?.name ?? 'a deleted sketch';
   switch (f.type) {
     case 'thread':
@@ -4279,7 +4279,7 @@ function editStep(body: string, id: string) {
     case 'diameter':
       return stepPanel(id, `Diameter: the ${f.inside ? "hole's new Ø (0: filled)" : "shaft's new Ø"}${end}`, [{ key: 'd', label: 'Ø', title: `Ø: the ${f.inside ? 'hole' : 'shaft'}'s new diameter (it was ${fmt(2 * f.r)} mm)` }]);
     case 'shell':
-      return stepPanel(id, `Shell: the wall thickness · ${keyName('toObject')}: to a point${end}`, [{ key: 'thickness', label: 'Wall', reach: nearestSide, title: `Wall: how thick · ${keyName('toObject')}: the distance from a point to the nearest side of the body` }], { extra: () => [panelNote(f.open.length ? `${f.open.length} face${f.open.length === 1 ? '' : 's'} open` : 'closed, hollow inside')] });
+      return stepPanel(id, `Shell: the wall thickness · {toObject}: to a point${end}`, [{ key: 'thickness', label: 'Wall', reach: nearestSide, title: `Wall: how thick · {toObject}: the distance from a point to the nearest side of the body` }], { extra: () => [panelNote(f.open.length ? `${f.open.length} face${f.open.length === 1 ? '' : 's'} open` : 'closed, hollow inside')] });
     case 'sphere':
       return stepPanel(id, `Sphere: its Ø and where its centre is${end}`, [{ key: 'd', label: 'Ø' }, ...(['x', 'y', 'z'] as const).map((k) => ({ key: k, label: k.toUpperCase(), title: `${k.toUpperCase()}: where its centre is` }))]);
     case 'piece':
@@ -4386,7 +4386,7 @@ function extrudeEdit(id: string) {
       ...(plane ? [panelButton('Unlink', 'Copy the shapes into this step, so the sketch no longer changes it', unlink)] : []),
     ];
   };
-  panel = stepPanel(id, `${first ? 'Extrude' : 'Join / Cut'}: H how far it reaches from its plane · Back: behind it${first ? '' : ' · Join or Cut'}${src.kind === 'own' ? ' · its shapes\' sizes' : ''} · [Enter] Finalize · [Esc] Abort`, [
+  panel = stepPanel(id, `${first ? 'Extrude' : 'Join / Cut'}: H how far it reaches from its plane · Back: behind it${first ? '' : ' · Join or Cut'}${src.kind === 'own' ? ' · its shapes\' sizes' : ''} · [{confirm}] Finalize · [{cancel}] Abort`, [
     { key: 'depth', label: 'H', title: 'H: how far it reaches from its plane' },
     { key: 'back', label: 'Back', title: 'Back: how far it also reaches behind its plane' },
     ...(src.kind === 'own' ? ownShapeFields(src.profiles) : []),
@@ -4434,7 +4434,7 @@ function offsetTool() {
   const body = faces[0]?.body ?? selected.find((id) => history.current.bodies.some((b) => b.id === id));
   if (!body) {
     pending = { tool: 'shell', pick: (id) => (cancelPending(), (selected = [id]), showSelection(), offsetTool()) };
-    toolHint = 'Offset: select sketch shapes first · or click a body to hollow it (shell) · [Esc] Abort';
+    toolHint = 'Offset: select sketch shapes first · or click a body to hollow it (shell) · [{cancel}] Abort';
     return render();
   }
   // the shell shows at once (closed, 2 mm walls); each face clicked opens live; one undo step
@@ -4449,7 +4449,7 @@ function offsetTool() {
   const keys = (e: KeyboardEvent) => !editingText() && pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), walls());
   const stop = () => ((ended = true), removeEventListener('keydown', keys, { capture: true }), viewer.cancelFacePick());
   const next = () => {
-    toolHint = `Shell: click the faces to leave open · ${open.length} so far; none: closed, hollow inside · [Enter] then the wall thickness · [Esc] Abort`;
+    toolHint = `Shell: click the faces to leave open · ${open.length} so far; none: closed, hollow inside · [{confirm}] then the wall thickness · [{cancel}] Abort`;
     render();
     viewer.pickFace((face) => {
       if (ended) return;
@@ -4472,7 +4472,7 @@ function offsetTool() {
       problem.hidden = e?.featureId !== shellId;
       problem.textContent = e?.error ?? '';
     };
-    valuePanel([{ label: 'Wall', value: fmt(2 / UNITS[u]), reach: nearestSide, title: `Wall: how thick · ${keyName('toObject')}: the distance from a point to the nearest side of the body` }], ([t]) => (history.replace(setIn(history.current, [...path, 'thickness'], { e: t, u })), update()), (ok) => ((wallCheck = null), ok ? void dropFailedShell(body, shellId) : undo()), 'Shell: the wall thickness · type or scrub it · [Enter] Finalize · [Esc] Abort', [problem]);
+    valuePanel([{ label: 'Wall', value: fmt(2 / UNITS[u]), reach: nearestSide, title: `Wall: how thick · {toObject}: the distance from a point to the nearest side of the body` }], ([t]) => (history.replace(setIn(history.current, [...path, 'thickness'], { e: t, u })), update()), (ok) => ((wallCheck = null), ok ? void dropFailedShell(body, shellId) : undo()), 'Shell: the wall thickness · type or scrub it · [{confirm}] Finalize · [{cancel}] Abort', [problem]);
     wallCheck();
   };
   addEventListener('keydown', keys, { capture: true });
@@ -4559,7 +4559,7 @@ function clashTool() {
   let lit: number | null = null;
   const box = Object.assign(document.createElement('div'), { className: 'clash-panel', onmousedown: (e: MouseEvent) => e.stopPropagation() });
   const head = Object.assign(document.createElement('div'), { className: 'head' });
-  head.append(Object.assign(document.createElement('h3'), { textContent: 'Interference and clearance' }), closeButton('Close (Esc)', () => clashClose?.()));
+  head.append(Object.assign(document.createElement('h3'), { textContent: 'Interference and clearance' }), closeButton('Close ({cancel})', () => clashClose?.()));
   const clearance = Object.assign(document.createElement('input'), { className: 'number', value: state.clearance, spellcheck: false, title: `0: real overlaps only. Above it: also what comes this close (${u()})` });
   Object.assign(clearance.dataset, { complete: '', noMeasure: '' });
   clearance.oninput = () => {
@@ -4738,7 +4738,7 @@ function coatTool() {
   const owners = [...new Set((face ? [face.body] : contents(doc, selected)).map((id) => stepsOf(doc, id)))].filter((i) => i >= 0);
   if (!owners.length) {
     pending = { tool: 'shell', pick: (id) => (cancelPending(), (selected = [id]), showSelection(), coatTool()) };
-    toolHint = 'Coat: click a body · [Esc] Abort';
+    toolHint = 'Coat: click a body · [{cancel}] Abort';
     return render();
   }
   const pl = face && bodyPlace(face.body);
@@ -4840,7 +4840,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
     chosen = chosen.map((e) => ({ ...e, item: viewer.faceItemAt(body, e.at, e.n) }));
     const next = () => {
       viewer.markFaces(chosen.flatMap((e) => e.item ?? []));
-      toolHint = 'Coat: click faces to exclude: they stay where they are · again: back · [Esc] shows the coat again';
+      toolHint = 'Coat: click faces to exclude: they stay where they are · again: back · [{cancel}] shows the coat again';
       render();
       viewer.pickFace((face) => {
         if (!face) {
@@ -4867,7 +4867,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
     };
     next();
   };
-  const hint = `Coat${also.length ? ` ${also.length + 1} bodies` : ''}: how thick, live · sharp or round corners${also.length ? '' : ' · faces to exclude · new body: a skin around it'} · [Enter] Finalize · [Esc] Abort`;
+  const hint = `Coat${also.length ? ` ${also.length + 1} bodies` : ''}: how thick, live · sharp or round corners${also.length ? '' : ' · faces to exclude · new body: a skin around it'} · [{confirm}] Finalize · [{cancel}] Abort`;
   const panel = valuePanel(
     [{ label: 'Thickness', value: start.f.thickness.e, title: 'How much thicker, on all sides' }],
     ([t]) => picking || set({ thickness: { e: t, u: history.current.units } }),
@@ -4920,7 +4920,7 @@ function offsetShapes(sketch: string) {
     if (q.kind === 'line' && p.kind === 'line') return { ...q, id, pts: roundPts(beside(p.pts, d)) };
     return { ...q, id };
   };
-  const hint = 'Offset: how far outside · type or scrub it; negative: inside, a line: to its left · [Enter] Finalize · [Esc] Abort';
+  const hint = 'Offset: how far outside · type or scrub it; negative: inside, a line: to its left · [{confirm}] Finalize · [{cancel}] Abort';
   let last = 2;
   const apply = (d: number) => {
     last = d;
@@ -4965,7 +4965,7 @@ function fingerJoint() {
       },
       apply: () => picked.length >= 2 && run(),
     };
-    toolHint = 'Finger joint: click the two bodies that overlap or touch · Shift-click more (a whole box) · [Enter] Finalize · [Esc] Abort';
+    toolHint = 'Finger joint: click the two bodies that overlap or touch · [{add}]-click more (a whole box) · [{confirm}] Finalize · [{cancel}] Abort';
     return render();
   }
   // a pair joined already keeps its joint (the step of its first body), the panel sets it again: never two joints on one pair
@@ -5103,7 +5103,7 @@ function fingersPanel(body: string, id: string, fresh = false, more: [string, st
       if (ok || !(fresh || history.current !== doc0)) render();
       else undo();
     },
-    `Finger joint${more.length ? `, all ${joints.length}` : ''}: how many fingers · or a finger length (exact; the count empties) · the clearance between fingers${more.length ? '' : ' · From point: the fingers count from there'} · [Enter] keeps ${more.length ? 'them' : 'it'} · [Esc] Abort`,
+    `Finger joint${more.length ? `, all ${joints.length}` : ''}: how many fingers · or a finger length (exact; the count empties) · the clearance between fingers${more.length ? '' : ' · From point: the fingers count from there'} · [{confirm}] keeps ${more.length ? 'them' : 'it'} · [{cancel}] Abort`,
     more.length ? [] : [fromButton, clearFrom],
   );
   status();
@@ -5139,7 +5139,7 @@ function measureTool(use?: (mm: number) => void, done?: () => void) {
   const show = (items: [string, number, (boolean | 3)?, boolean?][], note = '') => {
     buttons.clear();
     box.replaceChildren(
-      ...(note ? [Object.assign(document.createElement('span'), { className: 'hint', textContent: note })] : []),
+      ...(note ? [Object.assign(document.createElement('span'), { className: 'hint', textContent: withKeys(note) })] : []),
       ...items.map(([label, mm, area, about]) => {
         const power = area === 3 ? 3 : area ? 2 : 1;
         const [name, size] = power === 1 ? [u, UNITS[u]] : UP[u];
@@ -5286,7 +5286,7 @@ function measureTool(use?: (mm: number) => void, done?: () => void) {
           viewer.showMeasureLine(null);
           viewer.showMeasured(edges, faces);
           if (edges.length || faces.length) showParts();
-          else show([], 'Click a point, or Alt-click an edge or face');
+          else show([], 'Click a point, or {parts}-click an edge or face');
           // one edge for a waiting field: no doubt what goes in
           if (use && 'edge' in part && edges.length === 1)
             return void askEdge(part.edge, part.refs).then(() => {
@@ -5334,7 +5334,7 @@ function measureTool(use?: (mm: number) => void, done?: () => void) {
       false,
       'alt',
     );
-  toolHint = `Distance measure: click points (each from the one before) · [Alt]-click an edge or face, [Shift] [Alt] adds more (their total) · ${use ? 'click a value or its line in the view: it goes in, back to where you were' : 'click a value or its line in the view: copy'} · [Esc] ${use ? 'goes back' : 'stops'}`;
+  toolHint = `Distance measure: click points (each from the one before) · [{parts}]-click an edge or face, [{add}] [{parts}] adds more (their total) · ${use ? 'click a value or its line in the view: it goes in, back to where you were' : 'click a value or its line in the view: copy'} · [{cancel}] ${use ? 'goes back' : 'stops'}`;
   viewer.aiming = (a) => tips.cursorTip(a?.what ?? null);
   // what was selected first is measured at once: Alt-picked edges or faces, a sketch's selected shapes, bodies
   const first = () => {
@@ -5362,7 +5362,7 @@ function measureTool(use?: (mm: number) => void, done?: () => void) {
     show([['L', size.x, false, about], ['W', size.y, false, about], ['H', size.z, false, about], ['Volume', bodies.reduce((n, m) => n + m.volume, 0), 3, bodies.some((m) => !m.exact)]]);
     return true;
   };
-  if (use || !first()) show([], 'Click a point, or Alt-click an edge or face');
+  if (use || !first()) show([], 'Click a point, or {parts}-click an edge or face');
   document.body.append(box);
   place();
   render();
@@ -5385,7 +5385,7 @@ function planeTool() {
   if (edge || face) viewer.dropPicked();
   if (edge) return edgePlane(edge.at, edge.to);
   if (face) return facePlane(face);
-  toolHint = 'Work plane: click a face (on it), a straight edge (along it) or a point (through it and two more) · empty space: the base plane facing you · or select a sketch, or Alt-click a face or edge first · [Esc] Abort';
+  toolHint = 'Work plane: click a face (on it), a straight edge (along it) or a point (through it and two more) · empty space: the base plane facing you · or select a sketch, or [{parts}]-click a face or edge first · [{cancel}] Abort';
   viewer.aiming = (a) => tips.cursorTip(a ? `${a.what}\n${planeAim(a.what)}` : null);
   render();
   viewer.pickFace((p) => {
@@ -5502,14 +5502,14 @@ function planePanel(id: string, fresh = false) {
   };
   const now = () => history.current.planes[i];
   const setPlane = (next: Partial<WorkPlane>) => change(setIn(history.current, ['planes', String(i)], { ...now(), ...next }));
-  const hint = `Work plane: its offset (${keyName('toObject')}: a point's distance, type on, e.g. /2 for halfway) · the mode above picks it anew · [Enter] Finalize · [Esc] Abort`;
+  const hint = `Work plane: its offset ({toObject}: a point's distance, type on, e.g. /2 for halfway) · the mode above picks it anew · [{confirm}] Finalize · [{cancel}] Abort`;
   // one pick at a time: `take` gets each click (true: picking goes on); the snap a click takes shows while hovering (`lit`: a face or edge lit whole)
   let picking: string | null = null;
   const pick = (what: string, tip: string, take: (p: PickedFace) => boolean, lit = false) => {
     angles.disarm();
     viewer.cancelFacePick();
     picking = what;
-    toolHint = `Work plane: ${tip} · [Esc] stops`;
+    toolHint = `Work plane: ${tip} · [{cancel}] stops`;
     viewer.aiming = (a) => tips.cursorTip(a ? `${a.what}\n${tip}` : null);
     status();
     const next = () =>
@@ -5671,8 +5671,8 @@ function sweepTool() {
       done({ sketch: face.sketch.id, shape: q });
     }, false, 'inside');
   };
-  const askPath = (profile: Part) => pick('Sweep: click the path · the line or shape outline it runs along · [Esc] Abort', (path) => make(path, profile));
-  const askProfile = (path: Part) => pick('Sweep: click the profile · a closed shape (inside or its outline) to sweep along the path · [Esc] Abort', (profile) => make(path, profile));
+  const askPath = (profile: Part) => pick('Sweep: click the path · the line or shape outline it runs along · [{cancel}] Abort', (path) => make(path, profile));
+  const askProfile = (path: Part) => pick('Sweep: click the profile · a closed shape (inside or its outline) to sweep along the path · [{cancel}] Abort', (profile) => make(path, profile));
   // selected first, in that order: picked shapes, else each selected sketch's first shape; a line is open (a path)
   const doc = history.current;
   const parts = selected.flatMap((id) => {
@@ -5686,7 +5686,7 @@ function sweepTool() {
   if (open.length === 1 && closed.length === 1) return make(part(open[0]), part(closed[0]));
   if (!open.length && closed.length === 2) return make(part(closed[0]), part(closed[1])); // the first a closed path
   if (parts.length === 1) return open.length ? askProfile(part(open[0])) : askPath(part(closed[0]));
-  pick('Sweep: click the path · the line or shape outline it runs along · [Esc] Abort', askProfile);
+  pick('Sweep: click the path · the line or shape outline it runs along · [{cancel}] Abort', askProfile);
 }
 
 /**
@@ -5725,7 +5725,7 @@ function loftTool() {
     render();
   };
   const next = () => {
-    toolHint = `Loft: click the shapes in order · closed sketch shapes (inside or the outline), one per sketch (${picked.length} so far) · [Enter] Finalize · [Esc] Abort`;
+    toolHint = `Loft: click the shapes in order · closed sketch shapes (inside or the outline), one per sketch (${picked.length} so far) · [{confirm}] Finalize · [{cancel}] Abort`;
     render();
     viewer.pickFace((face) => {
       if (ended) return;
@@ -5754,7 +5754,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   if (selected.length && selectedImages().length === selected.length) return turnImages();
   if (!selected.length) {
     pending = { tool: 'move', pick: (id) => (cancelPending(), (selected = [id]), showSelection(), rotateTool()) };
-    toolHint = 'Rotate: click what to turn · [Esc] Abort';
+    toolHint = 'Rotate: click what to turn · [{cancel}] Abort';
     return render();
   }
   const doc0 = history.current;
@@ -5924,7 +5924,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     }, true);
   };
   const turnHint = () => {
-    toolHint = `Move around the axis to turn, or type degrees · ${angleKeys()}${point ? ' · click its point again: the next axis' : ''} · click or [Enter] Finalize · [Esc] Abort`;
+    toolHint = `Move around the axis to turn, or type degrees · ${angleKeys()}${point ? ' · click its point again: the next axis' : ''} · click or [{confirm}] Finalize · [{cancel}] Abort`;
     render();
   };
   /** The next click sets the axis (in a sketch: the point it turns around). */
@@ -5935,8 +5935,8 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     viewer.showTicks(null);
     lightAxis();
     toolHint = flat
-      ? 'Rotate: click the point it turns around · a corner, a circle: its centre · [Esc] ' + (pivot ? 'keeps the axis' : 'cancels')
-      : 'Rotate: click the axis · an edge or line, a circle (its centre), or a point (Z through it; again: X, then Y) · [Esc] ' + (pivot ? 'keeps the axis' : 'cancels');
+      ? 'Rotate: click the point it turns around · a corner, a circle: its centre · [{cancel}] ' + (pivot ? 'keeps the axis' : 'cancels')
+      : 'Rotate: click the axis · an edge or line, a circle (its centre), or a point (Z through it; again: X, then Y) · [{cancel}] ' + (pivot ? 'keeps the axis' : 'cancels');
     render();
     viewer.pickAxis(
       (a) => {
@@ -5973,7 +5973,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
         else render();
       },
     };
-    toolHint = 'Rotate: click what to turn (a second click drops it) · [Enter] Finalize · [Esc] Abort';
+    toolHint = 'Rotate: click what to turn (a second click drops it) · [{confirm}] Finalize · [{cancel}] Abort';
     render();
   };
   const finish = (ok: boolean) => {
@@ -6024,7 +6024,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     ...(flat ? [] : [button('Set bodies', 'Pick again what turns (a second click drops it); the axis stays', setBodies)]),
     copyBox,
     linked,
-    button('✓', 'Keep it (Enter or a click in the view); Esc: Abort', () => finish(true)),
+    button('✓', 'Keep it ({confirm} or a click in the view); {cancel}: Abort', () => finish(true)),
   );
   document.body.append(box);
   atTop(box);
@@ -6060,7 +6060,7 @@ function scaleTool() {
   if (!flat && !ids.length) {
     if (selected.length) return fail('Scale: select bodies, groups or sketch shapes');
     pending = { tool: 'move', pick: (id) => (cancelPending(), (selected = [id]), showSelection(), scaleTool()) };
-    toolHint = 'Scale: click what to scale · [Esc] Abort';
+    toolHint = 'Scale: click what to scale · [{cancel}] Abort';
     return render();
   }
   // the world axes it takes: shapes their plane's two (those nearest its X and Y), bodies all three
@@ -6197,13 +6197,13 @@ function scaleTool() {
   placeholders();
   box.append(
     panelButton('Middle', 'Scale from the middle of the selection again (a click in the view: from that point)', () => ((pivot = middle.clone()), show(), last?.focus())),
-    panelButton('✓', 'Keep it (Enter); Esc: Abort', () => finish(true)),
+    panelButton('✓', 'Keep it ({confirm}); {cancel}: Abort', () => finish(true)),
   );
   document.body.append(box);
   atTop(box);
   addEventListener('keydown', keys, { capture: true });
   addEventListener('pointerup', refocus, true);
-  toolHint = 'Scale: type sizes (empty: that axis stays) · click a corner, edge or face to scale from it (first: the middle) · [Enter] Finalize · [Esc] Abort';
+  toolHint = 'Scale: type sizes (empty: that axis stays) · click a corner, edge or face to scale from it (first: the middle) · [{confirm}] Finalize · [{cancel}] Abort';
   render();
   watch();
   viewer.aiming(viewer.aimHere());
@@ -6339,7 +6339,7 @@ function attachTool() {
       else render();
     },
   };
-  toolHint = 'Entangle: click the objects that move as one (a second click drops it) · [Enter] Finalize · [Esc] Abort';
+  toolHint = 'Entangle: click the objects that move as one (a second click drops it) · [{confirm}] Finalize · [{cancel}] Abort';
   render();
 }
 
@@ -6366,7 +6366,7 @@ function jointTool() {
   const [parent, ...children] = selected.filter(isObject);
   if (!parent) {
     pending = { tool: 'joint', pick: (id) => (cancelPending(), (selected = [id]), showSelection(), jointTool()) };
-    toolHint = 'Joint: click the object that stays · a body or group · [Esc] Abort';
+    toolHint = 'Joint: click the object that stays · a body or group · [{cancel}] Abort';
     return render();
   }
   if (!children.length) {
@@ -6385,10 +6385,10 @@ function jointTool() {
         else render();
       },
     };
-    toolHint = 'Joint: click the objects that move (a second click drops it) · [Enter] Finalize · [Esc] Abort';
+    toolHint = 'Joint: click the objects that move (a second click drops it) · [{confirm}] Finalize · [{cancel}] Abort';
     return render();
   }
-  toolHint = 'Joint: click its axis · an edge or line, or a circle or round edge (through its centre, square to it) · [Esc] Abort';
+  toolHint = 'Joint: click its axis · an edge or line, or a circle or round edge (through its centre, square to it) · [{cancel}] Abort';
   render();
   viewer.pickAxis(
     (a) => {
@@ -6668,13 +6668,13 @@ function jointPanel(id: string, fresh: boolean, reach = 50) {
     button('⇄ Invert', 'Turn or move the other way round', () => write({ axis: { ...now().axis, dir: now().axis.dir.map((v) => -v) as [number, number, number] } })),
     button('⇅ Swap', 'Swap: the first moving object stays, the one that stayed moves (the same motion between them)', swap),
     play,
-    button('✓', 'Keep the changes (Enter); Esc: Abort', () => finish(true)),
+    button('✓', 'Keep the changes ({confirm}); {cancel}: Abort', () => finish(true)),
   );
   choose(now().kind as keyof typeof kinds);
   document.body.append(box);
   atTop(box);
   viewer.showAxis(jointAxis(now()), jointAxis(now()).at, 60);
-  toolHint = `${now().name}: set up the joint · hinge, slider or revolve, its limits (${keyName('toObject')}: to a point), speed or RPM, direction · [Enter] Finalize · [Esc] ${fresh ? 'removes the joint' : 'drops the changes'}`;
+  toolHint = `${now().name}: set up the joint · hinge, slider or revolve, its limits ({toObject}: to a point), speed or RPM, direction · [{confirm}] Finalize · [{cancel}] ${fresh ? 'removes the joint' : 'drops the changes'}`;
   render();
   setTimeout(() => (maxInput.focus(), maxInput.select()));
   addEventListener('keydown', keys, { capture: true });
@@ -6723,11 +6723,11 @@ function attachPanel(id: string) {
     e.preventDefault();
     finish(pressed(e, 'confirm'));
   };
-  box.append(pick, panelButton('✓', 'Keep it (Enter); Esc: Abort', () => finish(true)));
+  box.append(pick, panelButton('✓', 'Keep it ({confirm}); {cancel}: Abort', () => finish(true)));
   document.body.append(box);
   atTop(box);
   viewer.showMeasureLine(anchor());
-  toolHint = `${now().name}: what goes along with ${[...history.current.bodies, ...history.current.groups].find((o) => o.id === now().parent)?.name}, moving as one · its anchor · [Enter] Finalize · [Esc] Abort`;
+  toolHint = `${now().name}: what goes along with ${[...history.current.bodies, ...history.current.groups].find((o) => o.id === now().parent)?.name}, moving as one · its anchor · [{confirm}] Finalize · [{cancel}] Abort`;
   render();
   addEventListener('keydown', keys, { capture: true });
 }
@@ -6946,7 +6946,7 @@ function pickFor(tool: 'delete' | 'duplicate' | 'hide' | 'bake' | 'origin', act:
       act();
     },
   };
-  toolHint = tool === 'origin' ? 'Click a body to set its origin · [Esc] Abort' : `Click ${tool === 'bake' ? 'a body' : 'a body or sketch'} to ${tool} it · [Esc] Abort`;
+  toolHint = tool === 'origin' ? 'Click a body to set its origin · [{cancel}] Abort' : `Click ${tool === 'bake' ? 'a body' : 'a body or sketch'} to ${tool} it · [{cancel}] Abort`;
   render();
 }
 
@@ -7056,7 +7056,7 @@ function remove() {
   if (pickedPart && !parts) {
     // faces not known as parts of a finish: the fillet or chamfer steps that made them go whole
     const steps = viewer.pickedFaceSpots().map(stepAt);
-    if (!steps.length || !steps.every(finish)) return fail('Only holes (their walls) and faces of fillets and chamfers are deleted: Esc lets the picked faces go, then Del deletes the body');
+    if (!steps.length || !steps.every(finish)) return fail('Only holes (their walls) and faces of fillets and chamfers are deleted: {deselect} lets the picked faces go, then {delete} deletes the body');
     viewer.dropPicked();
     for (const s of steps) {
       const k = stepsOf(doc, s!.body);
@@ -7314,7 +7314,7 @@ function pickOrigin(id: string) {
   const q = new Quaternion();
   const body = history.current.bodies.find((b) => b.id === id);
   (body ? (bodyPlaces.get(id) ?? new Matrix4()).clone().multiply(bodyOrigin(body)) : groupPlace(id)).decompose(new Vector3(), q, new Vector3());
-  pickFrame(q, `Origin: click where it goes · a corner, centre or edge: there, unturned · a face: there, Z out of the face · ${body ? 'the body stays' : 'its contents stay'} · [Esc] Abort`, (m) => {
+  pickFrame(q, `Origin: click where it goes · a corner, centre or edge: there, unturned · a face: there, Z out of the face · ${body ? 'the body stays' : 'its contents stay'} · [{cancel}] Abort`, (m) => {
     if (!m) return;
     const { at, turn } = placementOf(m);
     commit(runCommand(history.current, 'set-origin', { id, at, turn: [turn.rx, turn.ry, turn.rz] }).doc);
@@ -7337,7 +7337,7 @@ function placeSurface(id: string) {
   };
   pickFrame(
     turn,
-    `Overlay of ${b.name}: click where its middle goes · a face: there, its rings and grain on that face · a corner, centre or edge: there, turned as it is · [Esc] Abort`,
+    `Overlay of ${b.name}: click where its middle goes · a face: there, its rings and grain on that face · a corner, centre or edge: there, turned as it is · [{cancel}] Abort`,
     (m) => {
       viewer.previewSurface(id, null);
       if (!m) return;
@@ -7445,19 +7445,19 @@ function alignOriginsPanel(ids: string[]) {
     const target = picked
       ? [Object.assign(document.createElement('span'), { className: 'check', textContent: `Origin: ${picked.what}` }), panelButton('×', "Back to the drawing's axes, each origin where it is", () => ((picked = null), draw()))]
       : [panelButton('Set new origin', 'Pick a point (a face: Z out of it); all of them get that origin', () => {
-          pickFrame(new Quaternion(), 'Align origins: click their new origin · a corner, centre or edge: there, unturned · a face: there, Z out of the face · [Esc] Back', (m, what) => {
+          pickFrame(new Quaternion(), 'Align origins: click their new origin · a corner, centre or edge: there, unturned · a face: there, Z out of the face · [{cancel}] Back', (m, what) => {
             if (m) picked = { m, what };
             draw();
           });
         })];
-    const ok = Object.assign(panelButton('✓', n ? `Align ${n} origin${n === 1 ? '' : 's'}, nothing moves (Enter); Esc: leave them` : 'Nothing to change (Enter or Esc: close)', () => end(true)), { disabled: !n });
+    const ok = Object.assign(panelButton('✓', n ? `Align ${n} origin${n === 1 ? '' : 's'}, nothing moves ({confirm}); {cancel}: leave them` : 'Nothing to change ({confirm} or {cancel}: close)', () => end(true)), { disabled: !n });
     box.replaceChildren(
       toggles,
       ...target,
       ok,
-      closeButton('Close: leave them as they are (Esc)', () => end(false)),
+      closeButton('Close: leave them as they are ({cancel})', () => end(false)),
     );
-    toolHint = `Align origins: X / Y / Z the axes to straighten, ${picked ? 'to the origin picked' : "as the drawing's"} · ${n} of ${groups.length} group origin${groups.length === 1 ? '' : 's'} change (axes shown as they will be) · nothing moves · [Enter] Align · [Esc] Leave them`;
+    toolHint = `Align origins: X / Y / Z the axes to straighten, ${picked ? 'to the origin picked' : "as the drawing's"} · ${n} of ${groups.length} group origin${groups.length === 1 ? '' : 's'} change (axes shown as they will be) · nothing moves · [{confirm}] Align · [{cancel}] Leave them`;
     render();
     atTop(box);
   };
@@ -7491,7 +7491,7 @@ function groupTool() {
       if (selected.length) groupSelection();
     },
   };
-  toolHint = 'Click the objects to group (a second click drops it) · [Enter] Finalize · [Esc] Abort';
+  toolHint = 'Click the objects to group (a second click drops it) · [{confirm}] Finalize · [{cancel}] Abort';
   render();
 }
 
@@ -7985,7 +7985,7 @@ function dragFinish(body: string, feature: string, at: Vector3) {
       if (phase === 'done') stopTool(), render();
     },
     {
-      hint: 'Drag up: bigger, down: smaller · past 0 a fillet turns into a chamfer and back · [Shift] coarse · [Ctrl] precise · type a change · release or [Enter]: done · [Esc] Abort',
+      hint: 'Drag up: bigger, down: smaller · past 0 a fillet turns into a chamfer and back · [{constrain}] coarse · [{precise}] precise · type a change · release or [{confirm}]: done · [{cancel}] Abort',
       label: (d, typed) => {
         const v = clamped(feature, start + d);
         return `${v >= 0 ? 'Fillet' : 'Chamfer'} ${typed === undefined ? Math.abs(v).toFixed(2) : caret(typed)}`;
@@ -8289,7 +8289,7 @@ function extrude() {
 
 /** Picks a face; a section lies on it, removing the side towards the camera. */
 function newSection() {
-  toolHint = 'Section: click a face · empty space: the base plane facing you · it removes what is in front · [Esc] Abort';
+  toolHint = 'Section: click a face · empty space: the base plane facing you · it removes what is in front · [{cancel}] Abort';
   sections.picking(true);
   render();
   viewer.pickFace((face) => {
@@ -8323,7 +8323,7 @@ function showSectionAxis(i: number | null) {
 
 /** The next click sets what a custom section turns around (shown while hovering); Esc keeps it. */
 function sectionAxis(i: number) {
-  toolHint = 'Click what the section turns around · an edge or line, or a circle (its centre) · [Esc] keeps it';
+  toolHint = 'Click what the section turns around · an edge or line, or a circle (its centre) · [{cancel}] keeps it';
   render();
   const id = history.current.sections[i].id;
   viewer.pickAxis(
@@ -8528,7 +8528,7 @@ function versionsPanel() {
   if (sketching) exitSketch();
   const box = Object.assign(document.createElement('div'), { className: 'clash-panel', onmousedown: (e: MouseEvent) => e.stopPropagation() });
   const head = Object.assign(document.createElement('div'), { className: 'head' });
-  head.append(Object.assign(document.createElement('h3'), { textContent: 'Versions' }), closeButton('Back to now (Esc)', () => close(false)));
+  head.append(Object.assign(document.createElement('h3'), { textContent: 'Versions' }), closeButton('Back to now ({cancel})', () => close(false)));
   const list = Object.assign(document.createElement('div'), { className: 'version-list' });
   const keep = Object.assign(panelButton('Restore this version', 'Keep the version shown: one undo step, your last state stays in the undo', () => close(true)), { hidden: true, className: 'primary' });
   let shown: Version | null = null;
@@ -8796,8 +8796,8 @@ function syncFocus() {
   // the sketch group, then the open sub-groups; each says what it is and how to get back to it
   const crumbs = s
     ? [
-        { label: `Sketch: ${s.name}`, title: `${whose(doc, s.id)} · ${names.length ? 'click to go back to it' : 'Esc leaves it'}` },
-        ...names.map((name, i) => ({ label: name, title: `Sub-group of ${i ? names[i - 1] : s.name} · ${i < names.length - 1 ? 'click to go back to it' : 'Esc goes up a level'}` })),
+        { label: `Sketch: ${s.name}`, title: `${whose(doc, s.id)} · ${names.length ? 'click to go back to it' : '{deselect} leaves it'}` },
+        ...names.map((name, i) => ({ label: name, title: `Sub-group of ${i ? names[i - 1] : s.name} · ${i < names.length - 1 ? 'click to go back to it' : '{deselect} goes up a level'}` })),
       ]
     : [];
   const key = `${sketching} ${sketchPath.join()} ${[...solid].join()} ${crumbs.map((c) => c.title).join('›')}`;
@@ -8877,13 +8877,13 @@ function render() {
     // the tool's own notes show in the top bar (see showNote); the footer has the hints for what is selected
     hint:
       (stepSel
-        ? 'A step of this body (lit) · its sketch edits its outline, its faces push and pull it · [Del] removes it'
+        ? 'A step of this body (lit) · its sketch edits its outline, its faces push and pull it · [{delete}] removes it'
         : finishSel
-        ? `${finishSel.mid ? 'A part of a finish' : 'A whole finish'} · drag it to resize (past 0: the other kind) · [Del] ${finishSel.mid ? 'leaves this edge out' : 'deletes it'} · double-click selects the whole finish`
+        ? `${finishSel.mid ? 'A part of a finish' : 'A whole finish'} · drag it to resize (past 0: the other kind) · [{delete}] ${finishSel.mid ? 'leaves this edge out' : 'deletes it'} · double-click selects the whole finish`
         : pickedPart?.kind === 'edge'
-          ? 'Drag a picked edge up: fillet, down: chamfer · [Alt]-click another edge ([Shift]: more), double-click: its tangent chain (a circle, a rounded outline) · [Esc] deselect'
+          ? 'Drag a picked edge up: fillet, down: chamfer · [{parts}]-click another edge ([{add}]: more), double-click: its tangent chain (a circle, a rounded outline) · [{deselect}] deselect'
           : pickedPart?.kind === 'face' && viewer.pickedFinishes()
-            ? 'Picked faces of fillets or chamfers · [Del] leaves their edges out (the last one: the whole finish goes) · [Esc] deselect'
+            ? 'Picked faces of fillets or chamfers · [{delete}] leaves their edges out (the last one: the whole finish goes) · [{deselect}] deselect'
             : null),
     autosave,
     notify: fail,
@@ -9230,11 +9230,11 @@ function exportDialog() {
     else close();
   };
   const head = el('div', 'head');
-  head.append(el('h2', '', 'Export'), closeButton('Close (Esc)', close));
+  head.append(el('h2', '', 'Export'), closeButton('Close ({cancel})', close));
   const check = el('label', 'check');
   check.title = some ? 'Off: all shown objects' : 'Nothing is selected: all shown objects';
   check.append(only, some ? `Only ${name}` : 'Only the selected (nothing is)');
-  const exportButton = Object.assign(el('button', 'primary', 'Export'), { title: 'Export (Enter)', onclick: go });
+  const exportButton = Object.assign(el('button', 'primary', 'Export'), { title: 'Export ({confirm})', onclick: go });
   const answers = el('div', 'answers');
   answers.append(exportButton);
   const inner = el('div', 'box');
@@ -9461,7 +9461,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
         // what is cut now, then the button that changes it
         const state = Object.assign(document.createElement('span'), { className: 'check', textContent: picked ? 'Face picked' : 'Auto face', title: picked ? 'The face picked is cut out' : 'Its biggest flat face is cut out' });
         const faceButton = panelButton('Pick a face', picked ? 'Pick another face of it to cut out' : 'Pick the face of it to cut out (now: its biggest flat one)', () => {
-          toolHint = `Laser: click the face of ${b.name} to cut out · [Esc] Abort`;
+          toolHint = `Laser: click the face of ${b.name} to cut out · [{cancel}] Abort`;
           render();
           viewer.pickFace((p) => {
             toolHint = '';
@@ -9531,7 +9531,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
       kind === 'print' ? segmented([['stl', 'STL'], ['3mf', '3MF'], ['obj', 'OBJ']], () => exportChoice.print, (v) => (exportChoice.print = v)) : segmented([['svg', 'SVG'], ['dxf', 'DXF']], () => exportChoice[kind], (v) => (exportChoice[kind] = v));
     // its title centred, the close button at the right; "Available objects" over the rows; a footer: Kerf left, the formats and Export right
     const head = Object.assign(document.createElement('div'), { className: 'export-head' });
-    head.append(Object.assign(document.createElement('h3'), { textContent: { laser: 'Laser export', unwrap: 'Unwrap export', print: '3D print export' }[kind] }), closeButton('Close (Esc)', close));
+    head.append(Object.assign(document.createElement('h3'), { textContent: { laser: 'Laser export', unwrap: 'Unwrap export', print: '3D print export' }[kind] }), closeButton('Close ({cancel})', close));
     const foot = Object.assign(document.createElement('div'), { className: 'export-foot' });
     // their labels scrub them sideways, as every value field's
     const scrubbed = (input: HTMLInputElement, label: HTMLElement, u: Unit, perPx?: number) => {
@@ -9542,7 +9542,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const stretchLabel = scrubbed(stretch, Object.assign(document.createElement('span'), { textContent: 'Max stretch', title: stretch.title }), 'mm', 0.1); // per cent, 0.1 per px
     foot.append(
       ...(kind === 'laser' ? [cell(kerfLabel, kerf), keyToggle] : []),
-      ...(kind === 'unwrap' ? [...(stretchShown ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' }))] : []), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', checking ? 'Checking the bodies first: a moment' : `Export the ones switched on (Enter)${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary', disabled: checking }));
+      ...(kind === 'unwrap' ? [...(stretchShown ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' }))] : []), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', checking ? 'Checking the bodies first: a moment' : `Export the ones switched on ({confirm})${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary', disabled: checking }));
     const typing = box.querySelector<HTMLInputElement>('input.stretch');
     const caret = typing && typing === document.activeElement ? typing.selectionStart : null;
     box.replaceChildren(head, Object.assign(document.createElement('h4'), { className: 'export-sub', textContent: 'Available objects' }), Object.assign(document.createElement('div'), { className: 'export-rows' }), foot);
@@ -10030,7 +10030,7 @@ function meshUnits(bodies: string[], size: Vec3, unit: Unit, known: boolean) {
   };
   const axis = (k: number) => Object.assign(document.createElement('span'), { className: `axis-${'xyz'[k]}`, textContent: 'XYZ'[k] });
   const text = (t: string) => Object.assign(document.createElement('span'), { textContent: t });
-  box.append(text(known ? 'Its real size, from the file. Its numbers are' : 'The file has no unit. Its numbers are'), ...buttons, text('or its size'), ...fields.flatMap((f, k) => [axis(k), f]), panelButton('✓', 'Done (Enter)', close));
+  box.append(text(known ? 'Its real size, from the file. Its numbers are' : 'The file has no unit. Its numbers are'), ...buttons, text('or its size'), ...fields.flatMap((f, k) => [axis(k), f]), panelButton('✓', 'Done ({confirm})', close));
   scaleTo(UNITS[unit]);
   document.body.append(box);
   addEventListener('keydown', keys, { capture: true });
@@ -10283,7 +10283,7 @@ function calibrate(id: string) {
           update();
         },
         (ok) => (ok ? render() : history.current !== doc0 ? undo() : render()),
-        'Calibrate: the real distance between the two points · [Enter] Finalize · [Esc] Abort',
+        'Calibrate: the real distance between the two points · [{confirm}] Finalize · [{cancel}] Abort',
       );
     }, true);
   viewer.aiming = (a) => {
@@ -10292,7 +10292,7 @@ function calibrate(id: string) {
     viewer.showMeasureLine(pts[0] ?? p, pts[0] ? p : null);
     tips.cursorTip([a && a.what !== 'on picture' && !a.what.startsWith('on face') ? a.what : null, pts.length ? 'Click the second point' : 'Click a point on the picture whose distance to another you know'].filter(Boolean).join('\n'));
   };
-  toolHint = 'Calibrate: click two points on the picture whose distance you know · then type it · [Enter] skips, it stays as it is';
+  toolHint = 'Calibrate: click two points on the picture whose distance you know · then type it · [{confirm}] skips, it stays as it is';
   render();
   pick();
 }
@@ -10325,7 +10325,7 @@ function moveImages(by: Vec3 = [0, 0, 0]) {
       const by = values.map((t) => length(t));
       return by.every((v) => v !== null) ? { ...im, frame: { ...im.frame, o: im.frame.o.map((v, k) => v + by[k]!) as Vec3 } } : null;
     },
-    'Move the picture: X, Y, Z · [Enter] Finalize · [Esc] Abort · or drag it in the view',
+    'Move the picture: X, Y, Z · [{confirm}] Finalize · [{cancel}] Abort · or drag it in the view',
   );
   if (by.some(Boolean)) panel.inputs[0].dispatchEvent(new Event('input'));
   return panel;
@@ -10345,7 +10345,7 @@ function turnImages() {
       const turned = (v: Vec3) => new Vector3(...v).applyAxisAngle(axis, rad).toArray() as Vec3;
       return { ...im, frame: { ...im.frame, x: turned(im.frame.x), y: turned(im.frame.y) } };
     },
-    `Rotate the picture around its middle: move the pointer, or type · ${angleKeys()} · click or [Enter] Finalize · [Esc] Abort`,
+    `Rotate the picture around its middle: move the pointer, or type · ${angleKeys()} · click or [{confirm}] Finalize · [{cancel}] Abort`,
     () => angles.end(),
   );
   // as Rotate does for bodies: the pointer turns it at once, the same arc and steps
@@ -10394,10 +10394,10 @@ let hintShown = '';
 const hintPanel = Object.assign(document.createElement('div'), { className: 'axis-move cut-panel hint-only' });
 // its ×: the Cancel key (Esc unless set otherwise), sent from the page itself: every tool ends as on that key
 hintPanel.append(
-  closeButton('Close: as Esc, the tool ends', () => send('cancel')),
+  closeButton('Close: as {cancel}, the tool ends', () => send('cancel')),
 );
 
-const noteHtml = (t: string) => axisHtml(t).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>');
+const noteHtml = (t: string) => axisHtml(withKeys(t)).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>');
 
 /**
  * The top bar's note: an error (red), else good news (green: its first part big, the rest small below), else the last

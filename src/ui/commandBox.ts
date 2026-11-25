@@ -113,7 +113,7 @@ export function openCommandBox(commands: Command[], calc: (text: string) => stri
     e.stopPropagation();
   };
   const head = Object.assign(document.createElement('div'), { className: 'command-head' });
-  head.append(field, closeButton('Close (Esc)', close));
+  head.append(field, closeButton('Close ({cancel})', close));
   box.append(head, list);
   document.body.append(box);
   addEventListener('pointerdown', outside, true);

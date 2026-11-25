@@ -1,14 +1,16 @@
 
 import { axisHtml } from './axes';
 import { caretHtml } from './complete';
+import { withKeys } from './keys';
 
 /**
- * A tooltip's text as HTML, the footer's way: `[Key]` a key and `**words**` stressed (both white), X / Y / Z in their
+ * A tooltip's text as HTML, the footer's way: `{action}` its key now (see `withKeys`), `[Key]` a key and `**words**` stressed (both white), X / Y / Z in their
  * axis' colours; line by line: `# ` its title, `- ` a point of a list, an empty line a gap, others as they are. The
  * first line's lead before ": " (a tool's name, "Move (M): …") white as a title; a tip of one short line without one
  * ("Undo (⌘Z)") is a name: white.
  */
-export function tipHtml(text: string) {
+export function tipHtml(tip: string) {
+  const text = withKeys(tip);
   const inline = (t: string) =>
     axisHtml(t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'))
       .replace(/\[(.+?)\]/g, '<kbd>$1</kbd>')

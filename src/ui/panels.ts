@@ -16,7 +16,7 @@ import type { ToolKind } from '../viewer/sketch';
 import type { CappedEdge } from '../kernel/build';
 import { axisHtml, sizeHtml } from './axes';
 import { closeButton, deleteButton, icon, tool, type IconName } from './icons';
-import { comboText, KEYS, keyName, keysOf, MAC, mod, pressed, role, send, toggles, type Action } from './keys';
+import { comboText, KEYS, keyName, keysOf, MAC, mod, pressed, role, send, toggles, withKeys, type Action } from './keys';
 import type { Command } from './commandBox';
 import { rocket } from './rocket';
 import { askText } from './ask';
@@ -609,7 +609,7 @@ export function renderUI(ctx: UIContext) {
   // the footer: the hints for what is selected (`base`: a running tool's own keys stand there meanwhile, see main's showHint)
   $('hint-count').textContent = ctx.count;
   const foot = $('hint-text');
-  foot.dataset.base = axisHtml(ctx.hint ?? (ctx.sketching ? sketchHint() : hint(ctx.selected.length, ctx.shapes.length))).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>');
+  foot.dataset.base = axisHtml(withKeys(ctx.hint ?? (ctx.sketching ? sketchHint() : hint(ctx.selected.length, ctx.shapes.length)))).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>');
   foot.innerHTML = foot.dataset.base;
   rendering = false;
   const el = path && document.querySelector<HTMLInputElement>(`:is(input, textarea)[data-path="${CSS.escape(path)}"]`);
@@ -650,7 +650,7 @@ function input(path: string, shown: string, apply: (text: string) => void, error
 }
 
 /**
- * Expression input for the value at `path`; dragging the label of a number scrubs it (Shift: fine). `own`: a value
+ * Expression input for the value at `path`; dragging the label of a number scrubs it (Shift: ×10, Ctrl: the minimum step). `own`: a value
  * that is not stored as it is shown (path only names the field), with its setter and error; `perPx`: its scrub step.
  */
 function exprField(ctx: UIContext, path: string, label: string, raw = false, own?: { value: Expr; set: (x: Expr, live: boolean) => void; error?: string }, perPx?: number) {
@@ -749,13 +749,13 @@ export function wantsT(e: KeyboardEvent, input: HTMLInputElement, action: 'toObj
 
 /** The To object button, the same everywhere: its icon and words (T does the same where it is offered). */
 export function toObjectButton(onclick: () => void, title: string, measure?: () => void) {
-  const target = h('button', { className: 'to-object', innerHTML: icon('target'), title: `${keyName('toObject')}: to object · ${title}`, onclick });
+  const target = h('button', { className: 'to-object', innerHTML: icon('target'), title: `{toObject}: to object · ${title}`, onclick });
   return measure ? h('span', { className: 'to-tools' }, target, measureButton(measure)) : target;
 }
 
 /** The Distance measure tool for a field (it keeps the focus): its key does the same. */
 export function measureButton(onclick: () => void) {
-  return h('button', { className: 'to-object', innerHTML: icon('measure'), title: `${keyName('measureValue')}: Distance measure · click a length there: it goes into this field`, onmousedown: (e: Event) => e.preventDefault(), onclick });
+  return h('button', { className: 'to-object', innerHTML: icon('measure'), title: `{measureValue}: Distance measure · click a length there: it goes into this field`, onmousedown: (e: Event) => e.preventDefault(), onclick });
 }
 
 /** A one-character label (×, ⇄, ✎) makes an icon button: no outline. */
@@ -778,7 +778,7 @@ function fileMenu(ctx: UIContext) {
   const recent = ctx.recent;
   return [
     menuItem('new', 'New', 'New: a new design', ctx.newDoc),
-    menuItem('open', 'Open…', 'Open (⌘O): a design, or a file to import (STEP, STL, SVG …) into a new design', ctx.open),
+    menuItem('open', 'Open…', 'Open ({open}): a design, or a file to import (STEP, STL, SVG …) into a new design', ctx.open),
     h(
       'div',
       { className: 'menu-sub' },
@@ -786,7 +786,7 @@ function fileMenu(ctx: UIContext) {
       ...(recent?.length ? [h('div', { className: 'flyout menu' }, ...recentRows(ctx))] : []),
     ),
     h('hr'),
-    menuItem('save', 'Save', 'Save (⌘S)', ctx.save),
+    menuItem('save', 'Save', 'Save ({save})', ctx.save),
     menuItem('save', 'Save as…', `Save as (${comboText(keysOf('saveAs')[0])}): the design into a new file`, ctx.saveAs),
     menuItem('versions', 'Versions…', TIPS.versions, ctx.versions),
     h('hr'),
@@ -835,8 +835,8 @@ function topbar(ctx: UIContext): Node[] {
     tool('versions', TIPS.versions, ctx.versions),
     tool('terminal', 'Python terminal and scripts: model by typing, cad.box(80, 60, 40)', ctx.terminal.toggle, ctx.terminal.open),
     tool('bug', `Report a bug (${comboText(keysOf('reportBug')[0])}): your comment, screenshots, the design and the last things done, saved for fixing`, ctx.reportBug),
-    tool('undo', 'Undo (⌘Z)', ctx.undo),
-    tool('redo', 'Redo (⇧⌘Z)', ctx.redo),
+    tool('undo', 'Undo ({undo})', ctx.undo),
+    tool('redo', 'Redo ({redo})', ctx.redo),
     h('span', { className: 'title' }, ctx.title + (ctx.dirty ? ' •' : '')),
     // the switch shows what is (a click asks for it: saving first may be cancelled)
     h('label', { className: 'autosave', title: 'Autosave: saves into the file a moment after each change' }, h('input', { type: 'checkbox', checked: ctx.autosave, onclick: (e: MouseEvent) => (e.preventDefault(), ctx.toggleAutosave()) }), 'Autosave'),
@@ -857,10 +857,10 @@ function topbar(ctx: UIContext): Node[] {
 /** The drawing tools' buttons: their names, keys as bound now. */
 const shapes = () =>
   [
-    ['line', `Line (${keyName('line')}): lines, a free polygon, bezier curves and round arcs; closed, an area to extrude`],
-    ['rect', `Rectangle (${keyName('rect')})`],
-    ['circle', `Circle (${keyName('circle')})`],
-    ['ngon', `Regular polygon (${keyName('ngon')})`],
+    ['line', `Line ({line}): lines, a free polygon, bezier curves and round arcs; closed, an area to extrude`],
+    ['rect', `Rectangle ({rect})`],
+    ['circle', `Circle ({circle})`],
+    ['ngon', `Regular polygon ({ngon})`],
   ] as const;
 
 /** Shapes with several drawing modes, and how to switch them. */
@@ -889,21 +889,21 @@ function toolbar(ctx: UIContext): Node[] {
     : [];
   if (ctx.sketching)
     return [
-      tool('select', 'Select (Esc stops sketching): pick and edit shapes', ctx.stopTool, !ctx.active),
+      tool('select', 'Select ({cancel} stops sketching): pick and edit shapes', ctx.stopTool, !ctx.active),
       ...shapes().map(([kind, title]) => moded(ctx, kind, tool(kind, `${title}: draw into the sketch${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind)))),
       ...text,
       rocket(ctx.cheer),
     ];
   return [
-    tool('sketch', 'New sketch (S): click a face or empty space, or a face first, then this; then draw shapes on it', ctx.newSketch, on('sketch')),
-    ...shapes().map(([kind, title]) => moded(ctx, kind, tool(kind, `${title}: draw one and pull it up (a click or Esc keeps it flat and starts sketching)${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind)))),
+    tool('sketch', 'New sketch ({sketch}): click a face or empty space, or a face first, then this; then draw shapes on it', ctx.newSketch, on('sketch')),
+    ...shapes().map(([kind, title]) => moded(ctx, kind, tool(kind, `${title}: draw one and pull it up (a click or {cancel} keeps it flat and starts sketching)${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind)))),
     ...text,
-    moded(ctx, 'sphere', tool('sphere', `Sphere (${keyName('sphere')}): drag from its centre on a face or the ground · this button again or Alt: two points across, three or four points, touching three planes`, () => ctx.startTool('sphere'), on('sphere'))),
-    tool('plane', `Work plane: a green plane on a face clicked next (or the base plane facing you), moved by an offset (${keyName('toObject')}: a point's distance, e.g. /2 for halfway); drawing tools draw on it`, ctx.planeTool),
+    moded(ctx, 'sphere', tool('sphere', `Sphere ({sphere}): drag from its centre on a face or the ground · this button again or Alt: two points across, three or four points, touching three planes`, () => ctx.startTool('sphere'), on('sphere'))),
+    tool('plane', `Work plane: a green plane on a face clicked next (or the base plane facing you), moved by an offset ({toObject}: a point's distance, e.g. /2 for halfway); drawing tools draw on it`, ctx.planeTool),
     h('hr'), // making above, organizing below
-    tool(ctx.groupSelected ? 'ungroup' : 'group', ctx.groupSelected ? "Ungroup (⇧⌘G): the contents move to the group's parent, staying where they are" : 'Group (⌘G): the selection, or the objects clicked next (Enter groups them)', ctx.groupTool, on('group')),
-    tool('duplicate', 'Duplicate (⌘D): the selection, or the body clicked next', ctx.duplicate, on('duplicate')),
-    tool('delete', 'Delete (Del): the selection, or the body clicked next', ctx.remove, on('delete')),
+    tool(ctx.groupSelected ? 'ungroup' : 'group', ctx.groupSelected ? "Ungroup ({ungroup}): the contents move to the group's parent, staying where they are" : 'Group ({group}): the selection, or the objects clicked next ({confirm} groups them)', ctx.groupTool, on('group')),
+    tool('duplicate', 'Duplicate ({duplicate}): the selection, or the body clicked next', ctx.duplicate, on('duplicate')),
+    tool('delete', 'Delete ({delete}): the selection, or the body clicked next', ctx.remove, on('delete')),
     rocket(ctx.cheer),
   ];
 }
@@ -913,19 +913,19 @@ function editbar(ctx: UIContext): Node[] {
   const on = (name: string) => ctx.active === name;
   if (ctx.sketching)
     return [
-      tool('extrude', 'Extrude (E): the selected shapes, or the whole sketch, picked; click more, Enter pulls them', ctx.extrude, on('extrude')),
+      tool('extrude', 'Extrude ({extrude}): the selected shapes, or the whole sketch, picked; click more, {confirm} pulls them', ctx.extrude, on('extrude')),
       tool('bulge', 'Bulge: the selected shapes (or the one clicked next) become a dome of their own', ctx.bulgeTool),
       tool('mirror', 'Mirror: the selected shapes across a line or edge clicked next: mirrored copies (Copy off: the shapes themselves)', ctx.mirrorTool),
       tool('offset', 'Offset: the selected shapes get outlines a distance outside (negative: inside; a line moves to its left)', ctx.offsetTool),
-      tool('project', 'Project (P): click faces, edges and points of bodies: they become shapes in this sketch, seen square onto its plane (a face: its outline and holes, closed; a point: a small construction circle around it)', ctx.projectTool, on('project')),
+      tool('project', 'Project ({project}): click faces, edges and points of bodies: they become shapes in this sketch, seen square onto its plane (a face: its outline and holes, closed; a point: a small construction circle around it)', ctx.projectTool, on('project')),
       h('hr'),
-      Object.assign(tool('leaveSketch', 'Leave the sketch (Esc)', ctx.exitSketch), { className: 'tool ok' }),
+      Object.assign(tool('leaveSketch', 'Leave the sketch ({deselect})', ctx.exitSketch), { className: 'tool ok' }),
     ];
   const tools = [
-    tool('extrude', 'Extrude (E): what is selected (shapes, a sketch, faces) is picked, Enter pulls it; or click a face or sketch shape (Shift-click: more, then Enter)', ctx.extrude, on('extrude')),
-    tool('revolve', 'Revolve (U): closed sketch shapes (selected, or the outline clicked next) turned around a line or edge in their plane', ctx.revolveTool),
+    tool('extrude', 'Extrude ({extrude}): what is selected (shapes, a sketch, faces) is picked, {confirm} pulls it; or click a face or sketch shape ({add}-click: more, then {confirm})', ctx.extrude, on('extrude')),
+    tool('revolve', 'Revolve ({revolve}): closed sketch shapes (selected, or the outline clicked next) turned around a line or edge in their plane', ctx.revolveTool),
     tool('sweep', 'Sweep: a line or shape outline clicked (the path), then the outline of a closed sketch shape to run along it (the profile)', ctx.sweepTool),
-    tool('loft', 'Loft (K): a body through closed sketch shapes of several sketches, their outlines clicked in order (Enter)', ctx.loftTool),
+    tool('loft', 'Loft ({loft}): a body through closed sketch shapes of several sketches, their outlines clicked in order ({confirm})', ctx.loftTool),
     tool('bulge', 'Bulge: a face swells out smoothly, its rim kept (flat: a dome, round: a vase), or closed sketch shapes become a dome; amount, curve and peak in a panel', ctx.bulgeTool),
     tool('draft', 'Draft: a flat face (Alt-picked, or clicked next) turns about its bottom side, 5° inward (Set axis: any edge as the hinge)', ctx.draftTool),
     h('hr'),
@@ -943,12 +943,12 @@ function editbar(ctx: UIContext): Node[] {
     tool('coat', 'Coat: a body (selected, or clicked next) made thicker all round, like paint', ctx.coatTool),
     tool('clash', 'Interference and clearance: where bodies overlap or come too close, also as their joints move', ctx.clashTool),
     tool('pattern', 'Pattern: copies of the selected bodies in a grid (counts, gap or overall size, a turn per copy) or around an axis (count, angle); in a sketch: of its shapes, the copies following them (shapes of one pattern selected: change it)', ctx.patternTool),
-    tool('mirror', 'Mirror: selected bodies (or the ones clicked next, Enter) across a face clicked next (empty space: the base plane facing you): mirrored copies (Copy off: the bodies themselves)', ctx.mirrorTool),
+    tool('mirror', 'Mirror: selected bodies (or the ones clicked next, {confirm}) across a face clicked next (empty space: the base plane facing you): mirrored copies (Copy off: the bodies themselves)', ctx.mirrorTool),
     tool('thread', 'Thread: a round face of a hole or a shaft (Alt-picked, or clicked next): a thread cut into it (Modelled), or a pilot hole at tap-drill size with the thread only drawn (Pilot; a shaft: Plain), its size by the face\'s Ø first; the hole or shaft is resized to fit it', ctx.threadTool),
     tool('target', 'Origin: the selected body or group (else the body clicked next) gets its origin where you click: a corner, centre or edge, or a face (Z out of it); nothing moves; Position and Rotation count from it', ctx.originTool),
     h('hr'),
-    tool('move', 'Move (M): type distances along X, Y and Z (Tab: the next); the selection, or what is clicked next', ctx.moveTool, on('move')),
-    tool('rotate', `Rotate (${keyName('rotate')}): turn the selection (or what is clicked next) around an axis clicked next: an edge, line, circle or point`, ctx.rotateTool),
+    tool('move', 'Move ({move}): type distances along X, Y and Z (Tab: the next); the selection, or what is clicked next', ctx.moveTool, on('move')),
+    tool('rotate', `Rotate ({rotate}): turn the selection (or what is clicked next) around an axis clicked next: an edge, line, circle or point`, ctx.rotateTool),
     tool('scale', 'Scale: the selection (or what is clicked next) bigger or smaller from a point (its middle, or a corner, edge or face clicked): in % or as sizes, per axis, chained axes change together; bodies only evenly', ctx.scaleTool),
     h(
       'div',
@@ -959,9 +959,9 @@ function editbar(ctx: UIContext): Node[] {
       }, alignOpen),
       ...(alignOpen ? [h('div', { className: 'flyout menu align-menu' }, ...alignTools(ctx))] : []),
     ),
-    tool('joint', 'Joint (J): a parent that stays (body or group), the objects that move, an axis (an edge, line or circle), hinge or slider with limits', ctx.jointTool),
-    tool('entangle', 'Entangle: the selected objects (two or more) move and turn as one, at once; nothing selected: click them, then Enter', ctx.attachTool),
-    tool('measure', `Distance measure (${keyName('measureValue')}): click an edge (its length) or two points (how far apart along X / Y / Z, and straight); a click on a value copies it`, ctx.measureTool),
+    tool('joint', 'Joint ({joint}): a parent that stays (body or group), the objects that move, an axis (an edge, line or circle), hinge or slider with limits', ctx.jointTool),
+    tool('entangle', 'Entangle: the selected objects (two or more) move and turn as one, at once; nothing selected: click them, then {confirm}', ctx.attachTool),
+    tool('measure', `Distance measure ({measureValue}): click an edge (its length) or two points (how far apart along X / Y / Z, and straight); a click on a value copies it`, ctx.measureTool),
   ];
   // drawing mode: at the end the green button back to the model, as a sketch's
   return ctx.drawings.active ? [...tools, h('hr'), Object.assign(tool('leaveSketch', ctx.drawings.editingBlock ? 'Done: back to the page' : 'Leave drawing mode: back to the 3D model', ctx.drawings.toggle), { className: 'tool ok' })] : tools;
@@ -1018,7 +1018,7 @@ export function commands(): Command[] {
   const views = latest.drawings.open ? latest.drawings.chosen : [];
   if (views.length) out.set('automatic dimensions', { name: 'Automatic dimensions', hint: "Add the selected drawings' automatic dimensions again: width, height and holes (those each lacks)", run: () => latest!.drawings.autoDimensions(views) });
   if (views.length) out.set('remove dimensions', { name: 'Remove dimensions', hint: "Remove all of the selected drawings' dimensions", run: () => latest!.drawings.removeDimensions(views) });
-  return [...out.values()];
+  return [...out.values()].map((c) => ({ ...c, hint: withKeys(c.hint) }));
 }
 
 /** The boolean flyout of the toolbar is open. */
@@ -1179,7 +1179,7 @@ function left(ctx: UIContext): Node[] {
     apply([id], on);
   };
   const eye = (list: 'objects' | 'sketches', id: string, on: boolean) =>
-    h('button', { className: 'icon', title: `${on ? 'Hide' : 'Show'} (Shift-click another eye: the same for all rows between)`, innerHTML: icon(on ? 'eye' : 'eyeOff'), onclick: (e) => eyeClick(list, id, !on, e, setShown) });
+    h('button', { className: 'icon', title: `${on ? 'Hide' : 'Show'} ({add}-click another eye: the same for all rows between)`, innerHTML: icon(on ? 'eye' : 'eyeOff'), onclick: (e) => eyeClick(list, id, !on, e, setShown) });
   // rows can be dragged (with the rest of the selection): the upper or lower half of a row puts them before or after
   // it (in its group), the middle of a group row into the group, the header to the top level, the room under the rows to its end
   // (the selection as now: rows stay while only the selection changes, see renderUI)
@@ -1455,7 +1455,7 @@ function left(ctx: UIContext): Node[] {
       item.title = 'Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more) · drag onto another page: it moves there (the selected ones with it)';
       const lock = v.locked ? [h('span', { className: 'lock-mark', innerHTML: icon('lock'), title: 'Locked: as it was when locked, the model\'s changes not taken' })] : [];
       // its eye: on the page or not (V does the same for the selected ones)
-      const eye = h('button', { className: 'icon', innerHTML: icon(v.hidden ? 'eyeOff' : 'eye'), title: v.hidden ? 'Show it on the page again (V)' : 'Hide it on the page and in the PDF (V)', onclick: (e: MouseEvent) => (e.stopPropagation(), ctx.drawings.hideViews([v.id], !v.hidden)) });
+      const eye = h('button', { className: 'icon', innerHTML: icon(v.hidden ? 'eyeOff' : 'eye'), title: v.hidden ? 'Show it on the page again ({toggleVisible})' : 'Hide it on the page and in the PDF ({toggleVisible})', onclick: (e: MouseEvent) => (e.stopPropagation(), ctx.drawings.hideViews([v.id], !v.hidden)) });
       const el = h('div', { className: `listed${v.hidden ? ' dimmed' : ''}`, draggable: true }, item, marked([h('small', { textContent: scaleText(v.scale) }), ...lock]), eye);
       el.style.paddingLeft = '16px';
       el.ondragstart = (e) => e.dataTransfer!.setData('application/x-drawings', JSON.stringify(on ? ctx.drawings.chosen : [v.id]));
@@ -1805,11 +1805,11 @@ function drawingsPanel(ctx: UIContext, part: 'side' | 'float' = 'side'): Node[] 
   if (texts.length) return placed(textPanel(ctx, texts));
   const dims = s.dims.filter((d) => ctx.drawings.chosen.includes(d.id));
   if (dims.length) return float ? dimPanel(ctx, s, dims, part) : placed(dimPanel(ctx, s, dims, part));
-  if (ctx.drawings.chosen.includes(SCALE_BAR)) return placed([h('div', { className: 'head' }, h('span', { className: 'title' }, 'Linear scale'), deleteButton('Delete the linear scale (Linear scale in the page settings brings it back)', () => ctx.drawings.removeViews([SCALE_BAR]))), h('p', { className: 'hint' }, "A bar per scale of the page's straight drawings · drag it on the page · [Del] removes it")]);
+  if (ctx.drawings.chosen.includes(SCALE_BAR)) return placed([h('div', { className: 'head' }, h('span', { className: 'title' }, 'Linear scale'), deleteButton('Delete the linear scale (Linear scale in the page settings brings it back)', () => ctx.drawings.removeViews([SCALE_BAR]))), h('p', { className: 'hint' }, withKeys("A bar per scale of the page's straight drawings · drag it on the page · [{delete}] removes it"))]);
   const marks = (s.marks ?? []).filter((m) => ctx.drawings.chosen.includes(m.id));
   if (marks.length) return markPanel(ctx, s, i, marks, part);
   const squircles = ctx.drawings.chosen.filter((id) => backdropView(id));
-  if (squircles.length) return placed([h('div', { className: 'head' }, h('span', { className: 'title' }, squircles.length === 1 ? 'Squircle' : `${squircles.length} squircles`), deleteButton('Delete (Squircle in its drawing\'s panel brings it back)', () => ctx.drawings.removeViews(squircles))), h('p', { className: 'hint' }, 'Behind a drawing with shadows · drag it to move · a corner sizes it ([Alt] from the middle) · [Del] removes it')]);
+  if (squircles.length) return placed([h('div', { className: 'head' }, h('span', { className: 'title' }, squircles.length === 1 ? 'Squircle' : `${squircles.length} squircles`), deleteButton('Delete (Squircle in its drawing\'s panel brings it back)', () => ctx.drawings.removeViews(squircles))), h('p', { className: 'hint' }, withKeys('Behind a drawing with shadows · drag it to move · a corner sizes it ([Alt] from the middle) · [{delete}] removes it'))]);
   const images = (s.images ?? []).filter((im) => ctx.drawings.chosen.includes(im.id));
   if (images.length) return placed(pagePicturePanel(ctx, images));
   if (float) return [];
@@ -1823,7 +1823,7 @@ function pagePicturePanel(ctx: UIContext, images: PageImage[]): Node[] {
   const ids = images.map((im) => im.id);
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, images.length === 1 ? 'Picture' : `${images.length} pictures`), deleteButton(`Delete ${images.length === 1 ? 'this picture' : 'these pictures'} (undo brings ${images.length === 1 ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
-    h('p', { className: 'hint' }, 'Drag it on the page to move it · L / H size it, its shape kept · [Del] removes it'),
+    h('p', { className: 'hint' }, withKeys('Drag it on the page to move it · L / H size it, its shape kept · [{delete}] removes it')),
   ];
 }
 
@@ -1923,7 +1923,7 @@ function dimPanel(ctx: UIContext, s: Sheet, dims: Dimension[], part: 'side' | 'f
   if (part === 'side')
     return [
       h('div', { className: 'head' }, h('span', { className: 'title' }, one ? 'Dimension' : `${dims.length} dimensions`), deleteButton(`Delete ${one ? 'this dimension' : 'these dimensions'} (undo brings ${one ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(dims.map((d) => d.id)))),
-      h('p', { className: 'hint' }, 'Drag it on the page: a line further off or nearer, a value elsewhere · double-click: its text · its options in the panel over the page · [Del] removes it'),
+      h('p', { className: 'hint' }, withKeys('Drag it on the page: a line further off or nearer, a value elsewhere · double-click: its text · its options in the panel over the page · [{delete}] removes it')),
     ];
   // all on one line
   return [
@@ -1946,7 +1946,7 @@ function markPanel(ctx: UIContext, s: Sheet, i: number, marks: SectionMark[], pa
   if (part === 'float') return [h('div', { className: 'row' }, h('label', { className: 'field' }, h('span', {}, 'Letter'), letter))];
   return [
     h('div', { className: 'head' }, h('span', { className: 'title' }, one ? `Section line ${marks[0].letter}–${marks[0].letter}` : `${marks.length} section lines`), deleteButton(`Delete ${one ? 'this section line' : 'these section lines'} (the section stays; undo brings ${one ? 'it' : 'them'} back)`, () => ctx.drawings.removeViews(ids))),
-    h('p', { className: 'hint' }, `Where ${one && of ? viewName(ctx.doc, of) : 'its drawing'}'s section cuts, following it as it moves (ISO 128-40: thin dash-dot, thick ends, arrows looking at what is kept). Made when a drawing gets a section; [Del] removes it alone.`),
+    h('p', { className: 'hint' }, withKeys(`Where ${one && of ? viewName(ctx.doc, of) : 'its drawing'}'s section cuts, following it as it moves (ISO 128-40: thin dash-dot, thick ends, arrows looking at what is kept). Made when a drawing gets a section; [{delete}] removes it alone.`)),
   ];
 }
 
@@ -2093,7 +2093,7 @@ function viewPanel(ctx: UIContext, s: Sheet, i: number, views: SheetView[]): Nod
       : []),
     toggleRow('Hidden lines', 'Edges hidden behind the objects, thin dashed', same((v) => v.hiddenLines), (on) => setViews((v) => ({ ...v, hiddenLines: on })), locked),
     toggleRow('Shadows', "Its faces shaded grey by how they face the light (from the top left), under its lines: it looks solid", same((v) => !!v.shadows), (on) => setViews(({ shadows: _, ...v }) => (on ? { ...v, shadows: true } : v)), locked),
-    ...(views.some((v) => v.shadows) ? [toggleRow('Squircle', 'A light grey squircle behind its shadows: click it on the page to move it, size it by a corner, [Del] removes it; on again: round the drawing by itself', same((v) => v.backdrop !== false), (on) => setViews(({ backdrop: _, ...v }) => (on ? v : { ...v, backdrop: false })), locked)] : []),
+    ...(views.some((v) => v.shadows) ? [toggleRow('Squircle', 'A light grey squircle behind its shadows: click it on the page to move it, size it by a corner, [{delete}] removes it; on again: round the drawing by itself', same((v) => v.backdrop !== false), (on) => setViews(({ backdrop: _, ...v }) => (on ? v : { ...v, backdrop: false })), locked)] : []),
     toggleRow('Perspective', 'On: seen in perspective (the eye twice its size away); off: straight on (orthographic), as drawings usually are', same((v) => v.perspective), (on) => setViews((v) => ({ ...v, perspective: on })), locked),
     // turned by its blue point on the page: how far, and back
     ...(views.some((v) => v.orbit[0] || v.orbit[1])
@@ -2276,7 +2276,7 @@ function finishRows(ctx: UIContext, steps: Body, k: number, setSteps: (b: Body) 
   // a new one takes edges no other has yet (top, vertical, bottom, then all)
   const taken = new Set(list.map(({ f }) => f.edges));
   const edges = (['top', 'vertical', 'bottom', 'all'] as const).find((r) => !taken.has(r)) ?? 'top';
-  const add = h('button', { className: 'wide', onclick: () => setSteps({ ...steps, features: [...steps.features, { ...(newFinish(ctx.doc.units) as Extract<Feature, { type: 'finish' }>), edges: ctx.pickedEdges(shown) ?? edges }] }), title: 'Add a fillet on the edges picked (Alt-click), else on edges no other has yet (a size below 0 makes it a chamfer)' }, '+ Fillets and chamfers…');
+  const add = h('button', { className: 'wide', onclick: () => setSteps({ ...steps, features: [...steps.features, { ...(newFinish(ctx.doc.units) as Extract<Feature, { type: 'finish' }>), edges: ctx.pickedEdges(shown) ?? edges }] }), title: 'Add a fillet on the edges picked ({parts}-click), else on edges no other has yet (a size below 0 makes it a chamfer)' }, '+ Fillets and chamfers…');
   return [
     h(
       'section',
@@ -2395,16 +2395,16 @@ function groupContents(ctx: UIContext, id: string): Node[] {
 }
 
 const sketchHint = () =>
-  `Sketch group: [${keyName('line')}] [${keyName('rect')}] [${keyName('circle')}] draw shapes (they stay flat) · click a shape to select it (a sub-group: all of it), double-click opens its sub-group · hover a line: drag its points, curve handles and arc middles · click an arc middle: type its diameter · click a curve handle: type its length, [Tab] its angle · double-click a point: smooth or sharp · [⌘G] groups shapes, [⇧⌘G] ungroups · [X] [Y] [Z] move by a typed distance · [E] extrude · [Esc] up a level or leaves`;
+  `Sketch group: [{line}] [{rect}] [{circle}] draw shapes (they stay flat) · click a shape to select it (a sub-group: all of it), double-click opens its sub-group · hover a line: drag its points, curve handles and arc middles · click an arc middle: type its diameter · click a curve handle: type its length, [{otherSide}] its angle · double-click a point: smooth or sharp · [{group}] groups shapes, [{ungroup}] ungroups · [{moveX}] [{moveY}] [{moveZ}] move by a typed distance · [{extrude}] extrude · [{deselect}] up a level or leaves`;
 
 function hint(selected: number, shapes: number) {
   if (shapes)
-    return 'Drag to move in the sketch plane · [X] [Y] [Z] move by a typed distance · handles resize ([Alt] from the middle, [Shift] keep proportions, type a size, [Tab] other side) · round handle turns ([Shift] 15°) · [E] extrude · [Del] delete';
+    return 'Drag to move in the sketch plane · [{moveX}] [{moveY}] [{moveZ}] move by a typed distance · handles resize ([{centre}] from the middle, [{constrain}] keep proportions, type a size, [{otherSide}] other side) · round handle turns ([{constrain}] 15°) · [{extrude}] extrude · [{delete}] delete';
   if (selected > 1)
-    return 'Drag to move them all (the direction picks X, Y or Z; [Shift] coarse, [Ctrl] precise) · [X] [Y] [Z] move by a typed distance · [Shift] / [⌘]-click adds or removes · [arrows] nudge ([Shift] ×10) · [V] hide · [Del] delete · [⌘D] duplicate · [Esc] deselect';
+    return 'Drag to move them all (the direction picks X, Y or Z; [{constrain}] coarse, [{precise}] precise) · [{moveX}] [{moveY}] [{moveZ}] move by a typed distance · [{add}] / [{addOne}]-click adds or removes · [{nudgeLeft}{nudgeUp}{nudgeRight}{nudgeDown}] nudge ([{constrain}] ×10) · [{toggleVisible}] hide · [{delete}] delete · [{duplicate}] duplicate · [{deselect}] deselect';
   if (selected)
-    return 'Drag to move (the direction picks X, Y or Z; [Shift] coarse, [Ctrl] precise) · [X] [Y] [Z] move by a typed distance · [Alt]-click a face or edge ([Shift] adds more; double right-click an edge: its loop) · [Shift] / [⌘]-click selects more · [arrows] nudge · [V] hide · [Del] delete · [⌘D] duplicate';
-  return 'Drag a body to move it · [Alt]-click a face or edge picks it · [Tab] next body under the pointer · [F] fit · drag to orbit, right-drag, scroll sideways or [Shift] wheel to pan, wheel to zoom · hold [Space] and move the mouse to pan ([Shift]: orbit) · drag a field label to scrub ([Shift] fine) · [⌘Z] undo';
+    return 'Drag to move (the direction picks X, Y or Z; [{constrain}] coarse, [{precise}] precise) · [{moveX}] [{moveY}] [{moveZ}] move by a typed distance · [{parts}]-click a face or edge ([{add}] adds more; double right-click an edge: its loop) · [{add}] / [{addOne}]-click selects more · [{nudgeLeft}{nudgeUp}{nudgeRight}{nudgeDown}] nudge · [{toggleVisible}] hide · [{delete}] delete · [{duplicate}] duplicate';
+  return 'Drag a body to move it · [{parts}]-click a face or edge picks it · [{cycle}] next body under the pointer · [{fit}] fit · drag to orbit, right-drag, scroll sideways or [Shift] wheel to pan, wheel to zoom · hold [{commandBox}] and move the mouse to pan ([Shift]: orbit) · drag a field label to scrub ([{constrain}] coarse, [{precise}] fine) · [{undo}] undo';
 }
 
 /** A sketch: its plane, visibility, and shapes (click a label to select it, ⌘ / Ctrl toggles, Shift a range). */
@@ -2474,7 +2474,7 @@ function sketchPanel(ctx: UIContext, k: number): Node[] {
       // shown or hidden: its eye in the list
       ...(ctx.sketching === s.id ? [] : [h('button', { onclick: () => ctx.editSketch(s.id), title: 'Draw more shapes into this sketch' }, 'Draw')]),
       tool('look', 'Look straight at the sketch', () => ctx.lookAt(s.id)),
-      tool('extrude', 'Extrude (E): the selected shapes, or all', ctx.extrude),
+      tool('extrude', 'Extrude ({extrude}): the selected shapes, or all', ctx.extrude),
       exporting,
     ),
     ...(ctx.shapes.length > 1 ? [alignRow(ctx)] : []),

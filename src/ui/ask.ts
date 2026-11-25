@@ -34,7 +34,7 @@ function dialog(title: string, text: string, answers: string[], value?: string):
     const dialog = make(
       'div',
       { className: 'settings ask', onclick: (e: MouseEvent) => e.target === dialog && end(null) },
-      make('div', { className: 'box' }, make('div', { className: 'head' }, make('h2', {}, title), closeButton('Close (Esc)', () => end(null))), make('p', {}, text), ...(field ? [field] : []), make('div', { className: 'answers' }, ...buttons)),
+      make('div', { className: 'box' }, make('div', { className: 'head' }, make('h2', {}, title), closeButton('Close ({cancel})', () => end(null))), make('p', {}, text), ...(field ? [field] : []), make('div', { className: 'answers' }, ...buttons)),
     );
     addEventListener('keydown', keys, { capture: true });
     document.body.append(dialog);

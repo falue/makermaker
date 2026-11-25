@@ -176,7 +176,7 @@ export function pickFont(): Promise<Omit<FontFile, 'id'> | null> {
       make(
         'div',
         { className: 'box' },
-        make('div', { className: 'head' }, make('h2', {}, 'Add a font'), closeButton('Close (Esc)', () => end(null))),
+        make('div', { className: 'head' }, make('h2', {}, 'Add a font'), closeButton('Close ({cancel})', () => end(null))),
         make('div', { className: 'row' }, ...(query ? [system] : []), filter, fromFile),
         list,
         note,

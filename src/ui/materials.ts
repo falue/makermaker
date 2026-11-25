@@ -422,7 +422,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
         if (e.target === dialog) close();
       },
     },
-    make('div', { className: 'box' }, make('div', { className: 'head' }, make('h2', {}, 'Materials'), closeButton('Close (Esc)', close)), make('div', { className: 'mat-columns' }, make('div', { className: 'mat-left' }, search, list), side)),
+    make('div', { className: 'box' }, make('div', { className: 'head' }, make('h2', {}, 'Materials'), closeButton('Close ({cancel})', close)), make('div', { className: 'mat-columns' }, make('div', { className: 'mat-left' }, search, list), side)),
   );
   addEventListener('keydown', esc, { capture: true });
   document.body.append(dialog);

@@ -6948,12 +6948,12 @@ export class Viewer implements ToolView {
     // below the cube: click it, then a face, and the camera looks straight at that face
     const look = Object.assign(document.createElement('button'), {
       className: 'tool',
-      title: 'Look at a face: click this, then a face, or a face first, then this (Esc: Abort)',
+      title: 'Look at a face: click this, then a face, or a face first, then this ({cancel}: Abort)',
       innerHTML: icon('look'),
       onclick: () => this.lookAtFace(eye),
     });
-    const fit = Object.assign(document.createElement('button'), { className: 'tool fit', title: 'Fit (F): the selection (else everything) in view, the camera looking as it does (turned only if something else hides it)', innerHTML: icon('fit'), onclick: () => ((this.fitEye = eye === this.main ? null : eye), this.host.fit(), (this.fitEye = null)) });
-    const home = Object.assign(document.createElement('button'), { className: 'tool', title: 'Home (H): everything framed from the front-right corner', innerHTML: icon('home'), onclick: () => this.home(600, eye) });
+    const fit = Object.assign(document.createElement('button'), { className: 'tool fit', title: 'Fit ({fit}): the selection (else everything) in view, the camera looking as it does (turned only if something else hides it)', innerHTML: icon('fit'), onclick: () => ((this.fitEye = eye === this.main ? null : eye), this.host.fit(), (this.fitEye = null)) });
+    const home = Object.assign(document.createElement('button'), { className: 'tool', title: 'Home ({home}): everything framed from the front-right corner', innerHTML: icon('home'), onclick: () => this.home(600, eye) });
     const below = Object.assign(document.createElement('div'), { className: 'below-cube' });
     below.append(look, fit, home);
     cubeWrap.className = 'viewcube';

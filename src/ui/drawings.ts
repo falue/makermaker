@@ -384,7 +384,7 @@ function geometryOf(l: ViewDrawing): Pick<Geometry, 'pts' | 'rounds' | 'segs'> {
   return { pts, rounds, segs };
 }
 /** What can be done on the paper with no tool on, for the hint bar. */
-const DRAG_HINT = "Drag a view, text or dimension to move it (a view snaps in line with the others, guides show where) · [Shift] or [⌘] click: add one · drag a selected view's corner: its scale ([Shift] the standard ones) · double-click a text, title block value or dimension: edit it ({value}: the measurement), empty paper: a new text · [Del] removes · drawing tools draw on the paper · right-drag pans, wheel zooms";
+const DRAG_HINT = "Drag a view, text or dimension to move it (a view snaps in line with the others, guides show where) · [{add}] or [{addOne}] click: add one · drag a selected view's corner: its scale ([Shift] the standard ones) · double-click a text, title block value or dimension: edit it ({value}: the measurement), empty paper: a new text · [{delete}] removes · drawing tools draw on the paper · right-drag pans, wheel zooms";
 /** The title block's id among what is selected on the paper. */
 const BLOCK = 'title-block';
 
@@ -2448,13 +2448,13 @@ export function drawingsUI(host: DrawingsHost) {
       if (dimMode) {
         const st = dimStep;
         const mode = { linear: 'Dimension', chain: 'Chain dimensions', cumulative: 'Cumulative dimensions', angle: 'Angle' }[dimMode];
-        if (dimMode === 'angle') return `${mode}: ${!st ? 'click a straight line of a straight drawing' : st.kind === 'line' ? 'click the second line' : 'click where its arc goes (the side it lies on: which angle)'} · the button again or [Alt]: the next mode · [Esc] ${st ? 'starts over' : 'stops'}`;
-        if (!st) return `${mode}: click a point of a drawing${dimMode === 'linear' ? ', or a circle or arc (its Ø or R; a thread: its size)' : ''} · the button again or [Alt]: the next mode · [Esc] stops`;
-        if (st.kind === 'a') return `${mode}: click the second point · [Esc] starts over`;
-        if (st.kind === 'round') return `${mode}: click where its value goes · [Tab] ${flip !== st.round.full ? 'Ø' : 'R'} instead · [Esc] starts over`;
-        if (st.kind === 'ab') return geometry.get(st.view)?.straight === false ? `${mode}: click where its line goes · [Tab] its extension lines along another model axis (another plane) · [Esc] starts over` : `${mode}: click where its line goes (beside them: vertical, above or below: horizontal) · [Shift] held: slanted, along the points · [Esc] starts over`;
+        if (dimMode === 'angle') return `${mode}: ${!st ? 'click a straight line of a straight drawing' : st.kind === 'line' ? 'click the second line' : 'click where its arc goes (the side it lies on: which angle)'} · the button again or [Alt]: the next mode · [{cancel}] ${st ? 'starts over' : 'stops'}`;
+        if (!st) return `${mode}: click a point of a drawing${dimMode === 'linear' ? ', or a circle or arc (its Ø or R; a thread: its size)' : ''} · the button again or [Alt]: the next mode · [{cancel}] stops`;
+        if (st.kind === 'a') return `${mode}: click the second point · [{cancel}] starts over`;
+        if (st.kind === 'round') return `${mode}: click where its value goes · [{otherSide}] ${flip !== st.round.full ? 'Ø' : 'R'} instead · [{cancel}] starts over`;
+        if (st.kind === 'ab') return geometry.get(st.view)?.straight === false ? `${mode}: click where its line goes · [{otherSide}] its extension lines along another model axis (another plane) · [{cancel}] starts over` : `${mode}: click where its line goes (beside them: vertical, above or below: horizontal) · [Shift] held: slanted, along the points · [{cancel}] starts over`;
         if (st.kind !== 'points') return '';
-        return `${mode}: click the next point${st.pts.length > 1 ? ', or click (or drag to) beside them where the line goes' : ''} · [Shift] held: slanted · [Esc] starts over`;
+        return `${mode}: click the next point${st.pts.length > 1 ? ', or click (or drag to) beside them where the line goes' : ''} · [Shift] held: slanted · [{cancel}] starts over`;
       }
       return DRAG_HINT;
     },

@@ -145,7 +145,7 @@ export async function bugReport(host: BugHost): Promise<string | null> {
       if (sending) send.click();
       else end(null);
     };
-    const head = make('div', { className: 'head' }, make('h2', {}, 'Report a bug'), closeButton('Close: send nothing (Esc)', () => end(null)));
+    const head = make('div', { className: 'head' }, make('h2', {}, 'Report a bug'), closeButton('Close: send nothing ({cancel})', () => end(null)));
     const about = make('p', { className: 'hint' }, 'Sends your comment, the screenshots, the design, what is selected and the last 50 things done.');
     const box: HTMLDivElement = make('div', { className: 'box' }, head, about, comment, strip, make('div', { className: 'answers' }, withDesign, more, send));
     const dialog: HTMLDivElement = make('div', { className: 'settings bug-report' }, box);

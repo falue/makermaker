@@ -41,12 +41,12 @@ export const KEYS = {
   home: { chapter: 'View', name: 'Home', order: 30.5, default: [{ key: 'h' }], hint: 'Everything framed from the front-right corner' },
   lookAtFace: { chapter: 'View', name: 'Look at face', order: 30.7, default: [], hint: 'The camera looks straight at the face last clicked on a selected body, else at the face clicked next (no key by default)' },
   noLight: { chapter: 'View', name: 'No light', order: 30.8, default: [], hint: 'Switch the 3D view\'s light off (faces flat in their colours, unshaded) or on again; also in Settings → Light (no key by default)' },
-  cycle: { chapter: 'View', name: 'Next object under the pointer', order: 31, default: [{ key: 'tab', shift: false }], hint: 'Select the next body, work plane, image or sketch under the pointer (on a page: the next drawing, squircle, text, dimension or picture there; a tool picking a face: the next face under it, behind the one lit; typing a size: Tab switches the side instead)' },
+  cycle: { chapter: 'View', name: 'Next object under the pointer', order: 31, default: [{ key: 'tab', shift: false }], hint: 'Select the next body, work plane, image or sketch under the pointer (on a page: the next drawing, squircle, text, dimension or picture there; a tool picking a face: the next face under it, behind the one lit; typing a size: {otherSide} switches the side instead)' },
   cycleBack: { chapter: 'View', name: 'Previous object under the pointer', order: 32, default: [{ key: 'tab', shift: true }], hint: 'Select the previous body, work plane, image or sketch under the pointer (on a page: the previous thing there; a tool picking a face: the previous face under it)' },
   rect: { chapter: 'Draw', name: 'Rectangle', order: 40, default: [{ key: '2' }], hint: 'Draw a rectangle (and pull it up, or keep it flat)' },
   circle: { chapter: 'Draw', name: 'Circle', order: 41, default: [{ key: '3' }], hint: 'Draw a circle (a cylinder when pulled)' },
   ngon: { chapter: 'Draw', name: 'Regular polygon', order: 42, default: [{ key: '4' }], hint: 'Draw a regular polygon' },
-  line: { chapter: 'Draw', name: 'Line', order: 43.5, default: [{ key: '1' }], hint: 'Draw lines; again (or Alt): the next mode: one line per two clicks, free polygon, bezier curves, round arcs. Enter or Esc finishes a line, a click on its start closes it' },
+  line: { chapter: 'Draw', name: 'Line', order: 43.5, default: [{ key: '1' }], hint: 'Draw lines; again (or Alt): the next mode: one line per two clicks, free polygon, bezier curves, round arcs. {confirm} or {cancel} finishes a line, a click on its start closes it' },
   construction: { chapter: 'Draw', name: 'Construction', order: 43.8, default: [{ key: 'q' }], hint: 'Switch selected sketch objects to construction lines and back; the next ones are drawn the same' },
   sphere: { chapter: 'Draw', name: 'Sphere', order: 44, default: [{ key: '5' }], hint: 'Draw a sphere from its centre' },
   sketch: { chapter: 'Draw', name: 'New sketch', order: 45, default: [{ key: 's' }], hint: 'A new sketch on a face or a base plane' },
@@ -67,14 +67,14 @@ export const KEYS = {
   deselect: { chapter: 'Edit', name: 'Deselect', order: 54, default: [{ key: 'escape' }], hint: 'Clear the selection; in sketch mode leave the sketch' },
   selectAll: { chapter: 'Edit', name: 'Select all', order: 54.2, default: [{ key: 'a', mod: true }], hint: 'Select all bodies (in sketch mode: all shapes of the sketch); in a field: all its text' },
   toggleVisible: { chapter: 'View', name: 'Hide / show', order: 54.5, default: [{ key: 'v' }], hint: 'Hide the selected bodies, sketches and groups, or show them again' },
-  move: { chapter: 'Move', name: 'Move', order: 54.8, default: [{ key: 'm' }], hint: 'Fields at the pointer for X, Y and Z at once (the cursor in X): type distances, Enter moves the selection (nothing selected: click what moves)' },
-  moveX: { chapter: 'Move', name: 'Move along X', order: 55, default: [{ key: 'x' }], hint: 'A field at the pointer: type a distance along X (X / Y / Z or Tab in it switch the axis), Enter moves the selection by all of them' },
-  moveY: { chapter: 'Move', name: 'Move along Y', order: 56, default: [{ key: 'y' }], hint: 'A field at the pointer: type a distance along Y (X / Y / Z or Tab in it switch the axis), Enter moves the selection by all of them' },
-  moveZ: { chapter: 'Move', name: 'Move along Z', order: 57, default: [{ key: 'z' }], hint: 'A field at the pointer: type a distance along Z (X / Y / Z or Tab in it switch the axis), Enter moves the selection by all of them' },
-  nudgeLeft: { chapter: 'Move', name: 'Nudge left', order: 60, default: [{ key: 'arrowleft' }], hint: 'Move 1 mm along the axis nearest to left on screen (Shift: 10 mm)' },
-  nudgeRight: { chapter: 'Move', name: 'Nudge right', order: 61, default: [{ key: 'arrowright' }], hint: 'Move 1 mm along the axis nearest to right on screen (Shift: 10 mm)' },
-  nudgeUp: { chapter: 'Move', name: 'Nudge up', order: 62, default: [{ key: 'arrowup' }], hint: 'Move 1 mm along the axis nearest to up on screen (Shift: 10 mm)' },
-  nudgeDown: { chapter: 'Move', name: 'Nudge down', order: 63, default: [{ key: 'arrowdown' }], hint: 'Move 1 mm along the axis nearest to down on screen (Shift: 10 mm)' },
+  move: { chapter: 'Move', name: 'Move', order: 54.8, default: [{ key: 'm' }], hint: 'Fields at the pointer for X, Y and Z at once (the cursor in X): type distances, {confirm} moves the selection (nothing selected: click what moves)' },
+  moveX: { chapter: 'Move', name: 'Move along X', order: 55, default: [{ key: 'x' }], hint: 'A field at the pointer: type a distance along X ({moveX} / {moveY} / {moveZ} or Tab in it switch the axis), {confirm} moves the selection by all of them' },
+  moveY: { chapter: 'Move', name: 'Move along Y', order: 56, default: [{ key: 'y' }], hint: 'A field at the pointer: type a distance along Y ({moveX} / {moveY} / {moveZ} or Tab in it switch the axis), {confirm} moves the selection by all of them' },
+  moveZ: { chapter: 'Move', name: 'Move along Z', order: 57, default: [{ key: 'z' }], hint: 'A field at the pointer: type a distance along Z ({moveX} / {moveY} / {moveZ} or Tab in it switch the axis), {confirm} moves the selection by all of them' },
+  nudgeLeft: { chapter: 'Move', name: 'Nudge left', order: 60, default: [{ key: 'arrowleft' }], hint: 'Move 1 mm along the axis nearest to left on screen ({constrain}: 10 mm, {precise}: the minimum step)' },
+  nudgeRight: { chapter: 'Move', name: 'Nudge right', order: 61, default: [{ key: 'arrowright' }], hint: 'Move 1 mm along the axis nearest to right on screen ({constrain}: 10 mm, {precise}: the minimum step)' },
+  nudgeUp: { chapter: 'Move', name: 'Nudge up', order: 62, default: [{ key: 'arrowup' }], hint: 'Move 1 mm along the axis nearest to up on screen ({constrain}: 10 mm, {precise}: the minimum step)' },
+  nudgeDown: { chapter: 'Move', name: 'Nudge down', order: 63, default: [{ key: 'arrowdown' }], hint: 'Move 1 mm along the axis nearest to down on screen ({constrain}: 10 mm, {precise}: the minimum step)' },
   confirm: { chapter: 'While a tool runs', name: 'Confirm', order: 70, default: [{ key: 'enter' }], hint: 'While a tool, move or pick runs: finish it (also: apply a waiting boolean or group)' },
   cancel: { chapter: 'While a tool runs', name: 'Cancel', order: 71, default: [{ key: 'escape' }], hint: 'While a tool, move or pick runs: stop it and put things back' },
   otherSide: { chapter: 'While a tool runs', name: 'Other side', order: 72, default: [{ key: 'tab' }], hint: 'Typing a size: switch between width and height (or the number of sides)' },
@@ -82,7 +82,7 @@ export const KEYS = {
   moreSnaps: { chapter: 'Drawing aids', name: 'More snap points', order: 75, default: [{ key: 'a', shift: false }], hint: 'Drawing, pointer on a line: one more evenly spaced snap point along it (a circle: around it)' },
   fewerSnaps: { chapter: 'Drawing aids', name: 'Fewer snap points', order: 76, default: [{ key: 'a', shift: true }], hint: 'Drawing, pointer on a line: one snap point fewer along it' },
   baseline: { chapter: 'Drawing aids', name: 'Measure angle from', order: 78, default: [{ key: 'b' }], hint: 'Drawing a line, pointer on a straight line or edge: its angle counts from that line (again, or off a line: from the X axis)' },
-  fixGuide: { chapter: 'Drawing aids', name: 'Fix guide line', order: 77, default: [{ key: 'g' }], hint: 'Drawing, pointer on a point: X and Y guides through it (again: they go). Drawing, pointer on a guide line (or the line it extends): it stays until G again or sketch mode ends' },
+  fixGuide: { chapter: 'Drawing aids', name: 'Fix guide line', order: 77, default: [{ key: 'g' }], hint: 'Drawing, pointer on a point: X and Y guides through it (again: they go). Drawing, pointer on a guide line (or the line it extends): it stays until {fixGuide} again or sketch mode ends' },
   toObject: { chapter: 'Shape', name: 'To object', order: 78, default: [{ key: 't' }], hint: 'Pulling (before typing a size): click a corner, edge or face, the pull reaches it' },
   offset: { chapter: 'Shape', name: 'Offset / Shell', order: 78.4, default: [{ key: 'o' }], hint: 'Selected sketch shapes get outlines a distance outside (or inside); a body is hollowed to walls' },
   dimension: { chapter: 'Draw', name: 'Dimension (on a page)', order: 44.5, default: [{ key: 'd' }], hint: 'On a page: the Dimension tool; again: its next mode' },
@@ -118,6 +118,13 @@ export const keysOf = (action: Action): Combo[] => custom.keys[action] ?? KEYS[a
 
 /** `action`'s first key as it reads (rebound: the new one), for hints; none bound: ''. */
 export const keyName = (action: Action) => (keysOf(action)[0] ? comboText(keysOf(action)[0]) : '');
+
+/**
+ * `text` with each `{action}` (a key action, or a modifier role) as its key now, so hints follow Settings → Hotkeys:
+ * `[{confirm}] Finalize`; other braces stay.
+ */
+export const withKeys = (text: string) =>
+  text.replace(/\{(\w+)\}/g, (all, a: string) => (Object.hasOwn(KEYS, a) ? comboText(keysOf(a as Action)[0]) : Object.hasOwn(MODS, a) ? MODIFIER_NAMES[roleKey(a as Role)] : all));
 
 /** Sets `action`'s keys (null: back to its defaults). */
 export function setKeys(action: Action, combos: Combo[] | null) {
@@ -175,7 +182,7 @@ export const MODIFIER_SIGNS: Record<Modifier, string> = MAC ? { shift: '⇧', ct
 export const MODS = {
   add: { key: 'shift', when: 'click', name: 'Add', hint: 'Adds to the selection or takes away (in lists: a range)' },
   addOne: { key: MAC ? 'meta' : 'ctrl', when: 'click', name: 'Add one, isolate', hint: 'In lists adds one or takes it away; on an eye shows only that body' },
-  parts: { key: 'alt', when: 'click', name: 'Faces and edges', hint: 'Picks a face or an edge instead of the body (with Shift: more of them)' },
+  parts: { key: 'alt', when: 'click', name: 'Faces and edges', hint: 'Picks a face or an edge instead of the body (with {add}: more of them)' },
   tangent: { key: 'ctrl', when: 'click', name: 'Tangent', hint: 'Line tool: a click on a circle, arc or curve starts a line tangent to it (a right click does too); drawing a line, near one: its end snaps where it touches' },
   constrain: { key: 'shift', when: 'moving', name: 'Constrain', hint: 'Square, keeps proportions, 15° turns, ten times bigger steps' },
   precise: { key: 'ctrl', when: 'moving', name: 'Precise', hint: 'Steps of the minimum step (Settings → General)' },

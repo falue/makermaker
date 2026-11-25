@@ -627,7 +627,7 @@ export class SketchTool implements Tool {
     if (ph.kind === 'hover' && this.kind) {
       const target = this.target(e);
       if (!target) {
-        this.host.hint('Draw on a top face, a sketch or empty space · [Esc] stops');
+        this.host.hint('Draw on a top face, a sketch or empty space · [{cancel}] stops');
         return true;
       }
       const at = this.spaceAt(e, target) ?? this.point(e, target);
@@ -635,7 +635,7 @@ export class SketchTool implements Tool {
       if (this.kind === 'text') {
         const point = v3(toWorld(target.frame, ...this.labelBent(target.frame, at, e))).toArray() as V3;
         // a label: its arrow's tip first, then its elbow (the text goes beside it, away from the tip)
-        if (this.drawMode()?.id === 'label' && !this.labelTip) return (this.labelTip = point), this.host.hint('Label: click where its line bends: the text goes there · [Esc] back'), true;
+        if (this.drawMode()?.id === 'label' && !this.labelTip) return (this.labelTip = point), this.host.hint('Label: click where its line bends: the text goes there · [{cancel}] back'), true;
         const tip = this.labelTip;
         this.labelTip = null;
         return this.host.done({ target, depth: 0, point, ...(tip ? { tip, elbow: point } : {}) }), true;
@@ -668,7 +668,7 @@ export class SketchTool implements Tool {
       // straight back to the point before: a side on top of the last one (two points: no area to close)
       const mode = this.drawMode()?.id;
       if (!closes && ph.pts.length >= 2 && mode !== 'bezier' && mode !== 'arc' && near(ph.pts.length - 2))
-        return this.host.hint('That runs straight back along the last side: click another point · [Esc] Abort'), true;
+        return this.host.hint('That runs straight back along the last side: click another point · [{cancel}] Abort'), true;
       // a bezier point goes in when let go: a drag first pulls its handles
       if (this.drawMode()?.id === 'bezier') ph.held = { at: closes ? ph.pts[0] : at, px: [e.clientX, e.clientY], pull: null, adds: true, closes };
       else {
@@ -714,7 +714,7 @@ export class SketchTool implements Tool {
       this.litPlane(plane);
       // over nothing (no face, work plane, picture or sketch's shape): the hint the tool started with
       const empty = !this.view.hit(e) && !plane && !(this.mode?.kind === 'plane' && this.sketchUnder(e));
-      this.host.hint(!target ? 'Only top faces of extrusions take sketches · [Esc] stops' : this.hoverHint(empty ? undefined : target));
+      this.host.hint(!target ? 'Only top faces of extrusions take sketches · [{cancel}] stops' : this.hoverHint(empty ? undefined : target));
       const uv = target && !this.spaceAt(e, target) ? this.point(e, target) : null; // shows a snap dot
       // a label's tip clicked: its leader follows the pointer
       this.labelAt = this.labelTip && target && uv ? v3(toWorld(target.frame, ...this.labelBent(target.frame, uv, e))) : null;
@@ -895,11 +895,11 @@ export class SketchTool implements Tool {
     if (this.drawMode()?.id === 'planes') {
       if (ph.planes.length === 3) return this.ballDone(ph);
       const under = this.planeUnder(e);
-      if (!under) return ph.planes.length || (this.phase = { kind: 'hover' }), this.host.hint('Not flat: click a flat face or work plane · [Esc] Abort');
+      if (!under) return ph.planes.length || (this.phase = { kind: 'hover' }), this.host.hint('Not flat: click a flat face or work plane · [{cancel}] Abort');
       ph.planes.push({ at: under.at, n: under.n });
       if (ph.planes.length === 3 && !ballsInCorner(ph.planes)) {
         ph.planes.pop();
-        return this.host.hint('These three planes meet in no one point: click another · [Esc] Abort');
+        return this.host.hint('These three planes meet in no one point: click another · [{cancel}] Abort');
       }
       this.view.markFace();
     } else {
@@ -907,7 +907,7 @@ export class SketchTool implements Tool {
       if (!at) return ph.pts.length || (this.phase = { kind: 'hover' }), undefined;
       const real = this.view.pointAt(e) ? ((await this.view.truePointAt(e)) ?? at) : at;
       if (this.phase !== ph) return;
-      if (ph.pts.some((p) => p.distanceTo(real) < 1e-6)) return this.host.hint('That point was clicked already: click another · [Esc] Abort');
+      if (ph.pts.some((p) => p.distanceTo(real) < 1e-6)) return this.host.hint('That point was clicked already: click another · [{cancel}] Abort');
       ph.pts.push(real);
       ph.cur = null;
       if (ph.pts.length === BALL_POINTS[this.drawMode()!.id]) return this.ballDone(ph);
@@ -920,7 +920,7 @@ export class SketchTool implements Tool {
     const ball = this.ballNow(ph);
     if (!ball) {
       ph.pts.pop();
-      return this.host.hint(ph.planes.length ? 'Move away from the corner, or type its diameter · [Esc] Abort' : 'These points lie on one line or plane: no ball goes through them. Click another · [Esc] Abort');
+      return this.host.hint(ph.planes.length ? 'Move away from the corner, or type its diameter · [{cancel}] Abort' : 'These points lie on one line or plane: no ball goes through them. Click another · [{cancel}] Abort');
     }
     this.view.aimAt(null);
     this.host.ball({ center: ball.center.toArray() as V3, d: ball.d, typed: ph.typed && this.host.length(ph.typed) !== null ? ph.typed : undefined });
@@ -930,12 +930,12 @@ export class SketchTool implements Tool {
   private ballHint() {
     const ph = this.phase.kind === 'ball' ? this.phase : null;
     const name = this.drawMode()!.name;
-    const end = ' · [Alt] another way · [Esc] ' + (ph ? 'starts over' : 'stops');
+    const end = ' · [Alt] another way · [{cancel}] ' + (ph ? 'starts over' : 'stops');
     if (this.drawMode()!.id === 'planes') {
       const n = ph?.planes.length ?? 0;
-      return n < 3 ? `${name}: click flat face or plane ${n + 1} of 3${end}` : `${name}: move along, or type its Ø ([${comboText(keysOf('toObject')[0])}] to a point, [${comboText(keysOf('measureValue')[0])}] measures it) · click or [Enter] makes it${end}`;
+      return n < 3 ? `${name}: click flat face or plane ${n + 1} of 3${end}` : `${name}: move along, or type its Ø ([{toObject}] to a point, [{measureValue}] measures it) · click or [{confirm}] makes it${end}`;
     }
-    return `${name}: click point ${(ph?.pts.length ?? 0) + 1} of ${BALL_POINTS[this.drawMode()!.id]} · [A] / [Shift A] split a line${end}`;
+    return `${name}: click point ${(ph?.pts.length ?? 0) + 1} of ${BALL_POINTS[this.drawMode()!.id]} · [{moreSnaps}] / [{fewerSnaps}] split a line${end}`;
   }
 
   /** The straight side, edge or guide nearest the pointer within `px` (snap points do not hide it; one in the plane goes before one off it), in the target's plane coordinates; null: none. */
@@ -993,8 +993,8 @@ export class SketchTool implements Tool {
     if (!m || clicks + 1 >= m.clicks) return this.shapeDone();
     if (m.lines) {
       const line = this.lineUV(ph.target);
-      if (!line) return this.host.hint('Circle tangent to two lines: click the second line · [Esc] Abort');
-      if (ph.lines.length && !bisector(ph.lines[0], line, ph.cur)) return this.host.hint('That line runs along the first: click one that crosses it · [Esc] Abort');
+      if (!line) return this.host.hint('Circle tangent to two lines: click the second line · [{cancel}] Abort');
+      if (ph.lines.length && !bisector(ph.lines[0], line, ph.cur)) return this.host.hint('That line runs along the first: click one that crosses it · [{cancel}] Abort');
       ph.lines.push(line);
     } else ph.pts.push(ph.cur);
     ph.dragged = false;
@@ -1052,7 +1052,7 @@ export class SketchTool implements Tool {
     // To object while drawing a shape: the next click's distance goes into the size being typed (not a polygon's sides)
     if (((ph.kind === 'shape' && !(this.kind === 'ngon' && ph.axis === 1) && !inName(ph.typed[ph.axis] ?? '')) || (ph.kind === 'ball' && ph.planes.length === 3 && !inName(ph.typed ?? ''))) && pressed(e, 'toObject')) {
       this.reaching = true;
-      this.host.hint('To object: click a corner, edge or face · its distance goes into the size (type on to calculate with it) · [Esc] Abort');
+      this.host.hint('To object: click a corner, edge or face · its distance goes into the size (type on to calculate with it) · [{cancel}] Abort');
       this.aim(this.view.aimHere());
       return true;
     }
@@ -1151,7 +1151,7 @@ export class SketchTool implements Tool {
         // the next click picks how far: the pointer shows again for it
         this.reaching = true;
         this.view.unlockPointer();
-        this.host.hint('To object: click a corner, edge or face · its distance goes into the size (type on to calculate with it) · [Esc] Abort');
+        this.host.hint('To object: click a corner, edge or face · its distance goes into the size (type on to calculate with it) · [{cancel}] Abort');
         return this.aim(this.view.aimHere()), true;
       } else if (pressed(e, 'confirm')) this.commit();
       else if (!pullKey(e, ph, onBody(ph.target))) return false;
@@ -1179,13 +1179,13 @@ export class SketchTool implements Tool {
 
   private hoverHint(target?: Target) {
     if (this.ballMode()) return this.ballHint();
-    if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Open this sketch' : `Click ${target ? target.name : 'a top face, an orange base plane or empty space'} to draw on it`} · [Esc] Abort`;
-    if (this.kind === 'text') return `${this.drawMode()?.id === 'label' ? 'Click what the label points at, then where its line bends (its text goes there)' : 'Click where a new text goes'} (it snaps as the drawing tools do), type it, Enter keeps it; the tool goes on · [Alt] or the button again: ${this.drawMode()?.id === 'label' ? 'Text' : 'Label'} · [Esc] stops`;
+    if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Open this sketch' : `Click ${target ? target.name : 'a top face, an orange base plane or empty space'} to draw on it`} · [{cancel}] Abort`;
+    if (this.kind === 'text') return `${this.drawMode()?.id === 'label' ? 'Click what the label points at, then where its line bends (its text goes there)' : 'Click where a new text goes'} (it snaps as the drawing tools do), type it, Enter keeps it; the tool goes on · [Alt] or the button again: ${this.drawMode()?.id === 'label' ? 'Text' : 'Label'} · [{cancel}] stops`;
     const m = this.drawMode();
     const how = this.kind === 'line' ? ({ polygon: 'Click points', bezier: 'Click points, drag to pull handles', arc: 'Click a start and an end, then the bulge' }[m?.id ?? ''] ?? 'Click two points') : m?.lines ? 'Click a line' : m && m.clicks > 2 ? 'Click three times' : 'Drag (or click twice)';
     const modes = m ? ` · ${m.name} ([Alt], or the tool's button again: the next mode)` : '';
-    if (this.mode?.kind === 'draw') return `${how} to draw ${NAMES[this.kind!]}${modes} · [${keyName('line')}] [${keyName('rect')}] [${keyName('circle')}] switch · snaps to corners and centres · [A] / [Shift A] more / fewer snap points on a line · [Ctrl] grid · [Esc] stops drawing shapes`;
-    return `${how} to draw ${NAMES[this.kind!]}${modes}${target ? ` · on ${target.name}` : ''} · [Ctrl] precise · right-drag turns the view · [Esc] stops`;
+    if (this.mode?.kind === 'draw') return `${how} to draw ${NAMES[this.kind!]}${modes} · [{line}] [{rect}] [{circle}] switch · snaps to corners and centres · [{moreSnaps}] / [{fewerSnaps}] more / fewer snap points on a line · [{precise}] grid · [{cancel}] stops drawing shapes`;
+    return `${how} to draw ${NAMES[this.kind!]}${modes}${target ? ` · on ${target.name}` : ''} · [{precise}] precise · right-drag turns the view · [{cancel}] stops`;
   }
 
   /**
@@ -1939,7 +1939,7 @@ export class SketchTool implements Tool {
     if (mode === 'arc' && ph.pts.length === 1 && !ph.arcEnd) {
       [ph.arcEnd, ph.typed, ph.axis, ph.arc] = [closes ? ph.pts[0] : at, [], 0, null];
       ph.cur = ph.arcEnd;
-      return this.host.hint('Arc: move to its bulge and click, or type its diameter, [Enter] · [Esc] Abort');
+      return this.host.hint('Arc: move to its bulge and click, or type its diameter, [{confirm}] · [{cancel}] Abort');
     }
     const end = closes ? ph.pts[0] : at;
     if (mode === 'arc' && closes && ph.pts.length > 1) {
@@ -2094,7 +2094,7 @@ export class SketchTool implements Tool {
     if (ph.kind !== 'shape') return;
     const profile = this.shape(ph);
     const size = profile.kind === 'rect' ? Math.min(profile.w, profile.h) : profile.kind === 'polygon' || profile.kind === 'line' ? 1 : profile.d;
-    if (!(size > 0)) return this.host.hint('Too small: drag further or type a size · [Esc] Abort');
+    if (!(size > 0)) return this.host.hint('Too small: drag further or type a size · [{cancel}] Abort');
     const [a, b] = ph.typed.map((t) => (this.typed(t) === undefined ? undefined : t));
     if (this.kind === 'sphere' && profile.kind === 'circle') {
       // drawn from its centre: the ball's centre is where dragging started, on the plane
@@ -2144,7 +2144,7 @@ export class SketchTool implements Tool {
     this.phase = { kind: 'pull', target, drawn, shapes, raw: 0, depth: 0, typed: undefined };
     this.view.unflatten(v3(target.frame.n));
     this.view.lockPointer();
-    this.host.hint(pullHint() + (onBody(target) ? OP_HINT : '') + ' · click without pulling or [Esc]: keep it flat');
+    this.host.hint(pullHint() + (onBody(target) ? OP_HINT : '') + ' · click without pulling or [{cancel}]: keep it flat');
   }
 
   /** Centre of the pulled shapes, on the sketch plane (world). */
@@ -2309,19 +2309,19 @@ export class SketchTool implements Tool {
       this.view.overlay.add(new LineSegments2(new LineSegmentsGeometry().setPositions(guideSeg(g).flatMap((v) => v.toArray())), m).computeLineDistances());
     }
     // on a point along a line (not anywhere along it)
-    const tangentKey = ph.kind === 'hover' && this.tangentNear && !this.tangentOn ? `${MODIFIER_NAMES[roleKey('tangent')]}-click or right-click: a tangent from it` : null;
-    const more = this.snapKey && !this.snapWhat?.startsWith('on ') ? `Press ${comboText(keysOf('moreSnaps')[0])} for more points, ${comboText(keysOf('fewerSnaps')[0])} for fewer` : null;
+    const tangentKey = ph.kind === 'hover' && this.tangentNear && !this.tangentOn ? '{tangent}-click or right-click: a tangent from it' : null;
+    const more = this.snapKey && !this.snapWhat?.startsWith('on ') ? 'Press {moreSnaps} for more points, {fewerSnaps} for fewer' : null;
     const guide = this.hoveredGuide();
     const onPoint = this.snapped && !this.snapWhat?.startsWith('on ');
-    const fix = onPoint ? `${comboText(keysOf('fixGuide')[0])}: X and Y guides through this point` : guide ? `Press ${comboText(keysOf('fixGuide')[0])} to ${guide.fixed ? 'let the guide go with the next click' : 'keep the guide'}` : null;
-    const cycleHint = ph.kind === 'hover' && this.cycle.count > 1 ? `Tab: the next of ${this.cycle.count} here` : null;
+    const fix = onPoint ? '{fixGuide}: X and Y guides through this point' : guide ? `Press {fixGuide} to ${guide.fixed ? 'let the guide go with the next click' : 'keep the guide'}` : null;
+    const cycleHint = ph.kind === 'hover' && this.cycle.count > 1 ? `{cycle}: the next of ${this.cycle.count} here` : null;
     // a line split with A: into how many parts
     const split = this.showing ? `Split in ${SketchTool.divisions.get(this.showing)! + (this.showing.startsWith('circle:') ? 0 : 1)}` : null;
-    const base = ph.kind === 'polygon' && this.hoveredLine(ph.target.frame) !== null ? `Press ${comboText(keysOf('baseline')[0])} to measure the angle from this line` : null;
-    const axes = ph.kind === 'polygon' && this.space(ph.target) ? `${AXIS_KEYS.map((a) => comboText(keysOf(a)[0])).join(' / ')}: along that axis (again: free)` : null;
+    const base = ph.kind === 'polygon' && this.hoveredLine(ph.target.frame) !== null ? 'Press {baseline} to measure the angle from this line' : null;
+    const axes = ph.kind === 'polygon' && this.space(ph.target) ? `${AXIS_KEYS.map((a) => `{${a}}`).join(' / ')}: along that axis (again: free)` : null;
     const t = ph.kind === 'hover' || ph.kind === 'ball' ? (this.mode?.kind === 'draw' ? this.mode.target : this.lastPoint?.[1]) : ph.target;
     this.spaceBox.hidden = !t || !this.angled(t);
-    const angles = ph.kind === 'polygon' && !ph.arc && !ph.held && !this.snapKey ?`Angle steps ${SketchTool.angleStep}° · hold Shift to snap · ${comboText(keysOf('moreSnaps')[0])} finer, ${comboText(keysOf('fewerSnaps')[0])} coarser` : null;
+    const angles = ph.kind === 'polygon' && !ph.arc && !ph.held && !this.snapKey ? `Angle steps ${SketchTool.angleStep}° · hold {constrain} to snap · {moreSnaps} finer, {fewerSnaps} coarser` : null;
     // pulling: while aiming what the pointer reaches (what T does is in the size label)
     const pulling = ph.kind === 'pull' && this.reaching && [this.aimed, 'Its distance goes into the size'].filter(Boolean).join('\n');
     // at the pointer what it measures and is on; other keys with the tool's hint
@@ -2451,7 +2451,7 @@ function extruded(ps: DrawnProfile[], f: Frame, from: number, to: number) {
 /** What the pointer's note calls a tangent circle's bisector. */
 const BISECTOR = 'on bisector';
 
-const SHAPE_HINT = 'Drag to size, or type it · [Tab] other side or number of sides · [Alt] another drawing mode for this shape · [Shift] square / 15° · [Ctrl] precise · [Enter] or click: done · [Esc] Abort';
+const SHAPE_HINT = 'Drag to size, or type it · [{otherSide}] other side or number of sides · [Alt] another drawing mode for this shape · [{constrain}] square / 15° · [{precise}] precise · [{confirm}] or click: done · [{cancel}] Abort';
 
 /** A drawing mode: its name, how many clicks it takes, whether it starts on lines, the hint after the first click; its pictogram is icon `<shape>-<id>`. */
 type Mode = { id: string; name: string; clicks: number; lines?: true; next?: string };
@@ -2464,8 +2464,8 @@ const MODES: Partial<Record<ToolKind, Mode[]>> = {
   rect: [
     { id: 'corners', name: 'Rectangle: two corners', clicks: 2 },
     { id: 'centre', name: 'Rectangle: from the centre', clicks: 2 },
-    { id: 'turned', name: 'Rectangle: turned (a side, then its width)', clicks: 3, next: 'Turned rectangle: click the side\'s other end, then the width · [Esc] Abort' },
-    { id: 'turnedCentre', name: 'Rectangle: turned, from the centre (a direction, then its size)', clicks: 3, next: 'Turned rectangle from its centre: click a point it points to, then its size · [Esc] Abort' },
+    { id: 'turned', name: 'Rectangle: turned (a side, then its width)', clicks: 3, next: 'Turned rectangle: click the side\'s other end, then the width · [{cancel}] Abort' },
+    { id: 'turnedCentre', name: 'Rectangle: turned, from the centre (a direction, then its size)', clicks: 3, next: 'Turned rectangle from its centre: click a point it points to, then its size · [{cancel}] Abort' },
   ],
   sphere: [
     { id: 'centre', name: 'Sphere: centre and radius, on a plane', clicks: 2 },
@@ -2477,8 +2477,8 @@ const MODES: Partial<Record<ToolKind, Mode[]>> = {
   circle: [
     { id: 'centre', name: 'Circle: centre and radius', clicks: 2 },
     { id: 'diameter', name: 'Circle: two points across', clicks: 2 },
-    { id: 'three', name: 'Circle: through three points', clicks: 3, next: 'Circle through three points: click the second, then the third · [Esc] Abort' },
-    { id: 'tangent', name: 'Circle: tangent to two lines', clicks: 3, lines: true, next: 'Tangent circle: click the second line, then where it lies (its size) · [Esc] Abort' },
+    { id: 'three', name: 'Circle: through three points', clicks: 3, next: 'Circle through three points: click the second, then the third · [{cancel}] Abort' },
+    { id: 'tangent', name: 'Circle: tangent to two lines', clicks: 3, lines: true, next: 'Tangent circle: click the second line, then where it lies (its size) · [{cancel}] Abort' },
   ],
   line: [
     { id: 'single', name: 'Line: one line per two clicks', clicks: 2 },
@@ -2599,11 +2599,11 @@ function bisector([a1, b1]: [UV, UV], [a2, b2]: [UV, UV], p: UV): { o: UV; v: UV
 }
 /** What the line tool says while drawing, by its mode. */
 function lineHint(mode?: string) {
-  const end = `[Alt] or [${keyName('line')}] next mode · a click on the start closes it · [Enter], [Esc] or double-click finishes · [Backspace] removes the last`;
-  if (mode === 'bezier') return `A smooth point, drag: pull its handles · [Shift] handle in angle steps, [Ctrl] precise · ${end}`;
-  if (mode === 'arc') return `Click the arc's end, or type its diameter · [Tab] its angle, [Enter] · [Shift] angle steps · ${end}`;
-  const how = 'or type a length · [Tab] the angle, [Enter] · [Shift] angle steps, [Ctrl] precise (near a circle or curve: tangent to it) · [B] on a line: measure the angle from it';
-  return mode === 'polygon' ? `Click the next point, ${how} · ${end}` : `Click the end point, ${how} · [Alt] or [${keyName('line')}] next mode · [Esc] Abort`;
+  const end = `[Alt] or [{line}] next mode · a click on the start closes it · [{confirm}], [{cancel}] or double-click finishes · [{erase}] removes the last`;
+  if (mode === 'bezier') return `A smooth point, drag: pull its handles · [{constrain}] handle in angle steps, [{precise}] precise · ${end}`;
+  if (mode === 'arc') return `Click the arc's end, or type its diameter · [{otherSide}] its angle, [{confirm}] · [{constrain}] angle steps · ${end}`;
+  const how = 'or type a length · [{otherSide}] the angle, [{confirm}] · [{constrain}] angle steps, [{precise}] precise, [{tangent}] near a circle or curve: tangent to it · [{baseline}] on a line: measure the angle from it';
+  return mode === 'polygon' ? `Click the next point, ${how} · ${end}` : `Click the end point, ${how} · [Alt] or [{line}] next mode · [{cancel}] Abort`;
 }
 /** An angle (radians) in degrees, the short way: -180 to 180. */
 const deg = (rad: number) => ((((rad * 180) / Math.PI + 180) % 360) + 360) % 360 - 180;
@@ -2616,7 +2616,7 @@ export const shownNumber = (host: Pick<ToolHost, 'lengthText'>, mm: number) => h
 export function sizeLabel(text: string, active: boolean, t = false, op?: PullOp) {
   const el = Object.assign(document.createElement('div'), { className: `size-label${active ? ' active' : ''}`, innerHTML: sizeHtml(caretHtml(text), true) });
   if (op) el.append(Object.assign(document.createElement('small'), { className: `op ${op}`, innerHTML: `${icon(OP_ICONS[op])}${MODIFIER_SIGNS[roleKey('centre')]}`, title: `${PULL_OPS[op]} · tap ${MODIFIER_NAMES[roleKey('centre')]}: join / cut / new body` }));
-  if (t) el.append(Object.assign(document.createElement('small'), { innerHTML: `${icon('target')}${keyName('toObject')}`, title: `${keyName('toObject')}: to object` }), Object.assign(document.createElement('small'), { innerHTML: `${icon('measure')}${keyName('measureValue')}`, title: `${keyName('measureValue')}: Distance measure` }));
+  if (t) el.append(Object.assign(document.createElement('small'), { innerHTML: `${icon('target')}${keyName('toObject')}`, title: `{toObject}: to object` }), Object.assign(document.createElement('small'), { innerHTML: `${icon('measure')}${keyName('measureValue')}`, title: `{measureValue}: Distance measure` }));
   return el;
 }
 /** Radius (px) of the arc showing what a side's angle is measured from. */
@@ -2625,9 +2625,9 @@ const ARC_PX = 36;
 const straightKey = (k: string) => !k.startsWith('circle:') && !k.startsWith('curve:');
 /** Angle steps for Shift on lines and polygon sides, coarse to fine. */
 export const ANGLE_STEPS = [90, 45, 30, 15, 10, 5, 1];
-const pullHint = () => `Pull, or type a depth · [Tab] how far back · [${keyName('toObject')}] to object · [${keyName('measureValue')}] measure · [Alt] held: both ways from the plane · [Shift] coarse · [Ctrl] precise · click or [Enter]: done`;
+const pullHint = () => `Pull, or type a depth · [{otherSide}] how far back · [{toObject}] to object · [{measureValue}] measure · [{centre}] held: both ways from the plane · [{constrain}] coarse · [{precise}] precise · click or [{confirm}]: done`;
 /** On a body: what P does. */
-export const OP_HINT = ' · [Alt] tapped: join / cut / new body';
+export const OP_HINT = ' · [{centre}] tapped: join / cut / new body';
 
 /** A shape's outline as segments (world) on the frame's plane; a line stays open. */
 /** Lines to snap to (world): outlines of the sketches' shapes (with the shape), and body edges. */

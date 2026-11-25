@@ -9,7 +9,7 @@ import type { ExportKind, Light, PhotoSphere, RenderLight, Unit, ViewBackground 
 import { lightRows } from './light';
 import { BUILT_IN_PHOTOS } from './photospheres';
 import { backdropCss, SKIES } from '../viewer/sky';
-import { CHAPTERS, comboOf, comboText, KEYS, keysOf, MAC, MODIFIER_NAMES, MODS, pressed, resetKeys, roleKey, sameCombo, setKeys, setRole, type Action, type Binding, type Combo, type Modifier, type Role } from './keys';
+import { CHAPTERS, comboOf, comboText, KEYS, keysOf, MAC, MODIFIER_NAMES, MODS, pressed, resetKeys, roleKey, sameCombo, setKeys, setRole, withKeys, type Action, type Binding, type Combo, type Modifier, type Role } from './keys';
 
 /** Settings of this browser (not of the document). */
 export interface Settings {
@@ -378,7 +378,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
               const row = make(
                 'tr',
                 { title: k.hint },
-                make('td', {}, k.name, ...(keysOf(action) !== k.default ? [make('span', { className: 'changed', title: 'Changed from its default' }, ' •')] : []), make('div', { className: 'hint' }, k.hint)),
+                make('td', {}, k.name, ...(keysOf(action) !== k.default ? [make('span', { className: 'changed', title: 'Changed from its default' }, ' •')] : []), make('div', { className: 'hint' }, withKeys(k.hint))),
                 make(
                   'td',
                   {},
@@ -414,7 +414,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
           keyQuery = search.value;
           const q = keyQuery.length === 1 ? keyQuery.toLowerCase() : keyQuery.trim().toLowerCase();
           const hits = (a: Action) =>
-            q.length === 1 ? keysOf(a).some((c) => c.key === q) : `${KEYS[a].name} ${KEYS[a].hint}`.toLowerCase().includes(q) || keysOf(a).some((c) => comboText(c).toLowerCase().includes(q));
+            q.length === 1 ? keysOf(a).some((c) => c.key === q) : `${KEYS[a].name} ${withKeys(KEYS[a].hint)}`.toLowerCase().includes(q) || keysOf(a).some((c) => comboText(c).toLowerCase().includes(q));
           for (const [head, members] of found) {
             for (const tr of members) tr.hidden = !!q && !hits(tr.dataset.action as Action);
             head.hidden = members.every((tr) => tr.hidden);
@@ -433,7 +433,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
             ...(now === 'meta' && !MAC ? ['the Windows key opens the start menu'] : []),
           ];
           const choice = make('span', { className: 'segmented' }, ...(Object.keys(MODIFIER_NAMES) as Modifier[]).map((k) => make('button', { className: k === now ? 'on' : '', textContent: MODIFIER_NAMES[k], onclick: () => (setRole(r, k), draw()) })));
-          return make('tr', { title: m.hint }, make('td', {}, `${m.name} (${m.when})`, make('div', { className: 'hint' }, m.hint)), make('td', {}, choice, ...(warn.length ? [make('div', { className: 'warn' }, `Careful: ${warn.join('; ')}`)] : [])));
+          return make('tr', { title: m.hint }, make('td', {}, `${m.name} (${m.when})`, make('div', { className: 'hint' }, withKeys(m.hint))), make('td', {}, choice, ...(warn.length ? [make('div', { className: 'warn' }, `Careful: ${warn.join('; ')}`)] : [])));
         });
         return [
           make('h3', {}, 'Hotkeys'),
@@ -480,7 +480,7 @@ export function openSettings(settings: Settings, changed: (next: Settings) => vo
         if (e.target === dialog) close();
       },
     },
-    make('div', { className: 'box' }, make('div', { className: 'head' }, make('h2', {}, 'Settings'), closeButton('Close (Esc)', close)), make('div', { className: 'columns' }, nav, body), make('p', { className: 'version hint', textContent: shown?.textContent ?? '', title: shown?.title ?? '' })),
+    make('div', { className: 'box' }, make('div', { className: 'head' }, make('h2', {}, 'Settings'), closeButton('Close ({cancel})', close)), make('div', { className: 'columns' }, nav, body), make('p', { className: 'version hint', textContent: shown?.textContent ?? '', title: shown?.title ?? '' })),
   );
   addEventListener('keydown', esc, { capture: true });
   document.body.append(dialog);

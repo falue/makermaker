@@ -50,7 +50,7 @@ export function openVersions(title: string, versions: Picture[], save: (v: Pictu
   const dialog = make(
     'div',
     { className: 'settings versions', onclick: (e: MouseEvent) => e.target === dialog && close() },
-    make('div', { className: 'box' }, make('div', { className: 'head' }, make('h2', {}, title), closeButton('Close (Esc)', close)), ...(tools.length ? [make('div', { className: 'tools' }, ...tools)] : []), versions.length ? body : make('p', { className: 'hint' }, 'No pictures of it yet.')),
+    make('div', { className: 'box' }, make('div', { className: 'head' }, make('h2', {}, title), closeButton('Close ({cancel})', close)), ...(tools.length ? [make('div', { className: 'tools' }, ...tools)] : []), versions.length ? body : make('p', { className: 'hint' }, 'No pictures of it yet.')),
   );
   gallery.after(more);
   next();
