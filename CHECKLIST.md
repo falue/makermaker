@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-25
+- [ ] Hints follow the hotkeys: in Settings → Hotkeys rebind Confirm (Enter) and the Precise role (Ctrl → Alt); start Extrude, a rectangle, Rotate: their hints and the footer show the new keys; toolbar tooltips (Extrude, Move, Undo …) and the command box too; a dialog's × says Close (Esc or the new key); Reset to defaults: all back. Scrub a field label: the footer says Shift coarse, Ctrl fine (518daee)
 - [ ] Hints show the bound keys: the ruler button by To object says "L: Distance measure", pull size labels show the target T and ruler L; rebind To object in Settings → Hotkeys: the hints (Shell, Cut, Thread, Bulge, Work plane, joint limits) follow (c72b642)
 - [ ] Move (M) with `$fuse` typed in X: the body's Position X shows `$fuse` (or `25 + $fuse`, `$x + $fuse`); change $fuse: it follows. Same with Copy checked, and for a group with a custom origin. Plain numbers typed still give plain numbers (f0d5384)
 - [ ] fuse holders.mmk (fuse hunt 2): change $fuse or $pufferCondensed or $steg: the columns and bridges shift along X and keep touching (positions rewritten as parameters)
