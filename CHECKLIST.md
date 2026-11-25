@@ -13,6 +13,10 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-25
+- [ ] Body pattern by a parameter: ZOO "Peg 1" with copies: change $pegs to 6, then 2: pegs come and go, 6 mm apart; select a peg, Pattern: Change pattern shows `$pegs`; move Peg 1: the others follow; type `$n` as Count in a new Around pattern of a body, change $n: copies come and go (fb0626f)
+- [ ] Rotate with a parameter: a body, R, Z axis, type `$a` as the angle, Enter: Position panel Rotate Z shows `$a` (or `30 + $a`); change $a: it turns; turning around X of a turned body keeps expressions as `$x + 12.5` (9c0dfcf)
+- [ ] Scale by a parameter: a 40 mm body, Scale, type `$w` in mm mode, Enter; change $w: the body follows; its Scale step's panel shows the factor `($w + 0mm) / 40mm`, editable; ZOO "Scaled 150 %" still 150 % (f4f867d)
+- [ ] Sketch pattern by parameters: shapes in a sketch, Pattern, X pcs `$n`, gap `$g`, Enter; change $n: copies come and go; select a copy, Pattern: Change pattern shows `$n` / `$g` (also with Overall on) (3e1f91e)
 - [ ] Hints follow the hotkeys: in Settings → Hotkeys rebind Confirm (Enter) and the Precise role (Ctrl → Alt); start Extrude, a rectangle, Rotate: their hints and the footer show the new keys; toolbar tooltips (Extrude, Move, Undo …) and the command box too; a dialog's × says Close (Esc or the new key); Reset to defaults: all back. Scrub a field label: the footer says Shift coarse, Ctrl fine (518daee)
 - [ ] Hints show the bound keys: the ruler button by To object says "L: Distance measure", pull size labels show the target T and ruler L; rebind To object in Settings → Hotkeys: the hints (Shell, Cut, Thread, Bulge, Work plane, joint limits) follow (c72b642)
 - [ ] Move (M) with `$fuse` typed in X: the body's Position X shows `$fuse` (or `25 + $fuse`, `$x + $fuse`); change $fuse: it follows. Same with Copy checked, and for a group with a custom origin. Plain numbers typed still give plain numbers (f0d5384)
