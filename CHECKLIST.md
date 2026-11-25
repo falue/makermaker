@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-11-25
+- [ ] Baked finger partners build: the walls file from the bug report (walls 1, 2, 7, 12, floor): no "STEP file could not be read"; bake a body that gives fingers to another: the other still builds (9c43f6e)
 - [ ] Body pattern by a parameter: ZOO "Peg 1" with copies: change $pegs to 6, then 2: pegs come and go, 6 mm apart; select a peg, Pattern: Change pattern shows `$pegs`; move Peg 1: the others follow; type `$n` as Count in a new Around pattern of a body, change $n: copies come and go (fb0626f)
 - [ ] Rotate with a parameter: a body, R, Z axis, type `$a` as the angle, Enter: Position panel Rotate Z shows `$a` (or `30 + $a`); change $a: it turns; turning around X of a turned body keeps expressions as `$x + 12.5` (9c0dfcf)
 - [ ] Scale by a parameter: a 40 mm body, Scale, type `$w` in mm mode, Enter; change $w: the body follows; its Scale step's panel shows the factor `($w + 0mm) / 40mm`, editable; ZOO "Scaled 150 %" still 150 % (f4f867d)
