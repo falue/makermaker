@@ -3,7 +3,8 @@ import { Vector3 } from 'three';
 import { alignedFrames, originFrame, placedByOrigin, placementOf, placesOf, turnOf } from '../doc/origins';
 import { paramLookup, resolve } from '../doc/resolve';
 import type { Doc, Feature } from '../doc/types';
-import { COMMANDS, describe as tools, fingersFor, fingersScaled, inSeries, runCommand, shared } from './commands';
+import { inSeries } from '../doc/copies';
+import { COMMANDS, describe as tools, fingersFor, fingersScaled, runCommand, shared } from './commands';
 
 const empty = (): Doc => ({ schema: 39, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
 

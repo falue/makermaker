@@ -71,6 +71,12 @@ export function lengthBy(x: Expr, mm: number, by: number, units: Unit): Expr {
   return isPlain(x.e) ? ex(fmt((mm + by) / UNITS[units]), units) : { e: `${x.e} ${by < 0 ? '-' : '+'} ${fmt(Math.abs(by) / UNITS[x.u])}`, u: x.u };
 }
 
+/** World placement `world` as a position and turn in `parent`'s coordinates: plain numbers, lengths in `units`. */
+export function placementIn(parent: Matrix4, world: Matrix4, units: Unit) {
+  const { at, turn } = placeNumbers(parent, world);
+  return { position: at.map((v) => ex(fmt(v / UNITS[units]), units)) as [Expr, Expr, Expr], rotation: { rx: ex(fmt(turn.rx)), ry: ex(fmt(turn.ry)), rz: ex(fmt(turn.rz)) } };
+}
+
 /** `placementIn` as numbers: mm and degrees. */
 export function placeNumbers(parent: Matrix4, world: Matrix4) {
   const [at, q] = [new Vector3(), new Quaternion()];

@@ -9,6 +9,7 @@ import { ex, newId, unturned } from '../doc/sample';
 import { evalLength, isPlain, UNITS } from '../doc/expr';
 import { paramLookup, paramName, resolve } from '../doc/resolve';
 import { workFrame } from '../doc/workplane';
+import { inSeries } from '../doc/copies';
 import { patterned } from '../doc/sketchPattern';
 import { autoSheet, FIRST_PAGE, PAPERS, titleBlockOf } from '../doc/sheets';
 import { scaledShape, type DrawnProfile } from '../doc/profiles';
@@ -54,20 +55,6 @@ function check(name: string, c: Command, args: Args) {
   }
 }
 
-/**
- * The `i`th name of a series starting at `name`: a last number or single letter (after a space, or all of it) counts on,
- * zeros kept (Leg 09, Leg 10), letters as columns (Z, AA); any other name stays.
- */
-export function inSeries(name: string, i: number) {
-  const m = /(?:^|\s)(\d+|[A-Za-z])$/.exec(name);
-  if (!m || !i) return name;
-  const head = name.slice(0, -m[1].length);
-  if (/\d/.test(m[1])) return head + String(Number(m[1]) + i).padStart(m[1].length, '0');
-  const a = m[1] <= 'Z' ? 65 : 97;
-  let s = '';
-  for (let n = m[1].charCodeAt(0) - a + i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(a + ((n - 1) % 26)) + s;
-  return head + s;
-}
 
 const palette = ['#d8c3a0', '#a9c4d8', '#b8cfa1', '#d9a98f', '#c7b3dc', '#e3d48f'];
 
