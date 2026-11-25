@@ -4290,7 +4290,7 @@ function editStep(body: string, id: string) {
     case 'mirror':
       return stepPanel(id, `Mirror: across the plane it was made with${end}`, [], { extra: () => [panelNote('Mirrored across the plane it was made with')] });
     case 'scale':
-      return stepPanel(id, `Scale: from the point it was made with${end}`, [], { extra: () => [panelNote(`Scaled to ${fmt(f.by * 100)} % from the point it was made with`)] });
+      return stepPanel(id, `Scale: by a factor, from the point it was made with${end}`, [{ key: 'by', label: 'Factor', raw: true, title: 'Factor: 1.5 is 150 %; an expression of parameters follows them' }]);
     case 'mesh':
       return stepPanel(id, `Mesh: its scale${end}`, [{ key: 'scale', label: 'Scale', raw: true }], { extra: () => [panelNote(`Imported from ${f.source}: a mesh, no CAD operations on it yet`)] });
     case 'step':
@@ -6088,6 +6088,13 @@ function scaleTool() {
   };
   /** Factor `f` as axis `k`'s field shows it. */
   const shown = (k: number, f: number) => fmt(scalePercent ? f * 100 : (size[k] * f) / UNITS[units()]);
+  /** The field typed in last: a body's Scale steps keep what it says when that is an expression (`factor`'s, written out). */
+  let from = axes[0];
+  const factorText = (k: number) => {
+    const text = fields[k]!.value.trim().replace(/%$/, '');
+    // + 0mm: a plain number (or parameter) counts in the document's unit, as `length` takes it
+    return !text || isPlain(text) ? null : scalePercent ? `(${text} + 0mm) / 1${units()} / 100` : `(${text} + 0mm) / ${+size[k].toFixed(6)}mm`;
+  };
   let pushed = false;
   const show = () => {
     const by = [0, 1, 2].map(factor);
@@ -6098,13 +6105,14 @@ function scaleTool() {
       ? doc0
       : flat
         ? runCommand(doc0, 'scale-shapes', { sketch, shapes, at: uvOf(frame!, pivot), by: planeAxes.map((k) => by[k]) }).doc
-        : runCommand(doc0, 'scale', { ids, at: pivot.toArray(), by: by[0] }).doc;
+        : runCommand(doc0, 'scale', { ids, at: pivot.toArray(), by: factorText(from) ?? by[0], units: units() }).doc;
     if (pushed) history.replace(next);
     else if (next !== doc0) history.push(next), (pushed = true);
     update();
   };
   /** Field `k` typed in: the fields chained to it take its factor. */
   const typed = (k: number) => {
+    from = k;
     const f = factor(k);
     if (f !== null) for (const j of linked(k)) fields[j]!.value = fields[k]!.value.trim() ? shown(j, f) : '';
     show();

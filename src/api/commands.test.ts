@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { alignedFrames, originFrame, placedByOrigin, placementOf, placesOf, turnOf } from '../doc/origins';
-import { paramLookup } from '../doc/resolve';
-import type { Doc } from '../doc/types';
+import { paramLookup, resolve } from '../doc/resolve';
+import type { Doc, Feature } from '../doc/types';
 import { COMMANDS, describe as tools, fingersFor, fingersScaled, inSeries, runCommand, shared } from './commands';
 
 const empty = (): Doc => ({ schema: 39, units: 'mm', params: {}, bodies: [], sketches: [], groups: [], sections: [], joints: [], planes: [], images: [], materials: [], photos: [], renders: [] });
@@ -124,9 +124,20 @@ describe('scale', () => {
     ]);
     const copy = { ...doc.bodies[0], id: 'copy', link: doc.bodies[0].id, features: [] };
     const next = runCommand({ ...doc, bodies: [...doc.bodies, copy] }, 'scale', { ids: [results[1] as string, 'copy'], at: [0, 5, 0], by: 1.5 }).doc;
-    expect(next.bodies[0].features.at(-1)).toMatchObject({ type: 'scale', at: [-10, 5, 0], by: 1.5 });
+    expect(next.bodies[0].features.at(-1)).toMatchObject({ type: 'scale', at: [-10, 5, 0], by: { e: '1.5', u: 'mm' } });
     expect(next.bodies[1].features).toEqual([]);
     expect(() => runCommand(doc, 'scale', { ids: [doc.bodies[0].id], at: [0, 0, 0], by: 0 })).toThrow('above 0');
+  });
+
+  it('keeps an expression as the factor, so the step follows its parameters', () => {
+    const { doc } = script([['box', { length: 40, width: 10, height: 10 }]]);
+    // $w typed as the new 40 mm size in a cm document: plain $w counts in cm
+    const withW = { ...doc, units: 'cm' as const, params: { $w: { e: '2', u: 'cm' as const } } };
+    const next = runCommand(withW, 'scale', { ids: [doc.bodies[0].id], at: [0, 0, 0], by: '($w + 0mm) / 40mm', units: 'cm' }).doc;
+    const step = next.bodies[0].features.at(-1) as Extract<Feature, { type: 'scale' }>;
+    expect(step.by).toEqual({ e: '($w + 0mm) / 40mm', u: 'cm' });
+    expect(resolve(step, paramLookup({ $w: { e: '6', u: 'cm' } }), '', new Map()).by).toBeCloseTo(1.5);
+    expect(() => runCommand(withW, 'scale', { ids: [doc.bodies[0].id], at: [0, 0, 0], by: '$nope' })).toThrow(/unknown name/);
   });
 
   it("scales a sketch's shapes: evenly exact, unevenly a circle as curves, a straight rect by its sides", () => {

@@ -257,7 +257,7 @@ function laserTests(): Body[] {
 function scaleTest(): Body {
   const block = solid('Scaled 150 %: block with a hole', '#c7b3dc', [-40, 410, 0], [rect(20, 20)], 10);
   const hole: Feature = { id: newId(), type: 'extrude', source: { kind: 'own', plane: { kind: 'cap', feature: block.features[0].id }, profiles: [circle(0, 0, 8)] }, depth: ex(10), flip: true, mode: 'cut', through: false };
-  return { ...block, features: [...block.features, hole, { id: newId(), type: 'scale', at: [-10, -10, 0], by: 1.5 }] };
+  return { ...block, features: [...block.features, hole, { id: newId(), type: 'scale', at: [-10, -10, 0], by: ex(1.5) }] };
 }
 
 /** A test piece for the unwrap export: a lamp shade (a cone cut off, revolved), rolled out exactly round its apex. */

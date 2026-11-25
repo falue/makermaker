@@ -390,10 +390,18 @@ export const COMMANDS: Record<string, Command> = {
   },
   scale: {
     doc: "Scales bodies and groups (the bodies in them) evenly by `by` (1.5: 150 %) from a point of the world: each body gets a Scale step (a linked copy's source scales its copies too; a boolean's tool body goes with its body).",
-    params: [{ name: 'ids', type: 'ids', doc: 'the bodies and groups' }, { name: 'at', type: 'point3', doc: 'the point that stays, [x, y, z] mm in the world' }, { name: 'by', type: 'number', doc: 'the factor, above 0' }],
+    params: [
+      { name: 'ids', type: 'ids', doc: 'the bodies and groups' },
+      { name: 'at', type: 'point3', doc: 'the point that stays, [x, y, z] mm in the world' },
+      { name: 'by', type: 'number', doc: "the factor, above 0; an expression ('$k', '($w + 0mm) / 40mm') stays in the steps, so they follow its parameters" },
+      { name: 'units', type: 'enum', values: ['mm', 'cm', 'm', 'in', 'ft'], doc: "the unit of bare lengths in `by`'s expression (left out: mm)", optional: true },
+    ],
     run: (doc, a) => {
-      const by = num(a.by);
-      if (!(by > 0)) throw new Error('scale: "by" must be above 0');
+      const by = typeof a.by === 'number' ? ex(+a.by.toFixed(6)) : ex(String(a.by), (a.units as Unit | undefined) ?? 'mm');
+      const errors = new Map<string, string>();
+      const factor = resolve({ by }, paramLookup(doc.params), '', errors).by;
+      if (errors.size) throw new Error(`scale: "by": ${[...errors.values()][0]}`);
+      if (!(factor > 0)) throw new Error('scale: "by" must be above 0');
       for (const id of a.ids as string[]) if (!doc.groups.some((g) => g.id === id)) bodyOf(doc, id);
       const bodies = new Set(contents(doc, a.ids as string[]).filter((id) => doc.bodies.some((b) => b.id === id)));
       const owner = ownersOf(doc);

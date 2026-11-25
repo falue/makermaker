@@ -166,8 +166,8 @@ export type CoatFeature = { id: string; type: 'coat'; thickness: Expr; corners: 
 /** The body mirrored across a plane (body-local: through `o`, normal `n`). */
 export type MirrorFeature = { id: string; type: 'mirror'; o: [number, number, number]; n: [number, number, number] };
 
-/** The body scaled evenly by `by` (1.5: 150 %) from point `at` (body-local). */
-export type ScaleFeature = { id: string; type: 'scale'; at: [number, number, number]; by: number };
+/** The body scaled evenly by factor `by` (1.5: 150 %; an expression of parameters too) from point `at` (body-local). */
+export type ScaleFeature = { id: string; type: 'scale'; at: [number, number, number]; by: Expr };
 
 /**
  * A real thread (body-local): along `dir` from `at` (the middle of a hole's or shaft's end), `length` long, on the
