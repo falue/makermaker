@@ -855,12 +855,15 @@ function update() {
     }
   const builds: { id: string; features: BuildFeature[] }[] = [];
   const caps: Cap[] = [];
-  // sketches with an invalid value are left out, so their extrusions wait like bodies with one
+  // sketches with an invalid value are left out (`badSketches`: why), so their steps say so instead of building
+  const badSketches = new Map<string, string>();
   const sketches = new Map(
     doc.sketches.flatMap((s, i) => {
       const before = exprErrors.size;
       const resolved = resolve(s, lookup, `sketches.${i}`, exprErrors);
-      return exprErrors.size === before ? [[s.id, resolved] as const] : [];
+      if (exprErrors.size === before) return [[s.id, resolved] as const];
+      badSketches.set(s.id, `${s.name} has a value that does not work: ${[...exprErrors.values()][before]}`);
+      return [];
     }),
   );
   linkErrors = new Map();
@@ -985,7 +988,11 @@ function update() {
         if (s.type === 'boolean' || s.type === 'fingers' || s.type === 'mesh') continue; // meshes are shown as they are; booleans and finger joints take other bodies (below)
         const b = toBuild(s, id, sketches, faceOf, cutterFrame, sectionFrame);
         if (b === null) return true; // wait for the other body
-        if (typeof b === 'string') return (progress = true), linkErrors.set(id, { featureId: s.id, error: `Cannot build: ${b}` }), false;
+        if (typeof b === 'string') {
+          const json = JSON.stringify(s);
+          const bad = [...badSketches].find(([k]) => json.includes(`"${k}"`))?.[1];
+          return (progress = true), linkErrors.set(id, { featureId: s.id, error: `Cannot build: ${bad ?? b}` }), false;
+        }
         built.set(s.id, b);
       }
       progress = true;
