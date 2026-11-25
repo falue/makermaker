@@ -1235,6 +1235,10 @@ it('a baked body (its solid as STEP, read back as one step) is the same solid', 
   const back = buildBody([step]);
   expect(measureVolume(back)).toBeCloseTo(measureVolume(solid), 6);
   expect(back.faces.length).toBe(solid.faces.length);
+  // a baked body as another body's finger partner is read too
+  const partner = { ...step, id: 'baked partner' } as BuildFeature;
+  await loadImports([{ id: 'f', type: 'fingers', features: [partner], place: { offset: [0, 0, 0], axis: [0, 0, 1], angle: 0 }, count: 7, width: 0, first: true }]);
+  expect(measureVolume(buildBody([partner]))).toBeCloseTo(measureVolume(solid), 6);
 });
 
 it('a Diameter step: a hole drilled wider or filled narrower, a blind one keeping its floor', () => {

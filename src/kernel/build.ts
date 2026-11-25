@@ -883,10 +883,10 @@ export function placeShape(shape: Shape3D, pl: Place): Shape3D {
 /** STEP solids by feature id, read once (`loadImports`) before building; null: the file could not be read. */
 const imported = new Map<string, Shape3D | null>();
 
-/** Reads the STEP files of `features` (tool bodies' too) not read yet: reading is async, building is not. */
+/** Reads the STEP files of `features` (tool and finger bodies' too) not read yet: reading is async, building is not. */
 export async function loadImports(features: BuildFeature[]) {
   for (const f of features) {
-    if (f.type === 'boolean') await loadImports(f.features);
+    if (f.type === 'boolean' || f.type === 'fingers') await loadImports(f.features);
     if (f.type !== 'step' || imported.has(f.id)) continue;
     imported.set(f.id, await importSTEP(new Blob([f.data])).then((s) => s as Shape3D, () => null));
   }

@@ -1127,7 +1127,7 @@ function update() {
   else viewer.setSketchGrid(drawn?.frame ?? null, drawn?.placement.kind === 'base');
   viewer.retain(ids);
   // STEP files not read yet: a progress bar until their body comes back
-  const stepsOf = (fs: BuildFeature[]): Extract<BuildFeature, { type: 'step' }>[] => fs.flatMap((f) => (f.type === 'step' ? [f] : f.type === 'boolean' ? stepsOf(f.features) : []));
+  const stepsOf = (fs: BuildFeature[]): Extract<BuildFeature, { type: 'step' }>[] => fs.flatMap((f) => (f.type === 'step' ? [f] : f.type === 'boolean' || f.type === 'fingers' ? stepsOf(f.features) : []));
   for (const b of builds) {
     const fresh = stepsOf(b.features).filter((s) => !readSteps.has(s.id));
     if (fresh.length) reading.set(b.id, { name: fresh.map((s) => s.source).join(', '), steps: fresh.map((s) => s.id) });
