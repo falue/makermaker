@@ -175,6 +175,13 @@ describe('move', () => {
     const next = runCommand(doc, 'move', { ids: ['a'], by: [25.4, 10, 5] }).doc;
     expect(next.bodies[0].position.map((p) => p.e)).toEqual(['2', '3', '($h)+5']);
   });
+  it('keeps an expression distance in the positions (bare numbers in `units`)', () => {
+    const doc = { ...empty(), params: { $fuse: { e: '138', u: 'mm' } }, bodies: [{ id: 'a', group: null, features: [], position: [{ e: '0', u: 'mm' }, { e: '1', u: 'in' }, { e: '$h', u: 'cm' }] }] } as unknown as Doc;
+    const next = runCommand(doc, 'move', { ids: ['a'], by: ['$fuse', '$fuse + 2', '$fuse'], units: 'cm' }).doc;
+    expect(next.bodies[0].position).toEqual([{ e: '$fuse', u: 'cm' }, { e: '2.54 + ($fuse + 2)', u: 'cm' }, { e: '$h + $fuse', u: 'cm' }]);
+    const mixed = runCommand(doc, 'move', { ids: ['a'], by: ['$fuse', 0, '1.5'] }).doc;
+    expect(mixed.bodies[0].position.map((p) => p.e)).toEqual(['$fuse', '1', '($h)+0.15']); // a plain distance in the value's unit
+  });
 });
 
 describe('finger joint fingers', () => {

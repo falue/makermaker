@@ -1626,8 +1626,14 @@ function withPlaces(doc: Doc, moves: { id: string; position: Vec3 }[]) {
   return next;
 }
 
-/** Moves what is selected by `by` (world mm): bodies, and groups with all they hold (one undo step). */
-function nudge(by: Vec3) {
+/** A move's distances as typed per axis (empty: none), along the axes `turn` gives. */
+type Typed = { texts: string[]; turn: Quaternion };
+
+/**
+ * Moves what is selected by `by` (world mm): bodies, and groups with all they hold (one undo step). `typed`: the
+ * distances as typed along the axes `turn` gives; where those are the objects' own axes, an expression stays in their positions.
+ */
+function nudge(by: Vec3, typed?: Typed) {
   if (selectedImages().length) commit({ ...history.current, images: history.current.images.map((im) => (selected.includes(im.id) ? { ...im, frame: { ...im.frame, o: im.frame.o.map((v, k) => v + by[k]) as Vec3 } } : im)) });
   const doc = history.current;
   const groups = new Set(selected.filter((id) => doc.groups.some((g) => g.id === id)));
@@ -1638,6 +1644,11 @@ function nudge(by: Vec3) {
     return false;
   };
   const free = selected.filter((id) => !inside(id));
+  const ids = free.filter((id) => groups.has(id) || doc.bodies.some((b) => b.id === id));
+  const axes = (id: string, q = new Quaternion()) => (parentPlace(id).decompose(new Vector3(), q, new Vector3()), q);
+  if (typed?.texts.some((t) => t.trim() && !isPlain(t)) && ids.length && ids.every((id) => axes(id).angleTo(typed.turn) < 1e-6)) {
+    return commit(runCommand(doc, 'move', { ids, by: typed.texts.map((t) => t.trim() || 0), units: doc.units }).doc);
+  }
   let next = withPlaces(doc, free.flatMap((id) => {
     const p = positions.get(id);
     return p ? [{ id, position: p.map((v, k) => v + by[k]) as Vec3 }] : [];
@@ -2033,8 +2044,9 @@ function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: {
     const b = by();
     if (!b) return show();
     close();
-    if (copy.checked) copyMoved(b, linked.checked);
-    else moveBy(b);
+    const typed = { texts: fields.map((f) => f?.value ?? ''), turn };
+    if (copy.checked) copyMoved(b, linked.checked, typed);
+    else moveBy(b, typed);
   };
   // focus moving between the fields, into the view or onto its controls (section sliders and buttons; `refocus` brings
   // it back) stays; to a text field there or a field or button elsewhere it cancels
@@ -2135,10 +2147,10 @@ function sketchMove(by: Vector3) {
 
 /**
  * Moves the selection by `by` (world, mm): bodies, or a sketch (see `sketchMove`): across its plane the whole sketch
- * goes, selected shapes or not.
+ * goes, selected shapes or not. `typed`: see `nudge`.
  */
-function moveBy(by: Vector3) {
-  if (!activeSketch()) return nudge(by.toArray());
+function moveBy(by: Vector3, typed?: Typed) {
+  if (!activeSketch()) return nudge(by.toArray(), typed);
   const m = sketchMove(by);
   if (!m) return fail('The sketch is hidden: show it to move it');
   const { sketch, frame, n, d, carrier, users } = m;
@@ -2218,10 +2230,10 @@ function relinked(doc: Doc, sources: string[], copies: string[], on: boolean): D
 }
 
 /** Moves a copy of the selection by `by` (one undo step): shapes in their sketch, else bodies and sketches (`linked`: linked copies). */
-function copyMoved(by: Vector3, linked: boolean) {
+function copyMoved(by: Vector3, linked: boolean, typed?: Typed) {
   const before = history.current;
   const sketch = activeSketch();
-  moveBy(by);
+  moveBy(by, typed);
   const moved = history.current;
   if (moved === before) return;
   if (sketch && shapeSel.length) {

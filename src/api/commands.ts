@@ -6,7 +6,7 @@ import { attach, jointsWithout } from '../doc/joints';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { alignedFrames, alignOrigins, bodyOrigin, originTo, placementOf, placesOf, turnOf } from '../doc/origins';
 import { ex, newId, unturned } from '../doc/sample';
-import { UNITS } from '../doc/expr';
+import { evalLength, isPlain, UNITS } from '../doc/expr';
 import { paramLookup, paramName, resolve } from '../doc/resolve';
 import { workFrame } from '../doc/workplane';
 import { patterned, patternMoves } from '../doc/sketchPattern';
@@ -312,9 +312,16 @@ export const COMMANDS: Record<string, Command> = {
   },
   move: {
     doc: 'Moves bodies and groups by a distance (in their group’s coordinates; a group with all it holds, its sketches no body is made from too: on a work plane along it, across it off it onto a fixed plane).',
-    params: [{ name: 'ids', type: 'ids', doc: 'the bodies and groups' }, { name: 'by', type: 'point3', doc: '[dx, dy, dz] mm' }],
+    params: [
+      { name: 'ids', type: 'ids', doc: 'the bodies and groups' },
+      { name: 'by', type: 'point3', doc: "[dx, dy, dz] mm; an expression ('$w + 5') stays in the bodies' and groups' positions, so they follow its parameters" },
+      { name: 'units', type: 'enum', values: ['mm', 'cm', 'm', 'in', 'ft'], doc: "the unit of bare numbers in `by`'s expressions (left out: mm)", optional: true },
+    ],
     run: (doc, a) => {
-      const by = xyz(a.by);
+      const u = (a.units as Unit | undefined) ?? 'mm';
+      const lookup = paramLookup(doc.params);
+      const typed = (a.by as unknown[]).map((v) => (typeof v === 'string' && !isPlain(v) ? v.trim() : undefined));
+      const by = (a.by as unknown[]).map((v) => (typeof v === 'string' ? evalLength(ex(v, u), lookup) : num(v))) as [number, number, number];
       const [bodies, groups, sketches] = [new Set<string>(), new Set<string>(), new Set<string>()];
       const made = new Set(doc.bodies.flatMap((b) => b.features.flatMap((f) => sourceSketch(f) ?? [])));
       const take = (id: string) => {
@@ -327,12 +334,16 @@ export const COMMANDS: Record<string, Command> = {
         doc.groups.filter((x) => x.parent === id).forEach((x) => take(x.id));
       };
       (a.ids as string[]).forEach(take);
-      // d mm, written in the value's own unit
-      const add = (e: Expr, mm: number): Expr => {
-        const d = +(mm / UNITS[e.u]).toFixed(6);
-        return d ? ex(/^[-+]?[\d.]+$/.test(e.e) ? String(+(Number(e.e) + d).toFixed(6)) : `(${e.e})+${d}`, e.u) : e;
+      // d mm, written in the value's own unit; `text` (an expression in `u`): added as it is, if the value can take it
+      const add = (e: Expr, mm: number, text?: string): Expr => {
+        const r = (v: number) => +v.toFixed(6);
+        const term = text && (/^\$?\w+$/.test(text) ? text : `(${text})`);
+        if (term && isPlain(e.e)) return ex(+e.e ? `${r((+e.e * UNITS[e.u]) / UNITS[u])} + ${term}` : text!, u);
+        if (term && e.u === u) return ex(`${e.e} + ${term}`, u);
+        const d = r(mm / UNITS[e.u]);
+        return d ? ex(isPlain(e.e) ? String(r(Number(e.e) + d)) : `(${e.e})+${d}`, e.u) : e;
       };
-      const moved = (at: [Expr, Expr, Expr]) => at.map((e, k) => add(e, by[k])) as [Expr, Expr, Expr];
+      const moved = (at: [Expr, Expr, Expr]) => at.map((e, k) => add(e, by[k], typed[k])) as [Expr, Expr, Expr];
       const along = (v: number[]) => v[0] * by[0] + v[1] * by[1] + v[2] * by[2];
       /** Shapes moved `du`, `dv` in their plane. */
       const shiftedShapes = (shapes: Profile[], du: number, dv: number) => {
@@ -341,7 +352,6 @@ export const COMMANDS: Record<string, Command> = {
           'pts' in q ? { ...q, pts: q.pts.map(sh), ...(q.curves ? { curves: q.curves.map((c): Curve | null => (!c ? null : 'c1' in c ? { c1: sh(c.c1), c2: sh(c.c2) } : { mid: sh(c.mid) })) } : {}) } : { ...q, x: add(q.x, du), y: add(q.y, dv) },
         );
       };
-      const lookup = paramLookup(doc.params);
       let world: ReturnType<typeof placesOf>['world'] | undefined; // asked only for a work plane's sketch
       /**
        * A sketch moved: a base plane's shapes along it and its offset across it; a fixed plane itself; a work plane's
