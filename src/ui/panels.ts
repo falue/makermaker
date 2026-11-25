@@ -1405,13 +1405,19 @@ function left(ctx: UIContext): Node[] {
     ),
   );
   const addParam = input('new-param', '', (text) => {
-    const m = /^\s*\$?([A-Za-z_]\w*)(?:\s*=\s*|\s+)(.+)$/.exec(text); // its $ is added if left out; a space stands for =
-    const name = m && `$${m[1]}`;
-    const taken = name && paramName(doc.params, name);
-    if (!m || !name || taken) {
-      return ctx.notify(m ? `"${taken}" exists` : 'use: $name = expression, or name value');
-    }
-    ctx.commit({ ...doc, params: { ...doc.params, [name]: { e: m[2], u: doc.units } } });
+    const m = /^\s*\$?([A-Za-z_]\w*)(?:(?:\s*=\s*|\s+)(.+))?$/.exec(text); // its $ is added if left out; a space stands for =
+    const taken = m && paramName(doc.params, `$${m[1]}`);
+    if (!m || (!taken && !m[2])) return ctx.notify('use: $name = expression, or name value');
+    // an existing name (any case): its value set, if given, and its field focused
+    const name = taken ?? `$${m[1]}`;
+    if (m[2]) ctx.commit({ ...doc, params: { ...doc.params, [name]: { e: m[2], u: doc.units } } });
+    if (!taken) return;
+    if (!m[2]) addParam.value = '';
+    setTimeout(() => {
+      const field = document.querySelector<HTMLInputElement>(`input[data-path="${CSS.escape(`params.${name}`)}"]`);
+      field?.focus();
+      field?.select();
+    });
   });
   addParam.placeholder = '$name = expression, or name value';
   Object.assign(addParam.dataset, { complete: '', noMeasure: '' }); // a name is typed here: D is a letter
