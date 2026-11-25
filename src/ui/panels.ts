@@ -749,13 +749,13 @@ export function wantsT(e: KeyboardEvent, input: HTMLInputElement, action: 'toObj
 
 /** The To object button, the same everywhere: its icon and words (T does the same where it is offered). */
 export function toObjectButton(onclick: () => void, title: string, measure?: () => void) {
-  const target = h('button', { className: 'to-object', innerHTML: icon('target'), title: `T: to object · ${title}`, onclick });
+  const target = h('button', { className: 'to-object', innerHTML: icon('target'), title: `${keyName('toObject')}: to object · ${title}`, onclick });
   return measure ? h('span', { className: 'to-tools' }, target, measureButton(measure)) : target;
 }
 
-/** The Distance measure tool for a field (it keeps the focus): D does the same. */
+/** The Distance measure tool for a field (it keeps the focus): its key does the same. */
 export function measureButton(onclick: () => void) {
-  return h('button', { className: 'to-object', innerHTML: icon('measure'), title: 'D: Distance measure · click a length there: it goes into this field', onmousedown: (e: Event) => e.preventDefault(), onclick });
+  return h('button', { className: 'to-object', innerHTML: icon('measure'), title: `${keyName('measureValue')}: Distance measure · click a length there: it goes into this field`, onmousedown: (e: Event) => e.preventDefault(), onclick });
 }
 
 /** A one-character label (×, ⇄, ✎) makes an icon button: no outline. */
@@ -899,7 +899,7 @@ function toolbar(ctx: UIContext): Node[] {
     ...shapes().map(([kind, title]) => moded(ctx, kind, tool(kind, `${title}: draw one and pull it up (a click or Esc keeps it flat and starts sketching)${MODED.includes(kind) ? MODE_TIP : ''}`, () => ctx.startTool(kind), on(kind)))),
     ...text,
     moded(ctx, 'sphere', tool('sphere', `Sphere (${keyName('sphere')}): drag from its centre on a face or the ground · this button again or Alt: two points across, three or four points, touching three planes`, () => ctx.startTool('sphere'), on('sphere'))),
-    tool('plane', "Work plane: a green plane on a face clicked next (or the base plane facing you), moved by an offset (T: a point's distance, e.g. /2 for halfway); drawing tools draw on it", ctx.planeTool),
+    tool('plane', `Work plane: a green plane on a face clicked next (or the base plane facing you), moved by an offset (${keyName('toObject')}: a point's distance, e.g. /2 for halfway); drawing tools draw on it`, ctx.planeTool),
     h('hr'), // making above, organizing below
     tool(ctx.groupSelected ? 'ungroup' : 'group', ctx.groupSelected ? "Ungroup (⇧⌘G): the contents move to the group's parent, staying where they are" : 'Group (⌘G): the selection, or the objects clicked next (Enter groups them)', ctx.groupTool, on('group')),
     tool('duplicate', 'Duplicate (⌘D): the selection, or the body clicked next', ctx.duplicate, on('duplicate')),
@@ -1420,7 +1420,7 @@ function left(ctx: UIContext): Node[] {
     });
   });
   addParam.placeholder = '$name = expression, or name value';
-  Object.assign(addParam.dataset, { complete: '', noMeasure: '' }); // a name is typed here: D is a letter
+  Object.assign(addParam.dataset, { complete: '', noMeasure: '' }); // a name is typed here: the measure key is a letter
 
   // Drawings: each page a chapter (it folds, leaves the PDF, goes), its drawings under it; a click opens the page
   // a page row lit while its settings show: no drawing selected on it
@@ -2135,7 +2135,7 @@ function selectionPanel(ctx: UIContext): Node[] {
         h('div', { className: 'row' }, ...['X', 'Y', 'Z'].map((a, c) => exprField(ctx, `planes.${wi}.points.${k}.${c}`, `${a}${k + 1}`)), deleteButton('Leave this point out', () => ctx.commit(setIn(ctx.doc, ['planes', String(wi), 'points'], w.points.filter((__, j) => j !== k))))),
       ),
       h('div', { className: 'row' }, button('Draw on it', () => ctx.drawOn(w.id), 'A new sketch on it, opened (drawing tools also draw on it directly)')),
-      h('p', { className: 'hint' }, `${{ face: 'On a face (✎: Set axis to turn it)', edge: w.points.length ? 'Along an edge, through a point' : 'Along an edge, turned around it (✎: click a point instead)', points: `Through ${w.points.length} of 3 points (✎: click more; a fourth drops the first)` }[w.mode]}; moved along its normal by Offset (T: a clicked point's distance, type on, e.g. /2 for halfway). Sketches on it follow it.`),
+      h('p', { className: 'hint' }, `${{ face: 'On a face (✎: Set axis to turn it)', edge: w.points.length ? 'Along an edge, through a point' : 'Along an edge, turned around it (✎: click a point instead)', points: `Through ${w.points.length} of 3 points (✎: click more; a fourth drops the first)` }[w.mode]}; moved along its normal by Offset (${keyName('toObject')}: a clicked point's distance, type on, e.g. /2 for halfway). Sketches on it follow it.`),
     ];
   }
   const ii = ctx.doc.images.findIndex((im) => im.id === ctx.selected[0]);

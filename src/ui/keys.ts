@@ -87,7 +87,7 @@ export const KEYS = {
   offset: { chapter: 'Shape', name: 'Offset / Shell', order: 78.4, default: [{ key: 'o' }], hint: 'Selected sketch shapes get outlines a distance outside (or inside); a body is hollowed to walls' },
   dimension: { chapter: 'Draw', name: 'Dimension (on a page)', order: 44.5, default: [{ key: 'd' }], hint: 'On a page: the Dimension tool; again: its next mode' },
   pageText: { chapter: 'Draw', name: 'Text (on a page)', order: 44.6, default: [{ key: 't' }], hint: 'On a page: the Text tool, a click places a text; again: Label (an arrow, then its text)' },
-  measureValue: { chapter: 'Shape', name: 'Distance measure', order: 78.5, default: [{ key: 'l' }], hint: 'Open the Distance measure tool, again: close it. Where T (to object) works: it opens, what you were doing waits; its Use puts the value measured at the cursor, to go on typing, or press T or this again' },
+  measureValue: { chapter: 'Shape', name: 'Distance measure', order: 78.5, default: [{ key: 'l' }], hint: 'Open the Distance measure tool, again: close it. Where To object works: it opens, what you were doing waits; its Use puts the value measured at the cursor, to go on typing, or press To object or this again' },
   bake: { chapter: 'Shape', name: 'Bake', order: 79, default: [], hint: 'The selected bodies (else the one clicked next) become one stored solid each: their steps go, so nothing is rebuilt or can fail; their tool bodies go (no key by default; also right-click on a body)' },
   pullPicked: { chapter: 'Shape', name: 'Pull picked areas', order: 74, default: [{ key: 'e' }], hint: 'Picking areas: pull the picked ones (as Confirm does)' },
 } satisfies Record<string, Binding>;

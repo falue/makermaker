@@ -2609,14 +2609,14 @@ function lineHint(mode?: string) {
 const deg = (rad: number) => ((((rad * 180) / Math.PI + 180) % 360) + 360) % 360 - 180;
 /** The pointer's note while pulling (before typing a depth). */
 /** A size label (`active`: typed into); `t`: it says T reaches to an object for it. */
-/** A size label in the view; `t`: T and D reach for it; `op`: what pulling on a body does, with the key that switches it. */
+/** A size label in the view; `t`: To object and Distance measure reach for it; `op`: what pulling on a body does, with the key that switches it. */
 /** A length (mm) as a number in the design's unit, without the unit (a size label's text). */
 export const shownNumber = (host: Pick<ToolHost, 'lengthText'>, mm: number) => host.lengthText(mm).replace(/[a-z"']+$/i, '');
 
 export function sizeLabel(text: string, active: boolean, t = false, op?: PullOp) {
   const el = Object.assign(document.createElement('div'), { className: `size-label${active ? ' active' : ''}`, innerHTML: sizeHtml(caretHtml(text), true) });
   if (op) el.append(Object.assign(document.createElement('small'), { className: `op ${op}`, innerHTML: `${icon(OP_ICONS[op])}${MODIFIER_SIGNS[roleKey('centre')]}`, title: `${PULL_OPS[op]} · tap ${MODIFIER_NAMES[roleKey('centre')]}: join / cut / new body` }));
-  if (t) el.append(Object.assign(document.createElement('small'), { innerHTML: `${icon('target')}T`, title: 'T: to object' }), Object.assign(document.createElement('small'), { innerHTML: `${icon('measure')}D`, title: 'D: Distance measure' }));
+  if (t) el.append(Object.assign(document.createElement('small'), { innerHTML: `${icon('target')}${keyName('toObject')}`, title: `${keyName('toObject')}: to object` }), Object.assign(document.createElement('small'), { innerHTML: `${icon('measure')}${keyName('measureValue')}`, title: `${keyName('measureValue')}: Distance measure` }));
   return el;
 }
 /** Radius (px) of the arc showing what a side's angle is measured from. */

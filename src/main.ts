@@ -61,7 +61,7 @@ import { sectionControls } from './ui/sections';
 import { explodeTree } from './viewer/explode';
 import { EXPORT_KINDS, loadSettings, openSettings, saveSettings } from './ui/settings';
 import { pythonTerminal } from './ui/terminal';
-import { MAC, pressed, role, roleKeyName, send, type Action, comboText, keyOf, keysOf } from './ui/keys';
+import { MAC, pressed, role, roleKeyName, send, type Action, comboText, keyName, keyOf, keysOf } from './ui/keys';
 import { openCommandBox } from './ui/commandBox';
 import { caret, installCompletion } from './ui/complete';
 import { installTooltips } from './ui/tooltip';
@@ -2469,7 +2469,7 @@ function cutPanel(bodies: string[], cutters: Map<string, SplitFeature['cutter']>
   };
   cutting = { chunks: chunkIds, bodies, refresh };
   [selected, shapeSel] = [bodies, []];
-  const hint = `Cut${bodies.length > 1 ? ` ${bodies.length} bodies` : ''}: set the offset, pick what stays · type or scrub it, T: to object${cutter.kind === 'plane' ? ' · the turn (Set axis: what it turns around)' : ''} · [Enter] cuts, then the next · [Esc] Abort`;
+  const hint = `Cut${bodies.length > 1 ? ` ${bodies.length} bodies` : ''}: set the offset, pick what stays · type or scrub it, ${keyName('toObject')}: to object${cutter.kind === 'plane' ? ' · the turn (Set axis: what it turns around)' : ''} · [Enter] cuts, then the next · [Esc] Abort`;
   toolHint = hint;
   /** The chunks cut by the cutter as typed, those to be deleted see-through red; the cutting surface shown. */
   const show = () => {
@@ -3864,7 +3864,7 @@ function threadPanel(body: string, id: string, fresh = false) {
     ],
     write,
     (ok) => (ok ? render() : fresh || history.current !== doc0 ? undo() : render()),
-    `Thread ${feature.inside ? 'in a hole: Modelled or Pilot (tap-drill hole)' : 'on a shaft: Modelled or Plain'} · pick its size · Custom: type Ø and pitch · the ${where} fits it · its length (T: to a point) · [Enter] Finalize · [Esc] Abort`,
+    `Thread ${feature.inside ? 'in a hole: Modelled or Pilot (tap-drill hole)' : 'on a shaft: Modelled or Plain'} · pick its size · Custom: type Ø and pitch · the ${where} fits it · its length (${keyName('toObject')}: to a point) · [Enter] Finalize · [Esc] Abort`,
     [],
     [kinds, systems, pick],
   );
@@ -4180,7 +4180,7 @@ function bulgePanel(body: string, id: string, fresh = false) {
     ],
     write,
     (ok) => (ok ? render() : fresh || history.current !== doc0 ? undo() : render()),
-    'Bulge: where its peak is · X / Y / Z from the middle; across the face: its height (negative: a dent) · T: the height to a point · Fullness: -4 pointy, 0 pillow, 1 dome, 4 flat top · [Enter] Finalize · [Esc] Abort',
+    `Bulge: where its peak is · X / Y / Z from the middle; across the face: its height (negative: a dent) · ${keyName('toObject')}: the height to a point · Fullness: -4 pointy, 0 pillow, 1 dome, 4 flat top · [Enter] Finalize · [Esc] Abort`,
   );
 }
 
@@ -4279,7 +4279,7 @@ function editStep(body: string, id: string) {
     case 'diameter':
       return stepPanel(id, `Diameter: the ${f.inside ? "hole's new Ø (0: filled)" : "shaft's new Ø"}${end}`, [{ key: 'd', label: 'Ø', title: `Ø: the ${f.inside ? 'hole' : 'shaft'}'s new diameter (it was ${fmt(2 * f.r)} mm)` }]);
     case 'shell':
-      return stepPanel(id, `Shell: the wall thickness · T: to a point${end}`, [{ key: 'thickness', label: 'Wall', reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], { extra: () => [panelNote(f.open.length ? `${f.open.length} face${f.open.length === 1 ? '' : 's'} open` : 'closed, hollow inside')] });
+      return stepPanel(id, `Shell: the wall thickness · ${keyName('toObject')}: to a point${end}`, [{ key: 'thickness', label: 'Wall', reach: nearestSide, title: `Wall: how thick · ${keyName('toObject')}: the distance from a point to the nearest side of the body` }], { extra: () => [panelNote(f.open.length ? `${f.open.length} face${f.open.length === 1 ? '' : 's'} open` : 'closed, hollow inside')] });
     case 'sphere':
       return stepPanel(id, `Sphere: its Ø and where its centre is${end}`, [{ key: 'd', label: 'Ø' }, ...(['x', 'y', 'z'] as const).map((k) => ({ key: k, label: k.toUpperCase(), title: `${k.toUpperCase()}: where its centre is` }))]);
     case 'piece':
@@ -4472,7 +4472,7 @@ function offsetTool() {
       problem.hidden = e?.featureId !== shellId;
       problem.textContent = e?.error ?? '';
     };
-    valuePanel([{ label: 'Wall', value: fmt(2 / UNITS[u]), reach: nearestSide, title: 'Wall: how thick · T: the distance from a point to the nearest side of the body' }], ([t]) => (history.replace(setIn(history.current, [...path, 'thickness'], { e: t, u })), update()), (ok) => ((wallCheck = null), ok ? void dropFailedShell(body, shellId) : undo()), 'Shell: the wall thickness · type or scrub it · [Enter] Finalize · [Esc] Abort', [problem]);
+    valuePanel([{ label: 'Wall', value: fmt(2 / UNITS[u]), reach: nearestSide, title: `Wall: how thick · ${keyName('toObject')}: the distance from a point to the nearest side of the body` }], ([t]) => (history.replace(setIn(history.current, [...path, 'thickness'], { e: t, u })), update()), (ok) => ((wallCheck = null), ok ? void dropFailedShell(body, shellId) : undo()), 'Shell: the wall thickness · type or scrub it · [Enter] Finalize · [Esc] Abort', [problem]);
     wallCheck();
   };
   addEventListener('keydown', keys, { capture: true });
@@ -5502,7 +5502,7 @@ function planePanel(id: string, fresh = false) {
   };
   const now = () => history.current.planes[i];
   const setPlane = (next: Partial<WorkPlane>) => change(setIn(history.current, ['planes', String(i)], { ...now(), ...next }));
-  const hint = "Work plane: its offset (T: a point's distance, type on, e.g. /2 for halfway) · the mode above picks it anew · [Enter] Finalize · [Esc] Abort";
+  const hint = `Work plane: its offset (${keyName('toObject')}: a point's distance, type on, e.g. /2 for halfway) · the mode above picks it anew · [Enter] Finalize · [Esc] Abort`;
   // one pick at a time: `take` gets each click (true: picking goes on); the snap a click takes shows while hovering (`lit`: a face or edge lit whole)
   let picking: string | null = null;
   const pick = (what: string, tip: string, take: (p: PickedFace) => boolean, lit = false) => {
@@ -6607,7 +6607,7 @@ function jointPanel(id: string, fresh: boolean, reach = 50) {
     write({ parent: first, children: [j.parent, ...rest], axis });
   };
   // a revolve has no limits
-  const limits = [cell(minLabel, minInput), cell(maxLabel, maxInput, toObjectButton(aim, 'Click a point: the min or max (the last one typed in) points the moving part at it, or reaches it (T)', measureField))];
+  const limits = [cell(minLabel, minInput), cell(maxLabel, maxInput, toObjectButton(aim, 'Click a point: the min or max (the last one typed in) points the moving part at it, or reaches it', measureField))];
   const choose = (k: keyof typeof kinds) => {
     const j = now();
     if (k !== j.kind) {
@@ -6674,7 +6674,7 @@ function jointPanel(id: string, fresh: boolean, reach = 50) {
   document.body.append(box);
   atTop(box);
   viewer.showAxis(jointAxis(now()), jointAxis(now()).at, 60);
-  toolHint = `${now().name}: set up the joint · hinge, slider or revolve, its limits (T: to a point), speed or RPM, direction · [Enter] Finalize · [Esc] ${fresh ? 'removes the joint' : 'drops the changes'}`;
+  toolHint = `${now().name}: set up the joint · hinge, slider or revolve, its limits (${keyName('toObject')}: to a point), speed or RPM, direction · [Enter] Finalize · [Esc] ${fresh ? 'removes the joint' : 'drops the changes'}`;
   render();
   setTimeout(() => (maxInput.focus(), maxInput.select()));
   addEventListener('keydown', keys, { capture: true });
@@ -10072,7 +10072,7 @@ function importStep(name: string, data: string, native = false, note = '') {
 
 const PICTURES = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
 /**
- * A field's value measured instead of typed (D, or the button by To object). Not typed in since it came (or since the
+ * A field's value measured instead of typed (the Distance measure key, or the button by To object). Not typed in since it came (or since the
  * last measure went in): it replaces that; typed in (+, a space …): it goes in at the cursor.
  */
 function measureInto(field: HTMLInputElement) {
@@ -10104,7 +10104,7 @@ addEventListener('focusin', (e) => {
 });
 const measureField = () => lastField?.isConnected && measureInto(lastField);
 
-// D in a value field, where T would work (not in the middle of a name, nor where a parameter could begin): measure it
+// the Distance measure key in a value field, where To object would work (not in the middle of a name, nor where a parameter could begin): measure it
 addEventListener(
   'keydown',
   (e) => {
