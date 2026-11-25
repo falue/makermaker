@@ -3,10 +3,10 @@ import { pressed } from './keys';
 /** The parameter names now. */
 let paramNames: () => string[] = () => [];
 
-/** The rest of the first parameter whose start is what `text` ends in (after a `$`), else ''. */
+/** The rest of the first parameter whose start is what `text` ends in (after a `$`, case not mattering), else ''. */
 export function restOf(text: string) {
   const typed = /(?:^|[^\w.$])(\$\w*)$/.exec(text)?.[1];
-  const name = typed && paramNames().find((n) => n.startsWith(typed) && n !== typed);
+  const name = typed && paramNames().find((n) => n.length > typed.length && n.toLowerCase().startsWith(typed.toLowerCase()));
   return name ? name.slice(typed.length) : '';
 }
 

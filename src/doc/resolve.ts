@@ -6,14 +6,18 @@ export type Resolved<T> = T extends Expr ? number : T extends object ? { [K in k
 const isExpr = (o: unknown): o is Expr =>
   typeof o === 'object' && o !== null && typeof (o as Expr).e === 'string' && typeof (o as Expr).u === 'string';
 
-/** Resolves parameter names, detecting unknown names and cycles. */
+/** Parameter `name` as `params` spells it: exact, else ignoring case; undefined: none. */
+export const paramName = (params: Doc['params'], name: string) => (Object.hasOwn(params, name) ? name : Object.keys(params).find((k) => k.toLowerCase() === name.toLowerCase()));
+
+/** Resolves parameter names (case does not matter), detecting unknown names and cycles. */
 export function paramLookup(params: Doc['params']): Lookup {
   const cache = new Map<string, Quantity>();
   const active = new Set<string>();
-  const lookup: Lookup = (name) => {
+  const lookup: Lookup = (typed) => {
+    const name = paramName(params, typed) ?? typed;
     const hit = cache.get(name);
     if (hit) return hit;
-    if (!Object.hasOwn(params, name)) throw new Error(`unknown name "${name}"`);
+    if (!Object.hasOwn(params, name)) throw new Error(`unknown name "${typed}"`);
     if (active.has(name)) throw new Error(`"${name}" refers to itself`);
     active.add(name);
     try {

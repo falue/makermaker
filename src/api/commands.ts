@@ -7,7 +7,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { alignedFrames, alignOrigins, bodyOrigin, originTo, placementOf, placesOf, turnOf } from '../doc/origins';
 import { ex, newId, unturned } from '../doc/sample';
 import { UNITS } from '../doc/expr';
-import { paramLookup, resolve } from '../doc/resolve';
+import { paramLookup, paramName, resolve } from '../doc/resolve';
 import { workFrame } from '../doc/workplane';
 import { patterned, patternMoves } from '../doc/sketchPattern';
 import { autoSheet, FIRST_PAGE, PAPERS, titleBlockOf } from '../doc/sheets';
@@ -694,11 +694,12 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   parameter: {
-    doc: 'Sets a named parameter (a number with a unit, or an expression); any value may use it as $name.',
+    doc: 'Sets a named parameter (a number with a unit, or an expression); any value may use it as $name, in any case (an existing name in other case is the one set).',
     params: [{ name: 'name', type: 'string', doc: 'a name (letters, digits, _); its $ is added' }, { name: 'value', type: 'string', doc: "e.g. '4mm' or '2*$ply'" }],
     run: (doc, a) => {
       if (!/^\$?[a-z_]\w*$/i.test(a.name as string)) throw new Error('parameter: a name of letters, digits and _');
-      return { doc: { ...doc, params: { ...doc.params, [`$${(a.name as string).replace(/^\$/, '')}`]: { e: a.value as string, u: doc.units } } } };
+      const name = `$${(a.name as string).replace(/^\$/, '')}`;
+      return { doc: { ...doc, params: { ...doc.params, [paramName(doc.params, name) ?? name]: { e: a.value as string, u: doc.units } } } };
     },
   },
   units: {

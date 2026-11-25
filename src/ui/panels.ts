@@ -1,5 +1,5 @@
 import { displayText, fmt, inName, isPlain, negated, UNITS } from '../doc/expr';
-import { getIn, paramLookup, resolve, setIn } from '../doc/resolve';
+import { getIn, paramLookup, paramName, resolve, setIn } from '../doc/resolve';
 import { lookOf, setLook, STANDARD_SECTIONS } from '../doc/materials';
 import { ex, newFinish, newId } from '../doc/sample';
 import { originFrame, placedByOrigin, placementOf, turnOf } from '../doc/origins';
@@ -1382,8 +1382,9 @@ function left(ctx: UIContext): Node[] {
   const addParam = input('new-param', '', (text) => {
     const m = /^\s*\$?([A-Za-z_]\w*)(?:\s*=\s*|\s+)(.+)$/.exec(text); // its $ is added if left out; a space stands for =
     const name = m && `$${m[1]}`;
-    if (!m || !name || Object.hasOwn(doc.params, name)) {
-      return ctx.notify(m ? `"${name}" exists` : 'use: $name = expression, or name value');
+    const taken = name && paramName(doc.params, name);
+    if (!m || !name || taken) {
+      return ctx.notify(m ? `"${taken}" exists` : 'use: $name = expression, or name value');
     }
     ctx.commit({ ...doc, params: { ...doc.params, [name]: { e: m[2], u: doc.units } } });
   });

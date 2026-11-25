@@ -25,6 +25,14 @@ describe('evalLength', () => {
     expect(len('sqrt($ply * $ply)')).toBe(4);
   });
 
+  it('finds parameters in any case, an exact name first', () => {
+    expect(len('$PLY + $Ply')).toBe(8);
+    const both = paramLookup({ $fuseDia: ex('5'), $fusedia: ex('7'), $Fuse: ex('2') });
+    expect(evalLength(ex('$fusedia'), both)).toBe(7);
+    expect(evalLength(ex('$FUSEDIA'), both)).toBe(5);
+    expect(evalLength(ex('$fuse'), both)).toBe(2);
+  });
+
   it('reports errors', () => {
     expect(() => len('$ply * $ply')).toThrow('not a length');
     expect(() => len('$nope')).toThrow('unknown name');
