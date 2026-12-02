@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [ ] Online bug report into a folder: online (Chrome), ⌘B, Send: a folder picker asks, pick makermaker/bug-reports: a folder <time>-<comment>/ with report.md, shots, design.mmk appears there; the next report goes there without asking (after a reload: one permission click); cancel the picker: the ZIP downloads as before (bd49bec)
 - [ ] Export during the 3D print check: File → 3D print, click Export while rows still say "checking …": the panel closes, "Checking the bodies for 3D printing" shows at the top, then the file saves / downloads by itself (7e974c4)
 - [ ] Flat drag angle lock: drag a sketch shape, hold Shift: it moves along the nearest 45° direction with orange ticks; press A while dragging: finer steps (30°, 15° …), Shift A coarser; type a number while dragging: it moves that far the way you drag; the same for a picture and for items on a drawing page (b9b5386)
 - [ ] Gizmo lets clicks through: select a body, open the move fields, click To object and click a body behind the gizmo's circle (not on its arrows): it is picked; the ring shows only while dragging; dragging an arrow or the body still moves (e7764a2)
