@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [ ] View layout in HASI v4: open a sketch, Rectangle, Circle, Line one after the other: their mode rows cover nothing; the mode note shows under the row; Ortho/Persp/cog/+ View bottom left ride up and down with the Section view drawer; the cog's panel opens upward; Move (M) and Rotate panels at the top sit under the crumb row (79c9e38) (e2e: view-top-row checks rect + drawer)
 - [ ] Project curves: a cylinder cut at a slant, a sketch on the ground, P, click the slanted face: its outline a smooth ellipse with few points (not a chain of 180); a hole seen from the side (sketch on XZ): its rim one straight line; Offset (O) on the projected ellipse: a smooth outline too (6822f53)
 - [ ] Sketch Offset icon: in a sketch the Offset button shows a square inside a rounded square, not the shell's U; same place, O still works (bc46d56)
 - [ ] ⌘D again: select a body, M, type 20 in X, Copy on, Enter; ⌘D ⌘D: two more copies 20 mm apart in a row. Rotate a body 30° around Z, ⌘D: it turns 30° more; with Copy: a ring grows. Nothing moved yet (reload), ⌘D: Duplicate as before (1fbe11e)
