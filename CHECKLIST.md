@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [ ] Pattern moves as a whole: a body, Pattern around (Linked off), join the copies into it, move it: all fingers move with it, none swing round; a body with an around pattern (not joined), move only the original outward: the ring gets bigger as before; move all of them: the ring moves along (241eae3)
 - [ ] Online bug report into a folder: online (Chrome), ⌘B, Send: a folder picker asks, pick makermaker/bug-reports: a folder <time>-<comment>/ with report.md, shots, design.mmk appears there; the next report goes there without asking (after a reload: one permission click); cancel the picker: the ZIP downloads as before (bd49bec)
 - [ ] Export during the 3D print check: File → 3D print, click Export while rows still say "checking …": the panel closes, "Checking the bodies for 3D printing" shows at the top, then the file saves / downloads by itself (7e974c4)
 - [x] Flat drag angle lock, sketch shape: free; Shift 45° with ticks; A then Shift: 30°; typed 15 goes 15 the way dragged (b9b5386) (e2e)
