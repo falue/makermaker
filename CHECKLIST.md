@@ -13,6 +13,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [ ] Project curves: a cylinder cut at a slant, a sketch on the ground, P, click the slanted face: its outline a smooth ellipse with few points (not a chain of 180); a hole seen from the side (sketch on XZ): its rim one straight line; Offset (O) on the projected ellipse: a smooth outline too (6822f53)
+- [ ] Sketch Offset icon: in a sketch the Offset button shows a square inside a rounded square, not the shell's U; same place, O still works (bc46d56)
 - [ ] ⌘D again: select a body, M, type 20 in X, Copy on, Enter; ⌘D ⌘D: two more copies 20 mm apart in a row. Rotate a body 30° around Z, ⌘D: it turns 30° more; with Copy: a ring grows. Nothing moved yet (reload), ⌘D: Duplicate as before (1fbe11e)
 - [ ] Laser colours: File → for the laser, a 3 mm, a 1 mm, an 8 mm and a 4 mm board, Export SVG: cuts blue, cyan, red, magenta; names and the key drawing orange (its folds dashed); slanted parts' lines green; the DXF in a CAD app: layers CUT_3MM, CUT_1MM, CUT_8MM, CUT_4MM (a0b8ffb) — needs you: the laser software reads the colours
 - [ ] Design dropped on a drawing page: drag a .mmk onto a page: it opens (or asks, as in the 3D view), it is not placed as a picture; a PNG still lands on the page (a52ad3a)
