@@ -10693,6 +10693,14 @@ if (import.meta.env.DEV) {
       viewer.lookAlong(new Vector3(...n), box.getCenter(new Vector3()), box.isEmpty() || box.min.equals(box.max) ? undefined : box);
     },
     tool: { pattern: () => patternTool(), bake: () => bakeTool() },
+    /** Opens a design (.mmk) or imports any other file, by its path in the project (testdata/…); waits until built. */
+    async open(path: string) {
+      const name = path.split('/').pop()!;
+      const bytes = new Uint8Array(await (await fetch(`/${path}`)).arrayBuffer());
+      if (name.toLowerCase().endsWith(EXTENSION)) loadFile({ name, bytes });
+      else importFile(new File([bytes], name));
+      await kernel.idle();
+    },
   };
 }
 
