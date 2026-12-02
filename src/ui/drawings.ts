@@ -2077,12 +2077,13 @@ export function drawingsUI(host: DrawingsHost) {
   /** Each dimension's and section line's lines on the open page, as last drawn (selected: orange). */
   let dimLines = new Map<string, P2[][]>();
   let labelTips = new Map<string, P2>();
-  /** A label's tip at paper point `p`: on the drawing under it (picture mm, it moves with it), else on the paper. */
+  /** A label's tip at paper point `p`: on the drawing under it or within picking reach of it (picture mm, it moves with it), else on the paper. */
   const tipAt = (p: P2): Pick<SheetText, 'leader' | 'on'> => {
     const s = sheet();
+    const r = PICK.px / pxPerMm(); // its outline's corners and edges count (they are the box's edges)
     const v = s && [...s.views].reverse().find((x) => {
       const b = boxes.get(x.id);
-      return b && lastShown.has(x.id) && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
+      return b && lastShown.has(x.id) && p[0] >= b[0] - r && p[0] <= b[2] + r && p[1] >= b[1] - r && p[1] <= b[3] + r;
     });
     if (!v) return { leader: [+p[0].toFixed(2), +p[1].toFixed(2)], on: undefined };
     const mid = middleOf(v, lastShown.get(v.id)!);
