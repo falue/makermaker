@@ -4902,9 +4902,10 @@ function offsetShapes(sketch: string) {
       return s && cornered(s, p, d);
     });
   const shaped = (q: Profile, p: Shown, id: string, d: number): Profile | null => {
-    if (q.kind === 'rect' && p.kind === 'rect') return { ...q, id, w: len(p.w + 2 * d), h: len(p.h + 2 * d) };
-    if (q.kind === 'circle' && p.kind === 'circle') return { ...q, id, d: len(Math.max(0.01, p.d + 2 * d)) };
-    if (q.kind === 'ngon' && p.kind === 'ngon') return { ...q, id, d: len(Math.max(0.01, p.d + (2 * d) / Math.cos(Math.PI / p.sides))) };
+    // inside further than it holds: it vanishes (null)
+    if (q.kind === 'rect' && p.kind === 'rect') return Math.min(p.w, p.h) + 2 * d > 0 ? { ...q, id, w: len(p.w + 2 * d), h: len(p.h + 2 * d) } : null;
+    if (q.kind === 'circle' && p.kind === 'circle') return p.d + 2 * d > 0 ? { ...q, id, d: len(p.d + 2 * d) } : null;
+    if (q.kind === 'ngon' && p.kind === 'ngon') return p.d + (2 * d) / Math.cos(Math.PI / p.sides) > 0 ? { ...q, id, d: len(p.d + (2 * d) / Math.cos(Math.PI / p.sides)) } : null;
     if ((q.kind === 'polygon' && p.kind === 'polygon') || (q.kind === 'line' && p.kind === 'line')) {
       if (curved(p)) {
         const { pts, curves } = offsetPath(p, d);
