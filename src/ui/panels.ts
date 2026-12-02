@@ -115,6 +115,8 @@ export interface UIContext {
   folded: Set<string>;
   /** All bodies or all sketches hidden for now, their eyes kept. */
   hideAll: { objects: boolean; sketches: boolean };
+  /** The sketch's breadcrumbs and the view's switches: at the edit bar's right end, before its ✓. */
+  corner: HTMLElement;
   toggleHideAll(list: 'objects' | 'sketches'): void;
   toggleFold(group: string): void;
   /** Puts objects into a group (null: the top level). */
@@ -605,6 +607,8 @@ export function renderUI(ctx: UIContext) {
   $('topbar').replaceChildren(...topbar(ctx));
   $('toolbar').replaceChildren(...toolbar(ctx));
   $('editbar').replaceChildren(...editbar(ctx));
+  // right-aligned at its end: the crumbs and switches, then the ✓
+  $('editbar').insertBefore(ctx.corner, $('editbar').querySelector('.tool.ok'));
   $('custom-sections').replaceChildren(...customSections(ctx));
   // the left list is rebuilt only when what it shows changed (a big assembly lists hundreds of rows): a new selection
   // alone is marked on its rows; Parameters, Drawings and a name being edited always rebuild
@@ -952,7 +956,6 @@ function editbar(ctx: UIContext): Node[] {
       tool('mirror', 'Mirror: the selected shapes across a line or edge clicked next: mirrored copies (Copy off: the shapes themselves)', ctx.mirrorTool),
       tool('offsetShapes', 'Offset ({offset}): the selected shapes get outlines a distance outside (negative: inside; a line moves to its left)', ctx.offsetTool),
       tool('project', 'Project ({project}): click faces, edges and points of bodies: they become shapes in this sketch, seen square onto its plane (a face: its outline and holes, closed; a point: a small construction circle around it)', ctx.projectTool, on('project')),
-      h('hr'),
       Object.assign(tool('leaveSketch', 'Leave the sketch ({deselect})', ctx.exitSketch), { className: 'tool ok' }),
     ];
   const tools = [
@@ -998,7 +1001,7 @@ function editbar(ctx: UIContext): Node[] {
     tool('measure', `Distance measure ({measureValue}): click an edge (its length) or two points (how far apart along X / Y / Z, and straight); a click on a value copies it`, ctx.measureTool),
   ];
   // drawing mode: at the end the green button back to the model, as a sketch's
-  return ctx.drawings.active ? [...tools, h('hr'), Object.assign(tool('leaveSketch', ctx.drawings.editingBlock ? 'Done: back to the page' : 'Leave drawing mode: back to the 3D model', ctx.drawings.toggle), { className: 'tool ok' })] : tools;
+  return ctx.drawings.active ? [...tools, Object.assign(tool('leaveSketch', ctx.drawings.editingBlock ? 'Done: back to the page' : 'Leave drawing mode: back to the 3D model', ctx.drawings.toggle), { className: 'tool ok' })] : tools;
 }
 
 /** The context of the last `renderUI`. */

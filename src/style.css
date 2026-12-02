@@ -2540,7 +2540,7 @@ button.icon.tool-op {
   font-variant-numeric: tabular-nums;
 }
 
-/* where in the open sketch group the view is: first in the view's top row */
+/* where in the open sketch group the view is: at the edit bar's right end */
 .overlay.crumbs {
   position: static;
   gap: 4px;
@@ -2887,26 +2887,19 @@ input + .set-axis {
   cursor: pointer;
 }
 
-/* the view's top: breadcrumbs, switches (a mode note where no mode row shows), side by side as they come and go, right
-   of where the drawing tools' widest mode row reaches, left of the view's buttons in the middle (wrapping under) */
+/* the edit bar's right end: the sketch's breadcrumbs and the view's switches as they come and go, then its ✓ */
 .view-corner {
-  position: absolute;
-  top: 8px;
-  left: 196px;
-  right: calc(50% + 130px);
-  z-index: 20;
+  margin-left: auto;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  pointer-events: none;
+  min-width: 0;
 }
-.view-corner > :not(.mode-note) {
-  pointer-events: auto;
+.view-corner + .tool.ok {
+  margin-left: 6px;
 }
 .view-toggles {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -2914,6 +2907,7 @@ input + .set-axis {
   display: none;
 }
 .view-toggles > label {
+  white-space: nowrap;
   padding: 4px 10px 4px 6px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -2943,9 +2937,11 @@ input + .set-axis {
   font: inherit;
   font-size: 11px;
 }
-/* under the tool's mode row */
-.mode-note.under-modes {
+/* under the tool's mode row, else top left in the view */
+.mode-note {
   position: absolute;
+  top: 8px;
+  left: 8px;
   z-index: 20;
 }
 .mode-note small {

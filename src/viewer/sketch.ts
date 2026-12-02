@@ -88,7 +88,7 @@ export interface ToolView {
   el: HTMLElement;
   /** The view's own controls on screen: labels keep clear of them. */
   overlays(): Element[];
-  /** Switches at the top left of the view (see `Viewer.toggles`). */
+  /** Switches, at the edit bar's right end (see `Viewer.toggles`). */
   toggles: HTMLElement;
   /** A group's origin (world) new sketches on a base plane count from (its base planes, turned with it); null: the world's. */
   drawFrame: THREE.Matrix4 | null;
@@ -539,7 +539,7 @@ export class SketchTool implements Tool {
   noteMode() {
     const ph = this.phase;
     const m = this.drawMode(ph.kind === 'shape' ? ph : undefined);
-    if (m) showMode(this.view.toggles, this.kind!, m, this.host.construction());
+    if (m) showMode(this.view.el, this.kind!, m, this.host.construction());
     this.host.modeChanged();
   }
 
@@ -2523,36 +2523,32 @@ const MODES: Partial<Record<ToolKind, Mode[]>> = {
 const BALL_POINTS: Record<string, number> = { diameter: 2, three: 3, four: 4 };
 
 /** The drawing mode's pictogram (dashed: construction lines), name and how to change it, top left in the view for a moment. */
-function showMode(toggles: HTMLElement, kind: ToolKind, m: Mode, construction: boolean, ms?: number) {
+function showMode(view: HTMLElement, kind: ToolKind, m: Mode, construction: boolean, ms?: number) {
   const lines = kind !== 'sphere' && kind !== 'text';
   const q = lines ? ` · ${comboText(keysOf('construction')[0])}: ${construction ? 'normal lines' : 'construction lines'}` : '';
   const key = kind in KEYS ? keysOf(kind as Action)[0] : undefined;
-  modeNote(toggles, `${kind}-${m.id}`, m.name, `Change with ${key ? comboText(key) : 'its button'} or Alt${q}`, construction && lines, ms);
+  modeNote(view, `${kind}-${m.id}`, m.name, `Change with ${key ? comboText(key) : 'its button'} or Alt${q}`, construction && lines, ms);
 }
 
 /** Drawing mode `id` of `kind` described while the pointer stays on the mode row (its button hovered). */
-export function hoverMode(toggles: HTMLElement, kind: ToolKind, id: string, construction: boolean) {
+export function hoverMode(view: HTMLElement, kind: ToolKind, id: string, construction: boolean) {
   const m = MODES[kind]?.find((x) => x.id === id);
-  if (m) showMode(toggles, kind, m, construction, 0);
+  if (m) showMode(view, kind, m, construction, 0);
 }
 
 /**
- * A tool's drawing mode shown for `ms` (0: while the pointer stays on the mode row): its icon, name, and how to change it
- * (`construction`: dashed); under the tool's mode row once it shows (the toolbar draws it next), else before `toggles`
- * in the view's top row.
+ * A tool's drawing mode shown in view `view` for `ms` (0: while the pointer stays on the mode row): its icon, name, and
+ * how to change it (`construction`: dashed); under the tool's mode row once it shows (the toolbar draws it next), else top left.
  */
-export function modeNote(toggles: HTMLElement, iconName: string, name: string, change: string, construction = false, ms = 3000) {
-  const view = toggles.parentElement!.parentElement!;
+export function modeNote(view: HTMLElement, iconName: string, name: string, change: string, construction = false, ms = 3000) {
   view.querySelector('.mode-note')?.remove();
   const note = Object.assign(document.createElement('div'), { className: `mode-note${construction ? ' construction' : ''}`, innerHTML: `${icon(iconName)}<span>${name}<small>${change}</small></span>` });
-  toggles.before(note);
+  view.append(note);
   requestAnimationFrame(() => {
     const row = document.querySelector('.flyout-at.modes > .flyout')?.getBoundingClientRect();
     if (!row || !note.isConnected) return;
     const r = view.getBoundingClientRect();
-    note.classList.add('under-modes');
     Object.assign(note.style, { left: `${row.left - r.left}px`, top: `${row.bottom - r.top + 6}px` });
-    view.append(note);
   });
   if (ms) return void setTimeout(() => note.remove(), ms);
   const off = (e: PointerEvent) => {

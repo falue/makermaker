@@ -3125,23 +3125,19 @@ function placementIn(parent: Matrix4, world: Matrix4) {
   return placedIn(parent, world, history.current.units);
 }
 
-/** A panel (cut, rotate, joint, values, move) at the top of the view, below its top row (breadcrumbs, switches), centred left of the view cube (`cube` px); its contents wrap rather than reach under it. */
+/** A panel (cut, rotate, joint, values, move) at the top of the view, below its buttons, centred left of the view cube (`cube` px); its contents wrap rather than reach under it. */
 function atTop(box: HTMLElement, cube = 120) {
   const r = viewer.el.getBoundingClientRect();
-  const c = viewer.corner.getBoundingClientRect();
   const [from, to] = [r.left + 8, r.right - cube];
   box.style.maxWidth = `${to - from}px`;
   const x = from + (to - from - box.offsetWidth) / 2;
-  // the top row empty: no room taken (its box still spans the view)
-  const top = Math.max(r.top + 44, viewer.corner.offsetHeight ? c.bottom + 6 : 0);
+  const top = r.top + 44;
   box.style.setProperty('--room', `${r.bottom - top - 8}px`); // the height it has down to the view's bottom (a long panel scrolls, see .export-panel)
   keepInside(box, x, top, false, [r.left, r.top, r.right, r.bottom]);
 }
 
-// the top row (a crumb, a switch) or the view changes size: the panels at the top placed again
-const topPanels = new ResizeObserver(() => (document.querySelectorAll<HTMLElement>('.axis-move:not(.measure)').forEach((box) => atTop(box)), belowHint()));
-topPanels.observe(viewer.corner);
-topPanels.observe(viewer.el);
+// the view changes size: the panels at the top placed again
+new ResizeObserver(() => (document.querySelectorAll<HTMLElement>('.axis-move:not(.measure)').forEach((box) => atTop(box)), belowHint())).observe(viewer.el);
 
 /** A panel field's parts (label, input, To object button) as one box: the label inside, the button joined. */
 function cell(...parts: HTMLElement[]) {
@@ -8898,6 +8894,7 @@ function render() {
     },
     folded,
     hideAll,
+    corner: viewer.corner,
     toggleHideAll(list) {
       hideAll[list] = !hideAll[list];
       update();
@@ -9027,7 +9024,7 @@ function render() {
       viewer.pickDrawMode(id);
       render();
     },
-    hoverDrawMode: (kind, id) => hoverMode(viewer.toggles, kind, id, drawConstruction),
+    hoverDrawMode: (kind, id) => hoverMode(viewer.el, kind, id, drawConstruction),
     extrude,
     sketching,
     newSketch: startNewSketch,

@@ -1426,7 +1426,7 @@ export function drawingsUI(host: DrawingsHost) {
     addEventListener('pointerup', up, { capture: true });
   }
   /** The Dimension tool's mode shown for a moment, as the drawing tools' (top left). */
-  const dimNote = () => dimMode && modeNote(host.viewer.toggles, `dimension-${dimMode}`, DIM_NAMES[dimMode], 'Change with this button or Alt · Shift held: slanted');
+  const dimNote = () => dimMode && modeNote(host.viewer.el, `dimension-${dimMode}`, DIM_NAMES[dimMode], 'Change with this button or Alt · Shift held: slanted');
   /** The Dimension tool's next mode (`by` -1: the one before), kept; a series going on ends, picked points stay. */
   function dimSwitch(by: number) {
     if (!dimMode) return;

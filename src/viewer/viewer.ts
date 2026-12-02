@@ -656,7 +656,7 @@ export class Viewer implements ToolView {
   private sketchCutOn = true;
   /** The switch's last setting on a sketch not on a base plane: the next such sketch starts so. */
   private sketchCutWanted = true;
-  /** The view's top row, side by side: the sketch's breadcrumbs, a mode note with no mode row to go under, the switches. */
+  /** The sketch's breadcrumbs and the switches, side by side: shown at the edit bar's right end (see `renderUI`). */
   readonly corner = Object.assign(document.createElement('div'), { className: 'view-corner' });
   /** Switches while they apply: the sketch's cut, a tool's (3D line). */
   readonly toggles = Object.assign(document.createElement('div'), { className: 'view-toggles' });
@@ -832,7 +832,7 @@ export class Viewer implements ToolView {
     this.renderer.setPixelRatio(devicePixelRatio);
     this.renderer.localClippingEnabled = true;
     const canvas = this.renderer.domElement;
-    el.append(canvas, this.viewCube(), this.cameraControls(), this.corner, this.moveLabel);
+    el.append(canvas, this.viewCube(), this.cameraControls(), this.moveLabel);
     this.corner.append(this.crumbs, this.toggles);
     this.toggles.append(this.cutBox, this.turnBox);
     const upright = this.turnBox.querySelector('input')!;
