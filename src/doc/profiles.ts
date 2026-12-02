@@ -89,6 +89,64 @@ export function nearestOnSide(a: UV, c: Curve, b: UV, q: UV): UV {
   return bez(a, c.c1, c.c2, b, bezierT(a, c.c1, c.c2, b, q));
 }
 
+/**
+ * A chain of cubics (`curves[k]` from `pts[k]` to `pts[k + 1]`, meeting smoothly) as few cubics as stay within `tol` mm
+ * of it: from each piece on, as many of the next as one cubic fits (its handles along the chain's directions at its
+ * ends, their lengths fit to the chain's points across it).
+ */
+export function fewerCubics(pts: UV[], curves: { c1: UV; c2: UV }[], tol = 1e-3): { pts: UV[]; curves: { c1: UV; c2: UV }[] } {
+  const unit = (a: UV, b: UV): UV => [(b[0] - a[0]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1), (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1)];
+  /** One cubic for pieces i to j; null: none within `tol`. */
+  const fit = (i: number, j: number): { c1: UV; c2: UV } | null => {
+    const [p0, p3] = [pts[i], pts[j + 1]];
+    const d0 = unit(p0, Math.hypot(curves[i].c1[0] - p0[0], curves[i].c1[1] - p0[1]) > 1e-12 ? curves[i].c1 : curves[i].c2);
+    const d3 = unit(Math.hypot(p3[0] - curves[j].c2[0], p3[1] - curves[j].c2[1]) > 1e-12 ? curves[j].c2 : curves[j].c1, p3);
+    const qs: UV[] = [];
+    for (let k = i; k <= j; k++) qs.push(...(k > i ? [pts[k]] : []), ...[0.25, 0.5, 0.75].map((f) => bez(pts[k], curves[k].c1, curves[k].c2, pts[k + 1], f)));
+    // from handles a third of the chord: the samples' nearest points on the cubic, their handles then fit to the samples'
+    // distances across it (along its normal there), a few times
+    const handles = (al: number, be: number) => ({ c1: [p0[0] + d0[0] * al, p0[1] + d0[1] * al] as UV, c2: [p3[0] - d3[0] * be, p3[1] - d3[1] * be] as UV });
+    const chord = Math.hypot(p3[0] - p0[0], p3[1] - p0[1]) / 3;
+    let c = handles(chord, chord);
+    for (let round = 0; round < 8; round++) {
+      const ts = qs.map((q) => bezierT(p0, c.c1, c.c2, p3, q));
+      if (qs.every((q, k) => {
+        const n = bez(p0, c.c1, c.c2, p3, ts[k]);
+        return Math.hypot(q[0] - n[0], q[1] - n[1]) <= tol;
+      })) return c;
+      // n · (q − (B0 + B1) p0 − (B2 + B3) p3) = α n · B1 d0 − β n · B2 d3
+      let [aa, ab, bb, ar, br] = [0, 0, 0, 0, 0];
+      qs.forEach((q, k) => {
+        const u = ts[k];
+        const [b0, b1, b2, b3] = [(1 - u) ** 3, 3 * (1 - u) ** 2 * u, 3 * (1 - u) * u ** 2, u ** 3];
+        const d = bezDir({ a: p0, c1: c.c1, c2: c.c2, b: p3 }, u);
+        const l = Math.hypot(...d) || 1;
+        const n: UV = [-d[1] / l, d[0] / l];
+        const x = b1 * (n[0] * d0[0] + n[1] * d0[1]);
+        const y = -b2 * (n[0] * d3[0] + n[1] * d3[1]);
+        const r = n[0] * (q[0] - (b0 + b1) * p0[0] - (b2 + b3) * p3[0]) + n[1] * (q[1] - (b0 + b1) * p0[1] - (b2 + b3) * p3[1]);
+        [aa, ab, bb, ar, br] = [aa + x * x, ab + x * y, bb + y * y, ar + x * r, br + y * r];
+      });
+      const det = aa * bb - ab * ab;
+      if (Math.abs(det) < 1e-18 * (aa * bb || 1)) return null;
+      const [al, be] = [(ar * bb - br * ab) / det, (aa * br - ab * ar) / det];
+      if (!(al > 0 && be > 0)) return null;
+      c = handles(al, be);
+    }
+    return null;
+  };
+  const out = { pts: [] as UV[], curves: [] as { c1: UV; c2: UV }[] };
+  for (let i = 0; i < curves.length; ) {
+    let [j, best] = [i, curves[i]];
+    for (let c: { c1: UV; c2: UV } | null; j + 1 < curves.length && (c = fit(i, j + 1)); ) [j, best] = [j + 1, c];
+    out.pts.push(pts[i]);
+    out.curves.push(best);
+    i = j + 1;
+  }
+  out.pts.push(pts[curves.length]);
+  return out;
+}
+
 /** `q` moved onto the circle through three points that lie on a curve, between them: how far a chord's point really is from the curve (they lie on one line: `q`). */
 export function ontoArcThrough(a: UV, b: UV, c: UV, q: UV): UV {
   const arc = arcOf(a, b, c);
