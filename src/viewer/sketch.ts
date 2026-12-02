@@ -2843,7 +2843,8 @@ export function shape2d(p: DrawnProfile): THREE.Shape {
  * lines dashed; `opacity` below 1: faint.
  */
 export function outline(p: DrawnProfile, f: Frame, color = 0x3b6fd8, onFace = false, dashMm = 1.5, width = 2, opacity = 1) {
-  const pts = outlineWorld(p, f);
+  const all = outlineWorld(p, f);
+  const pts = all.length > 1 ? all : [all[0] ?? v3(f.o), all[0] ?? v3(f.o)]; // none yet (a rectangle of no size at the first press): a dot, as LineGeometry needs two
   const material = new LineMaterial({ color, linewidth: width, depthTest: onFace, ...(onFace ? FRONT : {}), dashed: !!p.construction, dashSize: dashMm, gapSize: dashMm, transparent: opacity < 1, opacity });
   return new Line2(new LineGeometry().setPositions(pts.flatMap((v) => v.toArray())), material).computeLineDistances();
 }
