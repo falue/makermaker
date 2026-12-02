@@ -95,17 +95,17 @@ describe('GLB', () => {
     const [x, y, z] = extents(vertices);
     expect([x, y, z].map((v) => +v.toFixed(5))).toEqual([1, 0, 2]);
   });
-  it('keeps its parts, their names and colours; all white is no colour', async () => {
+  it('keeps its parts, their names (as written) and colours; all white is no colour', async () => {
     expect((await parseGlb(glb()))[0].color).toBeNull();
     const parts = await parseGlb(
       glb({
         scenes: [{ nodes: [0, 1] }],
-        nodes: [{ mesh: 0, name: 'Arm' }, { mesh: 1, name: 'Leg' }],
+        nodes: [{ mesh: 0, name: 'Upper arm' }, { mesh: 1, name: 'Leg' }],
         meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }, { primitives: [{ attributes: { POSITION: 0 }, material: 1 }] }],
         materials: [{ pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } }, { pbrMetallicRoughness: { baseColorFactor: [0, 0, 1, 1] } }],
       }),
     );
-    expect(parts.map((p) => [p.name, p.color])).toEqual([['Arm', '#ff0000'], ['Leg', '#0000ff']]);
+    expect(parts.map((p) => [p.name, p.color])).toEqual([['Upper arm', '#ff0000'], ['Leg', '#0000ff']]); // the file's names, spaces kept
   });
   it('keeps how see-through a blended material is', async () => {
     const [part] = await parseGlb(

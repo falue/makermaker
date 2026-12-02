@@ -102,6 +102,9 @@ function colorOf(o: THREE.Mesh) {
   return material?.color && !material.map ? `#${material.color.getHexString()}` : null;
 }
 
+/** An object's name as its file has it (GLTFLoader turns spaces in `name` into _, keeping the file's in `userData`). */
+const nameOf = (o: THREE.Object3D): string => (typeof o.userData.name === 'string' ? o.userData.name : o.name);
+
 /**
  * The meshes under `root` as parts, in its world, corners within `weld` (file units) shared. All white (textured ones aside): no colours
  * in the file. Very many: one per colour, as a body each would be too heavy to work with (`most`).
@@ -117,9 +120,9 @@ function partsOf(root: THREE.Object3D, kind: string, weld = 1e-4, most = 200): (
     const material = (Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial;
     addTriangles(o, all, uvs, material?.map?.flipY === false);
     let name = '';
-    for (let p: THREE.Object3D | null = o; p && p !== root && !name; p = p.parent) name = p.name;
+    for (let p: THREE.Object3D | null = o; p && p !== root && !name; p = p.parent) name = nameOf(p);
     const chain: { id: string; name: string }[] = [];
-    for (let p = o.parent; p && p !== root; p = p.parent) chain.unshift({ id: p.uuid, name: p.name });
+    for (let p = o.parent; p && p !== root; p = p.parent) chain.unshift({ id: p.uuid, name: nameOf(p) });
     // a see-through material (a GLB's alpha blend, say): how much light passes
     const clear = material?.transparent && material.opacity < 1 ? { translucency: +(1 - material.opacity).toFixed(3) } : {};
     if (all.length) found.push({ name, color: picture ? null : colorOf(o), all, in: chain, uvs, picture, ...clear });
