@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [x] GLB import: parts keep their names as written, spaces too (cc9593e) (e2e)
 - [ ] Pattern moves as a whole: a body, Pattern around (Linked off), join the copies into it, move it: all fingers move with it, none swing round; a body with an around pattern (not joined), move only the original outward: the ring gets bigger as before; move all of them: the ring moves along (241eae3)
 - [ ] Online bug report into a folder: online (Chrome), ⌘B, Send: a folder picker asks, pick makermaker/bug-reports: a folder <time>-<comment>/ with report.md, shots, design.mmk appears there; the next report goes there without asking (after a reload: one permission click); cancel the picker: the ZIP downloads as before (bd49bec) — needs you: OS folder picker and permission prompt
 - [ ] Export during the 3D print check: File → 3D print, click Export while rows still say "checking …": the panel closes, "Checking the bodies for 3D printing" shows at the top, then the file saves / downloads by itself (7e974c4)
@@ -728,7 +729,7 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Settings, Materials and Renders all close with the same icon
 - [x] Hover a body with booleans or a tool body in the list: the other side colours in the list and outlines in the view (obsolete: "Hovering a row no longer outlines its hidden tool bodies" (e674154))
 - [ ] Versions: the clock-backwards button: list, click one shows it, Now back, Restore, Enter, Esc, undo after; a saved file with autosave gets a new one after 5 minutes
-- [ ] 3MF and GLB with several parts: a group, names, colours; the size dialog scales all; one part: a plain body — needs you: no multi-part 3MF/GLB in testdata
+- [x] 3MF and GLB with several parts: a group, names, colours; the size dialog scales all; one part: a plain body (e2e, files from scripts/make-test-parts.mjs)
 - [ ] Interference Everything: Stop while it checks, then a new value checks again; close while checking
 - [ ] Dragging a point on a rounded line or polygon: tangents stay, also two arcs in a row and a fillet's end sliding; a corner stays a corner
 - [ ] A side with a formula on a polygon or line: change the parameter: what follows moves along, a rectangle stays one
