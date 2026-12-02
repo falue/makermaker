@@ -326,7 +326,7 @@ interface Drag {
   plane: THREE.Plane;
   /** Picked by the drag direction when leaving the wheel's dead zone; null inside it or in the plane. */
   axis: number | null;
-  /** A flat item's plane axes (world): it moves free in its plane, along one axis only while Shift is held. */
+  /** A flat item's plane axes (world): it moves free in its plane; Shift held: along the angle step's nearest direction. */
   free?: [THREE.Vector3, THREE.Vector3];
   /** A distance typed while dragging, moved exactly along the axis. */
   typed: string | undefined;
@@ -4318,7 +4318,7 @@ export class Viewer implements ToolView {
 
   /** The axis wheel: while a move runs at its press point (spokes it may take), else at the move fields' gizmo; spokes `wheelPx` long on screen, the dead zone ring facing the camera. */
   private placeWheel() {
-    const d = this.drag?.moved && !this.sheet ? this.drag : null; // on a page shapes move freely: no wheel
+    const d = this.drag?.moved && !this.drag.free ? this.drag : null; // flat items (also on a page) move freely: no wheel
     const at = d?.start ?? this.gizmo?.at;
     this.wheel.visible = !!at;
     if (!at) return;
@@ -6631,7 +6631,7 @@ export class Viewer implements ToolView {
     const strongest = (v: THREE.Vector3) => [v.x, v.y, v.z].map(Math.abs).reduce((best, c, k, a) => (c > a[best] ? k : best), 0);
     this.startDrag(e, ray, start, {
       axes: [strongest(fx), strongest(fy)],
-      free: [fx, fy],
+      free: this.sheet ? [unit(0), unit(1)] : [fx, fy], // a page: its paper's
       plane: new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...f.n), start),
       only,
       // on a page: free, no move fields; else in its plane (a slanted one's axes leave it)
@@ -6685,7 +6685,8 @@ export class Viewer implements ToolView {
    * Moves the dragged bodies together: inside the dead zone they stay put and the axis is free; leaving it picks the axis
    * whose spoke points most along the drag, kept until the pointer comes back through. A typed distance moves exactly
    * that far (in the direction dragged); else the distance lands on the zoom's step (Ctrl: the minimum). A flat item
-   * (`free`) moves free in its plane, by the wheel only while Shift is held or a distance is typed.
+   * (`free`, also on a page) moves free in its plane; Shift held: along the angle step's nearest direction (its ticks
+   * shown); a typed distance goes along the direction dragged.
    */
   private applyDrag(d: Drag) {
     const e = d.last!;
@@ -6694,27 +6695,7 @@ export class Viewer implements ToolView {
     const typed = d.typed === undefined ? null : this.host.length(d.typed);
     let delta: THREE.Vector3 | null = new THREE.Vector3();
     let text: string;
-    // on a page: free in the paper, on the zoom's step
-    if (this.sheet && d.plane) {
-      const p = ray.intersectPlane(d.plane, new THREE.Vector3());
-      if (!p) return;
-      const step = this.step(d.start, e);
-      const by = p.sub(d.start);
-      d.by = new THREE.Vector3(round(by.x, step), round(by.y, step), 0);
-      return d.apply(d.by);
-    }
-    if (d.free && typed === null && !role(e, 'constrain')) {
-      const p = ray.intersectPlane(d.plane, new THREE.Vector3());
-      if (!p) return;
-      const step = this.step(d.start, e, false);
-      const by = p.sub(d.start);
-      d.axis = null;
-      d.by = d.free[0].clone().multiplyScalar(round(by.dot(d.free[0]), step)).addScaledVector(d.free[1], round(by.dot(d.free[1]), step));
-      choose(this.wheel, null);
-      d.apply(d.by);
-      const dl = this.inAxes(d.by);
-      return this.label(d.axes.map((k) => `${'XYZ'[k]} ${this.host.format(dl.getComponent(k))}`).join('   '), d.start);
-    }
+    if (d.free) return this.applyFlatDrag(d, ray, typed);
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) < this.deadPx) {
       d.axis = null;
       text = 'pick a direction';
@@ -6726,13 +6707,42 @@ export class Viewer implements ToolView {
     }
     choose(this.wheel, d.axis);
     if (delta) {
-      const step = this.step(d.start, e, !d.free); // flat items: Shift picks the axis, not a coarser step
+      const step = this.step(d.start, e);
       // the distance on the step in the move axes (inside a turned group: its own), so it is what the label shows
       const dl = this.inAxes(delta);
       d.by = (typed !== null && d.axis !== null) || !delta.lengthSq() ? delta : new THREE.Vector3(round(dl.x, step), round(dl.y, step), round(dl.z, step)).applyQuaternion(this.frameTurn);
       d.apply(d.by);
       if (d.axis !== null) text += ` ${d.typed === undefined ? this.host.format(d.by.getComponent(d.axis)) : caret(d.typed)}`;
     }
+    this.label(text, d.start);
+  }
+
+  /** A flat item's move (see `applyDrag`), `typed` the distance typed (mm). */
+  private applyFlatDrag(d: Drag, ray: THREE.Ray, typed: number | null) {
+    const e = d.last!;
+    const p = ray.intersectPlane(d.plane, new THREE.Vector3());
+    if (!p) return;
+    const [u, v] = d.free!;
+    const by = p.sub(d.start);
+    let [x, y] = [by.dot(u), by.dot(v)];
+    const step = this.step(d.start, e, false);
+    const lock = role(e, 'constrain');
+    let text: string;
+    if (lock || typed !== null) {
+      const turn = (SketchTool.angleStep * Math.PI) / 180;
+      const a = lock ? Math.round(Math.atan2(y, x) / turn) * turn : Math.atan2(y, x);
+      const l = typed ?? round(x * Math.cos(a) + y * Math.sin(a), step);
+      [x, y] = [l * Math.cos(a), l * Math.sin(a)];
+      text = `L ${d.typed === undefined ? this.host.format(l) : caret(d.typed)}`;
+    } else {
+      [x, y] = [round(x, step), round(y, step)];
+      text = `X ${this.host.format(x)}   Y ${this.host.format(y)}`;
+    }
+    d.by = u.clone().multiplyScalar(x).addScaledVector(v, y);
+    d.apply(d.by);
+    if (this.sheet) return;
+    const deg = (((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
+    this.showTicks(lock ? { at: d.start, dir: u.clone().cross(v), from: d.start.clone().add(u), step: SketchTool.angleStep, angle: deg, rays: true } : null);
     this.label(text, d.start);
   }
 
@@ -6866,7 +6876,9 @@ export class Viewer implements ToolView {
     const fields = !!this.gizmo;
     if (pressed(e, 'confirm') || pressed(e, 'cancel')) return this.endDrag(fields || pressed(e, 'confirm')), !(fields && pressed(e, 'confirm'));
     if (selectTyped(e, d.typed, () => (d.typed = undefined))) return this.applyDrag(d), true;
-    if (e.key === 'Tab' && restOf(d.typed ?? '')) d.typed += restOf(d.typed!); // a name showing: written out
+    // a flat item, nothing typed: A / Shift A the angle step Shift locks to
+    if (d.free && d.typed === undefined && (pressed(e, 'moreSnaps') || pressed(e, 'fewerSnaps'))) SketchTool.stepAngle(pressed(e, 'moreSnaps'));
+    else if (e.key === 'Tab' && restOf(d.typed ?? '')) d.typed += restOf(d.typed!); // a name showing: written out
     else if (pressed(e, 'erase')) d.typed = d.typed?.slice(0, -1) || undefined;
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) d.typed = (d.typed ?? '') + e.key;
     else return false;
@@ -6881,6 +6893,7 @@ export class Viewer implements ToolView {
     this.controls.enabled = true;
     this.moveLabel.hidden = true;
     if (!d) return;
+    if (d.free) this.showTicks(null);
     d.end(keep && d.moved ? d.by : null);
   }
 

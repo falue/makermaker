@@ -71,7 +71,7 @@ import { ask } from './ui/ask';
 import { drawer } from './ui/drawer';
 import { keepInside } from './ui/inside';
 import { BUILT_IN_PHOTOS } from './ui/photospheres';
-import { ANGLE_STEPS, SketchTool, uvOf, type Cap, type Drawn, type DrawnProfile, type SketchResult, type Target, type ToolHost, type ToolKind, type ViewSketch } from './viewer/sketch';
+import { SketchTool, uvOf, type Cap, type Drawn, type DrawnProfile, type SketchResult, type Target, type ToolHost, type ToolKind, type ViewSketch } from './viewer/sketch';
 import { anchorAt, moved as shifted, placed, rotated, sizedTo, sizeOf, turnedTo } from './viewer/shapes';
 import type { ExtrudeTool, FaceItem } from './viewer/extrude';
 import { edgeInWorld, projectedEdge, projectedLoops, type Projected } from './doc/project';
@@ -2971,7 +2971,7 @@ function angleControl(o: { input: HTMLInputElement; axis: () => { at: Vector3; d
     const step = !typing ? (pressed(e, 'moreSnaps') ? 1 : pressed(e, 'fewerSnaps') ? -1 : 0) : 0;
     if (!step) return;
     stop();
-    SketchTool.angleStep = ANGLE_STEPS[Math.min(ANGLE_STEPS.length - 1, Math.max(0, ANGLE_STEPS.indexOf(SketchTool.angleStep) + step))];
+    SketchTool.stepAngle(step > 0);
     raysUntil = performance.now() + 1500;
     setTimeout(show, 1600);
     show();

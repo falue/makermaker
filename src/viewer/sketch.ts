@@ -447,6 +447,11 @@ export class SketchTool implements Tool {
   /** Lines and polygon sides snap to this angle step while Shift is held (A finer, Shift A coarser; kept across restarts). */
   /** The angle step Shift turns in (A / Shift A: finer / coarser, see `ANGLE_STEPS`). */
   static angleStep = 45;
+  /** The angle step one finer (`more`) or coarser. */
+  static stepAngle(more: boolean) {
+    const i = ANGLE_STEPS.indexOf(SketchTool.angleStep);
+    SketchTool.angleStep = ANGLE_STEPS[Math.min(ANGLE_STEPS.length - 1, Math.max(0, i + (more ? 1 : -1)))];
+  }
   /** Shift held while drawing a line or polygon; the angle rays show then, and until `raysUntil` after a step change. */
   private shiftHeld = false;
   private raysUntil = 0;
@@ -1099,8 +1104,7 @@ export class SketchTool implements Tool {
       this.nothingToSplit = true; // says so at the pointer, until it moves
     } else if (free && (more || pressed(e, 'fewerSnaps')) && ph.kind === 'polygon') {
       // off a line: the angle step for Shift, finer or coarser; its rays show for a moment
-      const i = ANGLE_STEPS.indexOf(SketchTool.angleStep);
-      SketchTool.angleStep = ANGLE_STEPS[Math.min(ANGLE_STEPS.length - 1, Math.max(0, i + (more ? 1 : -1)))];
+      SketchTool.stepAngle(more);
       this.raysUntil = performance.now() + 1500;
       setTimeout(() => this.update(), 1600);
     } else if (ph.kind === 'polygon' && e.key === 'Shift') {
