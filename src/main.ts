@@ -10702,7 +10702,7 @@ if (import.meta.env.DEV) {
     /** Looks along `n` (from the scene to the eye) at all bodies and the origin (or box `around`), fitted. */
     look: (n: Vec3, around?: [Vec3, Vec3]) => {
       const box = around ? new Box3(new Vector3(...around[0]), new Vector3(...around[1])) : history.current.bodies.reduce((b, x) => b.union(viewer.measure(x.id)?.box ?? new Box3()), new Box3().expandByPoint(new Vector3()));
-      viewer.lookAlong(new Vector3(...n), box.getCenter(new Vector3()), box.isEmpty() || box.min.equals(box.max) ? undefined : box);
+      viewer.lookAlong(new Vector3(...n).normalize(), box.getCenter(new Vector3()), box.isEmpty() || box.min.equals(box.max) ? undefined : box);
     },
     tool: { pattern: () => patternTool(), bake: () => bakeTool() },
     /** Opens a design (.mmk) or imports any other file, by its path in the project (testdata/…); waits until built. */
