@@ -1181,9 +1181,11 @@ function left(ctx: UIContext): Node[] {
     const o = sketchOwner.get(k.id);
     if (o) sketchesBy.set(o, [...(sketchesBy.get(o) ?? []), k]);
   }
-  // while a body or group is shown alone the others grey out (their eyes still show or hide them), all of a list while it is hidden
+  // while a body or group is shown alone the others grey out (their eyes still show or hide them), all of a list while it is hidden;
   const alone = ctx.isolated ? new Set([...inside(doc, [ctx.isolated]), ...within(doc, ctx.isolated)]) : null;
-  const dimmed = (id: string, list: 'objects' | 'sketches' = 'objects') => ((alone && !alone.has(id)) || ctx.hideAll[list] ? ' dimmed' : '');
+  // a row hidden by its own eye greys too
+  const off = new Set([...doc.bodies, ...doc.groups, ...doc.sketches].filter((o) => !o.visible).map((o) => o.id));
+  const dimmed = (id: string, list: 'objects' | 'sketches' = 'objects') => ((alone && !alone.has(id)) || ctx.hideAll[list] || off.has(id) ? ' dimmed' : '');
   const listedRows = tree(doc, ctx.folded);
   const order = { objects: listedRows.map((r) => r.id), sketches: doc.sketches.map((s) => s.id) };
   /** Shows or hides bodies (with their linked copies), sketches and groups by id (one step). */
