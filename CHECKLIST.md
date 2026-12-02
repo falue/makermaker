@@ -13,6 +13,8 @@ Only open items: every commit that changes what you can see adds its title on to
 ## Commits to check
 
 ### 2026-12-02
+- [x] Sketch: breadcrumb and Section at sketch at the edit bar's right end, the green ✓ last; in a turned group Upright to group there too (672ebe8) (e2e: view-top-row)
+- [x] Hover a line in a sketch, slip off: its points and curve handles stay half a second, back on in time they stay (ea5eeda) (e2e: line-handles-linger)
 - [ ] Dimension tool on an angled drawing: hover a hole's ellipse or an arc: it lights as drawn (not a round circle of its true size); a straight drawing's arc lights only along itself; on a round, Tab's hint says R instead while it is a Ø, and the other way (b004ef5)
 - [ ] Sphere (5), mode three planes: in a box's corner it moves along, type a Ø, Enter; Backspace, Esc; the next sphere keeps the mode; 5 pressed again steps the mode (9d3ea04)
 - [x] Left tabs: modelling shows Objects (eye), Aids (eye), Parameters; the drawing button adds Drawings, open, no eyes; back: the tab before (8affb49) (e2e: left-tabs-by-mode)
