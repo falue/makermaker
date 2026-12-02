@@ -919,7 +919,7 @@ export class Viewer implements ToolView {
       this.hover = null;
       unpreview();
       this.markSketch(null);
-      if ((this.helpShape || this.boxHover) && !this.edit) ((this.helpShape = null), (this.boxHover = false), this.renderSketches());
+      if ((this.helpShape || this.boxHover) && !this.edit) (this.keepHelp(), (this.helpShape = null), (this.boxHover = false), this.renderSketches());
     });
     addEventListener('keyup', (e) => (e.key === 'Control' || e.key === 'Alt') && unpreview());
     canvas.addEventListener('pointermove', (e) => {
@@ -1934,6 +1934,9 @@ export class Viewer implements ToolView {
 
   /** The line or polygon of the open sketch under the pointer: its points and curve handles show, for the pointer tool only. */
   private helpShape: string | null = null;
+  /** ms a left shape's handles stay (coyote time), so a quick slip off the way to one does not hide them. */
+  private helpLinger = 500;
+  private helpTimer = 0;
   private helped() {
     const s = this.sketches.find((v) => v.id === this.activeSketch);
     const p = this.tool ? undefined : s?.shapes.find((q) => q.id === this.helpShape);
@@ -1958,12 +1961,24 @@ export class Viewer implements ToolView {
     const own = this.handles().filter((h) => h.handle.kind !== 'resize' && h.handle.kind !== 'rotate');
     const stems = this.stems(own).map((v) => this.toScreen(v));
     const onHandle = own.some((h) => Math.hypot(mx - this.toScreen(h.world)[0], my - this.toScreen(h.world)[1]) < 10) || stems.some((a, i) => i % 2 === 0 && pixelDist(mx, my, ...a, ...stems[i + 1]).d < 8);
-    if (onHandle) return;
+    if (onHandle) return this.keepHelp();
     const at = this.shapeAt(this.ray(e), this.focus ? undefined : this.frontHit(e)?.distance);
     const s = this.sketches.find((v) => v.id === this.activeSketch);
     const q = at && at.sketch === s?.id && at.edge < Infinity ? s.shapes.find((x) => x.id === at.shape) : undefined;
     const id = q && (q.kind === 'line' || q.kind === 'polygon') ? q.id : null;
-    if (id !== this.helpShape) ((this.helpShape = id), this.renderSketches());
+    if (id) {
+      this.keepHelp();
+      if (id !== this.helpShape) ((this.helpShape = id), this.renderSketches());
+    } else if (this.helpShape && !this.helpTimer)
+      this.helpTimer = window.setTimeout(() => {
+        this.helpTimer = 0;
+        if (!this.edit) ((this.helpShape = null), this.renderSketches());
+      }, this.helpLinger);
+  }
+
+  private keepHelp() {
+    clearTimeout(this.helpTimer);
+    this.helpTimer = 0;
   }
 
   /** Sketch outlines (the selected sketch darker, its selected shapes orange) and the handles of a single selected shape. */
@@ -3903,7 +3918,7 @@ export class Viewer implements ToolView {
 
   /** For the browser checks (scripts/e2e): what the view shows now. */
   probe() {
-    return { looking: this.looking().toArray(), lit: [...this.hovered], gizmo: this.gizmo?.at.toArray() ?? null, ticks: !this.tickLabel.hidden, dragging: !!this.drag, aidPlanes: this.aidPlanes.map((w) => ({ id: w.id, rect: w.rect, at: w.frame.o })) };
+    return { looking: this.looking().toArray(), lit: [...this.hovered], gizmo: this.gizmo?.at.toArray() ?? null, ticks: !this.tickLabel.hidden, dragging: !!this.drag, aidPlanes: this.aidPlanes.map((w) => ({ id: w.id, rect: w.rect, at: w.frame.o })), helped: this.helpShape };
   }
 
   /** Outlines bodies orange (hovered in the list; none: clears it); off the view, an arrow at its edge points to them. */
