@@ -341,8 +341,9 @@ function revealInList(id: string | null) {
 const viewer = new Viewer(document.getElementById('viewport')!, {
   fit: () => fit(),
   select(id, add) {
+    const forPattern = pending?.tool === 'pattern';
     select(id, add);
-    if (!id || !selected.includes(id)) return;
+    if (!id || !selected.includes(id) || forPattern) return; // picked for a pattern: the list stays as it is
     // a plain pick in the view shows what it holds: a group unfolds; a body's sketches, tool bodies and linked copies fold out (in the list only the arrows do)
     if (!add) {
       if (history.current.groups.some((g) => g.id === id)) folded.delete(id);
@@ -3258,6 +3259,8 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   const gridGroup = newId();
   // a body pattern's copies: linked or not (changed later: the copies added from then on)
   let linked = editing && 'linked' in editing ? editing.linked : linkedCopies;
+  // groups the pattern made (its copies', "Grid") start folded in the list
+  let newGroups: string[] = [];
   const apply = () => {
     // a pattern step: its copies follow what they copy, and the texts typed (parameters too)
     const t = texts.map((x) => x || '0');
@@ -3278,6 +3281,9 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
       const group: Group = { id: gridGroup, name: 'Grid', parent, visible: true, origin: { kind: 'parent' }, order: rank(doc0, sources[0]) };
       next = movedInto({ ...next, groups: [...next.groups, group] }, [...sources, ...copies], gridGroup, groupPlace(parent));
     }
+    for (const id of newGroups) folded.delete(id);
+    newGroups = next.groups.filter((g) => !doc0.groups.some((x) => x.id === g.id)).map((g) => g.id);
+    for (const id of newGroups) folded.add(id);
     if (history.current === doc0) history.push(next);
     else history.replace(next);
     update();
