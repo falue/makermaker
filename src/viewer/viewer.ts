@@ -2210,7 +2210,9 @@ export class Viewer implements ToolView {
 
   lockPointer() {
     this.locked = true;
-    Promise.resolve(this.renderer.domElement.requestPointerLock()).catch(() => {}); // without the lock it still pulls, up to the screen edge
+    // after the press that started it is handled (the view's controls capture that pointer: a locked one throws);
+    // without the lock it still pulls, up to the screen edge
+    setTimeout(() => this.locked && Promise.resolve(this.renderer.domElement.requestPointerLock()).catch(() => {}));
   }
 
   unlockPointer() {
