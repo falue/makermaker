@@ -255,6 +255,11 @@ describe('sides keep their formulas', () => {
     const p = sized({ kind: 'polygon', pts: [[0, 0], [30, 0], [30, 10], [0, 10]], r: 0, rot: 0, sizes: [{ l: 50 }] } as Parameters<typeof sized>[0]);
     expect(p.pts).toEqual([[0, 0], [50, 0], [50, 10], [0, 10]]);
   });
+  it('a rectangle drawn as a polygon with three sides sized stays one when any of them changes (the closing side takes it up)', () => {
+    const rect = (sizes: { l: number }[]) => sized({ kind: 'polygon', pts: [[0, 0], [30, 0], [30, 20], [0, 20]], r: 0, rot: 0, sizes } as Parameters<typeof sized>[0]).pts.map(([x, y]) => [+x.toFixed(9), +y.toFixed(9)]);
+    expect(rect([{ l: 30 }, { l: 8 }, { l: 30 }])).toEqual([[0, 0], [30, 0], [30, 8], [0, 8]]);
+    expect(rect([{ l: 50 }, { l: 20 }, { l: 50 }])).toEqual([[0, 0], [50, 0], [50, 20], [0, 20]]);
+  });
   it('a bend after a changed side comes along unchanged', () => {
     const p = sized({ kind: 'line', pts: [[0, 0], [10, 0], [20, 0], [30, 10]], curves: [null, { c1: [12, 2], c2: [18, 2] }, { mid: [26, 2] }], sizes: [{ l: 15 }] } as Parameters<typeof sized>[0]);
     expect(p.pts).toEqual([[0, 0], [15, 0], [25, 0], [35, 10]]);

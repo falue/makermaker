@@ -31,18 +31,24 @@ function followingMoved(p: Pathed, from: number, to: number, by: UV): Pathed {
   return { ...moved, pts: moved.pts.map((v, k) => (k < from || k > to ? p.pts[k] : k < to || whole ? at(p.pts[k]) : v)), ...(curves ? { curves } : {}) };
 }
 
-/** Side `i`'s end moved to `end`, what follows along (a polygon's last point stays); `mid`: the side becomes the arc through it. */
+/**
+ * Side `i`'s end moved to `end`, what follows along; on a polygon a side with no size takes up the change: the one before
+ * its last point, else the closing one, else the nearest before them (none: the one before its last point); `mid`: the
+ * side becomes the arc through it.
+ */
 function endMoved(q: Pathed, i: number, end: UV, mid?: UV): Pathed {
-  const next = (i + 1) % q.pts.length;
-  const last = q.pts.length - (q.kind === 'polygon' ? 2 : 1);
+  const n = q.pts.length;
+  const next = (i + 1) % n;
+  const free = (k: number) => !q.sizes?.[k] || (!q.sizes[k]!.l && q.sizes[k]!.deg === undefined && !q.sizes[k]!.d);
+  const order = [n - 2, n - 1, ...Array.from({ length: n - 2 }, (_, j) => n - 3 - j)];
+  const last = q.kind === 'polygon' ? (order.find((k) => k >= next && free(k)) ?? n - 2) : n - 1;
   if (Math.hypot(end[0] - q.pts[next][0], end[1] - q.pts[next][1]) > 1e-7) q = next && next < last ? followingMoved(q, next, last, [end[0] - q.pts[next][0], end[1] - q.pts[next][1]]) : pointMoved(q, next, end);
   return mid ? { ...q, curves: q.curves!.map((c, k) => (k === i ? { mid } : c)) } : q;
 }
 
 /**
  * The points as a resolved line's or polygon's sides' sizes say, side after side, as if each were dragged there; what
- * follows a changed side moves along. A polygon's last point stays, so it stays closed the way it was: the side before
- * it takes up the change. An arc with a sweep angle keeps its start and the way it leaves it (at its diameter, if one
+ * follows a changed side moves along. A polygon stays closed: a side with no size takes up the change (see `endMoved`). An arc with a sweep angle keeps its start and the way it leaves it (at its diameter, if one
  * is set), its end moving.
  */
 export function sized<T extends Pathed>(p: T): T {
