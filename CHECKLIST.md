@@ -1,6 +1,6 @@
 # Things to check by hand
 
-Commits to check, newest first, one line each (every commit that changes what you can see adds its title on top, under its day); the old list is the Backlog at the end. Test files: `node scripts/make-test-lamp.mjs` writes testdata/desk-lamp.mmk; the sample (npm run dev) has the named test bodies. Failures go to [looseEnds.md](looseEnds.md); a passed item is marked `[x]` and stays where it is.
+Commits to check, newest first, one line each (every commit that changes what you can see adds its title on top, under its day); the old list is the Backlog at the end. Test files: `node scripts/make-test-lamp.mjs` writes testdata/desk-lamp.mmk; the sample (npm run dev) has the named test bodies. Failures go to [looseEnds.md](looseEnds.md); a passed item is marked `[x]` and stays where it is. Since 2026-12-02 open items are checked by the browser checks (`npm run e2e`, marked "(e2e)" when passed); only those ending "— needs you: …" are for a person (search for "needs you").
 
 ## For a guided (voice) QA session
 
@@ -14,7 +14,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-12-02
 - [ ] Pattern moves as a whole: a body, Pattern around (Linked off), join the copies into it, move it: all fingers move with it, none swing round; a body with an around pattern (not joined), move only the original outward: the ring gets bigger as before; move all of them: the ring moves along (241eae3)
-- [ ] Online bug report into a folder: online (Chrome), ⌘B, Send: a folder picker asks, pick makermaker/bug-reports: a folder <time>-<comment>/ with report.md, shots, design.mmk appears there; the next report goes there without asking (after a reload: one permission click); cancel the picker: the ZIP downloads as before (bd49bec)
+- [ ] Online bug report into a folder: online (Chrome), ⌘B, Send: a folder picker asks, pick makermaker/bug-reports: a folder <time>-<comment>/ with report.md, shots, design.mmk appears there; the next report goes there without asking (after a reload: one permission click); cancel the picker: the ZIP downloads as before (bd49bec) — needs you: OS folder picker and permission prompt
 - [ ] Export during the 3D print check: File → 3D print, click Export while rows still say "checking …": the panel closes, "Checking the bodies for 3D printing" shows at the top, then the file saves / downloads by itself (7e974c4)
 - [x] Flat drag angle lock, sketch shape: free; Shift 45° with ticks; A then Shift: 30°; typed 15 goes 15 the way dragged (b9b5386) (e2e)
 - [ ] Flat drag angle lock, picture and page: drag a picture on a plane, and an item on a drawing page: free, Shift locks to the angle step (b9b5386). Note: A pressed while Shift is held is Shift A (coarser): press A before holding Shift
@@ -44,7 +44,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Hints follow the hotkeys: in Settings → Hotkeys rebind Confirm (Enter) and the Precise role (Ctrl → Alt); start Extrude, a rectangle, Rotate: their hints and the footer show the new keys; toolbar tooltips (Extrude, Move, Undo …) and the command box too; a dialog's × says Close (Esc or the new key); Reset to defaults: all back. Scrub a field label: the footer says Shift coarse, Ctrl fine (518daee)
 - [ ] Hints show the bound keys: the ruler button by To object says "L: Distance measure", pull size labels show the target T and ruler L; rebind To object in Settings → Hotkeys: the hints (Shell, Cut, Thread, Bulge, Work plane, joint limits) follow (c72b642)
 - [ ] Move (M) with `$fuse` typed in X: the body's Position X shows `$fuse` (or `25 + $fuse`, `$x + $fuse`); change $fuse: it follows. Same with Copy checked, and for a group with a custom origin. Plain numbers typed still give plain numbers (f0d5384)
-- [ ] fuse holders.mmk (fuse hunt 2): change $fuse or $pufferCondensed or $steg: the columns and bridges shift along X and keep touching (positions rewritten as parameters)
+- [ ] fuse holders.mmk (fuse hunt 2): change $fuse or $pufferCondensed or $steg: the columns and bridges shift along X and keep touching (positions rewritten as parameters) — needs you: needs fuse holders.mmk (fuse hunt 2), not in testdata
 - [ ] Parameters: with $fuseDia, type `fusedia 8` in the new-parameter field + Enter: $fuseDia becomes 8 (no second one) and its field has the focus; `fusedia` alone + Enter: just focuses it (2565091)
 - [ ] Type `$` in any value field (Objects tab open): the left column shows Parameters; leave the field: Objects again; click into the Parameters list meanwhile: it stays (d0d0214)
 - [ ] Parameters in any case: with $fuseDia, type `$fusedia` or `$FUSEDIA` in a value: it takes $fuseDia's value; `$fu` + Tab completes it; adding `$FuseDia` in the list says it exists (552f881)
@@ -53,12 +53,12 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Scale (edit bar after Rotate): a body scales evenly from its middle or a clicked corner, % and mm, Esc puts it back; sketch shapes per axis with the chain off (circles become ellipses); ZOO "Scaled 150 %: block with a hole" step panel (5a9c7ae)
 
 ### 2026-11-21
-- [ ] Drawings: a selected dimension's end point dragged follows the pointer smoothly, the value changing live; near a point of the drawing it snaps (777653f)
+- [ ] Drawings: a selected dimension's end point dragged follows the pointer smoothly, the value changing live; near a point of the drawing it snaps (777653f) — needs you: smoothness of drag feel
 - [ ] Drawings: Ø and R dimensions look and behave as labels: value on a shelf, leader bending round texts and values, ISO triangle / SIA lines; drag the value: the elbow moves with it (1def54b)
 - [ ] Drawing a rectangle: the size field being typed into has a grey ring round its blue border (light and dark mode), the other field's text is grey (c798580)
 - [ ] Label: a leader never runs through its own text, another text or a dimension's value; past a drawing it crosses as few lines as it can; dimension lines may be crossed (8fbfdf7)
 - [ ] Drawings: with shadows, rods passing through a cap no longer show through its front (fuse hunt CRAP: Fuse Assembly page) (701cb7f)
-- [ ] Extrude: the M5 rod's end face pulled as a new body: a new body, the rod unchanged, no "No outline found" (909256c)
+- [x] Extrude: the M5 rod's end face pulled as a new body: a new body, the rod unchanged, no "No outline found" (909256c) (duplicate: newer: "Round face sized by Extrude" covers flat end New body)
 - [ ] Dimension tool: a click on a line between its points, or on empty space inside a straight drawing, takes that point (it moves with the drawing); a fillet's end point picked lights no orange circle; a circle shows orange only with the pointer on its line (4a04da9)
 - [ ] Drawings: clicking a shaded drawing (anywhere in its box) selects the drawing; Tab there selects its squircle, Tab again the drawing; Tab over a dimension on a drawing steps dimension → drawing (155af2d)
 - [ ] Hotkeys: 1 Line, 2 Rectangle, 3 Circle, 4 Polygon, 5 Sphere, R Rotate, L Distance measure, O Offset; on a page D Dimension, T Text (again: Label); tooltips and hints show these keys (4bb1ec5)
@@ -71,9 +71,9 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Label: switching a page between ISO 129-1 and SIA 400 keeps every leader's way; ISO tips are filled triangles, SIA tips two lines (494fa3c)
 - [ ] Label: a leader bending round something runs 10 mm straight out of the text line and 10 mm straight into the arrow, the arc between without kinks (30b20da)
 - [ ] Drawings saved with the file: save, open again: the pages' drawings show at once (no "Drawing … objects" loader); a model changed meanwhile: those drawn anew (69288fb)
-- [ ] Label: a leader bending round something meets its straight part without a kink (51b34e4)
-- [ ] Drawings: turning an angled drawing by its blue point shows the model shaded on the paper at once, smoothly; let go, the exact drawing replaces it where it was (dimensions come back) (1fa991d)
-- [ ] Drawings: turning an angled drawing by its blue point follows quicker; let go, its thin inner edges and see-through lines come back (1e854b6)
+- [x] Label: a leader bending round something meets its straight part without a kink (51b34e4) (duplicate: newer: "Label: a leader bending round something runs 10 mm")
+- [ ] Drawings: turning an angled drawing by its blue point shows the model shaded on the paper at once, smoothly; let go, the exact drawing replaces it where it was (dimensions come back) (1fa991d) — needs you: smoothness while turning
+- [x] Drawings: turning an angled drawing by its blue point follows quicker; let go, its thin inner edges and see-through lines come back (1e854b6) (duplicate: newer: "Drawings: turning an angled drawing by its blue point shows")
 - [ ] Drawings: with shadows, the lightest face of each drawing is pure white (827143f)
 - [ ] Drawings: the squircle behind shadows half as dark (cfcbbc1)
 - [ ] Drawings: the squircle behind shadows: click where it shows (not on the drawing) selects it, drag moves, a corner sizes it (Alt: from the middle), Del removes, the drawing's Squircle switch brings it back; it is 25 % smaller than before (404f15b)
@@ -91,24 +91,24 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Drawings: a dimension's floating panel as compact as the tools' value panels (8aee0f7)
 - [ ] Label: icon a filled arrow, its line to a shelf, a T on it; two clicks (tip, elbow), the text beside the elbow away from the tip; selected: a ring at the elbow, dragged the text follows
 - [ ] Dimension selected: a ring where its number belongs; the number dragged near it snaps back
-- [ ] Text tool, Label: icon an arrow with a plain T; clicks: arrow tip, elbow, text start; the text on a line through the elbow, 2 mm clear, right-aligned when left of it; a leader bending round something runs 10 mm straight first
-- [ ] Dimension: picked only near its lines or on its number (not in the empty box around it); one linear dimension selected: a ring at each extension line's start, dragged along it the line starts further off or nearer
-- [ ] Text tool, Label: its arrow filled (ISO 129-1); a dimension's floating panel on one line
+- [x] Text tool, Label: icon an arrow with a plain T; clicks: arrow tip, elbow, text start; the text on a line through the elbow, 2 mm clear, right-aligned when left of it; a leader bending round something runs 10 mm straight first (obsolete: label icon/clicks replaced: "Label: icon a filled arrow... two clicks")
+- [x] Dimension: picked only near its lines or on its number (not in the empty box around it); one linear dimension selected: a ring at each extension line's start, dragged along it the line starts further off or nearer (obsolete: rings replaced by hover gap handles (Drawings: selected linear dimension 383cfaf))
+- [x] Text tool, Label: its arrow filled (ISO 129-1); a dimension's floating panel on one line (duplicate: newer: "Label: switching a page between ISO 129-1" and "compact" panel)
 - [ ] Drawings: select a dimension, drag its number: the number moves by itself (the dimension stays); undo puts it back
-- [ ] A drawing with Shadows turned by its blue point: no shadows while turning, back once let go (532d4e0)
+- [x] A drawing with Shadows turned by its blue point: no shadows while turning, back once let go (532d4e0) (obsolete: STATUS.md:403 now shaded meshes while turning (1fa991d))
 - [ ] Export dialog: a format switch, its hint changing with it, a real checkbox Only …, an Export button (Enter); one object exported: the file named after it
 - [ ] Stacked pages: 80 mm apart; zoomed out, pages wholly in view at full strength; pan or zoom onto one other page alone: it opens; a click on a see-through page or a page row in the tab: centred and fitted
-- [ ] fuse hunt 2, Shadows: half as dark as before; the acrylic tube unshaded, the end caps and inside parts shaded through it
-- [ ] Drawings with several pages: all lie one above the other (zoom out), the others see-through (75 %); a click on one opens it
+- [ ] fuse hunt 2, Shadows: half as dark as before; the acrylic tube unshaded, the end caps and inside parts shaded through it — needs you: needs fuse hunt 2, not in testdata
+- [x] Drawings with several pages: all lie one above the other (zoom out), the others see-through (75 %); a click on one opens it (duplicate: newer: "Stacked pages: 80 mm apart")
 - [ ] Drawings tab: Save to at the bottom right above PDF / DXF / SVG and Export; Export as tall as those (08198eb)
 - [ ] Drawing with Hidden lines on: dashed lines lying on each other show as one dashed line (no near-solid stripes)
 - [ ] Section view drawer on a drawing: a notch at the objects' middle per axis; a handle dragged near it snaps there (a click on the notch puts the nearest handle there)
 - [ ] Drawing selected, Shadows on: its faces shaded grey (light from the top left), lines over them; PDF and SVG show it too
-- [ ] Export (top bar): a small dialog, STEP / OBJ / STL / 3MF, with Only the selected when something is; the last format is first (Enter)
-- [ ] OBJ export (dialog or the 3D print panel): one .obj and its .mtl, bodies named and coloured; opens upright (Y up) in Blender
+- [x] Export (top bar): a small dialog, STEP / OBJ / STL / 3MF, with Only the selected when something is; the last format is first (Enter) (duplicate: newer: "Export dialog: a format switch")
+- [ ] OBJ export (dialog or the 3D print panel): one .obj and its .mtl, bodies named and coloured; opens upright (Y up) in Blender — needs you: needs Blender
 - [ ] Drawings: a chamfered / filleted part: its contour 0.35, the chamfer and fillet lines inside it thin (0.25); two parts overlapping: the front one's outline stays 0.35
-- [ ] Drawings: edges thinner (0.35), cut outlines still 0.7 (b8ba043)
-- [ ] Saved design, first PDF export: the top bar says what to pick; pick the document's folder: PDF in ./drawings; pick another folder: PDF there (and Save to shows it) (c8c2b6f)
+- [x] Drawings: edges thinner (0.35), cut outlines still 0.7 (b8ba043) (duplicate: newer: "Drawings: a chamfered / filleted part: its contour 0.35")
+- [ ] Saved design, first PDF export: the top bar says what to pick; pick the document's folder: PDF in ./drawings; pick another folder: PDF there (and Save to shows it) (c8c2b6f) — needs you: OS folder picker
 - [ ] Small title block (now 140 × 10): the customer small at the title cell's top right (where its label was), a Created by cell, Scale and Sheet narrower
 - [ ] Drawings: a plain cylinder (fuse hunt tube) shows no line along its side (b870631)
 - [ ] Drawings: select drawings / texts on a page, Align (X / Y min, middle, max, distribute, middle on first): they line up by their boxes, a drawing with its dimensions, which move along
@@ -118,15 +118,15 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Drawings: copy a drawing with automatic dimensions, paste, drag it: its dimensions stay with it (3fb3595)
 - [ ] Drawing selected: Remove dimensions beside Automatic dimensions takes all of its dimensions away (0eb98e6)
 - [ ] Drawing selected, Objects displayed: a group's arrow (or name) opens it, its contents get their own eyes
-- [ ] fuse hunt 2, Drawings: dragging a drawing follows the pointer (was ~6 s per move); selecting bodies in the 3D view quick too
-- [ ] Export STEP with Plate selected: a dialog "Export Plate, or the full document?"; Enter / Export Plate: only Plate; Export full document: all shown bodies; Esc: nothing; nothing selected: exports at once as before (5b6016b)
+- [ ] fuse hunt 2, Drawings: dragging a drawing follows the pointer (was ~6 s per move); selecting bodies in the 3D view quick too — needs you: speed perception, fuse hunt 2 not in testdata
+- [x] Export STEP with Plate selected: a dialog "Export Plate, or the full document?"; Enter / Export Plate: only Plate; Export full document: all shown bodies; Esc: nothing; nothing selected: exports at once as before (5b6016b) (obsolete: "full document" dialog gone; Export dialog Only checkbox (main.ts:9144))
 - [ ] ⌘-click a group's eye (or right-click → Show alone): only its contents show; again: all back
 - [ ] Pattern a group with Linked on: the copies fold under the original group, its link mark shows them (530ea44)
-- [ ] Copy a design with Save to set into another folder, open the copy, render: it asks for the copy's folder once, renders land beside the copy (not the original's folder)
+- [ ] Copy a design with Save to set into another folder, open the copy, render: it asks for the copy's folder once, renders land beside the copy (not the original's folder) — needs you: OS folder picker for copy
 - [ ] New sketch (S), nothing selected: three orange base planes at the origin; a click on one starts a sketch on that base plane; Esc removes them
-- [ ] fuse hunt 2: grid pattern of the group Fuse: the copies spread out (also check the Y spacing of the rows) (4e437c8)
-- [ ] fuse hunt 2, Sketch 5 (circles touching): E extrudes its circles and the hexagon again
-- [ ] Save a design, laser / unwrap / 3D print / drawings export: Save to row; first export asks for the document's folder once, files land in ./laser etc.; Settings → Export renames the folders
+- [ ] fuse hunt 2: grid pattern of the group Fuse: the copies spread out (also check the Y spacing of the rows) (4e437c8) — needs you: needs fuse hunt 2, not in testdata
+- [ ] fuse hunt 2, Sketch 5 (circles touching): E extrudes its circles and the hexagon again — needs you: needs fuse hunt 2, not in testdata
+- [ ] Save a design, laser / unwrap / 3D print / drawings export: Save to row; first export asks for the document's folder once, files land in ./laser etc.; Settings → Export renames the folders — needs you: OS folder picker on first export
 - [ ] Title block Customer: type a long name while autosave runs: nothing gets overwritten (17303b2)
 - [ ] Brackets: "(" before 44+22 gives (44+22 without ), before a space or at the end ( ) (d75eb02)
 - [ ] Real fog slider: the whole width now spans what its first fifth did (07d0aee)
@@ -151,7 +151,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Alt-pick edges of a body, + Fillets and chamfers… in its card: the fillet is on those edges (3ba2c82)
 - [ ] Sketch offset: Round rounds a sharp rectangle's corners outside, Sharp keeps them sharp (829ba93)
 - [ ] Laser: bodies on their own: no key; a group's bodies: key; unwrap: Max stretch only when a body stretches (1452c55)
-- [ ] Bug report online again: the button, ⌘B, command and hotkey row everywhere; without the dev server it downloads as one ZIP (8e1ccb9)
+- [x] Bug report online again: the button, ⌘B, command and hotkey row everywhere; without the dev server it downloads as one ZIP (8e1ccb9) (duplicate: newer: "Online bug report into a folder")
 
 ### 2026-11-19
 - [ ] ZOO 7-segment block: a 12 mm wall around it; all seven slots go through the POM-C, the top right one empty; the six red LEDs 0.5 mm below the top (cad6031)
@@ -161,15 +161,15 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-18
 - [ ] Glass, dirty (ZOO: Dirty glass pane): in the 3D view still clear, its fingerprints, scratches and dust faintly visible; MDF sheet's sides twice as dark; material previews all with the grid walls (6558dd3)
-- [ ] MDF sheet, Birch plywood sheet: the overlay's turn button moves the top picture and the dark sides / plies onto the next pair of faces, three times back; Overlay list says "Stone with veins, layered" (288a4bd)
+- [x] MDF sheet, Birch plywood sheet: the overlay's turn button moves the top picture and the dark sides / plies onto the next pair of faces, three times back; Overlay list says "Stone with veins, layered" (288a4bd) (duplicate: newer: "Turn overlay button on the MDF sheet")
 - [ ] ZOO: the material pieces in two groups, Default materials and Own materials, the own ones apart to the right (b76395f)
 - [ ] Versions: pick one: Restore this version is blue, as tall as other buttons; hovering a version says "Preview this version" (8c81ee8)
-- [ ] HASI FINAL FINAL: Cut shell back FINAL with lip correction: after 3 s the top bar says "Creating shell back FINAL… n s", after about 1–2 minutes the lip is cut off its back (the first time; undo/redo then fast) (7bda8bf)
-- [ ] HASI FINAL FINAL: delete "shell back FINAL überbleisbsel...?" (it now shows the whole shell); cut shell back FINAL with "more space wo wires": one body, no " 2"; the screwdriver clearance cut there: undone with a red note "the cut came out wrong (OpenCascade; the body may be damaged there)" (d50b99d)
-- [ ] HASI FINAL FINAL: select shell back FINAL, then lip correction, Boolean → Cut: one body, the lip cut off its back (takes about half a minute); a boolean that fails is undone with a red note, no " 2" / " 3" bodies (8548302, 8b2bdd4)
+- [ ] HASI FINAL FINAL: Cut shell back FINAL with lip correction: after 3 s the top bar says "Creating shell back FINAL… n s", after about 1–2 minutes the lip is cut off its back (the first time; undo/redo then fast) (7bda8bf) — needs you: needs HASI FINAL FINAL file, not in testdata
+- [ ] HASI FINAL FINAL: delete "shell back FINAL überbleisbsel...?" (it now shows the whole shell); cut shell back FINAL with "more space wo wires": one body, no " 2"; the screwdriver clearance cut there: undone with a red note "the cut came out wrong (OpenCascade; the body may be damaged there)" (d50b99d) — needs you: needs HASI FINAL FINAL file, not in testdata
+- [x] HASI FINAL FINAL: select shell back FINAL, then lip correction, Boolean → Cut: one body, the lip cut off its back (takes about half a minute); a boolean that fails is undone with a red note, no " 2" / " 3" bodies (8548302, 8b2bdd4) (duplicate: newer: "HASI FINAL FINAL: Cut shell back FINAL with lip")
 - [ ] Save after a bug report: a kept version's long texts kept with it (f6783a5) · check: report a bug, then save
-- [ ] Materials dialog: open it twice (also after a reload): the list pictures, library ones with pictures too, are there at once; a material never seen before gets its small picture before the big one finishes; the big picture of a material looked at before shows finished at once (same light) (4cfe2ca)
-- [ ] Overlay list: Flakes and scales, Veins, layered, Pitted, cloudy, Faint clouds, fingerprints, Woven; standard materials named "<material>, colour, special" and sorted in each chapter (2ff954d)
+- [ ] Materials dialog: open it twice (also after a reload): the list pictures, library ones with pictures too, are there at once; a material never seen before gets its small picture before the big one finishes; the big picture of a material looked at before shows finished at once (same light) (4cfe2ca) — needs you: timing perception of picture loading
+- [x] Overlay list: Flakes and scales, Veins, layered, Pitted, cloudy, Faint clouds, fingerprints, Woven; standard materials named "<material>, colour, special" and sorted in each chapter (2ff954d) (obsolete: overlay renamed "Stone with veins, layered" (materials.ts:36))
 - [ ] ZOO: MDF sheet's speckle clear, its sides darker; Birch plywood sheet's edges show plies, its rings catch the light; Concrete block not washed out; Splotched block (red) smudged, not glossy patches; Fingerprinted block (dark blue) shows your fingerprints and scratches; Fabric sheet a grey weave (2ff954d)
 - [x] Materials dialog, nothing selected: a click on a standard material shows it, its values greyed; Copy to In this file makes "<name> copy" and edits it; with a body selected that has the standard one, the copy is given to it; Copy to My library asks for the folder if none is set. Opening the dialog again traces no pictures already seen (ae98155)
 - [x] Overlays: the list names looks (Woodgrain, Fingerprints, scratches, dust …); a new material of your own colour with Woodgrain or Fingerprints keeps its colour, the Strength slider fades the overlay; Old steel block (ZOO) looks like bare used steel; MaterialX export and import of such a material comes back the same (904bfc8)
@@ -185,39 +185,39 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Dirty glass pane: fingerprint patches, scratches and dust specks, mostly clean between; Overlay lists Splotches and Dirt for any material; Steel mill scale dark blue-grey and metallic in renders, not pale stone; lowering a scanned material's overlay strength keeps its colour (9a4eb01)
 - [ ] ZOO: Birch plywood sheet (pale grain), MDF sheet (even brown), Slate tile (dark blue-grey), Concrete block, Dirty glass pane (smudges matte and grey on clear glass), in the 3D view and a nice render; Overlay offers them for any material (4f4c3b5)
 - [ ] Materials dialog: Overlay lists the scans, Brushed, Brushed with rings, the grids; Strength slider beside it changes it live (also on the Rendering tab); ZOO: Brushed plate straight grooves, Brushed disc rings on top and grooves on its edge, Mill scale block dark blue-grey and blotchy, POM-C block lightly brushed; in renders mill scale and brushed toned down (c155251)
-- [ ] ZOO, Old brass / Old steel blocks: small pits and scratches glint when the view turns, in the 3D view and in a nice render; Brushed plate and disc: deeper grooves, more scratches catching light; the overall look as before (0c4c00f)
+- [ ] ZOO, Old brass / Old steel blocks: small pits and scratches glint when the view turns, in the 3D view and in a nice render; Brushed plate and disc: deeper grooves, more scratches catching light; the overall look as before (0c4c00f) — needs you: glints while turning the view: visual taste judgement
 - [ ] Extra views (beside the main view and popped out): Steel, Brass, the brushed aluminiums look as bright as in the main view, not nearly black (9592f09)
 - [ ] A nice render of the Brushed plate and the Radial brushed disc: the plate's grooves and the disc's rings show (68411d2)
-- [ ] ZOO: Old brass block, Old steel block, Brushed plate, Radial brushed disc: brass patchy, steel worn grey, the plate's fine grooves up close, the disc's highlight a line outward that turns with the view; the same four in a nice render (no stretched highlight there, the grooves only); other materials look as before (40b4028)
+- [ ] ZOO: Old brass block, Old steel block, Brushed plate, Radial brushed disc: brass patchy, steel worn grey, the plate's fine grooves up close, the disc's highlight a line outward that turns with the view; the same four in a nice render (no stretched highlight there, the grooves only); other materials look as before (40b4028) — needs you: highlight turning with the view, look as before: visual judgement
 - [ ] A render with several versions, its dialog: click one, it shows large; click the large picture: the next version, after the last the first again; a render with one version: nothing happens (fc56083)
 - [ ] Renders panel: Snapshot and Render nicely half the row each, same height; renders without a box, under each picture its grey title and icon buttons (Use view, Render again / Cancel / Save now, delete) on one line (66f765c)
 - [ ] Renders panel: Snapshot and Render nicely side by side; each render: picture with its version count top right, a title with only its date (or Snapshot · date, Not rendered yet, Rendering n %), buttons Use view, Render again (Cancel / Save now while rendering), Delete; no Live render in the dialog; change Aspect while it renders and Render again: the running one stops, the new one renders, no two at once (581ed55)
 - [x] Snapshot with a group's object selected (x-ray): the PNG shows the x-ray as on screen, and the view keeps it after; in Visible lines: lines as on screen; in sketch mode the sketch's lines are in the PNG, outside sketch mode no sketches (56dfade)
-- [ ] Renders panel: Render this view + Snapshot on top, the cog shows Save to / Background / Light / help; each render is its picture (×n versions, progress along its bottom while rendering) and one line with Render again (Cancel, Save now while rendering) and delete; a click on a picture opens it with Aspect, Render again, Use view, Live render, delete and its versions (9fa35ef)
-- [ ] A saved design that never chose Save to: Render this view asks once for the document's folder, then every version lands in ./renderings; cancelled: Downloads, asked again next time; Save to shows ./renderings; Downloads chosen stays Downloads (9fa35ef)
-- [ ] Renders panel, Save to with a picked folder that was moved or deleted: it says "… missing, pick again"; open the list and choose that entry: the folder picker opens; cancelled: it still says missing (1e14bc4)
+- [x] Renders panel: Render this view + Snapshot on top, the cog shows Save to / Background / Light / help; each render is its picture (×n versions, progress along its bottom while rendering) and one line with Render again (Cancel, Save now while rendering) and delete; a click on a picture opens it with Aspect, Render again, Use view, Live render, delete and its versions (9fa35ef) (obsolete: 'Render this view' button and Live render in dialog gone; now 'Render nicely' (panels.ts:1675))
+- [ ] A saved design that never chose Save to: Render this view asks once for the document's folder, then every version lands in ./renderings; cancelled: Downloads, asked again next time; Save to shows ./renderings; Downloads chosen stays Downloads (9fa35ef) — needs you: OS folder picker for renderings folder
+- [ ] Renders panel, Save to with a picked folder that was moved or deleted: it says "… missing, pick again"; open the list and choose that entry: the folder picker opens; cancelled: it still says missing (1e14bc4) — needs you: OS folder picker, moved/deleted folder
 - [ ] Gradient background, a live render view tilted up or down: the plain view while turning, the render while it grows and the finished render all show the same background; a nice render in the Renders panel too (61f7067)
-- [ ] A live render view: let go after turning: the render fades in over the plain view in about 0.3 s; start turning: it is gone at once (8780c26)
+- [ ] A live render view: let go after turning: the render fades in over the plain view in about 0.3 s; start turning: it is gone at once (8780c26) — needs you: fade-in timing of ~0.3 s
 - [ ] A live render view: drag its view cube: the plain view shows, no render meanwhile, as when orbiting; let go: the render starts at once; click a cube side: it glides with the plain view, renders once there (6860f78)
 - [ ] A live render view: turn it: the plain 3D view (its visual style) shows at once instead of the last render; let go: the render replaces it with its first pass (53d8d49)
-- [ ] A live render view: orbit, pan and zoom it (also with the cube): the plain 3D view shows the whole time, no render picture comes back meanwhile; let go: about 0.3 s later the render starts and its first image replaces the plain view, no black or white flash (5db157f)
+- [x] A live render view: orbit, pan and zoom it (also with the cube): the plain 3D view shows the whole time, no render picture comes back meanwhile; let go: about 0.3 s later the render starts and its first image replaces the plain view, no black or white flash (5db157f) (duplicate: of 'A live render view: turn it'; 0.3 s delay gone (settle 150, end restarts at 0))
 - [ ] Main view's top left: the new-window icon after + View opens a new 3D view in a window of its own (as big as the main view); + View there adds more; closing the app closes it (4497705)
-- [ ] Picked areas follow their shapes: extrude one half of a rect a line splits, then shrink the rect in a few steps: the half stays, smaller; pick two areas lines close in one extrude, then change the sketch so one of them is no longer closed (and no area lies in the same shapes): that one is left out, red dot on the step, a red note in the top bar, the other still builds (61e1604, db49b71)
+- [ ] Picked areas follow their shapes: extrude one half of a rect a line splits, then shrink the rect in a few steps: the half stays, smaller; pick two areas lines close in one extrude, then change the sketch so one of them is no longer closed (and no area lies in the same shapes): that one is left out, red dot on the step, a red note in the top bar, the other still builds (61e1604, db49b71) — needs you: picks a scene: two areas, then unclosing one; complex sketch editing
 - [ ] Four views (main window, and a pop-out with four): drag the left column's row border: the right one stays; drag it near the right one: it snaps in line (e02849e)
 - [ ] In a pop-out window: hold Space and move the mouse over a view: it pans; with Shift it orbits; letting go there opens nothing; in the main window Space still pans its views and a tap opens the command box (d079dbd)
 - [ ] Extra view bar: "read only" in grey italics in its middle; a view under ~480 px wide leaves it out and the right buttons still sit right (b16fb37)
 - [ ] Extra views (main window, pop-out, a right-click Look at this face in new view): no 3D / Top / … list in the bar; the view cube shows in every one and turns it (47a1a6c)
 - [ ] Extra view (also in a pop-out window): a click on the cog opens a menu of the visual styles and Live render under it, the one shown in blue; picking one sets it, a click elsewhere closes it (e2e194f, 541ea1d)
 - [ ] Extra view: Ortho | Persp, cog, (+ View), side; the cog's panel offers the visual styles and Live render (picking a style leaves the live render); swap and pop out look alike; a pop-out window with one view has no pop out, with two both have it; tooltips there look as in the app and no tooltip starts with "Click:" (0305fbe, 6c58a45)
-- [ ] hasi with Autosave on: fold groups, toggle eyes, switch tabs quickly: no click waits; the file still saves ("Autosaved …") and reopens with its bodies, versions and folds (f7a2886, 9b0b9e9)
-- [ ] hasi new repaired: Body 345 and cable mngmnt build again (Sketch 34's rect shrunk from 30 to 5.2 tall); shrink a rect a line splits after extruding one half: the extrude keeps that half, smaller (5f50d20)
+- [ ] hasi with Autosave on: fold groups, toggle eyes, switch tabs quickly: no click waits; the file still saves ("Autosaved …") and reopens with its bodies, versions and folds (f7a2886, 9b0b9e9) — needs you: autosave needs file handle (save picker); feel of no waiting
+- [ ] hasi new repaired: Body 345 and cable mngmnt build again (Sketch 34's rect shrunk from 30 to 5.2 tall); shrink a rect a line splits after extruding one half: the extrude keeps that half, smaller (5f50d20) — needs you: file 'hasi new repaired' not in testdata
 - [ ] Project in a sketch: double-click a hole's rim or a rounded outline's edge: the whole rim / outline comes as one shape; a box's straight edge: the outline of the face under the pointer; one undo removes it all; a single click still projects one edge (8c8ff80)
-- [ ] Extra view bar, wide and narrow (4 views in a small popped-out window): one row Ortho | Persp, (+ View), side, style, Live render icon … ⇄, pop out, × at the right; narrow, the right part drops under and stays right; the Live render icon lights blue and shows status and Save while on; ⇄ still marks Ortho / Persp right (1c9cc9b)
+- [x] Extra view bar, wide and narrow (4 views in a small popped-out window): one row Ortho | Persp, (+ View), side, style, Live render icon … ⇄, pop out, × at the right; narrow, the right part drops under and stays right; the Live render icon lights blue and shows status and Save while on; ⇄ still marks Ortho / Persp right (1c9cc9b) (obsolete: style list and Live render icon left the bar for the cog menu (viewer.ts:5918))
 - [ ] In a popped-out window: click a view cube side, Fit, Home, and fling the cube: the camera glides there once and stops (d0bc81d)
 - [ ] In a popped-out window with two views: the pop-out icon (as in the main window) moves one into a new window; popping out the last one closes the old window (be0f913)
 - [ ] Section view: click the grey dot (0) on an axis' slider, main view and an extra view: the nearest handle jumps there and the cut lies at 0 (216640a)
-- [ ] Export a big body as STL / 3MF / STEP, a laser sheet, an unwrap with its key, and drawing pages as PDF: the top bar shows "Exporting …" with its loader until the file comes (0539f7a)
-- [ ] hasi new repaired, shell back 2 2: its fillet (3 mm, held at 2.625) builds in about 2 minutes, not 3; changing something and back builds in seconds to a minute, not 10 minutes (1b80fbb)
+- [ ] Export a big body as STL / 3MF / STEP, a laser sheet, an unwrap with its key, and drawing pages as PDF: the top bar shows "Exporting …" with its loader until the file comes (0539f7a) — needs you: exports open OS save picker (showSaveFilePicker)
+- [ ] hasi new repaired, shell back 2 2: its fillet (3 mm, held at 2.625) builds in about 2 minutes, not 3; changing something and back builds in seconds to a minute, not 10 minutes (1b80fbb) — needs you: file 'hasi new repaired' not in testdata; build timing
 - [ ] 3D print export with a big body: while its row says "checking …", Export is greyed out and Enter does nothing; once checked, both export (a4e2fa6)
 - [ ] A popped-out view's bar: + View after Ortho | Persp adds a view in that window (side by side, then a 2 × 2 grid, borders draggable); × on one closes just it, on the last one closes the window; closing the window closes all of them (59ec398)
 - [ ] Extrude on, click a body's face twice quickly without moving: nothing changes (the pull waits, Esc drops it); move the mouse and click: it pulls as before; draw a rectangle and click twice at once: no pull either (c4c8fdb)
@@ -225,18 +225,18 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Draw a sketch on a tool body's face (folded into a cut), pull a body from it, Bake the cut body: the sketch stays where it was ("On a fixed plane"), the pulled body still builds; same when deleting a body with a sketch on its face (f03e250)
 - [ ] Object history: a step that fails (or is left out, or leaves a broken solid) has a red dot on the timeline at its left; hovering the row says why; the others stay grey (the selected one blue) (b568eaf)
 - [ ] A modelled thread that cannot be cut: the body stays visible (hole at its size), the thread step's card says "its groove could not be cut … try Pilot"; Bake says a step is left out (e4249e7)
-- [ ] restored hasi: shell front with Cut 2 (INIU Powerbank 2, coated 1 mm): the powerbank's room is cut, no "broken solid" note; other cuts and joins still look as before (d8100f3)
+- [ ] restored hasi: shell front with Cut 2 (INIU Powerbank 2, coated 1 mm): the powerbank's room is cut, no "broken solid" note; other cuts and joins still look as before (d8100f3) — needs you: 'restored hasi' shell front not in testdata
 - [ ] Bake a body: the loader says "…: checking…" before "Baked …"; the body looks the same afterwards (d1184a4)
 - [ ] Object list, last row inside an open group: drag an object anywhere into the empty room under the rows (down to the column's bottom, no outline): it moves to the very end, outside any group, and stays where it is in the view (0816800, d82e5a5, 214cbe2)
 - [ ] Regular polygon, mode "centre to a side's middle": type 40, Enter: the made polygon is 40 across the flats (its Ø across the corners is larger) (5dcd5e6)
-- [ ] Regular polygon, mode "centre to a side's middle": the Ø label shows the size across the flats (side middle to opposite side middle); typing 40 makes it 40 across the flats (e01492f)
-- [ ] hasi kinda works (speaker fixed), shell front's bottom: the second "Hole filled" no longer leaves a cylinder sticking out under the shell; the trough is filled flush with the curved bottom (a58191f)
+- [x] Regular polygon, mode "centre to a side's middle": the Ø label shows the size across the flats (side middle to opposite side middle); typing 40 makes it 40 across the flats (e01492f) (duplicate: of 'Regular polygon, mode "centre to a side's middle": type 40')
+- [ ] hasi kinda works (speaker fixed), shell front's bottom: the second "Hole filled" no longer leaves a cylinder sticking out under the shell; the trough is filled flush with the curved bottom (a58191f) — needs you: file 'hasi kinda works' not in testdata
 - [ ] Joints box: drag a joint's slider, type a Now value, play and pause: ⌘Z undoes the last modelling step, not the joint's position, and the joint stays where it is; ⌘⇧Z the same (6f53611)
 - [ ] Alt-click a hole's wall (baked shell front, or any body), Del (or ⌫): the hole is gone, "Hole filled" in Object history; two holes picked with Shift-Alt: both, one undo step; a fillet's face picked: Del still removes the fillet (e7f5c98)
 - [ ] Baked shell front: Alt-click a hole's wall, E (or E, then click the wall): the size label shows Ø; type 5, Enter: the hole is Ø 5, a Diameter step in Object history (its panel: Ø, was …); a blind hole widened keeps its floor; a shaft pulled out gets thicker (182ceed)
-- [ ] Export shell front (hasi kinda works (speaker fixed)) as STL and as 3MF: the slicer reports at most a few dozen non-manifold edges (the 16 mm fillet's sliver), not 162; shell left: none (21ffd48)
+- [ ] Export shell front (hasi kinda works (speaker fixed)) as STL and as 3MF: the slicer reports at most a few dozen non-manifold edges (the 16 mm fillet's sliver), not 162; shell left: none (21ffd48) — needs you: slicer reports non-manifold edges; file not in testdata
 - [ ] Rebake shell front (with its M3 thread): the top bar shows a loader "Baking shell front: waiting for it to build…", then "Baking shell front…", until "Baked …" (a23cce5)
-- [ ] Modelled M3 thread in shell front: builds in about 20 s (was about a minute), looks the same, no stray edges round it (3c37a7a)
+- [ ] Modelled M3 thread in shell front: builds in about 20 s (was about a minute), looks the same, no stray edges round it (3c37a7a) — needs you: shell front M3 thread file not in testdata; build timing
 - [x] Bodies "screw 1", "screw 2", "screw 4" in a group: copy screw 1 (⌘C ⌘V, Duplicate or Copy in the move fields): the copy is "screw 3", the next one "screw 5"; a "screw 1" in another group may stay so; "Bracket" copied: "Bracket 2"; ⌘X ⌘V keeps the name (05199f0)
 - [ ] Open Report a bug, press ⌘R: the browser asks before leaving; again after + Screenshot (put aside); sent or closed, a saved design reloads at once (620dbc9)
 - [ ] Origin (target icon, right column after Thread): select screw 1, click it, click the screw's round edge (centre): the axes preview shows there, after the click nothing moves; its card's Position now shows that point; type X 0: the screw's centre goes to X 0; × by Rotation: Position shows its place again; nothing selected: it asks for a body (8234261)
@@ -248,28 +248,28 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Shell a small body with walls too thick (e.g. 20 mm on a 10 mm cube), Enter: the shell goes, the body stays, a red message "Shell left out: …"; a wall that fits stays (4974676)
 - [ ] Body card: a Bake button under Dimensions (a body without sizes: beside its step button); after baking, the Dimensions row shows only Rebake, no "Baked…"; add a fillet, Rebake: one Baked step again (2ba3253)
 - [ ] Boolean tool (join, cut, intersect): the tool bodies do not show up in the list, only as the step in Object history; Unfold there lists one again; Duplicate a body with cuts: the copy's tool bodies are folded too (ad48ad3)
-- [ ] Bake shell front: its tool bodies vanish from the list (none appear as objects), the electronics part it cuts with clearance stays, the other pieces still cut; Undo brings the tools back (2990400)
-- [ ] Bake button in the right edit bar after Thread (faint steps → block icon): with a body selected it bakes it, with none it asks for a click; Space → Bake still one entry (3bf8ec9)
+- [ ] Bake shell front: its tool bodies vanish from the list (none appear as objects), the electronics part it cuts with clearance stays, the other pieces still cut; Undo brings the tools back (2990400) — needs you: shell front file not in testdata
+- [x] Bake button in the right edit bar after Thread (faint steps → block icon): with a body selected it bakes it, with none it asks for a click; Space → Bake still one entry (3bf8ec9) (obsolete: edit bar Bake button removed (later item 'The edit bar has no Bake button'))
 - [ ] Bake: right-click a body → Bake (or Space → Bake, or nothing selected then click a body): it turns into one Baked step, looks the same, tool bodies only it used are hidden but listed, a sketch on its face stays where it was; Undo brings the steps back (fa08372)
 
 ### 2026-11-16
-- [ ] Thread: the hole or shaft fits the thread wherever it came from (c1d9b97) · check: hasi, shell left 2's M12 now shows its thread; a thread in a hole cut by another body, Pilot and Modelled; a thread on a too thick shaft
-- [ ] Kernel: a change redoes only the steps from it on; pieces, copies and tool bodies build shared first steps once (d9972d9, 7baeafa) · check: hasi, change shell left 2's last push (about half the time, the thread is most of it); split a body into pieces (the pieces come fast); fillets, mirrors and threads still look right
+- [ ] Thread: the hole or shaft fits the thread wherever it came from (c1d9b97) · check: hasi, shell left 2's M12 now shows its thread; a thread in a hole cut by another body, Pilot and Modelled; a thread on a too thick shaft — needs you: shell left 2 not in testdata hasi file
+- [ ] Kernel: a change redoes only the steps from it on; pieces, copies and tool bodies build shared first steps once (d9972d9, 7baeafa) · check: hasi, change shell left 2's last push (about half the time, the thread is most of it); split a body into pieces (the pieces come fast); fillets, mirrors and threads still look right — needs you: shell left 2 not in testdata; rebuild timing
 - [ ] Split into pieces: the pieces cut with the original's tool bodies instead of copies of all of them (377c6a5) · check: split a body with cuts, move a piece: its cuts go along; delete the original: the pieces keep theirs
-- [ ] A push through a thin floor no longer leaves a face missing (b56b6a8) · check: hasi, shell left 2 is closed again
+- [ ] A push through a thin floor no longer leaves a face missing (b56b6a8) · check: hasi, shell left 2 is closed again — needs you: shell left 2 not in testdata hasi file
 - [ ] Extrusions and revolves leave out a shape deleted from their sketch instead of failing (faada22) · check: hasi, Body 345 to 351 build again; delete a hole circle in a sketch: the hole goes, the body still follows the sketch
 - [ ] Sketch mode: deleting shapes that bodies pull from leaves those bodies their own copy instead of breaking them (3b17a25) · check: delete a pulled rectangle in its sketch, the body stays; Undo brings the link back
 - [ ] Sketch mode: Project (P): faces, edges and points of bodies clicked become shapes in the sketch (ca38e2e) · check: a straight edge, a round edge facing the sketch and a tilted one, a face with a hole, a corner, Alt-picked edges then P
 - [ ] Joints: moving one builds nothing new, tool bodies count as with every joint at 0 (90f2dac) · check: hasi.mmk, Hinge 1 from 0 to 180: shell right keeps its cut and fillet, no rebuild wait
 - [ ] Move preview: a joint's moving parts go along only with its whole parent (33b8b8e) · check: hasi.mmk, move the Raspberry Pi group (the other shell stays), then the whole shell group (it goes along)
-- [ ] Kernel: an OpenCascade crash on a step is said plainly, its own words ("null function") in brackets (282c29f)
+- [ ] Kernel: an OpenCascade crash on a step is said plainly, its own words ("null function") in brackets (282c29f) — needs you: needs a real OpenCascade crash to provoke
 - [ ] Sketch mode: the bodies a sketch changes keep their shape while it is open and build once it is left (a7896f4) · check: also Undo inside the sketch, and an outline left open while editing
 - [ ] Object list: a file without saved folds, a new design and the start design open with all groups folded (671be9f)
 - [ ] Object list folds kept in the file and back on opening or reloading; with autosave on a fold is saved quietly (bbd8707) · check: fold groups in hasi.mmk, reload the page
-- [ ] Kernel: a worker OpenCascade crashed in ("null function") is replaced and its bodies built again (6c8fd91) · check: hasi, shell left builds without the old fillets
+- [ ] Kernel: a worker OpenCascade crashed in ("null function") is replaced and its bodies built again (6c8fd91) · check: hasi, shell left builds without the old fillets — needs you: needs a real worker crash; shell left not in testdata
 - [ ] Materials: Air is now called Ghost (1852342)
 - [ ] See-through goes all the way to clear in the 3D view: Air shows only its edges (60f4b00) · check: Glass and Glass frosted still look right
-- [ ] Materials: Air, a standard transparent material as clear as one gets (27e8218)
+- [x] Materials: Air, a standard transparent material as clear as one gets (27e8218) (obsolete: Air renamed Ghost (1852342, materials.ts:129))
 - [ ] Sketch: a dragged point or curve handle snaps to anything "to object" does, onto the sketch's plane, marked and named, A / Shift A (9c43277) · check: a bezier handle onto a body corner off the plane
 - [ ] Sketch: a line's curve handles stay while the pointer follows the thin line out to them (2c920ae) · check: a bezier's handle far off the curve, an arc's centre
 - [ ] Object list: only the fold arrows unfold in the list (a row click only selects); a pick in the 3D view unfolds a group and folds out a body's sketches, tool bodies and copies (83006c1) · check: hover in 3D unfolds nothing
@@ -279,14 +279,14 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Floating panel: scrubbing a label or picking a colour keeps the text typed in place; a line's width scrubs; the panel sits below a tool's hint; a group in the Drawings tab has an eye (25cd9ec)
 - [ ] Page lines on screen as thick as on paper (mm, zooming with the page, as dashes and dots); dash-dot: the dashed line's dash, the dotted line's dot and spacing, its dots shown on screen too (10c72eb)
 - [ ] Pages: the title block snaps when dragged (drawings, paper edges, border); the border is snapped to also when it is switched off (ed026be)
-- [ ] Bug report hidden online: the button, ⌘B, its command and its hotkey row only on the dev server (12ee508) · check: in a built app (npm run build + preview) none of the four show; in dev all work
+- [ ] Bug report hidden online: the button, ⌘B, its command and its hotkey row only on the dev server (12ee508) · check: in a built app (npm run build + preview) none of the four show; in dev all work — needs you: needs a production build + preview, outside run.mjs dev server
 - [ ] Pages: a drawing's place fields show once its lines come in; a broken drawing can be cropped (and keeps its frame when objects are shown or hidden) (0e15115)
 - [ ] Floating panels on pages: a text is styled only while typed in place (its whole look in a panel over the page: font, size, line height, colour, B I U, highlight, align, wrap; frame and padding their own row; selected letters: theirs, font and size too); dimensions, lines and section lines show their options there; the right column keeps place and size (0e2fd10)
 - [ ] Pages: a linear scale (page setting): a bar per scale of its straight drawings, stacked above the title block, moved as one, Del removes it (a203094)
 - [ ] Pages: each drawing an eye in the Drawings tab (V on the page too); + New page beside the filter makes an empty page; a text's H at least what its lines take, its frame padding its own; L / H instead of L / W; one box round a selected group; Tab between model corners on an angled drawing: another plane; { typed with Alt completes too (9fa0fe2)
 - [ ] Pages: a drawing resized by a corner keeps the corner across (Alt: its middle); one item moved snaps to the paper's edges and border too; the pointer shows crop, scale and turn; a turned drawing's box stays until let go; showing or hiding objects keeps a drawing's place and frame; {scale} lists every straight drawing's scale; {date} in a format set in Settings (YYYY MM. DD.); Customer on the small title block (66ad7f3)
 - [ ] Dimensions picked by the line nearest (one under a selected one can be picked), within 12 px; an arc's middle taken by the Dimension tool lights its circle too (1728704)
-- [ ] SVG export well-formed: quotes in attributes escaped (a font family broke it, Illustrator: STEX); embedded fonts named by their own name too; pictures by xlink:href (6b83ce3)
+- [ ] SVG export well-formed: quotes in attributes escaped (a font family broke it, Illustrator: STEX); embedded fonts named by their own name too; pictures by xlink:href (6b83ce3) — needs you: Illustrator opening the SVG; export via save picker
 - [ ] Drawings tab: a page's groups listed as groups, folding, a click selects all in it (e4f18bc)
 - [ ] Pages: Cmd C, X and V copy, cut and paste what is selected (drawings with their dimensions and section lines, texts, pictures, groups); Cmd V on a page no longer also runs the model's paste (b50db2c)
 - [ ] Texts: typing { writes {} and offers the page's variables, $ the parameters (arrows, Enter or Tab, Esc), in the panel and typing on the paper (89d7659)
@@ -294,11 +294,11 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] ZOO lever: the small boss's top edge rounded R2 with its dimension, the slot's 36 between its ends (6dd5b48)
 - [ ] Dimension tool: a point taken at circles' middle or on a circle's line lights those circles orange too (109fc29)
 - [ ] Corner radii reach their full size: R half a slot's width makes exact half circles (no 5 um short straight), so the slot measures 36, not 36.01 (0b92270)
-- [ ] Text style bar: font, colour, bold, italic and underline go to the letters selected in the text (a part can have its own font), else the whole text; the font list shows the page font once (ef8dc7e)
+- [x] Text style bar: font, colour, bold, italic and underline go to the letters selected in the text (a part can have its own font), else the whole text; the font list shows the page font once (ef8dc7e) (duplicate: of 'Floating panels on pages: a text is styled only while typed in place')
 - [ ] Groups on pages: Cmd G groups what is selected on a page, a click selects the whole group, Shift Cmd G ungroups (9e5764e)
-- [ ] Texts on pages: L sets the width they wrap at, not their size; W follows their lines (29e7fce)
+- [x] Texts on pages: L sets the width they wrap at, not their size; W follows their lines (29e7fce) (obsolete: text W replaced: later item says 'L / H instead of L / W' (9fa0fe2))
 - [ ] Title block values: one typed goes on to the pages after it that had the same; a page's own value stays (5bc66fb)
-- [ ] Bold without a bold face (osifont, added fonts): its letters stroked twice as wide as before, alike on screen, in PDF and SVG (b8b7656)
+- [ ] Bold without a bold face (osifont, added fonts): its letters stroked twice as wide as before, alike on screen, in PDF and SVG (b8b7656) — needs you: PDF and SVG exports via save picker; stroke look
 - [ ] Page font: texts and dimensions on pages default to osifont (ISO 3098, shipped, embedded in PDF and SVG); this computer's page font in Settings (20160c2)
 - [ ] ZOO lever page: its section line made as section lines are, the detail's line back and clear of the drawings, a framed note in several looks (a0d1cc6)
 - [ ] Section lines: a drawing given a section marks it on the other drawings seeing it edge on (dash-dot, thick ends, arrows, letters), following the section, deleted on their own; dash-dot lines on pages; Del works while a slider keeps the focus (7343506)
@@ -353,8 +353,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Drawing scale: the standard scales behind an arrow in the field, any other still typed (de8ebda)
 - [ ] Dimensions: extension lines 4 mm off the feature (314c728)
 - [ ] Drawings: new drawings label their holes (Ø, threads as M-size); vertical dimension values turned, reading upwards on the left; extension lines 2 mm off the feature (d68938b)
-- [ ] Drawings: new drawings get their main sizes by themselves (width and height, each axis once per page); dimensions snap to arcs' quadrants (efafa3a)
-- [ ] PDF: every letter — design fonts embedded by glyph, a font of this computer for letters the built-in ones lack, € and quotes in WinAnsi (79fb2cf)
+- [x] Drawings: new drawings get their main sizes by themselves (width and height, each axis once per page); dimensions snap to arcs' quadrants (efafa3a) (duplicate: main sizes replaced by newer 'Drawings: automatic dimensions on every new drawing')
+- [ ] PDF: every letter — design fonts embedded by glyph, a font of this computer for letters the built-in ones lack, € and quotes in WinAnsi (79fb2cf) — needs you: PDF glyph embedding and system font fallback need a PDF viewer
 - [ ] Moving a group takes its sketches on work planes along (across the plane: onto a fixed plane) (7a15f26)
 - [ ] Shapes' reference points saved in the file; an unturned polygon keeps a chosen one when its sides follow parameters (aaf8503)
 - [ ] Drawings: touching parts' cut faces hatched differently (45°, 135°, then closer) (f1955cb)
@@ -372,10 +372,10 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Drawings seen along their group's axes, perspective and turning by a blue point, snapping guides, objects and pictures dropped onto pages, border switch, snap points and size scrubbing in the editor, section sliders per drawing; DXF written as full R12 (Illustrator) (e9bd064)
 - [ ] Drawing mode: the tools above the view stay, the green button back to the model at their end (01d5d19)
 - [ ] Drawing mode: the left toolbar keeps its drawing tools (the green button only above the view) (dbdbe86)
-- [ ] Drawing mode: a green button back to the 3D model where the model's tools were, as in a sketch (c3f3d41)
+- [x] Drawing mode: a green button back to the 3D model where the model's tools were, as in a sketch (c3f3d41) (obsolete: dbdbe86 minutes later: green button only above the view, left toolbar keeps tools)
 - [x] Laser export marks where a miter or bevel meets the back of the board, in green (119aa86)
-- [ ] Drawings button only switches between the 3D model and drawing mode (last page, else no pages yet); pages made on purpose: + in the tab, New page, right-click, command box (b7cf92b)
-- [ ] Text style bar as one editor toolbar line: font, size, colour swatch, joined bold/italic, alignment and wrap buttons (21f0ddc)
+- [x] Drawings button only switches between the 3D model and drawing mode (last page, else no pages yet); pages made on purpose: + in the tab, New page, right-click, command box (b7cf92b) (obsolete: 9916a9c same day: drawing button makes a page when there is none)
+- [x] Text style bar as one editor toolbar line: font, size, colour swatch, joined bold/italic, alignment and wrap buttons (21f0ddc) (duplicate: text look now in floating panel: newer 'Floating panels on pages: a text is styled')
 - [ ] ISO 7200 title blocks exactly (180 x 27 default, 180 x 36), Rect and exact places in the editor, line breaks in texts, fonts added to the design (DIN from the system, embedded in PDF), a Text button on the page (4c07ad8)
 - [ ] Texts with their own look (font, size, colour, bold, italic, alignment, wrapping) and $parameters, as a reusable text model (0b8a820)
 - [ ] Title blocks take pictures (SVG, PNG, JPG) by a button or drag and drop; shown on paper, in SVG and PDF (700aa20)
@@ -396,7 +396,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Ground grid a hair away from the camera: a face lying on the ground covers it (b2e3fa6)
 - [ ] Move fields: dragging a selected body moves it, as the gizmo does (1828cd2)
 - [ ] Tools listening to keys window-wide leave keys typed into a text area alone (de2eabe)
-- [ ] A sketch on an extrusion's start face stays on that face, not its far end (1cd01a4)
+- [x] A sketch on an extrusion's start face stays on that face, not its far end (1cd01a4) (duplicate: newer 'Sketches on an extrusion's start face follow the body' (ac957cc))
 - [ ] Line views in a section: edges hidden behind other bodies stay hidden, contours follow the camera (f46572e)
 - [ ] Rotate: Turn ° is focused and selected as the turn starts (0faa4eb)
 - [ ] Rotate: a turned group's view follows once the turn is kept, not while turning (d4ddc19)
@@ -408,17 +408,17 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] A work plane selected in the view shows it: stronger fill and its green grips, which resize it (993dba3)
 - [ ] Ortho picks start at the near plane: shapes drawn behind the camera can be clicked (f83d688)
 - [ ] Pull and drawing size labels show the design's unit (cm showed mm: 350.00 for 35 cm) (5b83ddb)
-- [ ] Materials: Reach shows only while the material glows (67e114d)
+- [x] Materials: Reach shows only while the material glows (67e114d) (obsolete: STATUS.md materials: since 2026-11-18 no Reach slider any more)
 - [ ] A join keeps the rule finishes before it on what was there: the joined body's edges no longer wipe them (93b1e91)
 - [ ] Drawings workspace: sheets of auto-placed first-angle views on paper in the 3D view, title block as a sketch, PDF and SVG export (782ebc3)
 - [ ] Section hatching keeps its spacing on screen at any zoom: room-sized designs show it too (aa3eee8)
 - [ ] Rotate turns a whole sketch around any axis, whatever plane it was drawn on (10a8956)
 - [ ] Shell: an inside must lie the wall within the body's box, walls within it (f252b12)
 - [ ] Shell and Coat: an inside-out solid is turned right way out first; open surfaces refused (2accab5)
-- [ ] A shell or coat can no longer hang the app: its worker is stopped after 30 s (3b7c0a7)
+- [ ] A shell or coat can no longer hang the app: its worker is stopped after 30 s (3b7c0a7) — needs you: needs a shell/coat input that hangs 30 s; none known
 - [ ] Shell of a hollow body: its inside is its outside shrunk less each cavity grown (5b076c3)
-- [ ] Closing the Interference panel ends its checking workers: their memory comes back (e38577b)
-- [ ] Coat: the slow-first-try guard at 5 s, its message plainer; loose end: no sharp fallback (187ba34)
+- [ ] Closing the Interference panel ends its checking workers: their memory comes back (e38577b) — needs you: memory release needs devtools memory inspection
+- [ ] Coat: the slow-first-try guard at 5 s, its message plainer; loose end: no sharp fallback (187ba34) — needs you: needs a slow coat input to hit the 5 s guard
 - [ ] Line views draw creases where overlapping bodies cross (873f870)
 - [ ] Coat: a sliver too thin to print a width says under 0.000001 mm (c94f99d)
 - [ ] Coat: torus rounds no longer cut back; the rolled ball gives up past 60 parts (01ffbac)
@@ -427,20 +427,20 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] cad.check raises when part of the check failed, instead of passing a partial list for the whole (f70dae8)
 - [ ] Shell: walls that would fill the whole body say so (fbd8229)
 - [ ] No light for the 3D view (b731e47)
-- [ ] Coat: concave torus rounds cut back too; no more minute-long hangs; says why (c8b2ab7)
+- [x] Coat: concave torus rounds cut back too; no more minute-long hangs; says why (c8b2ab7) (obsolete: 01ffbac later: torus rounds no longer cut back)
 - [ ] Each view its own visual style (6aaea15)
 - [ ] Unwrap: the key drawing is on by itself for bodies of two or more pieces (ba02059)
 - [ ] Interference: a body of faces only (no solid) does not try to grow (adfb1cb)
 - [ ] Pictures work like work planes: drawing tools and New sketch draw on them, their sketches follow them (3ba8f55)
 - [ ] Visible lines view type; Lines renamed Important lines (64fe990)
-- [ ] Autosave asks for write permission with a click instead of failing (1a5b492)
+- [ ] Autosave asks for write permission with a click instead of failing (1a5b492) — needs you: browser file write permission prompt
 - [ ] Pictures snap: corners, edge middles, centre and edges for drawing, calibrate, measure and move (1810375)
 - [ ] One file / One per piece moves to Settings → Export (8c14776)
 - [ ] Coat of a hollow body: its cavity shrinks the way a shell's inside does (rounds squared when needed) (3abb823)
-- [ ] Bug report: + Screenshot puts the report aside until Cmd B; the design can be left out (193a39a)
+- [ ] Bug report: + Screenshot puts the report aside until Cmd B; the design can be left out (193a39a) — needs you: + Screenshot needs tab capture permission dialog
 - [ ] Report a bug has a hotkey: Cmd / Ctrl + B (rebindable) (753001f)
 - [ ] Delete keeps unchanged bodies as they are: the undo log names only what changed (8eceb51)
-- [ ] Bug report: + Screenshot hides the dialog before taking the tab (1628833)
+- [ ] Bug report: + Screenshot hides the dialog before taking the tab (1628833) — needs you: + Screenshot needs tab capture permission dialog
 - [ ] Picture calibrate guides no longer break the next drawing tool (1c3a5f8)
 - [ ] Interference: a failing boolean no longer ends the whole check (3c4810e)
 - [ ] Coat: torus, sphere and other concave rounds smaller than it are cut back too (b61c3da)
@@ -453,8 +453,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Interference: a joint's first hit found between steps, to 0.1° / 0.1 mm (e97cd22)
 - [ ] Explode: sketches and pictures lying on a body's face go with it; ZOO: a sketch on Plate's top (1fe8735)
 - [ ] Clicking a face picks the step that made it, whatever kind (09816af)
-- [ ] Native CAD and STEP import: solids the file marks hidden come in hidden (98d840a)
-- [ ] SketchUp: keep a texture's colorize and transparency, and colours as SketchUp's sRGB bytes (3e3798d)
+- [ ] Native CAD and STEP import: solids the file marks hidden come in hidden (98d840a) — needs you: needs a CAD/STEP file with hidden solids; none known in testdata
+- [ ] SketchUp: keep a texture's colorize and transparency, and colours as SketchUp's sRGB bytes (3e3798d) — needs you: needs a SketchUp file with colorized/transparent textures; not in testdata
 - [ ] A face pulled on a body offers New body: Alt tapped switches its push to a new body (a6549be)
 - [ ] Coat: curved faces can be excluded too (dc79acd)
 - [ ] Sketch patterns follow their originals: a pattern step stored in the sketch (eff89de)
@@ -500,10 +500,10 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] After an import the camera fits onto what came in, once it is built (74475e8)
 - [ ] Save now: live render view from its first picture, running renders from their thumbnail (7101e78)
 - [ ] No browser confirm boxes: a question dialog of the app's own (ask) (5814683)
-- [ ] Opening: the bar stays, "…: drawing it", until the page draws smoothly again (a2232f4)
+- [ ] Opening: the bar stays, "…: drawing it", until the page draws smoothly again (a2232f4) — needs you: judge when page "draws smoothly again" while opening a big file
 - [ ] Sketch panel: the selected shapes' X / Y / L / W at the top, as an object's position (df53f0e)
 - [ ] Opening a hidden sketch shows it and opens it (b701fc9)
-- [ ] Open takes files to import too: into a new, empty design (b1eebe1)
+- [ ] Open takes files to import too: into a new, empty design (b1eebe1) — needs you: Open uses OS file picker to pick an import file
 - [ ] Sketch tools: over empty space the hint stays the one they started with (c84d94a)
 - [ ] Object history as a timeline: plain rows, a line down the steps, a dot at each (7a8487a)
 - [ ] Double-click in any text field selects all of it (ab1de64)
@@ -518,18 +518,18 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Unwrap key: folds green; pieces named "Plate 3" with their stretch; key optional (355593e)
 - [ ] Unwrap panel: Max stretch, waiting dots, fits its rows, inside numbers not dotted (ee381f8)
 - [ ] Materials file keeps glow reach, glows past 100 %, pictures and render looks (e5e6375)
-- [ ] Unwrap: a Stretch field sets how far faces may stretch before gores (8c1309d)
+- [x] Unwrap: a Stretch field sets how far faces may stretch before gores (8c1309d) (duplicate: field renamed Max stretch; newer "Unwrap panel: Max stretch, waiting dots")
 - [ ] Unwrap: faces stretched over 5 % are cut into gores (d921c95)
 - [ ] Unwrap: a hollow body's inside first, Outside / Inside / Both in its row (3ee013e)
 - [ ] Key drawing: a hidden face's line is dotted too (b043f89)
 - [ ] Unwrap asks first when 8 or more bodies would be unwrapped (4a51ce8)
 - [ ] Key drawing: seams, numbers on their faces, dotted where a face is hidden (d2e68a9)
 - [ ] Move tool moves groups too: imported STEP and .f3z files moved nothing (f6b8c83)
-- [ ] Key drawing: where faces meet smoothly shows too, seams still not (423044e)
-- [ ] Laser export: one piece alone gets no key drawing and no number (55b84d0)
-- [ ] Unwrap: one piece alone gets no key drawing and no number (3e54e63)
+- [x] Key drawing: where faces meet smoothly shows too, seams still not (423044e) (obsolete: "seams still not" reversed by later d2e68a9 (key draws seams))
+- [x] Laser export: one piece alone gets no key drawing and no number (55b84d0) (duplicate: rule changed by newer "Laser: bodies on their own: no key")
+- [x] Unwrap: one piece alone gets no key drawing and no number (3e54e63) (duplicate: newer "Unwrap: the key drawing is on by itself for bodies")
 - [ ] Unwrap and laser exports: numbered pieces and a key drawing on the sheet (51426ba)
-- [ ] Unwrap: each net turned level in its smallest box, the long way across (c29dd42)
+- [x] Unwrap: each net turned level in its smallest box, the long way across (c29dd42) (obsolete: net orientation replaced by 87c3a66 "nets square to X/Y")
 - [ ] Laser export: a preview of the sheet, as the unfold export has (dd33883)
 
 ### 2026-11-12
@@ -537,14 +537,14 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Unfold export: bodies laid out flat as nets, with a preview (a795d09)
 - [ ] Bumps: a fractal rough surface, no seam on curved faces (3416ee3)
 - [ ] Revolve: a positive RPM turns clockwise seen from the axis's tip (1b629b1)
-- [ ] Drawers slide open and shut with easing (7a80c33)
+- [ ] Drawers slide open and shut with easing (7a80c33) — needs you: easing feel of drawer slide motion
 - [ ] Joints: Revolve, a third kind turning endlessly at its RPM (a131a1d)
 - [ ] Finger joint: both sides work out the same place, whatever joints came first (7497f2a)
 - [ ] Laser export: marks green (#00ff00; DXF colour 3) (f502e4b)
 - [ ] Laser sheet: 20 mm between parts (cbb7ef4)
 - [ ] Finger joint on joined bodies opens their joints instead of doubling them (eb0d7ea)
 - [ ] Laser export: fillets and chamfers in the whole-body view too (5aeacb7)
-- [ ] Laser export: a body with slanted parts as seen from its face, the angles as blue lines (89c9109)
+- [x] Laser export: a body with slanted parts as seen from its face, the angles as blue lines (89c9109) (obsolete: angle lines now green marks (#00ff00), f502e4b / STATUS.md)
 - [ ] Laser export: all parts on one sheet, named in black, 1 pt red lines (6290512)
 - [ ] Origin axes back to 60 px on screen at any zoom (983dd68)
 - [ ] Value panels build a typed value 0.3 s after the last key (05ae80a)
@@ -582,7 +582,7 @@ Loose ends fixed 2026-11-08:
 - [ ] Revolve, Sweep and Loft picking a shape: a click inside a closed shape picks it too, not only its outline
 - [ ] Rotate: Set bodies (beside the axis buttons): the turn so far goes back, clicks pick what turns (again: dropped), Enter turns those around the same axis
 - [ ] A circle, rectangle or polygon started on an off-grid point (a body corner, say): its size grows in whole steps (1, 2, 3 mm), not 0.37, 1.37 …; snaps still win
-- [ ] testdata/online_file.mmk (a sweep along a bezier): right after opening, a drawing tool follows the pointer fluidly, draws, Esc ends it
+- [ ] testdata/online_file.mmk (a sweep along a bezier): right after opening, a drawing tool follows the pointer fluidly, draws, Esc ends it — needs you: testdata/online_file.mmk; vanished from testdata during triage
 - [ ] Grey top-bar notes ("Imported …", "Saved …") go after 8 s; red ones after 5 s; one to click ("Click: Open … again") stays
 - [ ] Zoom to Fit (F) after zooming far out or panning away: the model centred and framed, the view direction kept
 - [ ] Fit (F or its button) with something selected (bodies, a group, a sketch, sketch shapes): only that framed; mostly hidden behind other bodies: the camera turns to the nearest side, edge or corner it is seen from
@@ -599,7 +599,7 @@ Loose ends fixed 2026-11-08:
 - [ ] Materials → Transparent: Wax, cream, a little see-through, a bit shiny, in the view and in a render; its picture made in the browser at first (no shipped one yet)
 - [ ] A material given to a body (picked, or a slider in Materials making a new one) goes to all its linked copies and their source too, whichever of them is selected
 - [ ] Materials → Specials: Amber light (as the sample's Glowing resin), LED white / green / red / orange: shiny in their colour, a faint glow lighting only what is within about 60 mm
-- [ ] testdata/LIO test with lights.mmk: right after opening, Rectangle: the pointer follows, clicks land (was 20 s+ per move); round edges still give their top / side guides
+- [ ] testdata/LIO test with lights.mmk: right after opening, Rectangle: the pointer follows, clicks land (was 20 s+ per move); round edges still give their top / side guides — needs you: testdata/LIO test with lights.mmk; vanished from testdata during triage
 - [ ] Pattern grid, Linked off: the originals and copies end up in one group "Grid" where the first original was, nothing moves; Linked on: no group
 
 Selection first, then the tool:
@@ -625,7 +625,7 @@ Groups, origins, view:
 - [ ] Sample "Turned group": inside it the view stands upright to it and orbits around its Z; cube sides, turn arrows and cube drags in its axes
 - [ ] Inside a turned group: the move gizmo, drags and their steps, X / Y / Z fields, To object and point to point go along its axes
 - [ ] A group with its own origin selected, New sketch: the sketch goes into it, on its base planes at its origin
-- [ ] Origin axes keep their size on screen at any zoom
+- [x] Origin axes keep their size on screen at any zoom (duplicate: newer "Origin axes back to 60 px on screen at any zoom")
 - [ ] Cog after Ortho | Persp: Grid, Origin and the visual style; the cog as tall as its neighbours
 - [ ] Visual styles Shaded, Grey (dark neutral grey), Lines (each body hides only its own back edges), All lines; curved faces show their contours; lines 1.6 px
 - [ ] Group view and sketch view follow the visual style: grey in Grey, faint thin edges in Lines and All lines
@@ -649,7 +649,7 @@ Left column:
 - [ ] Objects: a body's sketches fold out under it; Aids: free sketches, work planes, images
 - [ ] The filter over each tab takes typing and narrows at once; Esc clears it
 - [ ] All name boxes exactly as wide (booleans, joints, links, box joints)
-- [ ] A click on an open group's row does not fold it; its arrow does
+- [x] A click on an open group's row does not fold it; its arrow does (duplicate: newer "Object list: only the fold arrows unfold in the list")
 - [ ] Dragging a joint's or Entangle's mark onto a row lights the whole row
 - [ ] Parameter rows: field, value and delete centred on one line; "Tool bodies" and "Fold all" on one line
 
@@ -659,12 +659,12 @@ Tools:
 - [ ] Hints end in "[Enter] Finalize"; pick lists say "(a second click drops it)"
 - [ ] A click on a work plane in the view selects it (in front of the body there); Tab / Shift Tab cycle bodies and work planes under the pointer, nearest first
 - [ ] Line tool: the line being drawn snaps along its own sides, their middles, A / Shift A, crossings
-- [ ] failed2.mmk: the circle with the spike extrudes as one solid; a line crossing itself closes two areas that extrude
+- [ ] failed2.mmk: the circle with the spike extrudes as one solid; a line crossing itself closes two areas that extrude — needs you: testdata/failed2.mmk; vanished from testdata during triage
 - [ ] Draw a rectangle on a box's top and pull up: the label says Join, the box grows (one body); pull down: Cut, a pocket; a tap of Alt switches Join / Cut / New body (Cut only where the pull overlaps the box; the tag in the label its coloured icon and ⌥); Alt held still pulls both ways
 - [ ] The same on a box's side face, and with Extrude (E) on a sketch on a face
 - [ ] Click the pocket's wall: it lights orange, the hint names the step, Del removes the pocket
-- [ ] History in the card: folded, opens with a selected step; an open step's card stands in its row (click the title: close); drag a row to reorder; × deletes
-- [ ] Boolean a cylinder into a block, Fold it (card or History): it leaves the list, the hole stays; Unfold lists it again; Fold refused for a tool in a joint
+- [x] History in the card: folded, opens with a selected step; an open step's card stands in its row (click the title: close); drag a row to reorder; × deletes (obsolete: cards gone: "History rows open every step's floating panel" (1159561))
+- [x] Boolean a cylinder into a block, Fold it (card or History): it leaves the list, the hole stays; Unfold lists it again; Fold refused for a tool in a joint (duplicate: newer "Boolean tool (join, cut, intersect): the tool bodies")
 - [ ] A rectangle's R, chain broken: four R fields where the corners lie; one too big rounds that corner as far as it goes, the others as typed
 - [ ] Body card: "+ Fillets and chamfers…"; no corner R from its sketch shape there; a body from a shape with holes shows plain Dimensions
 - [ ] Fillet or chamfer too big for some edges (Cut block, Frosted plate R 32): edges with room get the full size, the others as much as they take, held ones orange; Split off gives them their own step; no broken or outward rounding
@@ -674,7 +674,7 @@ Tools:
 - [ ] Disc: Alt-click its bottom edge from above: it stays picked
 - [ ] New bodies named after their tool: Loft n, Sweep n, Ball n, Bulge n; extrusions and revolves Body n
 - [ ] Entangle: two or more selected, the tool: attached at once, a green note; none selected: click them, Enter; anchor where they meet; joints named "Entanglement n"; the icon reads well
-- [ ] Coat card while faces are picked: the real thickness, "(hidden while faces are picked)"
+- [x] Coat card while faces are picked: the real thickness, "(hidden while faces are picked)" (obsolete: "hidden while faces are picked" not in src; step cards gone (1159561))
 - [ ] Box joint between plates at a slant: as many fingers as upright
 - [ ] Thread panel: Modelled or Pilot (a shaft: Plain), last choice kept; a pilot hole at tap-drill size, the thread dashed; sizes end in Custom (only then Ø and Pitch)
 - [ ] Thread tool on a thread's groove, pilot hole or shaft opens its panel; History rows of thread, bulge, draft and box joint open their panel
@@ -682,8 +682,8 @@ Tools:
 - [ ] Info panel: picked edges' length and Ø and faces' area without ~; says why when values come from triangles; no question-mark pointer; a square box
 - [ ] Offset that makes a shape vanish (inside a small arc, say): the tool says so
 - [ ] SVG and DXF import keep arcs and curves (a rounded rect, an ellipse, a spline); laser export keeps arcs (SVG arcs, DXF bulges), opens at true size in Illustrator / LightBurn
-- [ ] Renders: Save to with the real folder picker and its permission prompts (tried headless only)
-- [ ] Live render view (tried headless only)
+- [ ] Renders: Save to with the real folder picker and its permission prompts (tried headless only) — needs you: real folder picker and permission prompts
+- [x] Live render view (tried headless only) (duplicate: newer "A live render view: orbit, pan and zoom it")
 
 ### Check these first: never run in a browser
 
@@ -701,8 +701,8 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Fillet "Vertical edges" on a shape with tangent arcs: no fillet on the seams
 - [ ] Click a bezier handle: type a length, Tab, an angle, Enter
 - [ ] Run the "Sort by volume" example on the sample: a row along X, one zip of pictures, one undo
-- [ ] Drop a .py file on the view from the Finder: the terminal opens with it
-- [ ] Drop a folder on the view: the note says it is a folder and where to drop one
+- [ ] Drop a .py file on the view from the Finder: the terminal opens with it — needs you: drag from Finder
+- [ ] Drop a folder on the view: the note says it is a folder and where to drop one — needs you: drag a real folder from Finder
 - [ ] Drop a .txt or .zip on the view; a broken .mmk; a broken .3mf: each note names the file and the reason
 - [ ] Click a red note in the top bar, a card's error, a terminal error: the full text is in the clipboard
 - [ ] Distance measure: Alt-click a round edge of a Ø50 cylinder: the whole rim, 157.0796, lit whole while hovering; a round face's area
@@ -726,9 +726,9 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] A on a rounded body edge: dots along it, on the true curve; leave the line and come back: the dots and "Split in n" are there
 - [ ] A tool body listed elsewhere: red icon and eye; eye on: red outlines all the time; eye off: only while selected
 - [ ] Settings, Materials and Renders all close with the same icon
-- [ ] Hover a body with booleans or a tool body in the list: the other side colours in the list and outlines in the view
+- [x] Hover a body with booleans or a tool body in the list: the other side colours in the list and outlines in the view (obsolete: "Hovering a row no longer outlines its hidden tool bodies" (e674154))
 - [ ] Versions: the clock-backwards button: list, click one shows it, Now back, Restore, Enter, Esc, undo after; a saved file with autosave gets a new one after 5 minutes
-- [ ] 3MF and GLB with several parts: a group, names, colours; the size dialog scales all; one part: a plain body
+- [ ] 3MF and GLB with several parts: a group, names, colours; the size dialog scales all; one part: a plain body — needs you: no multi-part 3MF/GLB in testdata
 - [ ] Interference Everything: Stop while it checks, then a new value checks again; close while checking
 - [ ] Dragging a point on a rounded line or polygon: tangents stay, also two arcs in a row and a fillet's end sliding; a corner stays a corner
 - [ ] A side with a formula on a polygon or line: change the parameter: what follows moves along, a rectangle stays one
@@ -747,9 +747,9 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Tool bodies left out, their cuts count; a hidden body and a mesh: said in the panel
 - [ ] Example scripts: listed above Choose a folder, also with a folder open; edit and rename stay after a reload
 - [ ] Delete an example: Undo brings it back; deleted it stays gone after a reload
-- [ ] A folder file named like an example: only the file shows
+- [ ] A folder file named like an example: only the file shows — needs you: needs a real folder with same-named file
 - [ ] Open a script: it fully covers the prompt, closing it brings the prompt back; its bar shows a run's last line and Stop
-- [ ] R, C, N, L: the mode note pops up with "Change with … or Alt"; it goes when the tool ends; rebound keys show
+- [x] R, C, N, L: the mode note pops up with "Change with … or Alt"; it goes when the tool ends; rebound keys show (obsolete: R is Rotate now; modes switch by tool key again or Alt (keys.ts))
 - [ ] Curved shape: Mirror keeps its curves
 - [ ] Curved shape: Copy / Paste, Duplicate keep their curves
 - [ ] Curved shape: Rotate tool and the Turn ° field turn the curves with it
@@ -763,25 +763,25 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Cut along a curved line: a smooth cut face; with an Offset: still follows the curve (in short pieces)
 - [ ] Cut along a curved line: T to a point sets the offset
 - [ ] Laser export (SVG, DXF) of a curved body: the outline is right
-- [ ] STEP export of a curved body: real curves in another CAD
+- [ ] STEP export of a curved body: real curves in another CAD — needs you: needs another CAD program
 - [ ] Sketch Offset on a curved line says it does not take them; on curved plus straight: only the straight get one
 - [ ] Sample: "Curved outline" sketch is there, extrudes, one smooth side per curve
 - [ ] Your own shape from crossing bezier lines: pull it: no stripes, smooth sides
 - [ ] A circle crossed by a line: pull one half: round, no facets
 - [ ] Picked area of crossing curves with a hole inside it
 - [ ] Change a line that closes a pulled area: the body follows, still smooth
-- [ ] Real keyboards: `$` on US, UK, DE and CH
-- [ ] Scripts: the real folder picker and a real folder in Finder; after a reload whether Chrome asks again (tested only with the browser's private folder)
-- [ ] ⌘V with a file copied in Finder (a picture, an STL); a copied picture
+- [ ] Real keyboards: `$` on US, UK, DE and CH — needs you: needs real physical keyboard layouts
+- [ ] Scripts: the real folder picker and a real folder in Finder; after a reload whether Chrome asks again (tested only with the browser's private folder) — needs you: real folder picker and Finder
+- [ ] ⌘V with a file copied in Finder (a picture, an STL); a copied picture — needs you: needs Finder clipboard
 - [ ] Sketch shape's turn handle shows the orange angle indicator
-- [ ] Lamp with a section playing on a real graphics card; x-ray view (an object of a group active) playing
-- [ ] Violet handles readable in the light theme
+- [ ] Lamp with a section playing on a real graphics card; x-ray view (an object of a group active) playing — needs you: needs a real graphics card, smoothness
+- [ ] Violet handles readable in the light theme — needs you: readability is a design judgement
 - [ ] Distance measure: axis lines in colour, as thin as the orange line; thicker on hover
 - [ ] Typed labels: no gap between what is typed and the grey rest; axis letter in colour; the caret sits right
 
 ### Line tool
 
-- [ ] No Polygon button, P does nothing; ⌘ no longer continues a line
+- [x] No Polygon button, P does nothing; ⌘ no longer continues a line (obsolete: Regular polygon key 4, P is Project now (keys.ts))
 - [ ] One-line mode in the middle of a line: draws the last side and ends it
 - [ ] Backspace: after taking a point back, the next angle counts from the side before it
 - [ ] Closed inside sketch mode: stays flat, the tool goes on
@@ -791,8 +791,8 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Arc on from a line: one click each, tangent; arc on from an arc, on from a bezier
 - [ ] Arc: type R, Tab, angle, Enter; R in the note, ∠ at the arc
 - [ ] Arc: Shift: angle in steps; straight ahead: a straight side
-- [ ] Arc icon: its line runs into the arc tangentially
-- [ ] All four mode icons read well
+- [ ] Arc icon: its line runs into the arc tangentially — needs you: icon design judgement
+- [ ] All four mode icons read well — needs you: icon design judgement
 - [ ] D while drawing a line: Distance measure, its Use goes into the length or diameter; Esc goes back to the line
 - [ ] Mixed line (polygon, bezier, arc) closes into one area, pulls into one solid
 - [ ] Construction lines (Q) with curves: dashed, never extruded
@@ -815,10 +815,10 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 
 - [ ] Pointer tool, in the sketch: hover a line: its points and handles appear in violet, leaving it: gone
 - [ ] A line tool on: none show
-- [ ] Moving from the outline to a far handle: they stay while you reach it
+- [x] Moving from the outline to a far handle: they stay while you reach it (duplicate: newer "Sketch: a line's curve handles stay while the pointer follows")
 - [ ] Works on a line that is not selected; selecting one still shows its orange box handles
 - [ ] Drag a point: bezier handles come along, an arc beside it keeps its shape
-- [ ] Drag a point near another shape's point: it snaps
+- [x] Drag a point near another shape's point: it snaps (duplicate: newer "Sketch: a dragged point or curve handle snaps to anything")
 - [ ] Drag a bezier handle at a smooth point: the other turns too, its length stays
 - [ ] Double-click a point: smooth to sharp, handles free; again: smooth
 - [ ] Double-click next to an arc: the arc stays an arc
@@ -889,43 +889,43 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] A failing line changes nothing, says so; one run is one undo
 - [ ] `cad.line(s, points=[[0,0],[30,0]], curves=[{"c1":[0,20],"c2":[30,20]}])`, `curves=[None, {"mid":[0,10]}]` on a polygon
 - [ ] Letters typed here never trigger tools
-- [ ] First open: "Choose a folder"; an empty folder gets two .py starters; the list shows what is in it
-- [ ] A folder with .py files and other files or sub-folders: only the .py files listed
-- [ ] Reload: same folder; if the browser asks: one click on "Open <name>" and they are back
-- [ ] Folder button: another folder; the list changes, the editor closes
-- [ ] Edit a .py in another editor, come back: the list and the open editor show it
-- [ ] Add and delete a .py in Finder, come back: the list follows
-- [ ] Rename and delete in the app: the file in Finder changes
-- [ ] Cancel the folder picker: nothing changes
-- [ ] Firefox or Safari: the list says it needs Chrome or Edge; the terminal itself works
+- [x] First open: "Choose a folder"; an empty folder gets two .py starters; the list shows what is in it (obsolete: starters replaced by built-in examples (10d476a); folder picker anyway)
+- [ ] A folder with .py files and other files or sub-folders: only the .py files listed — needs you: needs a real folder picked
+- [ ] Reload: same folder; if the browser asks: one click on "Open <name>" and they are back — needs you: reload and browser folder permission
+- [ ] Folder button: another folder; the list changes, the editor closes — needs you: folder picker
+- [ ] Edit a .py in another editor, come back: the list and the open editor show it — needs you: another editor and real folder
+- [ ] Add and delete a .py in Finder, come back: the list follows — needs you: Finder and real folder
+- [ ] Rename and delete in the app: the file in Finder changes — needs you: check files in Finder
+- [ ] Cancel the folder picker: nothing changes — needs you: OS folder picker
+- [ ] Firefox or Safari: the list says it needs Chrome or Edge; the terminal itself works — needs you: needs Firefox or Safari
 - [ ] Click a row: its editor beside the terminal, cursor in it; the row outlined
-- [ ] Typing reaches the file a moment after it stops; reload, still there
+- [ ] Typing reaches the file a moment after it stops; reload, still there — needs you: needs real folder file
 - [ ] Tab indents; Enter keeps the indent, more after `:`; Esc closes the drawer
 - [ ] Play in the row, play in the editor, ⌘ / Ctrl Enter: one undo step
 - [ ] Failing script: error in the terminal, nothing changed
 - [ ] × in the editor closes it, the script stays
 - [ ] + New script opens it; a second is "New script 2"
 - [ ] Rename by double-click and by pencil; Enter, Esc, click away; a taken name gets a number; characters like / : ? become -
-- [ ] A picked .py file renames on disk too (Chromium with `move`; else the terminal says it cannot)
+- [ ] A picked .py file renames on disk too (Chromium with `move`; else the terminal says it cannot) — needs you: picked file renaming on disk
 - [ ] Delete: Undo in its place brings it back; deleting the open one closes its editor
-- [ ] Download: a `<name>.py` with the text
-- [ ] Upload button: several .py at once, a taken name gets a number, the last opens
+- [ ] Download: a `<name>.py` with the text — needs you: save download to disk
+- [ ] Upload button: several .py at once, a taken name gets a number, the last opens — needs you: OS file picker (Choose .py files)
 - [ ] Drop .py files on the list: scripts, not an import or a design load; drop elsewhere still imports
 
 ### Speed
 
 - [ ] LIO, a live render view: after a change a rough picture shows first and sharpens; orbiting or zooming the main view greys its progress bar (tooltip: paused) and it carries on right after
-- [ ] Lamp: play a joint: fluid; Repeat on for a while
-- [ ] Lamp with its section on: fluid; the caps and outlines follow the moving parts
+- [ ] Lamp: play a joint: fluid; Repeat on for a while — needs you: smoothness of joint playback is a feel judgement
+- [ ] Lamp with its section on: fluid; the caps and outlines follow the moving parts — needs you: smoothness with section on; real GPU feel
 - [ ] Lamp with the work plane: its green lines follow a body moving through it
 - [ ] After playing: snapping to where bodies cross works
-- [ ] Autosave on: playing on Repeat writes nothing; a single play saves once after it stops
-- [ ] Big model: loading in lots, one redraw per lot; hover and selection outline stay quick
+- [ ] Autosave on: playing on Repeat writes nothing; a single play saves once after it stops — needs you: autosave needs a real file handle and permission dialog
+- [ ] Big model: loading in lots, one redraw per lot; hover and selection outline stay quick — needs you: loading speed and responsiveness perception
 - [ ] Settings: Mesh detail 0.02 to 0.12 mm changes the mesh
-- [ ] blowout.mmk: dragging a chamfer on the candle holder follows within a fraction of a second; the Info panel's numbers lose their ~ a moment after it stops
-- [ ] LIO test with lights.mmk (live render off): orbit fluid in Shaded, Lines and with Soft shadows, also with a second view open; that view stays as it was while the main one turns
-- [ ] LIO: a click selects at once; Esc and the next clicks have no hitch either
-- [ ] Soft shadows on: turning the view keeps the shadows right (no flicker, no missing corners)
+- [ ] blowout.mmk: dragging a chamfer on the candle holder follows within a fraction of a second; the Info panel's numbers lose their ~ a moment after it stops — needs you: drag follow timing on blowout.mmk
+- [ ] LIO test with lights.mmk (live render off): orbit fluid in Shaded, Lines and with Soft shadows, also with a second view open; that view stays as it was while the main one turns — needs you: orbit fluidity, LIO test with lights.mmk
+- [ ] LIO: a click selects at once; Esc and the next clicks have no hitch either — needs you: hitch-free clicks: timing perception
+- [ ] Soft shadows on: turning the view keeps the shadows right (no flicker, no missing corners) — needs you: shadow flicker during orbit needs eyes on motion
 
 ### Angle control, panels, edge references
 
@@ -943,11 +943,11 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 
 ### Bug fixes from the last list
 
-- [ ] Measure tooltips say "Click: Copy"
+- [x] Measure tooltips say "Click: Copy" (obsolete: tooltips drop 'Click:' prefix (6c58a45); no 'Click: Copy' in src)
 - [ ] Image opacity and transparent key sliders drag, not clipped
-- [ ] ⌘V: a copied picture, copied file, copied objects: each does its own thing
+- [ ] ⌘V: a copied picture, copied file, copied objects: each does its own thing — needs you: needs OS clipboard with copied picture and file
 - [ ] Shell Wall: T and D; every length field in tool panels has the D button
-- [ ] Light tabs (3D view, Rendering): teapot in metal preview; follow camera, camera light, standard light, haze, fog
+- [x] Light tabs (3D view, Rendering): teapot in metal preview; follow camera, camera light, standard light, haze, fog (duplicate: newer: 'Light → 3D view tab: the preview is the teapot')
 
 ### Images
 
@@ -955,7 +955,7 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Drag selected sketch shapes: the move fields open and follow the drag, Enter moves, a slanted sketch's shapes stay in its plane
 - [ ] Move and Rotate open their fields, arrows nudge
 - [ ] Enter skips calibrating; first point gets dashed guides, the second snaps to them
-- [ ] ⌘V imports a picture at the pointer; images in nice renders
+- [ ] ⌘V imports a picture at the pointer; images in nice renders — needs you: ⌘V of a picture needs OS clipboard; render judgement
 
 ### Materials dialog
 
@@ -973,7 +973,7 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Left column: lists reach the edge, scrollbars clear of the eyes
 - [ ] Colour fields as pills, info box at the bottom of its column, hotkey buttons square
 - [ ] Settings remember the chapter open and how far each is scrolled
-- [ ] Drawing mode note below the breadcrumbs, 3 s
+- [x] Drawing mode note below the breadcrumbs, 3 s (duplicate: newer: 'View top left, one under the other: breadcrumbs, the mode note (3 s)')
 - [ ] Photo spheres: built-in ones listed, reverse order, 70° height same in view and render
 
 ### Drawing aids and small tools
@@ -987,17 +987,17 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 ### Files
 
 - [ ] STEP import: groups per product, named bodies per solid, colours, materials
-- [ ] Closing or reloading with unsaved changes asks first
-- [ ] Long texts once in blobs/ across versions: file stays small with many versions
+- [ ] Closing or reloading with unsaved changes asks first — needs you: browser beforeunload dialog
+- [ ] Long texts once in blobs/ across versions: file stays small with many versions — needs you: needs saving many versions to disk and inspecting file size
 
 ### Materials, light, photo spheres
 
-- [ ] Body: Material list → + New material; colour, Bumpy, See-through, Glow, Thickness apply at once
+- [x] Body: Material list → + New material; colour, Bumpy, See-through, Glow, Thickness apply at once (obsolete: STATUS: right column only picks material; looks edited in Materials dialog)
 - [ ] Group material: bodies inside take it, a body's own beats it; several selected: one material for all
-- [ ] Thickness differing: the red note on the card; Delete a material: bodies go back
+- [x] Thickness differing: the red note on the card; Delete a material: bodies go back (obsolete: materials have no thickness any more (none in src/doc/materials.ts))
 - [ ] Settings → 3D view: sun and ambient sliders change the view live
 - [ ] Photo sphere: + adds one, Turn spins it, orbit follows, ortho and persp both right; render shows the same photo
-- [ ] Render card: Light and photo saved with that render, Render again uses them; save, reopen, still there
+- [x] Render card: Light and photo saved with that render, Render again uses them; save, reopen, still there (obsolete: STATUS: one Rendering light for all renders; renders have no own background)
 
 ### Cut tool
 
@@ -1045,7 +1045,7 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Joints box: rename in place, range in grey
 - [ ] ▶ plays to the max and stays; at the max ▶ plays back to the min
 - [ ] ❚❚ pauses, the pose stays (one undo step)
-- [ ] Repeat: back and forth smoothly, no jump at the ends
+- [ ] Repeat: back and forth smoothly, no jump at the ends — needs you: smoothness of Repeat motion
 - [ ] Slider and Now field follow the motion; changing either pauses it
 - [ ] Hover the joint icon: list rows blue (stays) and orange (moves), outline in the view
 - [ ] Drag a joint icon onto another object: it takes that place (parent: the axis stays put)
@@ -1124,7 +1124,7 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 
 ### Export
 
-- [ ] Export STEP: selected bodies (else all shown) as named, coloured parts; opens in another CAD tool
+- [ ] Export STEP: selected bodies (else all shown) as named, coloured parts; opens in another CAD tool — needs you: needs save dialog and another CAD tool
 
 ### Toolbars and grouping
 
@@ -1135,7 +1135,7 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 
 ### Small things
 
-- [ ] Sideways trackpad swipe does not go back in Chrome
+- [ ] Sideways trackpad swipe does not go back in Chrome — needs you: needs a trackpad gesture in Chrome
 - [ ] Range sliders show no blue outline when dragged or focused
 
 ### Extrude rework (5729d80)
@@ -1180,8 +1180,8 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Cut, choosing a face: a red plane through the bodies while hovering; a ball or cylinder of another body: its surface
 - [ ] A lit face shows over everything, the edges under it visible
 - [ ] Coat panel: Thickness, corners, Select faces to exclude (n), New body; Linked appears with it, off first
-- [ ] npm run build: starts empty; npm run dev: the test models
-- [ ] Box joint: two plates as a T, also linked copies: slots and tabs; fingers about 3× the thickness; touching only: refused with a note
+- [x] npm run build: starts empty; npm run dev: the test models (obsolete: build and dev both start with 50 mm Default cube (df5a6f6))
+- [x] Box joint: two plates as a T, also linked copies: slots and tabs; fingers about 3× the thickness; touching only: refused with a note (obsolete: renamed Finger joint (4add62f); touching walls now join (eb54941), not refused)
 - [ ] Floating panels: the main value first, options after (thread: its size first)
 - [ ] Coat: Linked off every time; clicking a checkbox's label shows no outline
 - [x] Terminal in a light theme: colours readable
