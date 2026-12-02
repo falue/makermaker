@@ -6730,7 +6730,7 @@ export class Viewer implements ToolView {
     const [u, v] = d.free!;
     const by = p.sub(d.start);
     let [x, y] = [by.dot(u), by.dot(v)];
-    const step = this.step(d.start, e, false);
+    const step = this.step(d.start, e); // Shift: coarser too
     const lock = role(e, 'constrain');
     let text: string;
     if (lock || typed !== null) {
