@@ -413,7 +413,8 @@ export class ExtrudeTool implements Tool {
 
   /** What the pull does to the body its sketch or faces lie on (see `pullOp`). */
   private op(): PullOp {
-    if (this.facesOnly()) return this.pull!.op === 'new' ? 'new' : this.depths().depth < 0 ? 'cut' : 'join';
+    // faces alone (round ones too, sized, never a new body)
+    if (this.faces.length && !this.groups.some((g) => g.picked.size)) return this.newBody() ? 'new' : this.depths().depth < 0 ? 'cut' : 'join';
     return pullOp(this.pull!, this.onBody(), this.depths().depth, this.cuts());
   }
 
