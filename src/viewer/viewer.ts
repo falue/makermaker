@@ -3894,6 +3894,11 @@ export class Viewer implements ToolView {
       if (at) this.centreOn(at);
     } });
 
+  /** For the browser checks (scripts/e2e): what the view shows now. */
+  probe() {
+    return { lit: [...this.hovered], gizmo: this.gizmo?.at.toArray() ?? null, ticks: !this.tickLabel.hidden, dragging: !!this.drag, aidPlanes: this.aidPlanes.map((w) => ({ id: w.id, rect: w.rect, at: w.frame.o })) };
+  }
+
   /** Outlines bodies orange (hovered in the list; none: clears it); off the view, an arrow at its edge points to them. */
   lightBodies(ids: string[]) {
     // hidden ones too, their outline shows where they are; not hidden tool bodies (folded into their body's cut); none on paper

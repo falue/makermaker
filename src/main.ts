@@ -10660,6 +10660,42 @@ const cad = {
 };
 (window as unknown as { makermaker: typeof cad }).makermaker = cad;
 
+// the browser checks (scripts/e2e): the app's state and where things are on the page; dev only
+if (import.meta.env.DEV) {
+  const page = (p: Vector3) => {
+    const [x, y] = viewer.toScreen(p);
+    const r = viewer.el.getBoundingClientRect();
+    return [r.left + x, r.top + y];
+  };
+  (window as unknown as { makermakerTest: unknown }).makermakerTest = {
+    reset: () => load(emptyDoc('mm'), { name: 'e2e', versions: [] }),
+    doc: () => history.current,
+    selected: () => [...selected],
+    shapes: () => [...shapeSel],
+    folded: () => [...folded],
+    view: () => viewer.probe(),
+    idle: () => kernel.idle(),
+    /** A world point (mm) on the page. */
+    at: (p: Vec3) => page(new Vector3(...p)),
+    /** A point (mm) of sketch `id`'s plane on the page. */
+    inSketch: (id: string, u: number, v: number) => {
+      const f = viewer.sketches.find((s) => s.id === id)?.frame;
+      return f ? page(new Vector3(...toWorld(f, u, v))) : null;
+    },
+    /** Body `id`'s middle on the page. */
+    body: (id: string) => {
+      const b = viewer.measure(id)?.box;
+      return b ? page(b.getCenter(new Vector3())) : null;
+    },
+    /** Looks along `n` (from the scene to the eye) at all bodies and the origin, fitted. */
+    look: (n: Vec3) => {
+      const box = history.current.bodies.reduce((b, x) => b.union(viewer.measure(x.id)?.box ?? new Box3()), new Box3().expandByPoint(new Vector3()));
+      viewer.lookAlong(new Vector3(...n), box.getCenter(new Vector3()), box.isEmpty() || box.min.equals(box.max) ? undefined : box);
+    },
+    tool: { pattern: () => patternTool(), bake: () => bakeTool() },
+  };
+}
+
 const terminal = pythonTerminal(
   viewer.el,
   rightDrawers,

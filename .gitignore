@@ -12,3 +12,4 @@ testdata
 node_modules
 dist
 bug-reports
+e2e-shots
