@@ -228,6 +228,8 @@ export interface UIContext {
   drawModes(kind: ToolKind): { id: string; name: string; on: boolean }[];
   /** Drawing tool `kind` (started if it is not on) in mode `id`. */
   pickDrawMode(kind: ToolKind, id: string): void;
+  /** Drawing mode `id` of `kind` described while its button is hovered. */
+  hoverDrawMode(kind: ToolKind, id: string): void;
   /** Pulls the selected shapes (or all) of the selected sketch. */
   extrude(): void;
   /** The sketch in sketch mode. */
@@ -883,9 +885,14 @@ const MODE_TIP = ' · this button again (or Alt): its next drawing mode';
 function moded(ctx: UIContext, kind: ToolKind, button: HTMLButtonElement) {
   const modes = ctx.active === kind ? ctx.drawModes(kind) : [];
   if (!modes.length) return button;
-  const next = `Alt or ${kind in KEYS ? `{${kind}}` : 'its button'}: the next mode`;
-  const alt = h('kbd', { className: 'mode-key', title: next }, MAC ? '⌥' : 'Alt');
-  return h('div', { className: 'flyout-at modes' }, button, h('div', { className: 'flyout' }, ...modes.map((m) => tool(`${kind}-${m.id}`, `${m.name} · ${next}`, () => ctx.pickDrawMode(kind, m.id), m.on)), alt));
+  const alt = h('kbd', { className: 'mode-key', title: `Alt or ${kind in KEYS ? `{${kind}}` : 'its button'}: the next mode` }, MAC ? '⌥' : 'Alt');
+  // hovered: the mode's own note says what it is (its title, no tooltip, is for the command box)
+  const mode = (m: (typeof modes)[number]) => {
+    const b = Object.assign(tool(`${kind}-${m.id}`, m.name, () => ctx.pickDrawMode(kind, m.id), m.on), { onpointerenter: () => ctx.hoverDrawMode(kind, m.id) });
+    b.dataset.noTip = '';
+    return b;
+  };
+  return h('div', { className: 'flyout-at modes' }, button, h('div', { className: 'flyout' }, ...modes.map(mode), alt));
 }
 
 /** Left of the 3D view (incase's toolbar): sketching and making things, grouping, duplicating, deleting. */

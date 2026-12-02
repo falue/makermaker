@@ -1,5 +1,5 @@
-// The view's buttons sit bottom left over the Section view drawer (rising as it opens); the sketch's crumbs and switches
-// in the top row clear of a drawing tool's mode row (centred on its button, the mode in use marked); the mode note under that row.
+// The view's buttons top middle; the sketch's crumbs and switches in the top row clear of them and of a drawing tool's
+// mode row (centred on its button, the mode in use marked); the mode note under that row, also for a hovered mode (no tooltip).
 export default async function (t) {
   await t.run('box', { length: 40, width: 40, height: 20 });
   await t.idle();
@@ -28,20 +28,23 @@ export default async function (t) {
   t.ok(note, 'no mode note');
   t.ok(note[1] >= row[3] && Math.abs(note[0] - row[0]) < 2, `mode note ${note} not under the row ${row}`);
   await t.shot('sketch-rect');
-  const buttons = async () => (await box('.overlay.view-buttons'))[0];
-  const drawer = async () => (await box('.drawer.left'))[0];
-  const tab = async () => (await box('.drawer.left .drawer-tab'))[0];
-  const clear = async (what) => {
-    await t.wait(600);
-    const [b, top] = [await buttons(), (await tab())[1]];
-    t.ok(b[3] <= top, `${what}: view buttons ${b} reach under the drawer's top ${top}`);
-    t.ok(top - b[3] < 20, `${what}: view buttons ${b} float far above the drawer (${top})`);
-  };
-  const open = await t.page.evaluate(() => document.querySelector('.drawer.left').classList.contains('open'));
-  await clear(open ? 'open' : 'closed');
-  await t.page.click('.drawer.left .drawer-tab');
-  await clear(open ? 'closed' : 'open');
-  await t.shot('drawer-toggled');
-  await t.page.click('.drawer.left .drawer-tab');
+  // the view's buttons centred at the top, clear of the top row
+  const [bar] = await box('.overlay.view-buttons');
+  const view = await t.page.evaluate(() => { const r = document.querySelector('.view-corner').parentElement.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+  t.near((bar[0] + bar[2]) / 2, (view[0] + view[2]) / 2, 'view buttons middle to the view middle', 1);
+  t.ok(bar[1] - view[1] < 20, `view buttons ${bar} not at the top of the view ${view}`);
+  for (const o of others) t.ok(!hit(bar, o), `view buttons ${bar} cover ${o}`);
+  // a mode hovered: its note under the row, no tooltip
+  await t.wait(3200); // Alt's note gone
+  const third = await box('.flyout-at.modes > .flyout > .tool');
+  await t.page.mouse.move((third[2][0] + third[2][2]) / 2, (third[2][1] + third[2][3]) / 2);
+  await t.wait(900);
+  const hovered = await t.page.evaluate(() => [document.querySelector('.mode-note')?.textContent ?? '', !document.querySelector('.tooltip:not([hidden]):not(.follow)')]);
+  t.ok(/turned/.test(hovered[0]), `hovered mode's note says ${hovered[0]}`);
+  t.ok(hovered[1], 'a tooltip shows over the mode button');
+  await t.shot('hovered-mode');
+  await t.page.mouse.move(view[0] + 500, view[1] + 400);
+  await t.wait(200);
+  t.ok(!(await box('.mode-note')).length, 'the hovered note stays after the pointer left');
   await t.keyboard.press('Escape');
 }

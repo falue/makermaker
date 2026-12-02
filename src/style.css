@@ -936,17 +936,9 @@ body.scrubbing * {
   gap: 6px;
 }
 .overlay.view-buttons {
-  left: 8px;
-  bottom: calc(var(--drawers-up, 0px) + var(--left-drawer, 0px) + 6px);
-  transition: bottom var(--slide);
-}
-.resizing .overlay.view-buttons {
-  transition: none;
-}
-/* the view options open upward, over the view */
-.overlay.view-buttons .view-options {
-  top: auto;
-  bottom: calc(100% + 6px);
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
 }
 .overlay button {
   background: var(--panel);
@@ -2863,12 +2855,12 @@ input + .set-axis {
 }
 
 /* the view's top: breadcrumbs, switches (a mode note where no mode row shows), side by side as they come and go, right
-   of where the drawing tools' widest mode row reaches, left of the view cube */
+   of where the drawing tools' widest mode row reaches, left of the view's buttons in the middle (wrapping under) */
 .view-corner {
   position: absolute;
   top: 8px;
   left: 196px;
-  right: 130px;
+  right: calc(50% + 130px);
   z-index: 20;
   display: flex;
   flex-wrap: wrap;

@@ -5783,7 +5783,7 @@ export class Viewer implements ToolView {
       button('Persp', 'Perspective', () => this.pickProjection(false)),
     );
     this.projection.firstElementChild!.classList.add('on');
-    // bottom left, riding over the Section view drawer (see `drawer`)
+    // top middle of the view
     const bar = Object.assign(document.createElement('div'), { className: 'overlay view-buttons' });
     // switches for the ground grid and the origin (remembered per browser)
     const toggle = (name: string, title: string, what: THREE.Object3D) => {

@@ -69,7 +69,10 @@ export function installTooltips(delay = 500, within?: () => DOMRect, note: (text
   win.addEventListener('pointermove', (e) => {
     pointer = { x: e.clientX, y: e.clientY };
     if (!follow.hidden) place(follow);
-    const over = e.buttons ? null : (e.target as Element).closest?.('[data-tip], [title]');
+    // data-no-tip: it says what it is itself (no browser tooltip either)
+    const found = e.buttons ? null : (e.target as Element).closest?.('[data-tip], [title], [data-no-tip]');
+    if (found?.hasAttribute('data-no-tip')) found.removeAttribute('title');
+    const over = found?.hasAttribute('data-no-tip') ? null : found;
     if (over?.hasAttribute('title')) {
       over.setAttribute('data-tip', over.getAttribute('title')!);
       over.removeAttribute('title');

@@ -2517,16 +2517,23 @@ const MODES: Partial<Record<ToolKind, Mode[]>> = {
 const BALL_POINTS: Record<string, number> = { diameter: 2, three: 3, four: 4 };
 
 /** The drawing mode's pictogram (dashed: construction lines), name and how to change it, top left in the view for a moment. */
-function showMode(toggles: HTMLElement, kind: ToolKind, m: Mode, construction: boolean) {
+function showMode(toggles: HTMLElement, kind: ToolKind, m: Mode, construction: boolean, ms?: number) {
   const lines = kind !== 'sphere' && kind !== 'text';
   const q = lines ? ` · ${comboText(keysOf('construction')[0])}: ${construction ? 'normal lines' : 'construction lines'}` : '';
   const key = kind in KEYS ? keysOf(kind as Action)[0] : undefined;
-  modeNote(toggles, `${kind}-${m.id}`, m.name, `Change with ${key ? comboText(key) : 'its button'} or Alt${q}`, construction && lines);
+  modeNote(toggles, `${kind}-${m.id}`, m.name, `Change with ${key ? comboText(key) : 'its button'} or Alt${q}`, construction && lines, ms);
+}
+
+/** Drawing mode `id` of `kind` described while the pointer stays on the mode row (its button hovered). */
+export function hoverMode(toggles: HTMLElement, kind: ToolKind, id: string, construction: boolean) {
+  const m = MODES[kind]?.find((x) => x.id === id);
+  if (m) showMode(toggles, kind, m, construction, 0);
 }
 
 /**
- * A tool's drawing mode shown for `ms`: its icon, name, and how to change it (`construction`: dashed); under the tool's
- * mode row once it shows (the toolbar draws it next), else before `toggles` in the view's top row.
+ * A tool's drawing mode shown for `ms` (0: while the pointer stays on the mode row): its icon, name, and how to change it
+ * (`construction`: dashed); under the tool's mode row once it shows (the toolbar draws it next), else before `toggles`
+ * in the view's top row.
  */
 export function modeNote(toggles: HTMLElement, iconName: string, name: string, change: string, construction = false, ms = 3000) {
   const view = toggles.parentElement!.parentElement!;
@@ -2541,7 +2548,13 @@ export function modeNote(toggles: HTMLElement, iconName: string, name: string, c
     Object.assign(note.style, { left: `${row.left - r.left}px`, top: `${row.bottom - r.top + 6}px` });
     view.append(note);
   });
-  setTimeout(() => note.remove(), ms);
+  if (ms) return void setTimeout(() => note.remove(), ms);
+  const off = (e: PointerEvent) => {
+    if ((e.target as Element).closest?.('.flyout-at.modes > .flyout')) return;
+    note.remove();
+    removeEventListener('pointermove', off);
+  };
+  addEventListener('pointermove', off);
 }
 
 /**
