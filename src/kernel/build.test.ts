@@ -457,6 +457,16 @@ describe('buildBody', () => {
     closed.done();
   });
 
+  it('hollows a flat box open on top with walls half its height or more: they fit, only from the closed sides', () => {
+    // 100 × 60 × 6, walls 3 and 4: a floor that thick, the cavity above it (closed, they would fill it)
+    for (const t of [3, 4]) {
+      const tray = buildBody([base(100, 6), { id: 'h', type: 'shell', thickness: t, open: [[0, 0, 6]] } as BuildFeature]);
+      expect(measureVolume(tray)).toBeCloseTo(100 * 60 * 6 - (100 - 2 * t) * (60 - 2 * t) * (6 - t), 0);
+      tray.delete();
+    }
+    expect(() => buildBody([base(100, 6), { id: 'h', type: 'shell', thickness: 6, open: [[0, 0, 6]] } as BuildFeature])).toThrow(/do not fit/);
+  });
+
   it('hollows with walls wider than a narrow face: that face goes; walls that do not fit say so', () => {
     // a shelf's side: its 8 mm top beside the slant vanishes inside walls over ~6.9 mm
     const shelf = { id: 'p', type: 'extrude', plane: ground, profiles: [{ id: 'q', kind: 'polygon', pts: [[9.21216, 0], [200, 0], [200, 80], [192, 80], [9.21216, 20]], r: 0, rot: 0 }], depth: 200, mode: 'add', through: false } as BuildFeature;
