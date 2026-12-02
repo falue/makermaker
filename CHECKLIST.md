@@ -13,6 +13,11 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [ ] ⌘D again: select a body, M, type 20 in X, Copy on, Enter; ⌘D ⌘D: two more copies 20 mm apart in a row. Rotate a body 30° around Z, ⌘D: it turns 30° more; with Copy: a ring grows. Nothing moved yet (reload), ⌘D: Duplicate as before (1fbe11e)
+- [ ] Laser colours: File → for the laser, a 3 mm, a 1 mm, an 8 mm and a 4 mm board, Export SVG: cuts blue, cyan, red, magenta; names and the key drawing orange (its folds dashed); slanted parts' lines green; the DXF in a CAD app: layers CUT_3MM, CUT_1MM, CUT_8MM, CUT_4MM (a0b8ffb) — needs you: the laser software reads the colours
+- [ ] Design dropped on a drawing page: drag a .mmk onto a page: it opens (or asks, as in the 3D view), it is not placed as a picture; a PNG still lands on the page (a52ad3a)
+- [ ] Export panels scroll: File → for the laser with many bodies: the list scrolls, the title and Export stay in sight (e885150)
+- [ ] Section slider marks: hover the 0 mark: "X 0: the design's zero point"; the middle mark: "The middle of the objects" (1d3bfe2)
 - [x] Drawing a rectangle: the first press no longer throws an error (423a9d4) (e2e)
 - [ ] One file, one tab: open a design in tab A; open the same file in tab B: a big dialog in B; Close this tab: B closes (or shows a new design and says to switch), A's title flashes; again in B, Take over: A shows a dialog "taken over" and lets it go (unsaved changes there stay as untitled); a new tab no longer reopens the last design while another tab has it; two files of the same name in different folders: no dialog (b461f44)
 - [x] GLB import: parts keep their names as written, spaces too (cc9593e) (e2e)
