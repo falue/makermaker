@@ -51,6 +51,7 @@ Only open items: every commit that changes what you can see adds its title on to
 - [ ] Drawings: a body is fully see-through only with its material's See-through slider all the way right; a little less: what lies behind it shows dark grey, not black (1b47eb1) — needs you: See-through slider shades: a look
 
 ### 2026-11-20
+- [ ] fuse hunt 2, Shadows: half as dark as before; the acrylic tube unshaded, the end caps and inside parts shaded through it (1ca6fe0) — the file builds again: not checked yet
 - [ ] Dimension tool: an arc (fillet, slot end) turns orange only with the pointer near the arc itself, not on the rest of its circle (4c09164) — needs you: Arc hover in Dimension tool: a feel
 - [ ] Drawings: a label's elbow handle dragged with Shift turns its leader to the angle step (b21221c) — needs you: Label elbow Shift-drag angle step: a feel
 - [ ] Drawings: a dimension's value dragged snaps onto the line its own place's baseline runs along, horizontal and vertical (a guide shows it) (20285dc) — needs you: Dimension value snaps to its baseline with a guide: a feel

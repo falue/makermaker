@@ -656,30 +656,36 @@ function lineFacesExact(ps: Resolved<Profile>[]): { faces: { face: BRepFace; tri
 
 /**
  * The picked areas as faces on frame `f` moved `offset` along its normal, exact: overlapping shapes' areas from their
- * drawings, areas lines close from `lineFacesExact` (the one around each area's point). Each a face of its own: they
- * are joined as solids (`madeOf`). `missed`: told of each area its point no longer lies in.
+ * drawings, areas lines close from `lineFacesExact` (the one around each area's point; lines that reach its shapes no
+ * more: the area those draw). Each a face of its own: they are joined as solids (`madeOf`). `missed`: told of each
+ * area its point no longer lies in.
  */
 function areaFaces(ps: Resolved<Profile>[], areas: Area[], f: Frame, offset = 0, missed?: Missed): BRepFace[] {
   const byId = new Map(ps.map((p) => [p.id, p]));
   const place = new Transformation().coordSystemChange({ origin: add(f.o, scale(f.n, offset)), zDir: f.n, xDir: f.x }, 'reference');
   let lined: ReturnType<typeof lineFacesExact>['faces'] | null = null;
+  // the area its shapes draw (of several pieces the one around `at`, else `piece`)
+  const drawn = (a: Area): BRepFace[] => {
+    const d = area(byId, a);
+    if (!filled(d)) return [];
+    const sketch = d.sketchOnPlane('XY');
+    const all = sketch instanceof Sketches ? facesIn(sketch.faces()) : [(sketch as Sketch).face()];
+    const at = a.at ?? a.piece;
+    return at && all.length > 1 ? [pieceAt(all, at)] : all;
+  };
   const faces = areas.flatMap((a): BRepFace[] => {
-    if (!a.at) {
-      const d = area(byId, a);
-      if (!filled(d)) return [];
-      const sketch = d.sketchOnPlane('XY');
-      const all = sketch instanceof Sketches ? facesIn(sketch.faces()) : [(sketch as Sketch).face()];
-      return a.piece && all.length > 1 ? [pieceAt(all, a.piece)] : all;
-    }
+    if (!a.at) return drawn(a);
     lined ??= lineFacesExact(ps).faces;
     const hit = lined.find((x) => inTris(x.tris, a.at!));
     if (hit) return [hit.face];
-    // none there (its shapes moved or changed size): the nearest one inside the same shapes; none: left out
+    // none there (its shapes moved or changed size): the nearest one inside the same shapes; none (the lines reach
+    // them no more): the area its shapes draw; no shapes or one gone: left out
     const [u, v] = a.at;
     const like = lined.filter((x) => x.in.length === a.in.length && a.in.every((id) => x.in.includes(id)));
     const near = like.sort((x, y) => Math.hypot(x.at[0] - u, x.at[1] - v) - Math.hypot(y.at[0] - u, y.at[1] - v))[0];
-    missed?.(a.at, near?.at ?? null);
-    return near ? [near.face] : [];
+    const own = !near && a.in.length && a.in.every((id) => byId.has(id)) ? drawn(a) : [];
+    if (!own.length) missed?.(a.at, near?.at ?? null);
+    return near ? [near.face] : own;
   });
   if (!faces.length) throw new Error(areas.every((a) => a.at) ? 'its picked areas are no longer closed by their lines' : 'the picked areas are empty');
   return [...new Set(faces)].map((face) => owned<BRepFace>(place.transform(face.wrapped)));

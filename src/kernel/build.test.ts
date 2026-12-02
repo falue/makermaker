@@ -629,6 +629,16 @@ describe('buildBody', () => {
     body.done();
   });
 
+  it('a line-closed area whose shape the lines reach no more (it shrank): the area that shape draws (fuse hunt 2.mmk)', () => {
+    const line = { id: 'e', kind: 'line' as const, pts: [[12, -5], [12, 5]] as [number, number][] };
+    const circle = { id: 'c', kind: 'circle' as const, x: 0, y: 0, d: 20 }; // was 30 across: the line cut its side off
+    const finishing: Finishing = { bases: [], edges: [] };
+    const shape = buildBody([{ id: 'x', type: 'extrude', plane: ground, profiles: [circle, line], areas: [{ in: ['c'], out: [], at: [2, 3] }], depth: 5, mode: 'add', through: false } as BuildFeature], finishing);
+    expect(measureVolume(shape)).toBeCloseTo(Math.PI * 100 * 5, 0);
+    shape.delete();
+    expect(finishing.failed).toBeUndefined();
+  });
+
   it('tells the area taken for a missed point, and leaves out one with none like it', () => {
     const line = { id: 'e', kind: 'line' as const, pts: [[-15, 0], [15, 0]] as [number, number][] };
     const rect = { id: 'r', kind: 'rect' as const, x: 0, y: 0, w: 20, h: 6, r: 0, rot: 0 };

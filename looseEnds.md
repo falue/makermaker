@@ -202,4 +202,3 @@ Answers assumed where a request left a question open.
 - Typed text shows only as a field's value when it changes; keys typed into a field do not, except Enter, Esc, Tab and shortcuts.
 
 ## From the checklist sweep (2026-12-02, browser checks)
-- **fuse hunt 2, Shadows: half as dark as before; the acrylic tube unshaded, the end caps and inside parts shaded through it** (checklist sweep 2026-12-02): fuse hunt 2: 21 bodies fail to build ('its picked areas are no longer closed by their lines'): POM-c endkappe B (+ mirrored + pattern copies), Body 8/19/20. Its Fuse Assembly shaded view has no end caps, its POM-c endkappe page is empty. fuse hunt CRAP builds all 209. Shadow darkness/tube part not judgeable
