@@ -73,6 +73,8 @@ export class ExtrudeTool implements Tool {
   private aimed: string | null = null;
   /** A round face pulled: its size typed and shown as diameter (0), radius (1) or plain offset (2); Alt tapped switches. */
   private roundMode = 0;
+  /** The bodies lit as what the pull joins or cuts (ids, space-separated). */
+  private into = '';
   private labels = Object.assign(document.createElement('div'), { className: 'size-labels' });
 
   constructor(
@@ -110,6 +112,7 @@ export class ExtrudeTool implements Tool {
     removeEventListener('keyup', this.keyUp);
     this.view.aimAt(null);
     this.view.markFaces([]);
+    if (this.into) this.view.lightBodies([]);
     this.host.cursorTip(null);
     this.view.unlockPointer();
     this.clear();
@@ -475,6 +478,9 @@ export class ExtrudeTool implements Tool {
       }
     // pulled faces show in the model itself
     this.view.markFaces(p ? [] : this.faces, hover && 'face' in hover ? hover.face : null);
+    // joining or cutting: the body it does that to lit
+    const into = [...new Set(p && this.switches() && this.op() !== 'new' ? [...this.groups.flatMap((g) => (g.picked.size && g.target.body ? [g.target.body] : [])), ...this.faces.map((f) => f.body)] : [])].join(' ');
+    if (into !== this.into) this.view.lightBodies((this.into = into) ? into.split(' ') : []);
     // pulling: while aiming what the pointer reaches (what T does is in the size label)
     const pulling = p && this.reaching && [this.aimed, 'Its distance goes into the size'].filter(Boolean).join('\n');
     this.host.cursorTip(p ? pulling || null : this.count() ? `Hit ${keyName('confirm')} to start extruding` : null);

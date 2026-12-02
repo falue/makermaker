@@ -155,6 +155,8 @@ export interface ToolView {
   markFace(hit?: THREE.Intersection): void;
   /** Lights a work plane (null: none). */
   lightPlane(id: string | null): void;
+  /** Outlines bodies orange, a temporary mark (none: clears it). */
+  lightBodies(ids: string[]): void;
   /** Body corners in the world, to snap to (`only`: just these bodies'). */
   corners(only?: Set<string>): THREE.Vector3[];
   /** Centres of round body edges in the world, to snap to. */
@@ -435,6 +437,8 @@ export class SketchTool implements Tool {
   private snapWhat: string | null = null;
   /** Pulling: waiting for the click that sets how far ("to object"); what the pointer would reach meanwhile. */
   private reaching = false;
+  /** The body lit as what the pull joins or cuts. */
+  private into: string | null = null;
   /** The Measure tool is on, this one waits for it. */
   private measuring = false;
   /** A To object click just went into a shape's size: its release does not end the shape. */
@@ -543,6 +547,7 @@ export class SketchTool implements Tool {
     SketchTool.guides = SketchTool.guides.filter((g) => g.fixed);
     this.view.unlockPointer();
     this.view.markFace();
+    if (this.into) this.view.lightBodies([]);
     this.litPlane(null);
     this.clearPreview();
     this.labels.remove();
@@ -2344,15 +2349,20 @@ export class SketchTool implements Tool {
         this.view.overlay.add(patch);
       }
     }
+    let into: string | null = null; // the body a pull joins or cuts
     if (ph.kind === 'pull') {
       const f = ph.target.frame;
       const { depth, back } = pulled(ph, (t) => this.host.length(t));
       for (const p of ph.shapes) this.view.overlay.add(outline(p, f));
       if (depth || back) this.solid(ph.shapes, f, depth, back);
       label(pullName(f.n), ph.typed, depth, this.middle(ph).addScaledVector(v3(f.n), depth), !ph.side, !ph.side && !this.reaching);
-      if (onBody(ph.target)) labels[labels.length - 1][4] = pullOp(ph, true, depth, this.cuts(ph)); // what it does to the body
+      if (onBody(ph.target)) {
+        const op = (labels[labels.length - 1][4] = pullOp(ph, true, depth, this.cuts(ph))); // what it does to the body
+        if (op !== 'new') into = ph.target.body!;
+      }
       if (back || ph.side) label('Back', ph.typedBack, back, this.middle(ph).addScaledVector(v3(f.n), -(Math.sign(depth) || 1) * back), !!ph.side, !!ph.side && !this.reaching);
     }
+    if (into !== this.into) this.view.lightBodies((this.into = into) ? [into] : []);
     const els = labels.map(([text, , active, t, op]) => sizeLabel(text, active, t, op));
     this.labels.replaceChildren(...els);
     const controls = this.view.overlays();
