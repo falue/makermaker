@@ -5379,7 +5379,7 @@ export class Viewer implements ToolView {
     const { n, x, y } = this.faceDepth;
     if (!this.facePick || !n || Math.hypot(e.clientX - x, e.clientY - y) > 4) return front(hits[0]) ? hits[0] : undefined;
     // Tab while picking a face: the faces under the pointer, each once, nearest first
-    const faces = hits.filter((h, k) => front(h) && hits.findIndex((o) => o.object === h.object && faceOf(o) === faceOf(h)) === k);
+    const faces = hits.filter((h, k) => front(h) && h.object.userData.faces && hits.findIndex((o) => o.object === h.object && faceOf(o) === faceOf(h)) === k); // solids' faces (no lines or helpers)
     return faces.length ? faces[((n % faces.length) + faces.length) % faces.length] : undefined;
   }
 
