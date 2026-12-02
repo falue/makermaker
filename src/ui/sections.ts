@@ -24,8 +24,9 @@ export function sectionControls(host: HTMLElement, set: (axis: Axis, from: numbe
     const from = range(0);
     const to = range(1000);
     const slider = Object.assign(document.createElement('span'), { className: 'dual', title: tips[axis][1] });
-    const zero = Object.assign(document.createElement('span'), { className: 'zero' }); // a notch on the track where the handles snap to 0
-    const middle = Object.assign(document.createElement('span'), { className: 'zero', title: 'The middle of the objects' }); // and one at the objects' middle
+    // notches on the track where the handles snap: 0 and the objects' middle
+    const zero = Object.assign(document.createElement('span'), { className: 'zero', title: `${axis.toUpperCase()} 0: the design's zero point (the handles snap here)` });
+    const middle = Object.assign(document.createElement('span'), { className: 'zero', title: 'The middle of the objects (the handles snap here)' });
     slider.append(zero, middle, from, to);
     const button = (text: string, title: string, onclick: () => void) => Object.assign(document.createElement('button'), { className: 'icon', textContent: text, title, onclick });
     let cut: [number, number] = start ? [...start.sections[axis]] : [-Infinity, Infinity];
