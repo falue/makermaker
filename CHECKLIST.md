@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [ ] One file, one tab: open a design in tab A; open the same file in tab B: a big dialog in B; Close this tab: B closes (or shows a new design and says to switch), A's title flashes; again in B, Take over: A shows a dialog "taken over" and lets it go (unsaved changes there stay as untitled); a new tab no longer reopens the last design while another tab has it; two files of the same name in different folders: no dialog (b461f44)
 - [x] GLB import: parts keep their names as written, spaces too (cc9593e) (e2e)
 - [ ] Pattern moves as a whole: a body, Pattern around (Linked off), join the copies into it, move it: all fingers move with it, none swing round; a body with an around pattern (not joined), move only the original outward: the ring gets bigger as before; move all of them: the ring moves along (241eae3)
 - [ ] Online bug report into a folder: online (Chrome), ⌘B, Send: a folder picker asks, pick makermaker/bug-reports: a folder <time>-<comment>/ with report.md, shots, design.mmk appears there; the next report goes there without asking (after a reload: one permission click); cancel the picker: the ZIP downloads as before (bd49bec) — needs you: OS folder picker and permission prompt
