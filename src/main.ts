@@ -4317,12 +4317,15 @@ function editStep(body: string, id: string) {
       const t0 = tool?.folded ? tool.features[0] : undefined;
       const toolFields: StepField[] = t0?.type === 'extrude' ? [{ key: 'depth', label: 'H', step: t0.id, title: 'H: how far its tool body reaches' }, ...(t0.source.kind === 'own' && t0.source.profiles.length === 1 ? ownShapeFields(t0.source.profiles, t0.id) : [])] : [];
       let panel: ReturnType<typeof stepPanel> = null;
+      // made along a joint: all its way Min to Max counts
+      const joint = f.along ? doc.joints.find((j) => j.id === f.along) : undefined;
+      const along = f.along ? [panelNote(joint ? `Along ${joint.name}: all its way from Min to Max counts, so the two pass each other` : 'Its joint was deleted')] : [];
       const toolButton = !tool
         ? panelNote('Its tool body was deleted')
         : tool.folded
           ? panelButton('Unfold', 'List its tool body again, as an object of its own', () => (panel?.end(true), foldTool(tool.id, false)))
           : panelButton('Select tool body', `Select ${tool.name}, the body it ${f.op === 'union' ? 'joins' : f.op === 'subtract' ? 'cuts with' : 'intersects with'}`, () => (panel?.end(true), select(tool.id)));
-      panel = stepPanel(id, `Join, Cut or Intersect with its tool body · Clearance: a gap all round${end}`, [{ key: 'grow', label: 'Clearance', title: 'Clearance: the tool counts this much bigger all round, so a gap stays' }, ...toolFields], { choices: [{ key: 'op', options: [['union', 'Join', 'Join the tool body to it'], ['subtract', 'Cut', 'Cut the tool body out of it'], ['intersect', 'Intersect', 'Keep only where both are']] }], first: true, extra: () => [toolButton] });
+      panel = stepPanel(id, `Join, Cut or Intersect with its tool body · Clearance: a gap all round${end}`, [{ key: 'grow', label: 'Clearance', title: 'Clearance: the tool counts this much bigger all round, so a gap stays' }, ...toolFields], { choices: [{ key: 'op', options: [['union', 'Join', 'Join the tool body to it'], ['subtract', 'Cut', 'Cut the tool body out of it'], ['intersect', 'Intersect', 'Keep only where both are']] }], first: true, extra: () => [toolButton, ...along] });
       return panel;
     }
     case 'finish':
