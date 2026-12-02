@@ -38,6 +38,17 @@ describe('body patterns', () => {
     expect(where(made.doc)).toEqual([[20, 0, 0], [0, 20, 0], [-20, 0, 0], [0, -20, 0]]);
     const moved = runCommand(made.doc, 'move', { ids: [box], by: [10, 0, 0] }).doc;
     expect(where(followBodyPatterns(moved, made.doc))).toEqual([[30, 0, 0], [0, 30, 0], [-30, 0, 0], [0, -30, 0]]);
+    // all of them moved (the copies along, as its tool bodies or in its group): the axis goes along, nothing turns round it
+    const ids = made.doc.bodies.map((x) => x.id);
+    const together = runCommand(made.doc, 'move', { ids, by: [0, 0, 10] }).doc;
+    const followed = followBodyPatterns(together, made.doc);
+    expect(where(followed)).toEqual([[20, 0, 10], [0, 20, 10], [-20, 0, 10], [0, -20, 10]]);
+    expect(followed.bodyPatterns![0]).toMatchObject({ at: [0, 0, 10] });
+    // the copies joined into it: it moves alone, they come along as part of it
+    const copies = ids.slice(1);
+    const joined = followBodyPatterns(runCommand(made.doc, 'boolean', { op: 'union', target: box, tools: copies }).doc, made.doc);
+    const carried = followBodyPatterns(runCommand(joined, 'move', { ids: [box], by: [5, 0, 0] }).doc, joined);
+    expect(where(carried)).toEqual([[25, 0, 0], [5, 20, 0], [-15, 0, 0], [5, -20, 0]]);
     const gone = followBodyPatterns({ ...made.doc, bodies: made.doc.bodies.slice(1) }, made.doc);
     expect(gone.bodyPatterns).toBeUndefined();
     expect(gone.bodies).toHaveLength(3);

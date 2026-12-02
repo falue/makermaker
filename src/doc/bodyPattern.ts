@@ -125,5 +125,35 @@ export function patternedBodies(doc: Doc): Doc {
 export function followBodyPatterns(next: Doc, prev: Doc): Doc {
   if (!next.bodyPatterns?.length) return next;
   const same = next.params === prev.params && next.units === prev.units && next.bodies === prev.bodies && next.groups === prev.groups && next.joints === prev.joints && next.bodyPatterns === prev.bodyPatterns;
-  return same ? next : patternedBodies(next);
+  return same ? next : patternedBodies(wholeMoved(next, prev));
+}
+
+/**
+ * `next` with the patterns that moved as a whole since `prev` moved along (their axis and middle): the original and its
+ * copies moved alike (together, by their group or a joint), or copies joined into it (its tool bodies: part of it) did
+ * not move on their own. An original moved alone keeps them (its copies go round the axis where it is).
+ */
+function wholeMoved(next: Doc, prev: Doc): Doc {
+  const [was, now] = [placesOf(prev).world, placesOf(next).world];
+  const owners = ownersOf(next);
+  /** Whether body `id` is joined into one of `of` (a tool body of it, or of one of its tool bodies). */
+  const partOf = (id: string, of: string[]) => {
+    for (let o = owners.get(id), seen = new Set<string>(); o && !seen.has(o); seen.add(o), o = owners.get(o)) if (of.includes(o)) return true;
+    return false;
+  };
+  const alike = (a: Matrix4, b: Matrix4) => a.elements.every((v, i) => Math.abs(v - b.elements[i]) < 1e-6);
+  let changed = false;
+  const bodyPatterns = next.bodyPatterns!.map((p) => {
+    const o = p.of.find((id) => was.has(id) && now.has(id));
+    if (!o) return p;
+    const by = now.get(o)!.clone().multiply(was.get(o)!.clone().invert());
+    if (alike(by, new Matrix4())) return p;
+    const copies = p.copies.flatMap((c) => c.filter(([id]) => p.of.includes(id)).map(([, id]) => id));
+    const along = (c: string) => was.has(c) && now.has(c) && (alike(now.get(c)!, by.clone().multiply(was.get(c)!)) || (partOf(c, p.of) && alike(now.get(c)!, was.get(c)!)));
+    if (!copies.every(along)) return p;
+    changed = true;
+    const point = (v: [number, number, number]) => new Vector3(...v).applyMatrix4(by).toArray();
+    return { ...p, mid: point(p.mid), ...(p.mode === 'around' ? { at: point(p.at), dir: new Vector3(...p.dir).transformDirection(by).toArray() } : {}) };
+  });
+  return changed ? { ...next, bodyPatterns } : next;
 }
