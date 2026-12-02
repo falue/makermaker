@@ -13,6 +13,7 @@ Only open items: every commit that changes what you can see adds its title on to
 ## Commits to check
 
 ### 2026-12-02
+- [ ] Loader: open HASI v4: the bar runs in the middle between Autosave and 3D print, no words; once the page answers, hovering it says "Opening HASI v4.mmk" (d91d4a5) (e2e: loader-middle checks place and tooltip)
 - [x] Mode buttons hovered: their mode note under the row, no tooltip; Ortho/Persp/cog/+ View top centre, the crumb row left of them (805833a) (e2e: view-top-row)
 - [x] Mode row: Alt switches the blue mark along; the row centred on its tool button (46b36bd) (e2e: view-top-row)
 - [ ] View layout in HASI v4: open a sketch, Rectangle, Circle, Line one after the other: their mode rows cover nothing; the mode note shows under the row; Ortho/Persp/cog/+ View bottom left ride up and down with the Section view drawer; the cog's panel opens upward; Move (M) and Rotate panels at the top sit under the crumb row (79c9e38) (e2e: view-top-row checks rect + drawer)
