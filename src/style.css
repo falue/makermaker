@@ -2934,6 +2934,23 @@ input + .set-axis {
   align-items: stretch;
   width: max-content;
   min-width: 420px;
+  max-height: var(--room, 80vh); /* down to the view's bottom: more scrolls, the title and Export stay */
+  overflow-y: auto;
+}
+.export-panel > * {
+  flex-shrink: 0;
+}
+.export-panel :is(.export-head, .export-foot) {
+  position: sticky;
+  z-index: 1;
+  background: var(--panel);
+}
+.export-panel .export-head {
+  top: -4px; /* the panel's padding */
+}
+.export-panel .export-foot {
+  bottom: -4px;
+  padding-bottom: 4px;
 }
 .export-panel .export-head {
   display: grid;

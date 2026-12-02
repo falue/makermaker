@@ -3123,6 +3123,7 @@ function atTop(box: HTMLElement, cube = 120, least = 360) {
       x = Math.max(clear, centred());
     } else top = c.bottom + 6;
   }
+  box.style.setProperty('--room', `${r.bottom - top - 8}px`); // the height it has down to the view's bottom (a long panel scrolls, see .export-panel)
   keepInside(box, x, top, false, [r.left, r.top, r.right, r.bottom]);
 }
 
