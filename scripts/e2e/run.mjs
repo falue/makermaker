@@ -1,4 +1,4 @@
-// Browser checks: the app in Chrome (its own dev server), driven by mouse and keys, its state read back through
+// Browser checks: the app in Chrome (its own dev server; the page reloaded before each check), driven by mouse and keys, its state read back through
 // `window.makermakerTest` (dev only, in src/main.ts). Each file in scripts/e2e/checks is one check.
 //   npm run e2e                  all checks
 //   npm run e2e -- drag bake     the checks whose names hold "drag" or "bake"
@@ -109,10 +109,9 @@ for (const name of names) {
   const started = Date.now();
   errors.length = 0;
   try {
-    // a clean start: no field focused, no tool, an empty design
-    await page.evaluate(() => document.activeElement?.blur());
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    // a clean start: the page loaded anew (no panel, tool or focus left from the last check), an empty design
+    await page.reload();
+    await page.waitForFunction(() => window.makermakerTest, null, { timeout: 60000 });
     await t.app('reset');
     await t.idle();
     const check = (await import(join(root, 'scripts/e2e/checks', `${name}.mjs`))).default;
