@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [ ] Round face sized by Extrude: E, click a cylinder's side (Body 344 in HASI v4), pull, type 3.2, Enter: its Ø changes, no "No outline found on that face"; a flat end face with Alt to New body still makes a new body (0529283)
 - [ ] Join onto linked copies asks: HASI v4, select Body 355 (6× pattern) then holder, Join: a dialog asks; Enter: holder keeps the result with all 6 tabs in it, no ring of holders; "Into all 6" gives the old ring; Cut is not asked (de7a340)
 - [ ] Construction shape in picked areas: HASI v4, "Ball 329 3" and Body 361 build again, no "a shape of a picked area is gone"; Body 361 looks as before the circle became a construction line (e0ea9e5)
 
