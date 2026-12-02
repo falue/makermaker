@@ -4440,7 +4440,7 @@ export class Viewer implements ToolView {
     const [w, h, box, p, v] = [this.el.clientWidth, this.el.clientHeight, new THREE.Box3(), new THREE.Vector3(), new THREE.Vector4()];
     const [o, n] = f ? [new THREE.Vector3(...f.o), new THREE.Vector3(...f.n)] : [];
     for (const [id, g] of this.bodies) {
-      if (this.hidden.has(id) || box.setFromObject(g).isEmpty()) continue;
+      if (this.passed(id) || box.setFromObject(g).isEmpty()) continue;
       let [x0, y0, x1, y1, behind] = [Infinity, Infinity, -Infinity, -Infinity, false];
       for (let k = 0; k < (n ? 16 : 8) && !behind; k++) {
         p.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z);
@@ -4665,7 +4665,7 @@ export class Viewer implements ToolView {
   private bodyEdges(only?: Set<string>) {
     const out: { body: string; segs: [THREE.Vector3, THREE.Vector3][]; cut?: true; index?: number }[] = [...this.cutEdges().lines, ...this.crossEdges().lines];
     for (const [id, g] of this.bodies)
-      for (const c of this.hidden.has(id) || (only && !only.has(id)) ? [] : g.children) {
+      for (const c of this.passed(id) || (only && !only.has(id)) ? [] : g.children) {
         const groups = c.userData.edgeGroups as Uint32Array | undefined;
         if (!groups) continue;
         const kept = this.keptOf(c, g);
@@ -4947,7 +4947,7 @@ export class Viewer implements ToolView {
   corners(only?: Set<string>) {
     const out: THREE.Vector3[] = [];
     for (const [id, g] of this.bodies)
-      for (const c of this.hidden.has(id) || (only && !only.has(id)) ? [] : g.children) {
+      for (const c of this.passed(id) || (only && !only.has(id)) ? [] : g.children) {
         const xyz = c.userData.corners as Float32Array | undefined;
         if (!xyz) continue;
         const kept = this.keptOf(c, g);
@@ -6507,7 +6507,12 @@ export class Viewer implements ToolView {
 
   /** Solids of the shown bodies (also while a section draws clipped copies instead). */
   private meshes() {
-    return [...this.bodies].flatMap(([id, g]) => (this.hidden.has(id) ? [] : g.children.filter((c) => c instanceof THREE.Mesh)));
+    return [...this.bodies].flatMap(([id, g]) => (this.passed(id) ? [] : g.children.filter((c) => c instanceof THREE.Mesh)));
+  }
+
+  /** Clicks and snaps look through it: hidden, or moved by the move preview (where it would go, nothing there yet). */
+  private passed(id: string) {
+    return this.hidden.has(id) || (!!this.moving?.from.has(id) && this.moved().lengthSq() > 0);
   }
 
   private raycaster(e: MouseEvent) {
