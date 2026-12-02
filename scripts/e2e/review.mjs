@@ -1,8 +1,8 @@
 // Review notes for the user, in their Obsidian vault: one note per checklist item that needs a person (a look, a feel,
 // a failed or doubtful check), its pictures and clips beside it. The user ticks "OK" or writes under "Comment".
-//   node scripts/e2e/review.mjs collect   reads the notes back: OK ticked: the item is [x] in CHECKLIST.md; a comment
-//                                         without OK: it fails, the comment goes to looseEnds.md (with OK: a remark
-//                                         there); either way the note and its media go.
+//   node scripts/e2e/review.mjs collect   reads the notes back: the item leaves CHECKLIST.md; a comment goes to
+//                                         looseEnds.md (without OK: it failed; with OK: a remark); the note and its
+//                                         media are deleted.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,18 +60,16 @@ function collect() {
     const ok = /^- \[x\] OK/im.test(text);
     const comment = text.split(/^## Comment\s*$/m)[1]?.trim() ?? '';
     if (!ok && !comment) continue; // not looked at yet
-    const line = list.split('\n').find((l) => l.startsWith('- [ ] ') && l.slice(6).startsWith(item));
-    if (line) {
-      const plain = line.replace(/ — needs you: .*$/, '');
-      list = list.replace(line, ok ? `${plain.replace('- [ ]', '- [x]')} (you)` : `${plain} (fails, see looseEnds)`);
-    }
+    const start = item.replace(/ — needs you: .*$/, '').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+    const line = list.split('\n').find((l) => l.startsWith('- [ ] ') && l.slice(6).startsWith(start));
+    if (line) list = list.replace(`${line}\n`, '');
     if (comment) bugs.push(`- **${item.replace(/\s*\([0-9a-f]{7}\)\s*$/, '')}** (review ${new Date().toISOString().slice(0, 10)}${ok ? ', passed, a remark' : ''}): ${comment.replace(/\n+/g, ' ')}`);
     const name = basename(f, '.md');
     for (const m of existsSync(MEDIA) ? readdirSync(MEDIA).filter((m) => m.startsWith(`${name}-`)) : []) rmSync(join(MEDIA, m));
     rmSync(join(VAULT, f));
     out.push(`${ok ? '✓' : '✗'} ${item.slice(0, 70)}${comment ? ` · ${comment.slice(0, 60)}` : ''}`);
   }
-  writeFileSync(checklist, list);
+  writeFileSync(checklist, list.replace(/^### .*\n(?=#|\n|$)/gm, '')); // a day or topic left empty goes too
   if (bugs.length) {
     const ends = join(root, 'looseEnds.md');
     const head = '## From the review';
