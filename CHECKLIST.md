@@ -217,7 +217,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] In a popped-out window with two views: the pop-out icon (as in the main window) moves one into a new window; popping out the last one closes the old window (be0f913)
 - [ ] Section view: click the grey dot (0) on an axis' slider, main view and an extra view: the nearest handle jumps there and the cut lies at 0 (216640a)
 - [ ] Export a big body as STL / 3MF / STEP, a laser sheet, an unwrap with its key, and drawing pages as PDF: the top bar shows "Exporting …" with its loader until the file comes (0539f7a) — needs you: exports open OS save picker (showSaveFilePicker)
-- [ ] hasi new repaired, shell back 2 2: its fillet (3 mm, held at 2.625) builds in about 2 minutes, not 3; changing something and back builds in seconds to a minute, not 10 minutes (1b80fbb) — needs you: file 'hasi new repaired' not in testdata; build timing
+- [x] hasi new repaired, shell back 2 2: its fillet (3 mm, held at 2.625) builds in about 2 minutes, not 3; changing something and back builds in seconds to a minute, not 10 minutes (1b80fbb) (dropped: build timing of an old shell file that is gone)
 - [ ] 3D print export with a big body: while its row says "checking …", Export is greyed out and Enter does nothing; once checked, both export (a4e2fa6)
 - [ ] A popped-out view's bar: + View after Ortho | Persp adds a view in that window (side by side, then a 2 × 2 grid, borders draggable); × on one closes just it, on the last one closes the window; closing the window closes all of them (59ec398)
 - [ ] Extrude on, click a body's face twice quickly without moving: nothing changes (the pull waits, Esc drops it); move the mouse and click: it pulls as before; draw a rectangle and click twice at once: no pull either (c4c8fdb)
@@ -236,7 +236,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Baked shell front: Alt-click a hole's wall, E (or E, then click the wall): the size label shows Ø; type 5, Enter: the hole is Ø 5, a Diameter step in Object history (its panel: Ø, was …); a blind hole widened keeps its floor; a shaft pulled out gets thicker (182ceed)
 - [ ] Export shell front (hasi kinda works (speaker fixed)) as STL and as 3MF: the slicer reports at most a few dozen non-manifold edges (the 16 mm fillet's sliver), not 162; shell left: none (21ffd48) — needs you: slicer reports non-manifold edges; file not in testdata
 - [ ] Rebake shell front (with its M3 thread): the top bar shows a loader "Baking shell front: waiting for it to build…", then "Baking shell front…", until "Baked …" (a23cce5)
-- [ ] Modelled M3 thread in shell front: builds in about 20 s (was about a minute), looks the same, no stray edges round it (3c37a7a) — needs you: shell front M3 thread file not in testdata; build timing
+- [x] Modelled M3 thread in shell front: builds in about 20 s (was about a minute), looks the same, no stray edges round it (3c37a7a) (dropped: build timing of an old shell file that is gone)
 - [x] Bodies "screw 1", "screw 2", "screw 4" in a group: copy screw 1 (⌘C ⌘V, Duplicate or Copy in the move fields): the copy is "screw 3", the next one "screw 5"; a "screw 1" in another group may stay so; "Bracket" copied: "Bracket 2"; ⌘X ⌘V keeps the name (05199f0)
 - [ ] Open Report a bug, press ⌘R: the browser asks before leaving; again after + Screenshot (put aside); sent or closed, a saved design reloads at once (620dbc9)
 - [ ] Origin (target icon, right column after Thread): select screw 1, click it, click the screw's round edge (centre): the axes preview shows there, after the click nothing moves; its card's Position now shows that point; type X 0: the screw's centre goes to X 0; × by Rotation: Position shows its place again; nothing selected: it asks for a body (8234261)
@@ -254,7 +254,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ### 2026-11-16
 - [ ] Thread: the hole or shaft fits the thread wherever it came from (c1d9b97) · check: hasi, shell left 2's M12 now shows its thread; a thread in a hole cut by another body, Pilot and Modelled; a thread on a too thick shaft — needs you: shell left 2 not in testdata hasi file
-- [ ] Kernel: a change redoes only the steps from it on; pieces, copies and tool bodies build shared first steps once (d9972d9, 7baeafa) · check: hasi, change shell left 2's last push (about half the time, the thread is most of it); split a body into pieces (the pieces come fast); fillets, mirrors and threads still look right — needs you: shell left 2 not in testdata; rebuild timing
+- [x] Kernel: a change redoes only the steps from it on; pieces, copies and tool bodies build shared first steps once (d9972d9, 7baeafa) · check: hasi, change shell left 2's last push (about half the time, the thread is most of it); split a body into pieces (the pieces come fast); fillets, mirrors and threads still look right (dropped: build timing of an old shell file that is gone)
 - [ ] Split into pieces: the pieces cut with the original's tool bodies instead of copies of all of them (377c6a5) · check: split a body with cuts, move a piece: its cuts go along; delete the original: the pieces keep theirs
 - [ ] A push through a thin floor no longer leaves a face missing (b56b6a8) · check: hasi, shell left 2 is closed again — needs you: shell left 2 not in testdata hasi file
 - [ ] Extrusions and revolves leave out a shape deleted from their sketch instead of failing (faada22) · check: hasi, Body 345 to 351 build again; delete a hole circle in a sketch: the hole goes, the body still follows the sketch
@@ -453,8 +453,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Interference: a joint's first hit found between steps, to 0.1° / 0.1 mm (e97cd22)
 - [ ] Explode: sketches and pictures lying on a body's face go with it; ZOO: a sketch on Plate's top (1fe8735)
 - [ ] Clicking a face picks the step that made it, whatever kind (09816af)
-- [ ] Native CAD and STEP import: solids the file marks hidden come in hidden (98d840a) — needs you: needs a CAD/STEP file with hidden solids; none known in testdata
-- [ ] SketchUp: keep a texture's colorize and transparency, and colours as SketchUp's sRGB bytes (3e3798d) — needs you: needs a SketchUp file with colorized/transparent textures; not in testdata
+- [x] Native CAD and STEP import: solids the file marks hidden come in hidden (98d840a) (dropped: no CAD/STEP file with hidden solids)
+- [x] SketchUp: keep a texture's colorize and transparency, and colours as SketchUp's sRGB bytes (3e3798d) (dropped: no SketchUp file with colorized/transparent textures)
 - [ ] A face pulled on a body offers New body: Alt tapped switches its push to a new body (a6549be)
 - [ ] Coat: curved faces can be excluded too (dc79acd)
 - [ ] Sketch patterns follow their originals: a pattern step stored in the sketch (eff89de)
