@@ -1497,6 +1497,25 @@ function applyBoolean(op: BooleanOp) {
     toolHint = `Click the body that keeps the result · then the ones to ${{ union: 'join', subtract: 'cut it', intersect: 'intersect' }[op]} · [{confirm}] applies · [{cancel}] Abort`;
     return showSelection();
   }
+  // a join or intersect into linked copies goes into all of them: asked first, or a body sharing no steps takes them all in
+  const sharing = (id: string) => {
+    const src = doc.bodies[stepsOf(doc, id)].id;
+    return doc.bodies.filter((b) => b.id === src || b.link === src).map((b) => b.id);
+  };
+  const family = sharing(ids[0]);
+  const free = op !== 'subtract' && family.length > 1 && ids.find((id) => sharing(id).length === 1);
+  if (!free) return combine(op, ids);
+  const name = (id: string) => doc.bodies.find((b) => b.id === id)!.name;
+  const n = family.length;
+  void ask(`"${name(ids[0])}" shares its steps with ${n - 1} linked ${n > 2 ? 'copies' : 'copy'}`, `The ${{ union: 'join', intersect: 'intersect' }[op]} would go into all ${n}, each with "${name(free)}" where it lies. Or "${name(free)}" keeps the result, with all ${n} in it.`, ['Cancel', `Into all ${n}`, `All ${n} into "${name(free)}"`]).then((a) => {
+    if (history.current !== doc || a === null || a === 0) return;
+    combine(op, a === 1 ? ids : [free, ...family, ...ids.filter((id) => id !== free && !family.includes(id))]);
+  });
+}
+
+/** `applyBoolean` on bodies `ids`: the first keeps the result. */
+function combine(op: BooleanOp, ids: string[]) {
+  const doc = history.current;
   const [target, ...tools] = ids;
   // a linked copy's boolean goes to its source's steps, so every copy gets it: the tools move by the source, as they lie by the copy
   const owner = doc.bodies[stepsOf(doc, target)].id;
