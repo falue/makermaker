@@ -1964,8 +1964,8 @@ function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: {
         at: middle.clone().add(b ?? new Vector3()),
         axis: last ? fields.indexOf(last) : first,
         value: (k) => (fields[k]?.value.trim() ? (length(fields[k]!.value) ?? 0) : 0),
-        set: (k, mm) => {
-          const text = fmt(mm / UNITS[history.current.units]);
+        set: (k, mm, typed) => {
+          const text = typed ?? fmt(mm / UNITS[history.current.units]);
           if (fields[k] ? fields[k]!.value === text || (!mm && !fields[k]!.value.trim()) : !mm) return; // unchanged, or an axis not used
           if (!fields[k]) open(k);
           fields[k]!.value = text;

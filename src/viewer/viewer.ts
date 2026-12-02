@@ -622,7 +622,7 @@ export class Viewer implements ToolView {
    * The move fields' gizmo: the axis wheel at `at` (world), `axis` strong. A press on it starts the same move as
    * grabbing a body (dead zone, axis by direction, steps), which sets the axes' values (`value` at the press plus the move).
    */
-  private gizmo: { at: THREE.Vector3; axis: number | null; value(axis: number): number; set(axis: number, mm: number): void } | null = null;
+  private gizmo: { at: THREE.Vector3; axis: number | null; value(axis: number): number; set(axis: number, mm: number, text?: string): void } | null = null;
   private deadPx = 24; // dead zone radius: no axis until the pointer leaves it
   private moveLabel = Object.assign(document.createElement('div'), { className: 'size-label active', hidden: true });
   private facePick: ((face: PickedFace | null) => void) | null = null;
@@ -6625,7 +6625,14 @@ export class Viewer implements ToolView {
     const d = this.drag!;
     d.apply = (b) => {
       const v = this.inAxes(n ? b.clone().projectOnPlane(n) : b);
-      [0, 1, 2].forEach((k) => this.gizmo?.set(k, v.getComponent(k)));
+      // a distance typed goes into its axis' field as typed (a parameter stays one), turned negative when dragged back
+      const t = d.typed?.trim();
+      const mm = t ? this.host.length(t) : null;
+      const neg = (t: string) => (/^-?\$?[\w.]+$/.test(t) ? (t.startsWith('-') ? t.slice(1) : `-${t}`) : `-(${t})`);
+      [0, 1, 2].forEach((k) => {
+        const c = v.getComponent(k);
+        this.gizmo?.set(k, c, t && mm && k === d.axis ? (Math.sign(c) === Math.sign(mm) ? t : neg(t)) : undefined);
+      });
     };
     d.end = (b) => void (!b?.lengthSq() && close()); // let go where it started: no move
     d.apply(by);
