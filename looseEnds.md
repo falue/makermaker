@@ -201,4 +201,3 @@ Answers assumed where a request left a question open.
 - The first picture is the 3D view only; the whole tab needs the browser's share prompt (a picture without it would need html2canvas: not approved).
 - Typed text shows only as a field's value when it changes; keys typed into a field do not, except Enter, Esc, Tab and shortcuts.
 
-## From the checklist sweep (2026-12-02, browser checks)
