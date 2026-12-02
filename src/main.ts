@@ -2075,6 +2075,8 @@ function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: {
     if (!b) return show();
     close();
     const typed = { texts: fields.map((f) => f?.value ?? ''), turn };
+    // copies made already (Duplicate, paste) moved: again copies
+    if (b.lengthSq()) lastStep = { by: b.clone(), copy: copy.checked || !!made, linked: linked.checked };
     if (copy.checked) copyMoved(b, linked.checked, typed);
     else moveBy(b, typed);
   };
@@ -5751,8 +5753,9 @@ function loftTool() {
  * turns a line (1° steps, Shift the angle step shown as ticks, A / Shift A finer / coarser, Ctrl the minimum angle); a
  * click keeps it. A panel at the top middle of the view: Turn ° (typed or scrubbed; typed, the pointer leaves it),
  * X / Y / Z (that world axis through the point), Set axis, Set bodies (`keep`: the axis then). Enter or ✓ keeps it (one undo step), Esc puts it back.
+ * `repeat` (with `keep`): turned by its angle (copied) and kept at once.
  */
-function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
+function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }, repeat?: { angle: number; copy: boolean }) {
   if (selected.length && selectedImages().length === selected.length) return turnImages();
   if (!selected.length) {
     pending = { tool: 'move', pick: (id) => (cancelPending(), (selected = [id]), showSelection(), rotateTool()) };
@@ -5987,6 +5990,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
   const finish = (ok: boolean) => {
     if (ended) return;
     ended = true;
+    if (ok && pivot && angle) lastStep = { turn: { pivot: pivot.clone(), dir: dir.clone(), point }, angle, copy: copy.checked };
     viewer.aiming = null;
     viewer.cancelFacePick();
     box.remove();
@@ -6044,6 +6048,7 @@ function rotateTool(keep?: { pivot: Vector3; dir: Vector3; point: boolean }) {
     viewer.dropPicked();
     [pivot, dir] = [picked.at.clone().addScaledVector(picked.dir, middle.clone().sub(picked.at).dot(picked.dir)), picked.dir.clone()];
   } else return setAxis();
+  if (repeat) return (copy.checked = repeat.copy), apply(repeat.angle), finish(true);
   apply(angle);
   turnPick();
 }
@@ -8688,6 +8693,20 @@ function duplicate() {
 
 
 
+/** Duplicate: the selected shapes, else the selection, else what is clicked next. */
+const duplicateAny = () => (shapeSel.length ? duplicateShapes() : selected.length ? duplicate() : pickFor('duplicate', duplicate));
+
+/** The last move (Move fields) or turn (Rotate) kept, for Again; `copy`: it copied. */
+let lastStep: { by: Vector3; copy: boolean; linked: boolean } | { turn: { pivot: Vector3; dir: Vector3; point: boolean }; angle: number; copy: boolean } | null = null;
+
+/** ⌘D: the last move or turn once more on the selection (after a copying one the copies are selected: a row of them); none yet or nothing selected: Duplicate. */
+function again() {
+  const s = lastStep;
+  if (!s || !selected.length) return duplicateAny();
+  if ('by' in s) return s.copy ? copyMoved(s.by, s.linked) : moveBy(s.by);
+  rotateTool(s.turn, s);
+}
+
 /** Adds copies (see `copiesOf`), selects them and opens the move fields at `start` (mm), to type where they go. */
 function placeCopies({ bodies, sketches, groups, pairs }: ReturnType<typeof copiesOf>, start: Vec3, made?: { sources: string[]; copies: string[] }, doc = history.current, joints = doc.joints) {
   selected = topCopies({ bodies, sketches, groups });
@@ -9060,7 +9079,7 @@ function render() {
       return p?.body === body ? finishEdges(body, p.edges) : null;
     },
     openRenderLight: () => settingsDialog('light-render'),
-    duplicate: () => (shapeSel.length ? duplicateShapes() : selected.length ? duplicate() : pickFor('duplicate', duplicate)),
+    duplicate: duplicateAny,
     remove,
     newDoc: () => run(newDesign),
     open: () => run(openDesign),
@@ -10612,7 +10631,8 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'join')) applyBoolean('union');
   else if (pressed(e, 'subtract')) applyBoolean('subtract');
   else if (pressed(e, 'intersect')) applyBoolean('intersect');
-  else if (pressed(e, 'duplicate')) shapeSel.length ? duplicateShapes() : selected.length ? duplicate() : pickFor('duplicate', duplicate);
+  else if (pressed(e, 'duplicate')) duplicateAny();
+  else if (pressed(e, 'again')) again();
   else if (textPicked() && (pressed(e, 'copy') || pressed(e, 'cut'))) return; // text marked on the page: the browser copies it
   else if (pressed(e, 'copy')) return void copy(false); // the browser's copy event follows (see `clip`)
   else if (pressed(e, 'cut')) return void copy(true);

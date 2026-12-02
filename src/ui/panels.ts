@@ -914,7 +914,7 @@ function toolbar(ctx: UIContext): Node[] {
     tool('plane', `Work plane: a green plane on a face clicked next (or the base plane facing you), moved by an offset ({toObject}: a point's distance, e.g. /2 for halfway); drawing tools draw on it`, ctx.planeTool),
     h('hr'), // making above, organizing below
     tool(ctx.groupSelected ? 'ungroup' : 'group', ctx.groupSelected ? "Ungroup ({ungroup}): the contents move to the group's parent, staying where they are" : 'Group ({group}): the selection, or the objects clicked next ({confirm} groups them)', ctx.groupTool, on('group')),
-    tool('duplicate', 'Duplicate ({duplicate}): the selection, or the body clicked next', ctx.duplicate, on('duplicate')),
+    tool('duplicate', 'Duplicate: the selection, or the body clicked next ({again} too, while there is no move or turn to repeat)', ctx.duplicate, on('duplicate')),
     tool('delete', 'Delete ({delete}): the selection, or the body clicked next', ctx.remove, on('delete')),
     rocket(ctx.cheer),
   ];
