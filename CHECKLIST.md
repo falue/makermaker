@@ -13,6 +13,7 @@ Only open items: every commit that changes what you can see adds its title on to
 ## Commits to check
 
 ### 2026-12-02
+- [ ] Sphere (5), mode three planes: in a box's corner it moves along, type a Ø, Enter; Backspace, Esc; the next sphere keeps the mode; 5 pressed again steps the mode (9d3ea04)
 - [x] Left tabs: modelling shows Objects (eye), Aids (eye), Parameters; the drawing button adds Drawings, open, no eyes; back: the tab before (8affb49) (e2e: left-tabs-by-mode)
 - [ ] Loader: open HASI v4: the bar runs in the middle between Autosave and 3D print, no words; once the page answers, hovering it says "Opening HASI v4.mmk" (d91d4a5) (e2e: loader-middle checks place and tooltip)
 - [x] Mode buttons hovered: their mode note under the row, no tooltip; Ortho/Persp/cog/+ View top centre, the crumb row left of them (805833a) (e2e: view-top-row)
