@@ -39,6 +39,15 @@ describe('sketch patterns', () => {
     expect(patterned(s, paramLookup(doc.params), doc.units)).toBe(s);
   });
 
+  it('plain: copies of their own, no pattern kept', () => {
+    const { doc, sketch, rect } = start();
+    const made = runCommand(doc, 'sketch_pattern', { sketch, shapes: [rect], mode: 'grid', pcs: [3, 1], gap: [5, 0], plain: true });
+    expect(made.doc.sketches[0].patterns).toBeUndefined();
+    expect(made.result).toHaveLength(2);
+    // the original wider: the copies stay where they are (a following pattern would space them anew)
+    expect(shapes(followPatterns({ ...made.doc, params: { $w: ex('20') } }, made.doc)).map((q) => q.x)).toEqual([0, 15, 30]);
+  });
+
   it('around a point: turned copies all round', () => {
     const { doc, sketch } = start();
     const c = runCommand(doc, 'circle', { sketch, x: 10, y: 0, diameter: 2 });

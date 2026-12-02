@@ -277,6 +277,7 @@ export const COMMANDS: Record<string, Command> = {
       { name: 'turnCopies', type: 'boolean', doc: 'around: the copies turn with it (left out: true), else they only move', optional: true },
       { name: 'pattern', type: 'id', doc: 'an existing pattern of the sketch to change', optional: true },
       { name: 'units', type: 'enum', values: ['mm', 'cm', 'm', 'in', 'ft'], doc: "the unit of bare numbers in `gap`'s expressions (left out: mm)", optional: true },
+      { name: 'plain', type: 'boolean', doc: 'the copies are plain shapes, not following anything: no pattern kept (its result: their ids)', optional: true },
     ],
     run: (doc, a) => {
       const i = sketchOf(doc, a.sketch);
@@ -292,8 +293,13 @@ export const COMMANDS: Record<string, Command> = {
       // its copies (the old ones' ids kept) as many as its values ask for: `patterned` adds and drops them
       const pattern: SketchPattern = { id: old?.id ?? newId(), of, copies: old?.copies ?? [], ...how };
       const patterns = old ? s.patterns!.map((p) => (p.id === old.id ? pattern : p)) : [...(s.patterns ?? []), pattern];
-      const sketch = patterned({ ...s, patterns }, paramLookup(doc.params), doc.units);
-      return { doc: { ...doc, sketches: doc.sketches.map((x, k) => (k === i ? sketch : x)) }, result: pattern.id };
+      const made = patterned({ ...s, patterns }, paramLookup(doc.params), doc.units);
+      const copies = made.patterns?.find((p) => p.id === pattern.id)?.copies.flat() ?? [];
+      // plain: the pattern goes, its copies stay as shapes of their own
+      const rest = made.patterns?.filter((p) => p.id !== pattern.id) ?? [];
+      const { patterns: _p, ...bare } = made;
+      const sketch = a.plain ? { ...bare, ...(rest.length ? { patterns: rest } : {}) } : made;
+      return { doc: { ...doc, sketches: doc.sketches.map((x, k) => (k === i ? sketch : x)) }, result: a.plain ? copies : pattern.id };
     },
   },
   body_pattern: {

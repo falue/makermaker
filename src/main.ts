@@ -3156,9 +3156,9 @@ function checkbox(label: string, title: string, on: boolean, change: (on: boolea
  * Angle ° (360: evenly all the way round), the copies turned with it or only moved. Grid: X / Y / Z pcs (whole), their
  * spacing as the gap between copies or Overall (from the first's start to the last's end: switching fills it in), T:
  * the last copy's far side at a clicked point, and a turn per copy (each further copy turns that much more around its
- * middle). A selected sketch: its selected shapes (none: all) in its plane, along its X / Y, around a point in it; a
- * pattern step in the sketch (`sketch_pattern`), its copies following the originals. Shapes selected of one such
- * pattern only (originals or copies): that pattern again, to change (`editing`).
+ * middle). A selected sketch: its selected shapes (none: all) in its plane, along its X / Y, around a point in it,
+ * as plain copies (`sketch_pattern`, `plain`). Shapes selected of one pattern stored in an older file (originals or
+ * copies): that pattern, to change into plain copies (`editing`).
  */
 function patternTool(mode: 'around' | 'grid' = pickedAxis() ? 'around' : 'grid', editing?: SketchPattern | BodyPattern) {
   const doc = history.current;
@@ -3262,11 +3262,11 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
   // groups the pattern made (its copies', "Grid") start folded in the list
   let newGroups: string[] = [];
   const apply = () => {
-    // a pattern step: its copies follow what they copy, and the texts typed (parameters too)
+    // bodies: a pattern step, its copies following what they copy and the texts typed (parameters too); shapes: plain copies
     const t = texts.map((x) => x || '0');
     if (on) {
       const how = mode === 'around' ? { count: t[0], angle: t[1], at: [axis!.at.x, axis!.at.y], turnCopies } : { pcs: [t[0], t[1]], gap: [t[2], t[3]], overall, turnEach: t[4] };
-      const next = runCommand(doc0, 'sketch_pattern', { sketch: on.sketch, shapes: sources, mode, ...how, units: doc0.units, ...(editing ? { pattern: editing.id } : {}) }).doc;
+      const next = runCommand(doc0, 'sketch_pattern', { sketch: on.sketch, shapes: sources, mode, ...how, units: doc0.units, plain: true, ...(editing ? { pattern: editing.id } : {}) }).doc;
       if (history.current === doc0) history.push(next);
       else history.replace(next);
       return update();
