@@ -2078,7 +2078,7 @@ export class Viewer implements ToolView {
 
   /**
    * The visible sketch shape under the pointer, unless a body surface is nearer: the one with the nearest outline
-   * within `reachPx`, else the smallest one around the pointer.
+   * within `reachPx`, else the smallest one around the pointer (where nothing is behind it, or it lies on a surface).
    */
   private shapeAt(ray: THREE.Ray, partDistance = Infinity, reachPx = 8) {
     let best: { sketch: string; shape: string; distance: number; edge: number; area: number } | null = null;
@@ -2105,7 +2105,8 @@ export class Viewer implements ToolView {
         if (lifted(q) || !nearBox(q, u, v, reach)) continue; // too far to be near or inside
         const d = q.kind === 'circle' ? Math.min(edgeDistance(q, u, v), Math.hypot(u - q.x, v - q.y)) : edgeDistance(q, u, v); // a circle's centre picks it too
         const edge = d <= reach ? d : Infinity; // outside the reach only the inside counts
-        if (edge === Infinity && !inside(q, u, v)) continue;
+        // its inside only where nothing lies behind it or it lies on a surface (over a pocket the wall or floor seen through it counts)
+        if (edge === Infinity && (!inside(q, u, v) || (partDistance < Infinity && partDistance - distance > reach))) continue;
         const a = area(q);
         if (!best || distance < best.distance - 1e-6 || edge < best.edge || (edge === best.edge && a < best.area)) best = { sketch: s.id, shape: q.id, distance, edge, area: a };
       }
