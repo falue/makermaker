@@ -13,6 +13,12 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [ ] Sketch pattern plain: select shapes in a sketch, Pattern, grid 3 pcs: copies appear; change the original's size afterwards: the copies stay as they are (55a2268)
+- [ ] Bake linked pattern: a body with a linked pattern (Linked on), right-click the original, Bake: the original and every copy are their own rows in the list, each its own solid (19549b8)
+- [ ] Extrude target lit: draw a shape on a body's face, Extrude it; while pulling the body is outlined orange for Join and Cut, not for New body (tap Alt to step through); the same right after drawing a shape on a face (0bfc6fb)
+- [ ] Pattern keeps the list folded: Pattern a group (or a grid without Linked): the new groups / "Grid" show folded in the list; clicking bodies to pick them for Pattern unfolds nothing (067c84b)
+- [ ] Base planes small: nothing selected, New sketch: the three orange planes at the origin are a bit bigger than the origin axes, stay that size on screen while zooming, and clicks beside them reach faces or empty space (5872896)
+- [ ] Shapes drag free: in a sketch drag a shape: it moves freely in the plane; hold Shift while dragging: it moves along X or Y only; a picture on a plane the same (025296a)
 - [ ] Round face sized by Extrude: E, click a cylinder's side (Body 344 in HASI v4), pull, type 3.2, Enter: its Ø changes, no "No outline found on that face"; a flat end face with Alt to New body still makes a new body (0529283)
 - [ ] Join onto linked copies asks: HASI v4, select Body 355 (6× pattern) then holder, Join: a dialog asks; Enter: holder keeps the result with all 6 tabs in it, no ring of holders; "Into all 6" gives the old ring; Cut is not asked (de7a340)
 - [ ] Construction shape in picked areas: HASI v4, "Ball 329 3" and Body 361 build again, no "a shape of a picked area is gone"; Body 361 looks as before the circle became a construction line (e0ea9e5)
