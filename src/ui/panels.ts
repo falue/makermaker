@@ -417,8 +417,8 @@ const LEFT_TABS: [LeftTab, string, IconName][] = [
   ['params', 'Parameters', 'param'],
   ['drawings', 'Drawings', 'drawing'],
 ];
-/** The open one (remembered in this browser) and each one's filter text. */
-let leftTab: LeftTab = LEFT_TABS.find(([t]) => t === localStorage.getItem('makermaker.leftTab'))?.[0] ?? 'objects';
+/** The open one (remembered in this browser; Drawings only in drawing mode, see `pagesTab`) and each one's filter text. */
+let leftTab: LeftTab = LEFT_TABS.find(([t]) => t !== 'drawings' && t === localStorage.getItem('makermaker.leftTab'))?.[0] ?? 'objects';
 const filters: Record<LeftTab, string> = { objects: '', aids: '', params: '', drawings: '' };
 /** The Drawings tab's export format (remembered in this browser). */
 type PageFormat = 'pdf' | 'dxf' | 'svg';
@@ -429,6 +429,14 @@ export function showTab(tab: LeftTab) {
   leftTab = tab;
   beforeDollar = null;
   localStorage.setItem('makermaker.leftTab', tab);
+}
+
+/** The tab open before drawing mode: back to it after. */
+let beforePages: LeftTab = 'objects';
+/** Drawing mode entered (`on`): the Drawings tab shows and opens; left: it goes, the tab open before opens again. */
+export function pagesTab(on: boolean) {
+  if (on && leftTab !== 'drawings') (beforePages = leftTab), showTab('drawings');
+  else if (!on && leftTab === 'drawings') showTab(beforePages);
 }
 
 /** The tab open before a `$` typed in a field showed Parameters (null: none shown so): back to it when no such field has the focus. */
@@ -600,7 +608,7 @@ export function renderUI(ctx: UIContext) {
   $('custom-sections').replaceChildren(...customSections(ctx));
   // the left list is rebuilt only when what it shows changed (a big assembly lists hundreds of rows): a new selection
   // alone is marked on its rows; Parameters, Drawings and a name being edited always rebuild
-  const key = leftTab === 'params' || leftTab === 'drawings' || renaming ? null : JSON.stringify([leftTab, filters[leftTab], [...ctx.folded], ctx.hideAll, ctx.isolated, ctx.sketching, ctx.grouped && [...ctx.grouped], [...ctx.solid]]);
+  const key = leftTab === 'params' || leftTab === 'drawings' || renaming ? null : JSON.stringify([leftTab, ctx.drawings.active, filters[leftTab], [...ctx.folded], ctx.hideAll, ctx.isolated, ctx.sketching, ctx.grouped && [...ctx.grouped], [...ctx.solid]]);
   if (key === null || ctx.doc !== leftBuilt?.doc || key !== leftBuilt.key) {
     // each list scrolls on its own: where it was stays across the rebuild
     const scrolled = new Map([...$('left').querySelectorAll<HTMLElement>('.list-body')].map((b) => [b.dataset.list, b.scrollTop]));
@@ -864,7 +872,7 @@ function topbar(ctx: UIContext): Node[] {
     tool('print', TIPS.print, ctx.exportPrint),
     tool('laser', TIPS.laser, ctx.exportLaser),
     tool('unwrap', TIPS.unwrap, ctx.exportUnwrap),
-    tool('drawing', ctx.drawings.active ? 'Drawings: back to the 3D model' : 'Drawings: show the pages (again: back to the 3D model); new pages by + in the Drawings tab', ctx.drawings.toggle, ctx.drawings.active),
+    tool('drawing', ctx.drawings.active ? 'Drawings: back to the 3D model' : 'Drawings: the pages, their list in a tab of their own (again: back to the 3D model); none yet: a page of all shown objects', ctx.drawings.toggle, ctx.drawings.active),
     tool('snapshot', 'Snapshot: the bodies as a PNG with a transparent background, twice the screen resolution (no grid, sketches or selection); it also lands in the renders, ready to be rendered nicely', ctx.renderImage),
     renderButton(ctx),
     tool('material', 'Materials: pick, change and save looks; import and export', () => ctx.openMaterials()),
@@ -1543,14 +1551,18 @@ function left(ctx: UIContext): Node[] {
   const tabs = h(
     'div',
     { className: 'tabs' },
-    // a handle: its icon and count (the name on hover), room for more tabs
-    ...LEFT_TABS.map(([t, label, kind]) => {
-      const b = h('button', { className: t === leftTab ? 'on' : '', title: `${label} (${counts[t]}) · Show them`, onclick: () => t !== leftTab && (showTab(t), renderUI(latest!)) }, h('span', { className: 'kind', innerHTML: icon(kind) }), h('small', {}, String(counts[t])));
+    // a handle: its icon and count (the name on hover); Drawings only in drawing mode, else Objects and Aids with the eye that hides them all
+    ...LEFT_TABS.filter(([t]) => t !== 'drawings' || ctx.drawings.active).map(([t, label, kind]) => {
+      const hides = ctx.drawings.active ? null : t === 'objects' ? 'objects' : t === 'aids' ? 'sketches' : null;
+      const eye = hides
+        ? [h('span', { className: 'eye', innerHTML: icon(ctx.hideAll[hides] ? 'eyeOff' : 'eye'), title: ctx.hideAll[hides] ? `Show the ${hides} again as they were` : `Hide all ${hides} for now (each eye stays as it is)`, onclick: (e: MouseEvent) => (e.stopPropagation(), ctx.toggleHideAll(hides)) })]
+        : [];
+      const b = h('button', { className: t === leftTab ? 'on' : '', title: `${label} (${counts[t]}) · Show them`, onclick: () => t !== leftTab && (showTab(t), renderUI(latest!)) }, h('span', { className: 'kind', innerHTML: icon(kind) }), h('small', {}, String(counts[t])), ...eye);
       b.dataset.tab = t;
       return b;
     }),
   );
-  // over the list: a filter (typing narrows it at once; Esc clears it) and, for objects and sketches, the eye that hides them all
+  // over the list: a filter (typing narrows it at once; Esc clears it)
   const find = h('input', { className: 'filter', value: filters[leftTab], placeholder: `Filter ${LEFT_TABS.find(([t]) => t === leftTab)![1].toLowerCase()}`, spellcheck: false });
   find.dataset.path = `filter.${leftTab}`;
   find.oninput = () => ((filters[leftTab] = find.value), (find.dataset.dirty = '1'), renderUI(latest!));
@@ -1558,10 +1570,8 @@ function left(ctx: UIContext): Node[] {
     // (no value returned: false from an on-handler would cancel the key)
     if (pressed(e, 'cancel') && find.value) e.stopPropagation(), (filters[leftTab] = find.value = ''), delete find.dataset.dirty, renderUI(latest!);
   };
-  const hides = leftTab === 'objects' ? 'objects' : leftTab === 'aids' ? 'sketches' : null;
-  const all = hides ? [h('button', { className: 'icon', innerHTML: icon(ctx.hideAll[hides] ? 'eyeOff' : 'eye'), title: ctx.hideAll[hides] ? 'Show them again as they were' : `Hide all ${hides} for now (each eye stays as it is)`, onclick: () => ctx.toggleHideAll(hides) })] : [];
   const newPage = leftTab === 'drawings' ? [Object.assign(button('+ New page', ctx.drawings.addEmpty, 'A new empty page (as the last one looks); drag objects onto it or use + on a page for drawings'), { className: 'primary new-page' })] : [];
-  const head = h('div', { className: 'tree-head' }, find, ...all, ...newPage);
+  const head = h('div', { className: 'tree-head' }, find, ...newPage);
   // dropped on the head: objects to the top level
   if (leftTab === 'objects') {
     head.ondragover = (e) => (e.preventDefault(), head.classList.add('drop'));

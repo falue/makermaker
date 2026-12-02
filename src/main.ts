@@ -59,7 +59,7 @@ import { answerTabs, openElsewhere, showElsewhere, takeOver } from './io/fileTab
 import { openVersions, type Picture } from './ui/versions';
 import type { ExportBody, ExportFormat, Piece, PrintCheck, Unwrapped } from './kernel/worker';
 import type { Side } from './kernel/unwrap';
-import { commands, COPY_TIP, folderRow, measureButton, renderUI, scrub, showRenderProgress, showTab, tabOf, toObjectButton, wantsT, type Measure, type ObjectAlign, type Pick, type RenderJob, type ShapeField, type UIContext } from './ui/panels';
+import { commands, COPY_TIP, folderRow, measureButton, pagesTab, renderUI, scrub, showRenderProgress, showTab, tabOf, toObjectButton, wantsT, type Measure, type ObjectAlign, type Pick, type RenderJob, type ShapeField, type UIContext } from './ui/panels';
 import { sectionControls } from './ui/sections';
 import { explodeTree } from './viewer/explode';
 import { EXPORT_KINDS, loadSettings, openSettings, saveSettings } from './ui/settings';
@@ -740,7 +740,7 @@ const drawings = drawingsUI({
     stopTool();
     [selected, shapeSel] = [[], []];
     modelCamera ??= viewer.cameraState(); // from no pages to the first: the model's stays
-    showTab('drawings');
+    pagesTab(true);
     viewer.setOrthographic(true);
     update();
     viewer.lookAlong(new Vector3(0, 0, 1), new Vector3(w / 2, h / 2, 0), new Box3(new Vector3(0, 0, 0), new Vector3(w, h, 0)));
@@ -748,6 +748,7 @@ const drawings = drawingsUI({
   leave() {
     if (sketching) exitSketch();
     stopTool();
+    pagesTab(false);
     [selected, shapeSel] = [[], []];
     update();
     if (modelCamera) viewer.setCameraState(modelCamera);

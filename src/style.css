@@ -265,6 +265,19 @@ span.error,
 #left > .tabs small {
   line-height: 14px;
 }
+/* Objects' and Aids' eye: hides them all (a click on it does not open the tab) */
+#left > .tabs .eye {
+  display: flex;
+  margin-left: 2px;
+  opacity: 0.6;
+}
+#left > .tabs .eye:hover {
+  opacity: 1;
+}
+#left > .tabs .eye svg {
+  width: 14px;
+  height: 14px;
+}
 #left > .list-section {
   flex: 1;
 }
