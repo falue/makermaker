@@ -107,7 +107,7 @@ export type DimMode = (typeof DIM_MODES)[number];
 /** Each mode's name in its note (see `modeNote`). */
 const DIM_NAMES: Record<DimMode, string> = { linear: 'Dimension: one at a time', chain: 'Dimension: chain (each from the last point, on one line)', cumulative: 'Dimension: cumulative (each from the first point, stacked)', angle: 'Dimension: an angle (two straight lines, then where its arc goes)' };
 /** A round line in a drawing: its centre and radius (picture mm), a whole circle or an arc; `seen`: all round as seen lines; `at`: a model circle's centre (world mm; seen slanted, an ellipse in an angled drawing). */
-/** A circle or arc of a drawing; `along`: an arc's own points (picture mm), unless arcs on its circle go all round. */
+/** A circle or arc of a drawing; `along`: its own points as drawn (picture mm): an arc's, an angled drawing's ellipse's; none: a whole circle. */
 type Round = { c: P2; r: number; full: boolean; seen: boolean; at?: V3; along?: P2[] };
 /** A model circle as an angled drawing shows it: its centre (picture and world mm), radius, the ellipse it makes (picture points). */
 type Ellipse = { c: P2; at: V3; r: number; pts: P2[]; full: boolean };
@@ -1151,7 +1151,7 @@ export function drawingsUI(host: DrawingsHost) {
       // an angled drawing's ellipses: by their nearest point
       for (const e of g.ellipses) {
         const d = Math.min(...e.pts.map((q) => dist(g.map(q), p)));
-        if (d < near) [near, best] = [d, { view, round: { c: e.c, r: e.r, full: e.full, seen: true, at: e.at } }];
+        if (d < near) [near, best] = [d, { view, round: { c: e.c, r: e.r, full: e.full, seen: true, at: e.at, along: e.full ? [...e.pts, e.pts[0]] : e.pts } }];
       }
     }
     return best;
@@ -1269,7 +1269,8 @@ export function drawingsUI(host: DrawingsHost) {
     else if (!st) {
       const o = roundAt(p);
       const og = o && geometry.get(o.view)!;
-      if (o) preview = [Array.from({ length: 49 }, (_, k) => [og!.map(o.round.c)[0] + o.round.r * og!.scale * Math.cos((k * Math.PI) / 24), og!.map(o.round.c)[1] + o.round.r * og!.scale * Math.sin((k * Math.PI) / 24)] as P2)];
+      // as drawn: an arc, an ellipse; else its whole circle
+      if (o) preview = [o.round.along?.map(og!.map) ?? Array.from({ length: 49 }, (_, k) => [og!.map(o.round.c)[0] + o.round.r * og!.scale * Math.cos((k * Math.PI) / 24), og!.map(o.round.c)[1] + o.round.r * og!.scale * Math.sin((k * Math.PI) / 24)] as P2)];
     }
     if (st?.kind === 'a' && g) preview = [[g.map(st.a), next ? geometry.get(next.view)!.map(next.pt) : p]];
     const d = wouldMake(p);
@@ -2457,7 +2458,7 @@ export function drawingsUI(host: DrawingsHost) {
         if (dimMode === 'angle') return `${mode}: ${!st ? 'click a straight line of a straight drawing' : st.kind === 'line' ? 'click the second line' : 'click where its arc goes (the side it lies on: which angle)'} · the button again or [Alt]: the next mode · [{cancel}] ${st ? 'starts over' : 'stops'}`;
         if (!st) return `${mode}: click a point of a drawing${dimMode === 'linear' ? ', or a circle or arc (its Ø or R; a thread: its size)' : ''} · the button again or [Alt]: the next mode · [{cancel}] stops`;
         if (st.kind === 'a') return `${mode}: click the second point · [{cancel}] starts over`;
-        if (st.kind === 'round') return `${mode}: click where its value goes · [{otherSide}] ${flip !== st.round.full ? 'Ø' : 'R'} instead · [{cancel}] starts over`;
+        if (st.kind === 'round') return `${mode}: click where its value goes · [{otherSide}] ${flip !== st.round.full ? 'R' : 'Ø'} instead · [{cancel}] starts over`;
         if (st.kind === 'ab') return geometry.get(st.view)?.straight === false ? `${mode}: click where its line goes · [{otherSide}] its extension lines along another model axis (another plane) · [{cancel}] starts over` : `${mode}: click where its line goes (beside them: vertical, above or below: horizontal) · [Shift] held: slanted, along the points · [{cancel}] starts over`;
         if (st.kind !== 'points') return '';
         return `${mode}: click the next point${st.pts.length > 1 ? ', or click (or drag to) beside them where the line goes' : ''} · [Shift] held: slanted · [{cancel}] starts over`;
