@@ -6998,8 +6998,10 @@ function bakeTool() {
 /**
  * Bodies `ids` baked, one undo step (the `bake` command): each one's solid from the kernel as STEP, in its own
  * coordinates; sketches on their faces onto fixed planes where they are now, in the body's group (moving with it).
+ * Their linked copies (a linked pattern's) too: each a body of its own then.
  */
 async function bake(ids: string[]) {
+  ids = [...new Set([...ids, ...history.current.bodies.filter((b) => b.link && ids.includes(b.link)).map((b) => b.id)])];
   const names = history.current.bodies.filter((b) => ids.includes(b.id)).map((b) => b.name);
   const what = names.length === 1 ? names[0] : `${names.length} bodies`;
   // the top bar's loader says what it does until it is done
@@ -7024,7 +7026,11 @@ async function bakeBuilt(ids: string[], what: string, say: (label: string) => vo
   say(`Baking ${what}…`);
   const shown = new Map(bodies.map((b) => [b.id, viewer.localBox(b.id)]));
   const none = toPlace(new Matrix4());
-  const made = await Promise.all(bodies.map((b) => kernel.export('step', [{ name: b.name, color: '#888888', features: built.get(b.id)!, place: none }], false, [b.id])));
+  // a linked copy with no steps of its own is its source's solid: exported once
+  const from = (b: Body) => (b.link && !b.features.length && ids.includes(b.link) ? b.link : b.id);
+  const sources = [...new Set(bodies.map(from))];
+  const exported = await Promise.all(sources.map((id) => kernel.export('step', [{ name: bodies.find((b) => b.id === id)!.name, color: '#888888', features: built.get(id)!, place: none }], false, [id])));
+  const made = bodies.map((b) => exported[sources.indexOf(from(b))]);
   if (history.current !== doc) return fail('The design changed while baking: bake again');
   const failed = bodies.filter((_, k) => !made[k].files.length);
   if (failed.length) return fail(`Not baked: the kernel could not make ${failed.map((b) => b.name).join(', ')}`);
