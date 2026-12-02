@@ -24,8 +24,6 @@ Only open items: every commit that changes what you can see adds its title on to
 - [ ] Online bug report into a folder: online (Chrome), ⌘B, Send: a folder picker asks, pick makermaker/bug-reports: a folder <time>-<comment>/ with report.md, shots, design.mmk appears there; the next report goes there without asking (after a reload: one permission click); cancel the picker: the ZIP downloads as before (bd49bec) — needs you: OS folder picker and the reload permission click.
 - [ ] Flat drag angle lock, picture and page: drag a picture on a plane, and an item on a drawing page: free, Shift locks to the angle step (b9b5386). Note: A pressed while Shift is held is Shift A (coarser): press A before holding Shift — needs you: Flat drag angle lock of a picture on a plane / page item: a feel
 
-
-
 ### 2026-11-21
 - [ ] Drawings: a selected dimension's end point dragged follows the pointer smoothly, the value changing live; near a point of the drawing it snaps (777653f) — needs you: Smoothness of a dimension end drag is a feel.
 - [ ] Drawings: Ø and R dimensions look and behave as labels: value on a shelf, leader bending round texts and values, ISO triangle / SIA lines; drag the value: the elbow moves with it (1def54b) — needs you: Ø/R values on shelves with leaders (POM-c page, SIA); value drag not tried; review note
@@ -71,7 +69,7 @@ Only open items: every commit that changes what you can see adds its title on to
 - [ ] Save a design, laser / unwrap / 3D print / drawings export: Save to row; first export asks for the document's folder once, files land in ./laser etc.; Settings → Export renames the folders — needs you: OS folder picker on first export.
 - [ ] Title block Customer: type a long name while autosave runs: nothing gets overwritten (17303b2) — needs you: Customer typed during autosave: timing
 - [ ] Real fog slider: the whole width now spans what its first fifth did (07d0aee) — needs you: Fog slider range: a feel
-- [ ] Drawings: a cropped section keeps its outermost upright lines (fuse hunt: the plates' lobes) (4a5a31e) — needs you: fuse hunt 2's POM-c page (its cropped section) draws nothing because the end caps do not build there (see the fuse hunt 2 Shadows item). In fuse hunt CRAP the SCHNITT section shows the plates' upright end lines; whether that is the cropped case: a look. Review note written.
+- [ ] Drawings: a cropped section keeps its outermost upright lines (fuse hunt: the plates' lobes) (4a5a31e) — needs you: fuse hunt 2's POM-c page (its cropped section) draws nothing because the end caps do not build there (a known bug, in looseEnds.md: 21 bodies there fail with 'its picked areas are no longer closed by their lines', the POM-c endkappe B ones among them). In fuse hunt CRAP the SCHNITT section shows the plates' upright end lines; whether that is the cropped case: a look. Review note written.
 - [ ] Light: a fresh browser's sun follows the camera; the material previews lit from the camera side (90abfb2) — needs you: Fresh browser light: needs a clean profile
 - [ ] Exports: the key drawing's dotted circles and lines are one dotted line each (SVG and DXF); a DXF page's hidden lines dashed, own dotted pens dotted (20ef818) — needs you: Exported key drawing dotted lines in SVG/DXF: open the files
 - [ ] Render queue: no bar over the right panel; a ring around Render nice fills, its tooltip "nn % · k/n images" (1860646) — needs you: Render ring and tooltip: not tried (renders take long)
@@ -140,7 +138,7 @@ Only open items: every commit that changes what you can see adds its title on to
 - [ ] Pages: pasted pictures and text land on the page; the unload warning set both ways (b652686) — needs you: Unload warning both ways is a browser beforeunload dialog; pasting pictures from the clipboard needs a human.
 - [ ] Drawings: snap corners only where a drawing has lines (no stray far dimension); one focus outline on a title block value field (d83caa8) — not checked yet: Not reached: needs a dedicated drawing-page setup (snap/strict-paper) that did not fit this batch's time.
 
-
+### 2026-11-15
 - [ ] Paper: grips, snap points and the turning point as squircles, as everywhere (8bd376f) — needs you: 9 px marks on a page are too small at DPR 1 to tell squircle from square; review note written.
 - [ ] Drawings: the Text tool snaps and shows guides as the drawing tools (it is one now); dimensions' lines and texts' outlines are snap lines for drawing tools (d2d04a7) — not checked yet: Not reached: needs a dedicated drawing-page setup (snap/strict-paper) that did not fit this batch's time.
 - [ ] Dimension tool: snaps to the model's 3D corners; on turned and angled drawings it measures their true distance (32f3fc9) — not checked yet: Not reached: needs a dedicated drawing-page setup (snap/strict-paper) that did not fit this batch's time.
@@ -152,7 +150,7 @@ Only open items: every commit that changes what you can see adds its title on to
 - [ ] Strict paper mode: no group turn, off-screen arrow, Ctrl previews or model info on a page; Fit frames the page (817e320) — not checked yet: Not reached: needs a dedicated drawing-page setup (snap/strict-paper) that did not fit this batch's time.
 - [ ] Drawings: add a drawing to a page, drag drawings between pages, page settings under the drawing's, PDF/SVG/DXF on top of the Drawings tab (3d62fce) — needs you: Add a drawing to a page and page settings under the drawing's work. PDF/SVG/DXF are now at the bottom of the Drawings tab (later change). Dragging a drawing between pages did not work with Playwright dragTo; needs a hand check.
 
-
+### 2026-11-14
 - [ ] End faces of extrusions grown against their plane look out of the body (6909851) — not checked yet: Not reached: needs a specific modelling setup (groups on work planes / extrusion faces / sweeps / finishes) that did not fit this batch's time.
 - [ ] Sketches on an extrusion's start face follow the body, as end-face ones do (ac957cc) — not checked yet: Not reached: needs a specific modelling setup (groups on work planes / extrusion faces / sweeps / finishes) that did not fit this batch's time.
 - [ ] Ground grid a hair away from the camera: a face lying on the ground covers it (b2e3fa6) — needs you: Visual or camera-dependent (grid depth, section line views, turned-group camera, pick behind camera, hatch spacing on zoom); best judged by eye.
@@ -173,7 +171,7 @@ Only open items: every commit that changes what you can see adds its title on to
 - [ ] Background and photo sphere belong to the design (its view and renders); the last chosen one is what new designs start with (320c10a) — needs you: doc.background is part of the design state; 'new designs start with the last chosen one' not confirmed: no background choice found in Settings > 3D view to change it from the check
 - [ ] View: right-click on a sketch shape exports the sketch; image drags open their move fields at the first step; interference rows say when a body was checked without clearance (af7260d) — not checked yet: Not checked: right-click export on a sketch shape, image drag move fields, interference no-clearance note
 
-
+### 2026-11-13
 - [ ] Live render: a changed Aspect restarts it with the scene kept (no new BVH) (a0576c7) — needs you: Live render Aspect restart (no new BVH) needs eyes on the live render
 - [ ] Renders: a long glowing body lights from a row of lamps along it; the live render's frame shows while it waits and its picture sits in the middle (d634a92) — needs you: Glowing long body lamp row and live render frame placement need eyes on a render
 - [ ] Paste in another tab brings tool bodies, source sketches and parameters along; a section's set axis can go back to its own line; cad.sphere_planes (27f08f3) — needs you: Paste into another tab needs a second tab and the clipboard; not checked
@@ -190,7 +188,7 @@ Only open items: every commit that changes what you can see adds its title on to
 - [ ] Delete on picked faces of a fillet or chamfer the view does not know as its parts: the step goes (4f41acc) — not checked yet: Could not make a fillet face the view does not know: Alt-clicking a fillet face picks it as 'A part of a finish' (Del leaves that edge out), the other path
 - [ ] Tooltips: titles, points, gaps, white keys and stressed words, axis colours (433b6a5) — needs you: Rich tooltip (Max stretch) renders title, gap, points and bold words; whether it looks right, and the white keys / axis colours, need a person
 
-
+### 2026-11-12
 - [ ] Bumps: a fractal rough surface, no seam on curved faces (3416ee3) — needs you: Fractal bump look needs eyes on a render of a curved face
 - [ ] Drawers slide open and shut with easing (7a80c33) — needs you: Easing feel; clip of the Python terminal drawer opening and shutting attached.
 - [ ] Size labels move off the view cube and the view's other controls (3321ea2) — needs you: Size labels keeping off the view cube: judge by eye while dragging a size
@@ -199,9 +197,9 @@ Only open items: every commit that changes what you can see adds its title on to
 
 The list from before 2026-11-12 (by topic), to pick from.
 
-
 Loose ends fixed 2026-11-08:
 
+### New since 2026-11-07 17:00
 - [ ] Revolve, Sweep and Loft picking a shape: a click inside a closed shape picks it too, not only its outline — not checked yet: Not reached within the time budget for this batch (sketch/drawing interaction detail; needs its own careful run).
 - [ ] Rotate: Set bodies (beside the axis buttons): the turn so far goes back, clicks pick what turns (again: dropped), Enter turns those around the same axis — not checked yet: Not reached within the time budget for this batch (sketch/drawing interaction detail; needs its own careful run).
 - [ ] View top left, one under the other: breadcrumbs, the mode note (3 s), Section at sketch, 3D line; the floating panel at the top stays centred in the view whatever the column's width, and moves right just clear of it only where they would overlap (no room: below it), back to the centre when the mode note goes; nothing overlaps — needs you: Sketch mode shows breadcrumb 'Sketch: Sketch 1' with 'Section at sketch' under it, no overlap with the floating panel (shots h2/08, h9/06). The 3 s mode note and the panel moving clear/back are timing; needs a person.
@@ -212,7 +210,6 @@ Loose ends fixed 2026-11-08:
 - [ ] testdata/LIO test with lights.mmk: round edges still give their top / side guides while drawing — needs you: LIO test file gone; guides while drawing are visual.
 
 Selection first, then the tool:
-
 
 Groups, origins, view:
 
@@ -246,9 +243,9 @@ Tools:
 - [ ] SVG and DXF import keep arcs and curves (a rounded rect, an ellipse, a spline); laser export keeps arcs (SVG arcs, DXF bulges), opens at true size in Illustrator / LightBurn — needs you: Opening the exports in Illustrator / LightBurn at true size needs other programs; the SVG/DXF import of arcs and the laser export were not checked here.
 - [ ] Renders: Save to with the real folder picker and its permission prompts (tried headless only) — needs you: Real folder picker and permission prompts.
 
-
 Only typechecked or tested at kernel level, or impossible for a test browser.
 
+### Check these first: never run in a browser
 - [ ] Terminal icon over the scripts closes and opens the prompt; the border to the scripts drags; width survives a reload — not checked yet: Not reached within the time budget for this batch (sketch/drawing interaction detail; needs its own careful run).
 - [ ] Offset on a slot, a line with arcs, a bezier: outside, inside — not checked yet: Not reached within the time budget for this batch (sketch/drawing interaction detail; needs its own careful run).
 - [ ] Arc tangent at both ends between straight sides: dragging its middle slides both ends along the sides — not checked yet: Not reached within the time budget for this batch (sketch/drawing interaction detail; needs its own careful run).
@@ -275,19 +272,11 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Violet handles readable in the light theme — needs you: Readability is a design judgement.
 - [ ] Typed labels: no gap between what is typed and the grey rest; axis letter in colour; the caret sits right — needs you: No gap, axis letters coloured (L orange, W green). Doubtful: the zero-width caret covers the first grey letter ('$th|ck', the i hidden), and the inactive L label still shows a caret after Tab moved to W. Review note written.
 
-
+### Line tool
 - [ ] Arc icon: its line runs into the arc tangentially — needs you: Icon design judgement; crop of the four Line mode icons attached (arc is the 4th).
 - [ ] All four mode icons read well — needs you: Icon design judgement; crop attached.
 
-
-
-
-
-
-
-
-
-
+### Python terminal and scripts
 - [ ] Columns 2:1; a window much narrower still works — needs you: The 2:1 columns were replaced by draggable panes (scripts list 220 px at first). At 820 px window width the terminal still runs scripts, but the whole app overflows to the right (scripts column at x=968, page scrolls) - judge whether that narrow is meant to work.
 - [ ] First open: "Loading Python…", then "cad is ready"; offline after one load — needs you: Passed: first open printed "Loading Python…" then "Python 3.14.2 · cad is ready". Open: offline after one load needs the production build (public/sw.js is registered only when import.meta.env.PROD); the dev server checks cannot show it
 - [ ] A folder with .py files and other files or sub-folders: only the .py files listed — needs you: Needs a real folder picked.
@@ -303,7 +292,7 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Upload button: several .py at once, a taken name gets a number, the last opens — needs you: OS file picker (showOpenFilePicker).
 - [ ] Drop .py files on the list: scripts, not an import or a design load; drop elsewhere still imports — needs you: Drop elsewhere: a .obj dropped on the view imported (body tetra). Drop of a .py on the list: no import, no design load, but a synthetic drop carries no file handles, so the app said "Drop .py files or a folder here.": whether real dropped .py files become scripts needs a real drag from Finder
 
-
+### Speed
 - [ ] Lamp: play a joint: fluid; Repeat on for a while — needs you: Smoothness of joint playback.
 - [ ] Lamp with its section on: fluid; the caps and outlines follow the moving parts — needs you: Smoothness with section, real GPU.
 - [ ] Lamp with the work plane: its green lines follow a body moving through it — needs you: No jointed lamp part crosses the Sign plane; the Wedge placed through it shows no clearly visible green crossing line in the screenshots (only the tinted plane). Review note written.
@@ -315,23 +304,21 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] LIO: a click selects at once; Esc and the next clicks have no hitch either — needs you: Hitch-free clicks: timing perception; LIO .mmk gone.
 - [ ] Soft shadows on: turning the view keeps the shadows right (no flicker, no missing corners) — needs you: Shadow flicker during orbit needs eyes on motion.
 
-
+### Angle control, panels, edge references
 - [ ] Rotate, Cut Turn °, Work plane, Draft, Revolve, Pattern Angle and Turn: same orange arc and value at the part — needs you: Orange arc and value at the part seen for Rotate and Cut Turn °. Work plane, Draft, Revolve and Pattern Angle/Turn not driven: please compare those by eye.
 - [ ] Turn button in those fields: pointer turns; click keeps, Esc puts back — needs you: Rotate and Cut: pointer turns the value, click keeps, Esc puts back (checked earlier). The Turn button in the other tools' fields not driven.
 - [ ] Cut and Work plane: picking an axis starts turning at once — needs you: Cut: picking an axis (Set axis) starts turning at once with the pointer - checked. Work plane axis pick not driven.
 - [ ] Shift, A / Shift A, Ctrl, digits and T work the same in all of them — needs you: Rotate: Shift steps, A / Shift A, Ctrl 0.01°, digits and T all work; Cut panel: T and digits work. The other tools (Work plane, Draft, Revolve, Pattern) not driven.
 - [ ] Position and Rotation one aligned block; extrude card: Add / Cut buttons, aligned rows; link button — needs you: Position/Rotation block aligned. Extrude step opens as a floating panel: H, Back, Edit S, Unlink, ✓ - no Add/Cut buttons on a first extrusion. Layout is a look; review note written.
 
-
+### Bug fixes from the last list
 - [ ] ⌘V: a copied picture, copied file, copied objects: each does its own thing — needs you: OS clipboard with a copied picture and file.
 
-
+### Images
 - [ ] Drag selected sketch shapes: the move fields open and follow the drag, Enter moves, a slanted sketch's shapes stay in its plane — needs you: Not driven: dragging selected sketch shapes needs shape selection inside a sketch (and a sketch on a slanted plane); try by hand.
 - [ ] ⌘V imports a picture at the pointer; images in nice renders — needs you: OS clipboard; render judgement.
 
-
-
-
+### Views and layout
 - [ ] Section view and Joint animation drawers: titles low, Section view open at first, remembered — needs you: Drawers as described at first start; remembered state not tried. Review note written.
 - [ ] View borders drag in all directions; four views a 2 x 2 grid; saved per browser — needs you: Four views form a 2 x 2 grid; border dragging and keeping it per browser not tried. Review note written.
 - [ ] View header: Ortho | Persp left, side, swap, close in the middle; read only note right, in italics — needs you: Header differs from the text: read only (italic) sits in the middle, swap/side/close at the right. Review note written.
@@ -339,48 +326,23 @@ Only typechecked or tested at kernel level, or impossible for a test browser.
 - [ ] Colour fields as pills, info box at the bottom of its column, hotkey buttons square — needs you: Layout look. Review note written.
 - [ ] Photo spheres: built-in ones listed, reverse order, 70° height same in view and render — needs you: Built-ins listed; order and render match need eyes. Review note written.
 
-
+### Drawing aids and small tools
 - [ ] Tangent circle: dashed bisector, snaps like a guide, G keeps it; clicks not refused early — needs you: Not driven: the tangent circle's dashed bisector, its guide snap and G need a hand-drawn tangent circle.
 - [ ] Draft: drag its body for the angle, angle snaps; off while Set axis picks; icon shows one side drafted — needs you: Not driven: Draft angle by dragging its body, its snapping and the Set axis pause need a hand; icon look too.
 - [ ] Selected body in a group shows through the rest; sections only touch what they cut — needs you: X-ray seen: selecting a body of a group makes everything else see-through. Sections part not tried. Review note written.
 
-
-
-
+### Materials, light, photo spheres
 - [ ] Photo sphere: + adds one, Turn spins it, orbit follows, ortho and persp both right; render shows the same photo — needs you: Needs a panorama file and a render to compare. Review note written.
 
-
-
-
-
-
+### Joints (J)
 - [ ] Repeat: back and forth smoothly, no jump at the ends — needs you: Smoothness of Repeat.
 
-
+### To object (T)
 - [ ] Same icon and words on every To object button and in the pointer's note — needs you: Buttons are one shared toObjectButton (target icon, title 'T: to object · …'), the pull's size label has the same icon + T. The pointer's notes while aiming differ in wording per place: pull/draw 'Its distance goes into the size', panel fields 'To object: click, its value goes into the field', move fields 'Click a corner, edge or face to move to', section 'Click a corner, edge or face: the cut goes through it', joint 'The max points the moving part at it'. Whether that counts as 'same words' is yours to judge
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+### Export
 - [ ] Export STEP: selected bodies (else all shown) as named, coloured parts; opens in another CAD tool — needs you: Save dialog and another CAD tool.
 
-
-
-
+### Small things
 - [ ] Sideways trackpad swipe does not go back in Chrome — needs you: style.css sets overscroll-behavior-x: none on html and body; the gesture needs a trackpad.
-
-
-
 
