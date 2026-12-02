@@ -3433,15 +3433,16 @@ function projectTool() {
     const x = exact(body, index);
     return x && projectedEdge(x, frame);
   };
-  // the edge clicked last (a double-click's second click adds nothing; its chain then takes that edge's place)
-  let last: { key: string; at: number; ids: string[] } | null = null;
-  const recent = (key: string) => last?.key === key && performance.now() - last.at < 600;
+  // the edges added last: a click on one of them soon after adds nothing (a double-click's clicks, also ones that come
+  // in after its chain); a chain takes their place
+  let last: { keys: string[]; at: number; ids: string[] } | null = null;
+  const recent = (key: string) => !!last?.keys.includes(key) && performance.now() - last.at < 600;
   viewer.edgeChain = (refs) => {
     const edges = refs.flatMap((r) => exact(r.body, r.edge!) ?? []);
     if (edges.length < refs.length) return fail(mesh);
-    const was = refs.map((r) => `${r.body}:${r.edge}`).find(recent) ? last!.ids : [];
-    last = null;
-    add(projectedLoops([edges], frame), false, was);
+    const keys = refs.map((r) => `${r.body}:${r.edge}`);
+    const was = keys.some(recent) ? last!.ids : [];
+    last = { keys, at: performance.now(), ids: add(projectedLoops([edges], frame), false, was) };
   };
   const face = async (f: FaceItem) => {
     const steps = built.get(f.body);
@@ -3484,7 +3485,7 @@ function projectTool() {
         if (recent(key)) last!.at = performance.now();
         else if (made === undefined) fail(mesh);
         else if (!made) fail('That edge stands square to the sketch: seen onto it, it is a point');
-        else last = { key, at: performance.now(), ids: add([made]) };
+        else last = { keys: [key], at: performance.now(), ids: add([made]) };
       } else if (p.what === 'on face' && p.item) {
         const made = await face(p.item);
         if (made.length) add(made);
