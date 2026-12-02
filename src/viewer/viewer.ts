@@ -4122,8 +4122,9 @@ export class Viewer implements ToolView {
 
   /** The pointer moved in window `win` while the command box's key is held: the view under it pans, with Shift orbits. */
   private navMove(e: PointerEvent, win?: Window) {
-    if (!this.navHeld || e.buttons) return;
-    this.navTravel += Math.hypot(e.movementX, e.movementY);
+    if (!this.navHeld) return;
+    this.navTravel += Math.hypot(e.movementX, e.movementY); // a drag too (Space + drag pans a page): the box stays shut
+    if (e.buttons) return;
     (win ?? window).document.body.classList.toggle('nav-orbit', e.shiftKey);
     const at = this.viewAt(e.clientX, e.clientY, win);
     if (at && this.navTravel > 4) this.moveFree(at.controls, at.view, e.movementX, e.movementY, e.shiftKey);
