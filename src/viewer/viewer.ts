@@ -85,6 +85,8 @@ export interface ViewerHost {
   fit(): void;
   /** `add`: Shift- or ⌘ / Ctrl-click, adds the body to the selection or removes it. */
   select(id: string | null, add: boolean): void;
+  /** A sketch is open: Alt-picked faces and edges select no body (that would leave it), Project takes them. */
+  sketching(): boolean;
   /** Body `id`'s own right-click items (fold, links, a drawing page …), below the face menu's. */
   bodyItems(id: string): { label: string; title?: string; run(): void }[];
   /** A right-click on a shape of sketch `id` at screen (x, y): its menu. */
@@ -6555,14 +6557,15 @@ export class Viewer implements ToolView {
       return this.startShapeMove(ray.ray, shape.sketch, member && this.selectedShapes.length > 1 ? shape.shape : null, e);
     }
     if (picksFace(e)) {
+      const own = (body: string, add: boolean) => this.host.sketching() || this.host.select(body, add);
       // a double press: the tangent chain
       const loop = this.twice('pick', e) ? this.edgeLoop(e) : null;
-      if (loop) return this.host.select(loop.body, false), this.pickEdges(loop);
+      if (loop) return own(loop.body, false), this.pickEdges(loop);
       // an edge near the pointer, else the face: its body selected and the part picked (a face: E pulls it, S sketches on it);
       // Shift adds it to (or takes it from) the parts picked: edges on that body, faces on any body (all selected)
       // on a fillet's or chamfer's face (before its edges): that part of the finish selected, as a plain click does (Del
       // leaves its edge out); pressed again, its size drags
-      const finish = !role(e, 'add') && hit && this.finishAt(hit);
+      const finish = !role(e, 'add') && !this.host.sketching() && hit && this.finishAt(hit);
       if (finish) {
         const id = hit!.object.userData.bodyId as string;
         if (this.finishSel?.body === id && this.finishSel.feature === finish.feature) return this.host.dragFinish(id, finish.feature, hit!.point.clone()), void (this.toolPress = !!this.tool);
@@ -6574,8 +6577,8 @@ export class Viewer implements ToolView {
       const body = edge?.body ?? (hit!.object.userData.bodyId as string);
       // what is picked already (selecting below starts over)
       const [edges, faces] = [this.pickedEdge?.body === body ? this.pickedEdge.edges : [], this.pickedFaces];
-      if (edge || !role(e, 'add') || !faces.length) this.host.select(body, false);
-      else if (!this.selection.includes(body)) this.host.select(body, true);
+      if (edge || !role(e, 'add') || !faces.length) own(body, false);
+      else if (!this.selection.includes(body)) own(body, true);
       if (edge) {
         const had = role(e, 'add') ? edges : [];
         const same = (segs: [THREE.Vector3, THREE.Vector3][]) => segs.length === edge.segs.length && segs[0][0].distanceTo(edge.segs[0][0]) < 1e-6;

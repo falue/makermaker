@@ -341,6 +341,7 @@ function revealInList(id: string | null) {
 
 const viewer = new Viewer(document.getElementById('viewport')!, {
   fit: () => fit(),
+  sketching: () => !!sketching,
   select(id, add) {
     const forPattern = pending?.tool === 'pattern';
     select(id, add);
