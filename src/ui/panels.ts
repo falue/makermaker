@@ -1539,7 +1539,7 @@ function left(ctx: UIContext): Node[] {
   find.oninput = () => ((filters[leftTab] = find.value), (find.dataset.dirty = '1'), renderUI(latest!));
   find.onkeydown = (e) => {
     // (no value returned: false from an on-handler would cancel the key)
-    if (pressed(e, 'cancel') && find.value) e.stopPropagation(), (filters[leftTab] = ''), renderUI(latest!);
+    if (pressed(e, 'cancel') && find.value) e.stopPropagation(), (filters[leftTab] = find.value = ''), delete find.dataset.dirty, renderUI(latest!);
   };
   const hides = leftTab === 'objects' ? 'objects' : leftTab === 'aids' ? 'sketches' : null;
   const all = hides ? [h('button', { className: 'icon', innerHTML: icon(ctx.hideAll[hides] ? 'eyeOff' : 'eye'), title: ctx.hideAll[hides] ? 'Show them again as they were' : `Hide all ${hides} for now (each eye stays as it is)`, onclick: () => ctx.toggleHideAll(hides) })] : [];
