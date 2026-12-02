@@ -659,7 +659,7 @@ Tools:
 - [ ] Hints end in "[Enter] Finalize"; pick lists say "(a second click drops it)"
 - [ ] A click on a work plane in the view selects it (in front of the body there); Tab / Shift Tab cycle bodies and work planes under the pointer, nearest first
 - [ ] Line tool: the line being drawn snaps along its own sides, their middles, A / Shift A, crossings
-- [ ] failed2.mmk: the circle with the spike extrudes as one solid; a line crossing itself closes two areas that extrude — needs you: testdata/failed2.mmk; vanished from testdata during triage
+- [x] failed2.mmk (rebuilt in the check): the circle with the spike extrudes as one solid; a line crossing itself closes two areas that extrude (e2e)
 - [ ] Draw a rectangle on a box's top and pull up: the label says Join, the box grows (one body); pull down: Cut, a pocket; a tap of Alt switches Join / Cut / New body (Cut only where the pull overlaps the box; the tag in the label its coloured icon and ⌥); Alt held still pulls both ways
 - [ ] The same on a box's side face, and with Extrude (E) on a sketch on a face
 - [ ] Click the pocket's wall: it lights orange, the hint names the step, Del removes the pocket

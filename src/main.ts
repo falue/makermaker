@@ -10682,14 +10682,19 @@ if (import.meta.env.DEV) {
       const f = viewer.sketches.find((s) => s.id === id)?.frame;
       return f ? page(new Vector3(...toWorld(f, u, v))) : null;
     },
+    /** Body `id` as last built: volume (mm³), box, separate pieces, the step that failed or broke it, a kernel error. */
+    solid: (id: string) => {
+      const m = viewer.measure(id);
+      return { volume: m?.volume ?? 0, box: m ? [m.box.min.toArray(), m.box.max.toArray()] : null, pieces: pieceCounts.get(id) ?? 0, broken: brokenSteps.get(id)?.error ?? null, error: kernelErrors.get(id)?.error ?? null };
+    },
     /** Body `id`'s middle on the page. */
     body: (id: string) => {
       const b = viewer.measure(id)?.box;
       return b ? page(b.getCenter(new Vector3())) : null;
     },
-    /** Looks along `n` (from the scene to the eye) at all bodies and the origin, fitted. */
-    look: (n: Vec3) => {
-      const box = history.current.bodies.reduce((b, x) => b.union(viewer.measure(x.id)?.box ?? new Box3()), new Box3().expandByPoint(new Vector3()));
+    /** Looks along `n` (from the scene to the eye) at all bodies and the origin (or box `around`), fitted. */
+    look: (n: Vec3, around?: [Vec3, Vec3]) => {
+      const box = around ? new Box3(new Vector3(...around[0]), new Vector3(...around[1])) : history.current.bodies.reduce((b, x) => b.union(viewer.measure(x.id)?.box ?? new Box3()), new Box3().expandByPoint(new Vector3()));
       viewer.lookAlong(new Vector3(...n), box.getCenter(new Vector3()), box.isEmpty() || box.min.equals(box.max) ? undefined : box);
     },
     tool: { pattern: () => patternTool(), bake: () => bakeTool() },
