@@ -32,6 +32,12 @@ describe('toBuild', () => {
     expect(toBuild(all, 'b', sk, () => undefined)).toMatch('deleted');
   });
 
+  it('drops a shape turned into a construction line from its picked areas, an area inside only it goes', () => {
+    const areas = [{ in: ['r', 'c'], out: [] }, { in: ['r'], out: ['c'] }];
+    const built = toBuild({ ...linked, source: { kind: 'sketch', sketch: 's', shapes: ['r', 'c'], areas } }, 'b', new Map([['s', sketch(false)]]), () => undefined);
+    expect(typeof built === 'object' && built?.type === 'extrude' && built.areas).toEqual([{ in: ['c'], out: [] }]);
+  });
+
   it('reports a sketch of construction lines only', () => {
     expect(toBuild(linked, 'b', new Map([['s', sketch(true)]]), () => undefined)).toMatch('construction or open lines');
   });

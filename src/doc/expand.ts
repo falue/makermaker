@@ -69,15 +69,20 @@ export function toBuild(
   if (source.kind === 'own') return { ...rest, plane: source.plane, profiles: source.profiles, areas: source.areas };
   const sketch = sketches.get(source.sketch);
   if (!sketch) return 'its sketch was deleted';
-  // a shape deleted from the sketch is left out: an area it cut out of grows over where it was, one made of it goes
+  // a shape deleted from the sketch is left out: an area it cut out of grows over where it was, one made of it goes;
+  // one turned into a construction line no longer bounds its areas (an area inside only such lines goes)
   const has = (id: string) => sketch.shapes.some((s) => s.id === id);
-  const areas = source.areas?.filter((a) => a.in.every(has)).map((a) => (a.out.every(has) ? a : { ...a, out: a.out.filter(has) }));
+  const bounds = (id: string) => sketch.shapes.some((s) => s.id === id && !s.construction);
+  const kept = source.areas?.filter((a) => a.in.every(has));
   const found = source.shapes.filter(has).map((id) => sketch.shapes.find((s) => s.id === id));
-  if (!found.length || areas?.length === 0) return 'its shapes were deleted from its sketch';
+  if (!found.length || kept?.length === 0) return 'its shapes were deleted from its sketch';
   // construction lines never extrude, open lines only where they close areas picked (else also when a shape became one later)
   const lined = source.areas?.some((a) => a.at);
   const profiles = found.filter((s) => !s!.construction && (lined || s!.kind !== 'line'));
-  if (!profiles.length) return 'its shapes are all construction or open lines';
+  const areas = kept
+    ?.map((a) => (a.in.every(bounds) && a.out.every(bounds) ? a : { ...a, in: a.in.filter(bounds), out: a.out.filter(bounds) }))
+    .filter((a) => a.at || a.in.length);
+  if (!profiles.length || areas?.length === 0) return 'its shapes are all construction or open lines';
   const p = sketch.plane;
   const plane = p.kind === 'base' ? p : p.kind === 'cap' && p.body === body ? ({ kind: 'cap' as const, feature: p.feature, ...(p.start ? { start: true as const } : {}) }) : faceOf(p);
   if (!plane) return null;
