@@ -1308,6 +1308,7 @@ function select(id: string | null, how: Pick = false) {
   if (finishSel) viewer.setFinishMark((finishSel = null));
   if (stepSel) selectStep(null);
   if (id && picks(id)) return pending!.pick(id, how);
+  if (!id && pending?.tool === 'boolean') return; // empty space keeps a Join's or Finger joint's picks (a double-click there applies them)
   // Extrude picking: a sketch chosen in the list adds its shapes (inner ones holes), or drops them
   if (extruding?.picking() && id && history.current.sketches.some((s) => s.id === id)) return void (extruding.pickSketch(id) || fail('Nothing to extrude in that sketch'));
   if (sketching && id !== sketching) exitSketch();
