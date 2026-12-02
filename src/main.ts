@@ -10594,6 +10594,9 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'toggleVisible')) selected.length ? toggleVisible() : pickFor('hide', toggleVisible);
   else if (pressed(e, 'delete')) remove();
   else if (selected.length && pressed(e, 'deselect')) select(null);
+  else if (pressed(e, 'join')) applyBoolean('union');
+  else if (pressed(e, 'subtract')) applyBoolean('subtract');
+  else if (pressed(e, 'intersect')) applyBoolean('intersect');
   else if (pressed(e, 'duplicate')) shapeSel.length ? duplicateShapes() : selected.length ? duplicate() : pickFor('duplicate', duplicate);
   else if (textPicked() && (pressed(e, 'copy') || pressed(e, 'cut'))) return; // text marked on the page: the browser copies it
   else if (pressed(e, 'copy')) return void copy(false); // the browser's copy event follows (see `clip`)

@@ -1088,16 +1088,19 @@ function booleanMenu(ctx: UIContext) {
     ['intersect', 'Intersect', 'only where all of them overlap'],
   ];
   return [
-    ...ops.map(([op, label, title]) => menuItem(op, label, `${label}: ${title}`, () => ctx.boolean(op))),
+    ...ops.map(([op, label, title]) => menuItem(op, label, `${label} (${boolKey(op)}): ${title}`, () => ctx.boolean(op))),
     menuItem('fingers', 'Finger joint', 'Finger joint: bodies that overlap or touch cut into interlocking fingers (two, or a whole box: each pair that meets): for gluing sheets together', ctx.fingerJoint),
   ];
 }
 
+/** A boolean's key, as shown in its button's tooltip. */
+const boolKey = (op: BooleanOp) => keysOf(op === 'union' ? 'join' : op).map(comboText).join(' ');
+
 function booleanTools(ctx: UIContext, picked = () => {}) {
   const ops: [BooleanOp, string][] = [
-    ['union', 'Join: one body from all of them'],
-    ['subtract', 'Cut: the others cut the first'],
-    ['intersect', 'Intersect: only where all of them overlap'],
+    ['union', `Join (${boolKey('union')}): one body from all of them`],
+    ['subtract', `Cut (${boolKey('subtract')}): the others cut the first`],
+    ['intersect', `Intersect (${boolKey('intersect')}): only where all of them overlap`],
   ];
   return [...ops.map(([op, title]) => tool(op, title, () => (picked(), ctx.boolean(op)))), tool('fingers', 'Finger joint: the bodies cut into interlocking fingers where they overlap or touch (several: each pair that meets)', () => (picked(), ctx.fingerJoint()))];
 }
