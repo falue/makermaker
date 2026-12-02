@@ -3,11 +3,12 @@
 //   npm run e2e                  all checks
 //   npm run e2e -- drag bake     the checks whose names hold "drag" or "bake"
 //   npm run e2e -- --show        in a visible window, slowed down
+//   npm run e2e -- /tmp/x/try.mjs  a check file from anywhere (tried once, not kept)
 // Screenshots: e2e-shots/<run>/<check>/NN-<label>.png (t.shot(label), one at each check's end, one where it failed);
 // e2e-shots/latest points to the newest run. t.clip(label, fn) films what fn does (.webm beside the shots);
 // t.review({ item, look, take, media }) hands an item to the user as a note in their vault (see review.mjs).
 import { mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
@@ -17,18 +18,26 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
 const show = args.includes('--show');
 const wanted = args.filter((a) => !a.startsWith('--'));
-const names = readdirSync(join(root, 'scripts/e2e/checks'))
-  .filter((f) => f.endsWith('.mjs'))
-  .map((f) => f.slice(0, -4))
-  .filter((n) => !wanted.length || wanted.some((w) => n.includes(w)))
-  .sort();
+// a path ending in .mjs: that file, wherever it is (a check tried once, not kept)
+const files = wanted.filter((w) => w.endsWith('.mjs')).map((w) => resolve(w));
+const names = [
+  ...readdirSync(join(root, 'scripts/e2e/checks'))
+    .filter((f) => f.endsWith('.mjs'))
+    .map((f) => f.slice(0, -4))
+    .filter((n) => (!wanted.length && !files.length) || wanted.some((w) => !w.endsWith('.mjs') && n.includes(w)))
+    .sort(),
+  ...files.map((f) => basename(f, '.mjs')),
+];
+const fileOf = (name) => files.find((f) => basename(f, '.mjs') === name) ?? join(root, 'scripts/e2e/checks', `${name}.mjs`);
 if (!names.length) throw new Error(`no check matches ${wanted.join(', ')}`);
 
-const run = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
+const run = `${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}-${process.pid}`; // several runs at once each get their own
 const shots = join(root, 'e2e-shots', run);
 mkdirSync(shots, { recursive: true });
 rmSync(join(root, 'e2e-shots/latest'), { force: true });
-symlinkSync(run, join(root, 'e2e-shots/latest'));
+try {
+  symlinkSync(run, join(root, 'e2e-shots/latest'));
+} catch {} // another run made it just now
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 0, open: false } });
 await server.listen();
@@ -114,7 +123,7 @@ for (const name of names) {
     await page.waitForFunction(() => window.makermakerTest, null, { timeout: 60000 });
     await t.app('reset');
     await t.idle();
-    const check = (await import(join(root, 'scripts/e2e/checks', `${name}.mjs`))).default;
+    const check = (await import(fileOf(name))).default;
     await check(t);
     if (errors.length) throw new Error(`the page threw: ${errors.join(' | ')}`);
     await t.shot('end');
