@@ -3118,6 +3118,7 @@ export class Viewer implements ToolView {
       const g = this.bodies.get(id);
       const mesh = g?.children[0] as THREE.Mesh | undefined;
       if (!mesh?.geometry) continue;
+      g!.updateMatrix(); // where it is now, also before the next frame
       m.multiplyMatrices(into, g!.matrix);
       const pos = mesh.geometry.attributes.position;
       for (let i = 0; i < pos.count; i++) box.expandByPoint(at.fromBufferAttribute(pos, i).applyMatrix4(m));
@@ -6733,7 +6734,7 @@ export class Viewer implements ToolView {
       const dl = this.inAxes(delta);
       d.by = (typed !== null && d.axis !== null) || !delta.lengthSq() ? delta : new THREE.Vector3(round(dl.x, step), round(dl.y, step), round(dl.z, step)).applyQuaternion(this.frameTurn);
       d.apply(d.by);
-      if (d.axis !== null) text += ` ${d.typed === undefined ? this.host.format(d.by.getComponent(d.axis)) : caret(d.typed)}`;
+      if (d.axis !== null) text += ` ${d.typed === undefined ? this.host.format(this.inAxes(d.by).getComponent(d.axis)) : caret(d.typed)}`;
     }
     this.label(text, d.start);
   }

@@ -2158,12 +2158,16 @@ function extentAlong(axis: number, turn = new Quaternion()): [number, number] | 
     });
     return at.length ? [Math.min(...at), Math.max(...at)] : null;
   }
-  const boxes = contents(doc, selected).flatMap((id) => viewer.measure(id)?.box ?? []);
-  if (!boxes.length) return null;
-  // each box's corners along the axis
-  const along = boxes.flatMap((b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).dot(dir)));
+  const ids = contents(doc, selected);
   const shift = viewer.moved().dot(dir); // the preview's offset
-  return [Math.min(...along) - shift, Math.max(...along) - shift];
+  // turned axes: the box in them (a world box's corners reach further along them)
+  if (!turn.equals(new Quaternion())) {
+    const b = viewer.boxAlong(ids, new Matrix4().makeRotationFromQuaternion(turn).invert());
+    return b.isEmpty() ? null : [b.min.getComponent(axis) - shift, b.max.getComponent(axis) - shift];
+  }
+  const boxes = ids.flatMap((id) => viewer.measure(id)?.box ?? []);
+  if (!boxes.length) return null;
+  return [Math.min(...boxes.map((b) => b.min.getComponent(axis))) - shift, Math.max(...boxes.map((b) => b.max.getComponent(axis))) - shift];
 }
 
 /**
