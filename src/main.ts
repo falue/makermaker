@@ -9238,11 +9238,18 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     render();
   };
   const go = () => {
-    if (checking) return;
     const chosen = bodies.filter((b) => on.has(b.id));
     if (kind === 'unwrap' && !unwrappedSheet(chosen).length) return fail(chosen.some((b) => !unwraps.has(b.id)) ? 'Still unwrapping: a moment' : 'Nothing unwrapped to export');
     close();
-    if (kind === 'print') return void run(() => exportBodies(exportChoice.print, chosen));
+    // still checking: a loader at the top until the checks are in, then it exports (the folder asked at the click)
+    if (kind === 'print')
+      return void run(async () => {
+        if (checking) {
+          await allowFolder('print'); // asked at the click
+          await busyWith('Checking the bodies for 3D printing', () => checked.catch(() => {})); // failed: exported all the same
+        }
+        await exportBodies(exportChoice.print, chosen);
+      });
     if (kind === 'unwrap')
       return void run(async () => {
         await allowFolder('unwrap'); // asked at the click
@@ -9272,6 +9279,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   // the checks for printing, filled in when they come; until then no export
   const checks = new Map<string, PrintCheck>();
   let checking = kind === 'print';
+  let checked: Promise<unknown> = Promise.resolve();
   // the bodies unwrapped, filled in when they come; their pieces numbered across the sheet (one alone: not), each named after its body
   const unwraps = new Map<string, Unwrapped>();
   // a hollow body's side picked in its row (first: the kernel's choice); the stretch typed below (%; none: no gores);
@@ -9450,7 +9458,7 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
     const stretchLabel = scrubbed(stretch, Object.assign(document.createElement('span'), { textContent: 'Max stretch', title: stretch.title }), 'mm', 0.1); // per cent, 0.1 per px
     foot.append(
       ...(kind === 'laser' ? [cell(kerfLabel, kerf), keyToggle] : []),
-      ...(kind === 'unwrap' ? [...(stretchShown ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' }))] : []), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', checking ? 'Checking the bodies first: a moment' : `Export the ones switched on ({confirm})${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary', disabled: checking }));
+      ...(kind === 'unwrap' ? [...(stretchShown ? [cell(stretchLabel, stretch, Object.assign(document.createElement('span'), { textContent: '%' }))] : []), keyToggle] : []), Object.assign(formats, { className: 'segmented formats' }), Object.assign(panelButton('Export', checking ? 'Export once the bodies are checked (the panel closes, a loader shows meanwhile)' : `Export the ones switched on ({confirm})${kind === 'print' ? '' : `: ${settings.filesApart ? 'a file per piece, in a ZIP' : 'all on one sheet'} (Settings → Export)`}`, go), { className: 'primary' }));
     const typing = box.querySelector<HTMLInputElement>('input.stretch');
     const caret = typing && typing === document.activeElement ? typing.selectionStart : null;
     box.replaceChildren(head, Object.assign(document.createElement('h4'), { className: 'export-sub', textContent: 'Available objects' }), Object.assign(document.createElement('div'), { className: 'export-rows' }), foot);
@@ -9474,15 +9482,14 @@ async function exportPanel(kind: 'laser' | 'print' | 'unwrap') {
   draw();
   render();
   addEventListener('keydown', keys, { capture: true });
-  if (kind === 'print') {
-    try {
-      const results = await kernel.check(bodies.map((b) => ({ name: b.id, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id) })), bodies.map((b) => b.id));
-      for (const r of results) checks.set(r.name, r);
-    } finally {
-      checking = false; // failed too: exporting is not held up
-      if (box.isConnected) draw();
-    }
-  }
+  if (kind === 'print')
+    await (checked = kernel
+      .check(bodies.map((b) => ({ name: b.id, color: b.color, features: built.get(b.id)!, place: bodyPlace(b.id) })), bodies.map((b) => b.id))
+      .then((results) => results.forEach((r) => checks.set(r.name, r)))
+      .finally(() => {
+        checking = false; // failed too: exporting is not held up
+        if (box.isConnected) draw();
+      }));
 }
 
 /** The right column shows the renders. */
