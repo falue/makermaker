@@ -46,7 +46,7 @@ export interface ViewSketch {
 /** A drawn shape; sizes typed as text are kept as expressions. */
 export interface Drawn {
   profile: DrawnProfile;
-  typed: Partial<Record<'w' | 'h' | 'd', string>>;
+  typed: Partial<Record<'w' | 'h' | 'd' | 'sides', string>>;
   /** A line's sides, what was typed for each (its points are worked out from these again when a parameter changes). */
   sides?: ({ l?: string; deg?: string; base?: number; d?: string } | null)[];
 }
@@ -2118,7 +2118,9 @@ export class SketchTool implements Tool {
       return this.host.done({ target: ph.target, sphere: { center, d: profile.d, typed: a }, depth: 0 });
     }
     // typed sizes stay as typed (a tangent circle's is its radius, a polygon's from a side its size across the flats: the diameter is worked out)
-    this.drawn(ph.target, { profile, typed: profile.kind === 'rect' ? { w: a, h: b } : ['tangent', 'side'].includes(this.drawMode(ph)?.id ?? '') ? {} : { d: a } });
+    const d = ['tangent', 'side'].includes(this.drawMode(ph)?.id ?? '') ? {} : { d: a };
+    const sides = ph.typed[1] !== undefined && this.host.number(ph.typed[1]) !== null ? { sides: ph.typed[1] } : {};
+    this.drawn(ph.target, { profile, typed: profile.kind === 'rect' ? { w: a, h: b } : profile.kind === 'ngon' ? { ...d, ...sides } : d });
   }
 
   /** The line closed on its start: a shape to pull. */

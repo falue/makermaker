@@ -7706,7 +7706,7 @@ function shapeOf({ profile: p, typed: t, sides }: Drawn): Profile {
   const id = newId();
   if (p.kind === 'rect') return { id, kind: 'rect', x: len(p.x), y: len(p.y), w: len(p.w, t.w), h: len(p.h, t.h), r: len(p.r), rot: ex(fmt(p.rot)) };
   if (p.kind === 'circle') return { id, kind: 'circle', x: len(p.x), y: len(p.y), d: len(p.d, t.d) };
-  if (p.kind === 'ngon') return { id, kind: 'ngon', x: len(p.x), y: len(p.y), d: len(p.d, t.d), sides: ex(fmt(p.sides)), rot: ex(fmt(p.rot)) };
+  if (p.kind === 'ngon') return { id, kind: 'ngon', x: len(p.x), y: len(p.y), d: len(p.d, t.d), sides: ex(t.sides ?? fmt(p.sides)), rot: ex(fmt(p.rot)) };
   const u = history.current.units;
   const asked = (text: string | undefined) => (text === undefined ? {} : { e: text, u });
   const sizes = sides?.map((c) =>
