@@ -2063,7 +2063,7 @@ function moveAlong(first: number, all = false, start: Vec3 = [0, 0, 0], made?: {
     const typingName = inName(input.value.slice(0, input.selectionStart ?? 0));
     if (k >= 0 && !typingName) return e.preventDefault(), open(k);
     // T (as X / Y / Z): the To object button
-    if (pressed(e, 'toObject') && !typingName) return e.preventDefault(), toObject.click();
+    if (pressed(e, 'toObject') && !typingName) return e.preventDefault(), toObject.querySelector('button')!.click(); // its first button (the measure one follows)
     // Tab (a completion took it already): the next axis' field (Shift: the previous), added if needed; leaving would cancel
     if (e.key === 'Tab') return e.preventDefault(), open((fields.indexOf(input) + (e.shiftKey ? 2 : 1)) % 3);
     if (pressed(e, 'cancel')) return close();
