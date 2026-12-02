@@ -76,6 +76,8 @@ export interface DrawingsHost {
   /** Opening and closing the workspace: the camera onto the paper, or back (and the model shown again). */
   enter(size: P2): void;
   leave(): void;
+  /** Another page opened (the workspace open already): its own sketches show instead of the last one's. */
+  opened(): void;
   /** An exported file kept in the drawings' folder (see main's `keepFile`); where it went. */
   keep(blob: Blob, name: string): Promise<string>;
   /** Asked for at the click: the drawings' folder's permission. */
@@ -2289,6 +2291,7 @@ export function drawingsUI(host: DrawingsHost) {
     const s = sheets().find((x) => x.id === id);
     if (!s) return;
     const first = !open; // from the model or from no pages: the camera onto the paper
+    const other = open !== id;
     active = true;
     open = last = id;
     chosen = [];
@@ -2307,6 +2310,7 @@ export function drawingsUI(host: DrawingsHost) {
       for (const k of ['keydown', 'keyup'] as const) addEventListener(k, shift);
     }
     if (first) host.enter(paperSize(s));
+    else if (other) host.opened();
     show();
   }
 

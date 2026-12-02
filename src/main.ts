@@ -745,6 +745,12 @@ const drawings = drawingsUI({
     update();
     viewer.lookAlong(new Vector3(0, 0, 1), new Vector3(w / 2, h / 2, 0), new Box3(new Vector3(0, 0, 0), new Vector3(w, h, 0)));
   },
+  opened() {
+    if (sketching) exitSketch();
+    stopTool();
+    [selected, shapeSel] = [[], []];
+    update();
+  },
   leave() {
     if (sketching) exitSketch();
     stopTool();
@@ -10712,6 +10718,8 @@ if (import.meta.env.DEV) {
     shapes: () => [...shapeSel],
     folded: () => [...folded],
     view: () => viewer.probe(),
+    /** The sketches the view shows (ids). */
+    sketches: () => viewer.sketches.map((s) => s.id),
     idle: () => kernel.idle(),
     /** The top bar's loader for `ms`, saying `label`. */
     busy: (label: string, ms: number) => busyWith(label, () => new Promise((done) => setTimeout(done, ms))),

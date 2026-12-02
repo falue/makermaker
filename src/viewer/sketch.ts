@@ -1209,8 +1209,12 @@ export class SketchTool implements Tool {
    * unless seen almost edge-on (below `groundDeg`), then the base plane facing the camera (null: another face of a body).
    */
   private target(e: MouseEvent, px = 10, groundDeg = 20): Target | null {
-    if (this.mode?.kind === 'draw') return this.mode.target;
     const ray = this.view.ray(e);
+    // a page open: a shape starts only on its paper (also in its sketch)
+    const sheet = this.phase.kind === 'hover' && this.view.sheet;
+    const at = sheet && planeHit(ray, BASE.xy);
+    if (sheet && (!at || at.x < 0 || at.y < 0 || at.x > sheet.w || at.y > sheet.h)) return null;
+    if (this.mode?.kind === 'draw') return this.mode.target;
     const hit = this.view.hit(e);
     const onSketch = this.sketchUnder(e, px);
     // a base-plane sketch seen from behind takes no shapes: those go on that plane's sketch facing this way (below)
