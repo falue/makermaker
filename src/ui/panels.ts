@@ -1507,7 +1507,7 @@ function left(ctx: UIContext): Node[] {
   });
   const noPages = doc.sheets?.length ? [] : [h('p', { className: 'hint' }, 'No pages yet: + New page makes an empty one.')];
 
-  const none = doc.bodies.length ? [] : [h('p', { className: 'hint' }, 'Draw a shape (R, C, L) to start a body.')];
+  const none = doc.bodies.length ? [] : [h('p', { className: 'hint' }, withKeys('Draw a shape ({rect}, {circle}, {line}) to start a body.'))];
   const aidHead = (label: string, list: Node[]) => (list.length ? [h('h4', { className: 'aid-head' }, label), ...list] : []);
   const contents: Record<LeftTab, Node[]> = {
     objects: [...rows, ...none],
