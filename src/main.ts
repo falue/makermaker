@@ -10704,6 +10704,8 @@ if (import.meta.env.DEV) {
     folded: () => [...folded],
     view: () => viewer.probe(),
     idle: () => kernel.idle(),
+    /** The top bar's loader for `ms`, saying `label`. */
+    busy: (label: string, ms: number) => busyWith(label, () => new Promise((done) => setTimeout(done, ms))),
     /** A world point (mm) on the page. */
     at: (p: Vec3) => page(new Vector3(...p)),
     /** A point (mm) of sketch `id`'s plane on the page. */

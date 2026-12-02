@@ -46,7 +46,7 @@ export interface UIContext {
   title: string;
   dirty: boolean;
   status: string;
-  /** STEP files the kernel reads now. */
+  /** What runs with no known end (files read, exports, checks): the top bar's loader, its tooltip a line each. */
   busy: string[];
   /** Selected shapes of the selected sketch. */
   shapes: string[];
@@ -854,8 +854,13 @@ function topbar(ctx: UIContext): Node[] {
     h('span', { className: 'title' }, ctx.title + (ctx.dirty ? ' •' : '')),
     // the switch shows what is (a click asks for it: saving first may be cancelled)
     h('label', { className: 'autosave', title: 'Autosave: saves into the file a moment after each change' }, h('input', { type: 'checkbox', checked: ctx.autosave, onclick: (e: MouseEvent) => (e.preventDefault(), ctx.toggleAutosave()) }), 'Autosave'),
-    ...(ctx.busy.length ? [h('span', { className: 'busy' }, ctx.busy.join(', '), h('span', { className: 'bar' }))] : []),
-    h('span', { className: `status${ctx.statusError && ctx.status ? ' error' : ''}` }, ctx.status),
+    // between Autosave and the exports: the loader in the middle (what runs: its tooltip), the message right
+    h(
+      'span',
+      { className: 'gap' },
+      ...(ctx.busy.length ? [h('span', { className: 'busy', title: ctx.busy.join('\n') }, h('span', { className: 'bar' }))] : []),
+      h('span', { className: `status${ctx.statusError && ctx.status ? ' error' : ''}` }, ctx.status),
+    ),
     tool('print', TIPS.print, ctx.exportPrint),
     tool('laser', TIPS.laser, ctx.exportLaser),
     tool('unwrap', TIPS.unwrap, ctx.exportUnwrap),
@@ -1477,7 +1482,10 @@ function left(ctx: UIContext): Node[] {
       const rename = (text: string) => ctx.commit({ ...doc, sheets: (doc.sheets ?? []).map((x) => (x.id !== s.id ? x : { ...x, views: x.views.map((y) => (y.id !== v.id ? y : text.trim() && text.trim() !== viewName(doc, { ...y, name: undefined }) ? { ...y, name: text.trim() } : (({ name: _, ...rest }) => rest)(y))) })) });
       const alone = () => ctx.drawings.open === s.id && ctx.drawings.chosen.length === 1 && ctx.drawings.chosen[0] === v.id;
       const turned = `${v.orbit[0] || v.orbit[1] ? ' ↻' : ''}${v.perspective ? ' (perspective)' : ''}`;
-      const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), nameOf(v.id, viewName(ctx.doc, v), rename, alone), ...(turned && renaming !== v.id ? [h('small', { textContent: turned })] : []));
+      // its turn and perspective notes inside the name: they wrap with it (beside it they squeezed it to a letter wide)
+      const name = nameOf(v.id, viewName(ctx.doc, v), rename, alone);
+      if (turned && renaming !== v.id) name.append(h('small', { textContent: turned }));
+      const item = listItem(v.id, `item${on ? ' selected' : ''}`, (how) => ctx.drawings.pick(s.id, v.id, how), h('span', { className: 'kind', innerHTML: icon('drawing') }), name);
       item.title = 'Select it on the page, its settings on the right (Shift: a range, ⌘ / Ctrl: one more) · drag onto another page: it moves there (the selected ones with it)';
       const lock = v.locked ? [h('span', { className: 'lock-mark', innerHTML: icon('lock'), title: 'Locked: as it was when locked, the model\'s changes not taken' })] : [];
       // its eye: on the page or not (V does the same for the selected ones)
