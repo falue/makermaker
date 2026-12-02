@@ -7816,6 +7816,7 @@ const toolHost: ToolHost = {
   cursorTipRect: () => tips.cursorTipRect(),
   construction: () => drawConstruction,
   toggleConstruction: () => ((drawConstruction = !drawConstruction), render()),
+  modeChanged: () => render(),
 };
 
 /** New sketch objects are drawn as construction lines (follows the last switch of an object, or the X key). */

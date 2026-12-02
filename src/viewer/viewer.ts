@@ -1082,7 +1082,7 @@ export class Viewer implements ToolView {
 
   /** Drawing tool `kind`'s modes, the one in use marked (none: it has none). */
   drawModes(kind: ToolKind) {
-    return SketchTool.modesOf(kind);
+    return SketchTool.modesOf(kind, this.tool instanceof SketchTool && this.tool.kind === kind ? this.tool.modeNow() : undefined);
   }
 
   /** The running drawing tool switched to mode `id`. */

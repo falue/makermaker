@@ -1291,6 +1291,11 @@ canvas.drawing,
   border-left: 1px solid var(--line);
   margin: 0 16.5px; /* a button's width (34 px) in all: the buttons after it stay in step with the top bar's */
 }
+/* a drawing tool's mode row: centred on its button */
+#toolbar .modes > .flyout {
+  top: 50%;
+  transform: translateY(-50%);
+}
 #editbar .flyout {
   left: 0;
   top: 100%;

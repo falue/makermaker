@@ -353,6 +353,8 @@ export interface ToolHost {
   construction(): boolean;
   /** Switches what the next shapes are drawn as (construction lines or not), the one being drawn too. */
   toggleConstruction(): void;
+  /** The drawing mode switched (or shown anew): the toolbar marks it. */
+  modeChanged(): void;
 }
 
 type UV = [number, number];
@@ -538,6 +540,12 @@ export class SketchTool implements Tool {
     const ph = this.phase;
     const m = this.drawMode(ph.kind === 'shape' ? ph : undefined);
     if (m) showMode(this.view.toggles, this.kind!, m, this.host.construction());
+    this.host.modeChanged();
+  }
+
+  /** The drawing mode in use now: the shape's own while drawing it, else the kept one. */
+  modeNow() {
+    return this.drawMode(this.phase.kind === 'shape' ? this.phase : undefined)?.id;
   }
 
   /** The tool ended: it draws nothing more. */
@@ -778,11 +786,9 @@ export class SketchTool implements Tool {
     return list.find((x) => x.id === (ph?.mode ?? SketchTool.modes.get(this.kind!))) ?? list[0];
   }
 
-  /** A shape's drawing modes, the kept one marked (none: it has none). */
-  static modesOf(kind: ToolKind) {
-    const list = MODES[kind];
-    const now = SketchTool.modes.get(kind) ?? list?.[0].id;
-    return list?.map((m) => ({ id: m.id, name: m.name, on: m.id === now })) ?? [];
+  /** A shape's drawing modes, `now` marked (left out: the kept one; none: it has none). */
+  static modesOf(kind: ToolKind, now = SketchTool.modes.get(kind) ?? MODES[kind]?.[0].id) {
+    return MODES[kind]?.map((m) => ({ id: m.id, name: m.name, on: m.id === now })) ?? [];
   }
 
   /** Drawing mode `id` from now on (as Alt reaching it would). */
