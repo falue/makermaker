@@ -2518,11 +2518,23 @@ function showMode(toggles: HTMLElement, kind: ToolKind, m: Mode, construction: b
   modeNote(toggles, `${kind}-${m.id}`, m.name, `Change with ${key ? comboText(key) : 'its button'} or Alt${q}`, construction && lines);
 }
 
-/** A tool's drawing mode shown for `ms`, top left above `toggles`: its icon, name, and how to change it (`construction`: dashed). */
+/**
+ * A tool's drawing mode shown for `ms`: its icon, name, and how to change it (`construction`: dashed); under the tool's
+ * mode row once it shows (the toolbar draws it next), else before `toggles` in the view's top row.
+ */
 export function modeNote(toggles: HTMLElement, iconName: string, name: string, change: string, construction = false, ms = 3000) {
-  toggles.parentElement?.querySelector('.mode-note')?.remove();
+  const view = toggles.parentElement!.parentElement!;
+  view.querySelector('.mode-note')?.remove();
   const note = Object.assign(document.createElement('div'), { className: `mode-note${construction ? ' construction' : ''}`, innerHTML: `${icon(iconName)}<span>${name}<small>${change}</small></span>` });
-  toggles.before(note); // above the switches
+  toggles.before(note);
+  requestAnimationFrame(() => {
+    const row = document.querySelector('.flyout-at.modes > .flyout')?.getBoundingClientRect();
+    if (!row || !note.isConnected) return;
+    const r = view.getBoundingClientRect();
+    note.classList.add('under-modes');
+    Object.assign(note.style, { left: `${row.left - r.left}px`, top: `${row.bottom - r.top + 6}px` });
+    view.append(note);
+  });
   setTimeout(() => note.remove(), ms);
 }
 

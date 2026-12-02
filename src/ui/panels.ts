@@ -879,11 +879,13 @@ const shapes = () =>
 const MODED = ['rect', 'circle', 'ngon', 'line'];
 const MODE_TIP = ' · this button again (or Alt): its next drawing mode';
 
-/** A drawing tool's button; while it is on, its drawing modes beside it (the one in use marked), a click picks one. */
+/** A drawing tool's button; while it is on, its drawing modes beside it (the one in use marked; a click picks one), then the key that steps through them. */
 function moded(ctx: UIContext, kind: ToolKind, button: HTMLButtonElement) {
   const modes = ctx.active === kind ? ctx.drawModes(kind) : [];
   if (!modes.length) return button;
-  return h('div', { className: 'flyout-at modes' }, button, h('div', { className: 'flyout' }, ...modes.map((m) => tool(`${kind}-${m.id}`, m.name, () => ctx.pickDrawMode(kind, m.id), m.on))));
+  const next = `Alt or ${kind in KEYS ? `{${kind}}` : 'its button'}: the next mode`;
+  const alt = h('kbd', { className: 'mode-key', title: next }, MAC ? '⌥' : 'Alt');
+  return h('div', { className: 'flyout-at modes' }, button, h('div', { className: 'flyout' }, ...modes.map((m) => tool(`${kind}-${m.id}`, `${m.name} · ${next}`, () => ctx.pickDrawMode(kind, m.id), m.on)), alt));
 }
 
 /** Left of the 3D view (incase's toolbar): sketching and making things, grouping, duplicating, deleting. */

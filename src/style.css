@@ -935,9 +935,18 @@ body.scrubbing * {
   align-items: center;
   gap: 6px;
 }
-.overlay.top-left {
-  top: 8px;
+.overlay.view-buttons {
   left: 8px;
+  bottom: calc(var(--drawers-up, 0px) + var(--left-drawer, 0px) + 6px);
+  transition: bottom var(--slide);
+}
+.resizing .overlay.view-buttons {
+  transition: none;
+}
+/* the view options open upward, over the view */
+.overlay.view-buttons .view-options {
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 .overlay button {
   background: var(--panel);
@@ -2501,7 +2510,7 @@ button.icon.tool-op {
   font-variant-numeric: tabular-nums;
 }
 
-/* where in the open sketch group the view is: under the projection buttons */
+/* where in the open sketch group the view is: first in the view's top row */
 .overlay.crumbs {
   position: static;
   gap: 4px;
@@ -2848,17 +2857,17 @@ input + .set-axis {
   cursor: pointer;
 }
 
-/* a drawing mode switched: its pictogram and name, top left in the view for a moment */
-/* the line tool's 3D box, below where the mode note shows */
-/* the view's top left: breadcrumbs, mode note, switches, one under the other as they come and go */
+/* the view's top: breadcrumbs, switches (a mode note where no mode row shows), side by side as they come and go, right
+   of where the drawing tools' widest mode row reaches, left of the view cube */
 .view-corner {
   position: absolute;
-  top: 44px;
-  left: 8px;
+  top: 8px;
+  left: 196px;
+  right: 130px;
   z-index: 20;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   pointer-events: none;
 }
@@ -2867,8 +2876,8 @@ input + .set-axis {
 }
 .view-toggles {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 .view-toggles:not(:has(> label:not([hidden]))) {
@@ -2892,6 +2901,22 @@ input + .set-axis {
   border-radius: 6px;
   background: var(--panel);
   pointer-events: none;
+}
+/* a mode row's last: the key that steps through its modes */
+.flyout .mode-key {
+  align-self: center;
+  margin: 0 4px 0 2px;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+}
+/* under the tool's mode row */
+.mode-note.under-modes {
+  position: absolute;
+  z-index: 20;
 }
 .mode-note small {
   display: block;
@@ -4061,7 +4086,7 @@ body.nav-held.nav-orbit canvas {
 }
 /* on a drawing sheet the view only pans and zooms */
 .on-paper .viewcube,
-.on-paper .overlay.top-left {
+.on-paper .overlay.view-buttons {
   display: none;
 }
 

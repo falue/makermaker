@@ -654,7 +654,7 @@ export class Viewer implements ToolView {
   private sketchCutOn = true;
   /** The switch's last setting on a sketch not on a base plane: the next such sketch starts so. */
   private sketchCutWanted = true;
-  /** The view's top left, one under the other: the sketch's breadcrumbs, a drawing tool's mode note, the switches. */
+  /** The view's top row, side by side: the sketch's breadcrumbs, a mode note with no mode row to go under, the switches. */
   readonly corner = Object.assign(document.createElement('div'), { className: 'view-corner' });
   /** Switches while they apply: the sketch's cut, a tool's (3D line). */
   readonly toggles = Object.assign(document.createElement('div'), { className: 'view-toggles' });
@@ -5783,7 +5783,8 @@ export class Viewer implements ToolView {
       button('Persp', 'Perspective', () => this.pickProjection(false)),
     );
     this.projection.firstElementChild!.classList.add('on');
-    const bar = Object.assign(document.createElement('div'), { className: 'overlay top-left' });
+    // bottom left, riding over the Section view drawer (see `drawer`)
+    const bar = Object.assign(document.createElement('div'), { className: 'overlay view-buttons' });
     // switches for the ground grid and the origin (remembered per browser)
     const toggle = (name: string, title: string, what: THREE.Object3D) => {
       const key = `makermaker.${name.toLowerCase()}`;

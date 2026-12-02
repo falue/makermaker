@@ -3108,28 +3108,20 @@ function placementIn(parent: Matrix4, world: Matrix4) {
   return placedIn(parent, world, history.current.units);
 }
 
-/** A panel (cut, rotate, joint, values, move) at the top of the view, below its switches, centred left of the view cube (`cube` px); its contents wrap rather than reach under it. */
-function atTop(box: HTMLElement, cube = 120, least = 360) {
+/** A panel (cut, rotate, joint, values, move) at the top of the view, below its top row (breadcrumbs, switches), centred left of the view cube (`cube` px); its contents wrap rather than reach under it. */
+function atTop(box: HTMLElement, cube = 120) {
   const r = viewer.el.getBoundingClientRect();
-  // centred between the view's left edge and the view cube, too wide its contents wrap; only where it would cover the
-  // top-left column (breadcrumbs, mode note, switches): narrower and moved right just clear of it, and with less than
-  // `least` px there below it
   const c = viewer.corner.getBoundingClientRect();
-  const [from, to, clear] = [r.left + 8, r.right - cube, c.right + 8];
-  const centred = () => from + (to - from - box.offsetWidth) / 2;
+  const [from, to] = [r.left + 8, r.right - cube];
   box.style.maxWidth = `${to - from}px`;
-  let [x, top] = [centred(), r.top + 44];
-  if (c.width && x < clear) {
-    if (to - clear >= least) {
-      box.style.maxWidth = `${to - clear}px`;
-      x = Math.max(clear, centred());
-    } else top = c.bottom + 6;
-  }
+  const x = from + (to - from - box.offsetWidth) / 2;
+  // the top row empty: no room taken (its box still spans the view)
+  const top = Math.max(r.top + 44, viewer.corner.offsetHeight ? c.bottom + 6 : 0);
   box.style.setProperty('--room', `${r.bottom - top - 8}px`); // the height it has down to the view's bottom (a long panel scrolls, see .export-panel)
   keepInside(box, x, top, false, [r.left, r.top, r.right, r.bottom]);
 }
 
-// the top-left column (a mode note, a switch) or the view changes size: the panels at the top placed again
+// the top row (a crumb, a switch) or the view changes size: the panels at the top placed again
 const topPanels = new ResizeObserver(() => (document.querySelectorAll<HTMLElement>('.axis-move:not(.measure)').forEach((box) => atTop(box)), belowHint()));
 topPanels.observe(viewer.corner);
 topPanels.observe(viewer.el);
