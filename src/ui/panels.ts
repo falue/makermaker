@@ -528,6 +528,18 @@ const release = () => {
 addEventListener('pointerup', release, { capture: true });
 addEventListener('pointercancel', release, { capture: true });
 
+/** A dropdown pressed open: rebuilding (a build finishing meanwhile) would replace it and close it under the pointer. */
+let choosing = false;
+const chosen = () => {
+  if (!choosing) return;
+  choosing = false;
+  setTimeout(() => waiting && renderUI(waiting)); // after its own change
+};
+// open until something is chosen, it loses the focus, or the next press elsewhere
+addEventListener('pointerdown', (e) => ((e.target as Element).closest?.('select') ? (choosing = true) : chosen()), { capture: true });
+addEventListener('change', (e) => (e.target as Element).matches?.('select') && chosen(), { capture: true });
+addEventListener('focusout', (e) => (e.target as Element).matches?.('select') && chosen(), { capture: true });
+
 /** What has a name Rename… changes: bodies, groups, sketches, work planes, images, pages, drawings (theirs: from what they show). */
 const named = (doc: Doc) => [...doc.bodies, ...doc.groups, ...doc.sketches, ...doc.planes, ...doc.images, ...(doc.sheets ?? []), ...(doc.sheets ?? []).flatMap((s) => s.views.map((v) => ({ id: v.id, name: viewName(doc, v) })))];
 
@@ -565,7 +577,7 @@ const pageFloat = Object.assign(document.createElement('div'), { className: 'axi
 pageFloat.addEventListener('mousedown', (e) => !(e.target as Element).closest('input:not([type=color]), select, textarea') && e.preventDefault());
 
 export function renderUI(ctx: UIContext) {
-  if (holding) return void (waiting = ctx);
+  if (holding || choosing) return void (waiting = ctx);
   waiting = null;
   latest = ctx;
   menuOf = (id, x, y) => {
