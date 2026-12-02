@@ -10602,7 +10602,7 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'home')) viewer.home();
   else if (pressed(e, 'lookAtFace')) viewer.lookAtFace();
   else if (pressed(e, 'noLight')) saveSettings((settings = { ...settings, noLight: !settings.noLight })), applySettings();
-  else if (tool) startTool(tool);
+  else if (tool) void (viewer.activeTool === tool ? viewer.nextDrawMode() : startTool(tool)); // pressed again: its next mode
   else if (pressed(e, 'construction')) toggleConstruction();
   else if (pressed(e, 'extrude')) extrude();
   else if (pressed(e, 'revolve')) revolveTool();
