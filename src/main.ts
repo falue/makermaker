@@ -8255,12 +8255,8 @@ function startNewSketch() {
   const placed = viewer.lastTarget();
   if (placed) return newSketch({ sketch: null, ...placed }, g);
   viewer.startTool(null, toolHost, { kind: 'plane' });
-  // the three base planes at the origin, as big as what is there (at least 50 mm each way): a click sketches on one
-  if (!g) {
-    const all = doc.bodies.reduce((b, x) => b.union(viewer.measure(x.id)?.box ?? new Box3()), new Box3());
-    const reach = all.isEmpty() ? 50 : Math.max(50, 1.1 * Math.max(...all.min.toArray().map(Math.abs), ...all.max.toArray().map(Math.abs)));
-    viewer.setAidPlanes(basePlanesAt([0, 0, 0], [reach, reach, reach], 'base'));
-  }
+  // the three base planes at the origin, 120 % of the origin axes on screen at any zoom: a click sketches on one
+  if (!g) viewer.setAidPlanes(basePlanesAt([0, 0, 0], [1, 1, 1], 'base').map((p) => ({ ...p, px: 1.2 * viewer.originPx })));
   toolMode = 'plane';
   render();
 }

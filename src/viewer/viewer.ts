@@ -374,8 +374,8 @@ function greyMatcap(size = 128) {
 
 /** How bodies are drawn: shaded (their materials), grey, important lines (each body hides only its own back edges), visible lines (hidden lines removed), every line. */
 export type ViewMode = 'shaded' | 'grey' | 'important' | 'visible' | 'wire';
-/** A tool's temporary plane: a work plane's look and pick, not kept; `placement`: what a sketch drawn on it stands on. */
-export type AidPlane = { id: string; name: string; frame: Frame; rect: [number, number, number, number]; placement?: Target['placement'] };
+/** A tool's temporary plane: a work plane's look and pick, not kept; `placement`: what a sketch drawn on it stands on; `px`: its reach each way on screen, kept at any zoom. */
+export type AidPlane = { id: string; name: string; frame: Frame; rect: [number, number, number, number]; placement?: Target['placement']; px?: number };
 
 /**
  * The three base planes moved to `at` (world), each reaching `reach` (mm, per axis) from it each way, as temporary
@@ -527,7 +527,21 @@ export class Viewer implements ToolView {
   setAidPlanes(planes: AidPlane[]) {
     if (!planes.length && !this.aidPlanes.length) return;
     this.aidPlanes = planes;
-    this.drawWorkPlanes();
+    if (!this.sizeAidPlanes()) this.drawWorkPlanes();
+  }
+
+  /** Aid planes with a reach on screen (`px`) sized to the zoom; true: they changed (drawn anew). */
+  private sizeAidPlanes() {
+    let changed = false;
+    this.aidPlanes = this.aidPlanes.map((w) => {
+      if (!w.px) return w;
+      const r = w.px / this.pixelsPerMm(new THREE.Vector3(...w.frame.o));
+      if (Math.abs(r / w.rect[2] - 1) < 1e-3) return w;
+      changed = true;
+      return { ...w, rect: [-r, -r, r, r] };
+    });
+    if (changed) this.drawWorkPlanes();
+    return changed;
   }
 
   /** The work plane hovered in the list: drawn orange (see `lightPlane`). */
@@ -3638,8 +3652,11 @@ export class Viewer implements ToolView {
     this.frames = [window, ...this.windows.keys()].map((w) => [w, w.requestAnimationFrame(paint)]);
   }
 
+  /** The origin axes' length on screen (px). */
+  originPx = 60;
+
   /** The origin axes `px` long on screen at any zoom, at the origin (a group's own inside it). */
-  private sizeAxes(px = 60) {
+  private sizeAxes(px = this.originPx) {
     const k = px / this.pixelsPerMm(new THREE.Vector3().setFromMatrixPosition(this.groupFrame)) / 30; // drawn 30 long
     Object.assign(this.axes, { matrixAutoUpdate: false, matrixWorldNeedsUpdate: true }).matrix.copy(this.groupFrame).scale(new THREE.Vector3(k, k, k));
   }
@@ -3661,6 +3678,7 @@ export class Viewer implements ToolView {
     this.placeWheel();
     this.sizePaperOverlay();
     this.sizeAxes();
+    this.sizeAidPlanes();
     this.drawSky();
     if (this.lightNow.followCamera || this.lightNow.cameraOn) this.aimLights();
     this.scaleDashes();
