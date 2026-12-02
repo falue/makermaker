@@ -6,13 +6,15 @@ type P2 = [number, number];
 
 /** The picture files a page takes. */
 const TYPES = ['image/svg+xml', 'image/png', 'image/jpeg'];
+/** Whether `f` is a picture a page takes (SVG, PNG, JPG). */
+export const isPicture = (f: File) => TYPES.includes(f.type);
 
 /**
  * Picture files as pictures on a page (SVG, PNG, JPG; others and unreadable ones named by `notify` and left out), each
  * `high` mm high, the first's bottom left at `at`, the next ones beside it.
  */
 export async function picturesFrom(files: File[], high: number, at: P2, notify: (text: string, bad?: boolean) => void): Promise<PageImage[]> {
-  const [ok, not] = [files.filter((f) => TYPES.includes(f.type)), files.filter((f) => !TYPES.includes(f.type))];
+  const [ok, not] = [files.filter(isPicture), files.filter((f) => !isPicture(f))];
   if (not.length) notify(`Only SVG, PNG and JPG pictures: ${not.map((f) => f.name).join(', ')} left out`, true);
   const out: PageImage[] = [];
   let x = at[0];

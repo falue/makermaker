@@ -2,7 +2,7 @@ import { strToU8, zipSync } from 'fflate';
 import { Vector3 } from 'three';
 import type { DrawnProfile } from '../doc/profiles';
 import { backdropId, backdropView, EYES, fieldOf, filled, SCALE_BAR, straightView as straight, frame, FRAME, newView, nearestScale, SCALES, scaleText, paperSize, titleBlockOf, textVariables, variables, VIEW_X, withBlock, withValueOnward } from '../doc/sheets';
-import { picturesFrom } from './pictures';
+import { isPicture, picturesFrom } from './pictures';
 import { newId } from '../doc/sample';
 import type { Curve, Dimension, Doc, PageImage, SectionMark, Sheet, SheetText, SheetView, TitleBlock, ViewCut } from '../doc/types';
 import { angular, arrowFill, arrowHead, DIM, dimText, linear, type DimStyle, linearSize, round, type DimDrawn } from '../doc/dims';
@@ -2321,6 +2321,7 @@ export function drawingsUI(host: DrawingsHost) {
    */
   function drop(e: DragEvent) {
     if (!objectsIn(e) && !filesIn(e)) return;
+    if (filesIn(e) && ![...e.dataTransfer!.files].every(isPicture)) return; // not only pictures (a design, a model): the app's drop opens or imports them
     e.preventDefault();
     e.stopPropagation(); // not the app's drop (it opens files)
     const s = sheet()!;
