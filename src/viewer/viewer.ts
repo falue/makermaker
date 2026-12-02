@@ -4328,6 +4328,7 @@ export class Viewer implements ToolView {
     const ring = this.wheel.getObjectByName('dead')!;
     ring.quaternion.copy(this.frameTurn.clone().invert().multiply(this.camera.quaternion)); // facing the camera inside the turned wheel
     ring.scale.setScalar(this.deadPx / this.wheelPx);
+    ring.visible = !!d; // the dead zone only matters while dragging
     for (const spoke of this.wheel.children) if (spoke.userData.axis !== undefined) spoke.visible = !d || d.axes.includes(spoke.userData.axis);
     if (!d) choose(this.wheel, this.gizmo!.axis);
   }
@@ -4338,12 +4339,22 @@ export class Viewer implements ToolView {
     this.render();
   }
 
-  /** Whether the pointer is on the gizmo (within its spokes' reach on screen) or, not aiming nor Alt, on a selected body it moves. */
-  private onGizmo(e: MouseEvent) {
-    const [x, y] = this.toScreen(this.gizmo!.at);
+  /** Whether the pointer is, not aiming, on one of the gizmo's spokes on screen (within `px`) or, not Alt, on a selected body it moves. */
+  private onGizmo(e: MouseEvent, px = 8) {
+    if (this.aiming) return false;
+    const at = this.gizmo!.at;
     const r = this.el.getBoundingClientRect();
-    if (Math.hypot(e.clientX - r.left - x, e.clientY - r.top - y) < this.wheelPx) return true;
-    const hit = !this.aiming && !e.altKey && this.intersect(this.raycaster(e))[0];
+    const [mx, my] = [e.clientX - r.left, e.clientY - r.top];
+    const [cx, cy] = this.toScreen(at);
+    const spoke = [0, 1, 2].some((k) => {
+      // the spoke runs both ways from the middle
+      const [tx, ty] = this.toScreen(at.clone().addScaledVector(this.axisDir(k), this.wheel.scale.x));
+      const [dx, dy] = [tx - cx, ty - cy];
+      const t = Math.max(-1, Math.min(1, ((mx - cx) * dx + (my - cy) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(mx - cx - t * dx, my - cy - t * dy) < px;
+    });
+    if (spoke) return true;
+    const hit = !e.altKey && this.intersect(this.raycaster(e))[0];
     return !!hit && this.selection.includes(hit.object.userData.bodyId);
   }
 
