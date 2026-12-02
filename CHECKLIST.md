@@ -44,7 +44,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Hints follow the hotkeys: in Settings → Hotkeys rebind Confirm (Enter) and the Precise role (Ctrl → Alt); start Extrude, a rectangle, Rotate: their hints and the footer show the new keys; toolbar tooltips (Extrude, Move, Undo …) and the command box too; a dialog's × says Close (Esc or the new key); Reset to defaults: all back. Scrub a field label: the footer says Shift coarse, Ctrl fine (518daee)
 - [ ] Hints show the bound keys: the ruler button by To object says "L: Distance measure", pull size labels show the target T and ruler L; rebind To object in Settings → Hotkeys: the hints (Shell, Cut, Thread, Bulge, Work plane, joint limits) follow (c72b642)
 - [ ] Move (M) with `$fuse` typed in X: the body's Position X shows `$fuse` (or `25 + $fuse`, `$x + $fuse`); change $fuse: it follows. Same with Copy checked, and for a group with a custom origin. Plain numbers typed still give plain numbers (f0d5384)
-- [ ] fuse holders.mmk (fuse hunt 2): change $fuse or $pufferCondensed or $steg: the columns and bridges shift along X and keep touching (positions rewritten as parameters) — needs you: needs fuse holders.mmk (fuse hunt 2), not in testdata
+- [ ] fuse holders.mmk (fuse hunt 2): change $fuse or $pufferCondensed or $steg: the columns and bridges shift along X and keep touching (positions rewritten as parameters)
 - [ ] Parameters: with $fuseDia, type `fusedia 8` in the new-parameter field + Enter: $fuseDia becomes 8 (no second one) and its field has the focus; `fusedia` alone + Enter: just focuses it (2565091)
 - [ ] Type `$` in any value field (Objects tab open): the left column shows Parameters; leave the field: Objects again; click into the Parameters list meanwhile: it stays (d0d0214)
 - [ ] Parameters in any case: with $fuseDia, type `$fusedia` or `$FUSEDIA` in a value: it takes $fuseDia's value; `$fu` + Tab completes it; adding `$FuseDia` in the list says it exists (552f881)
@@ -98,7 +98,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [x] A drawing with Shadows turned by its blue point: no shadows while turning, back once let go (532d4e0) (obsolete: STATUS.md:403 now shaded meshes while turning (1fa991d))
 - [ ] Export dialog: a format switch, its hint changing with it, a real checkbox Only …, an Export button (Enter); one object exported: the file named after it
 - [ ] Stacked pages: 80 mm apart; zoomed out, pages wholly in view at full strength; pan or zoom onto one other page alone: it opens; a click on a see-through page or a page row in the tab: centred and fitted
-- [ ] fuse hunt 2, Shadows: half as dark as before; the acrylic tube unshaded, the end caps and inside parts shaded through it — needs you: needs fuse hunt 2, not in testdata
+- [ ] fuse hunt 2, Shadows: half as dark as before; the acrylic tube unshaded, the end caps and inside parts shaded through it
 - [x] Drawings with several pages: all lie one above the other (zoom out), the others see-through (75 %); a click on one opens it (duplicate: newer: "Stacked pages: 80 mm apart")
 - [ ] Drawings tab: Save to at the bottom right above PDF / DXF / SVG and Export; Export as tall as those (08198eb)
 - [ ] Drawing with Hidden lines on: dashed lines lying on each other show as one dashed line (no near-solid stripes)
@@ -124,8 +124,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [ ] Pattern a group with Linked on: the copies fold under the original group, its link mark shows them (530ea44)
 - [ ] Copy a design with Save to set into another folder, open the copy, render: it asks for the copy's folder once, renders land beside the copy (not the original's folder) — needs you: OS folder picker for copy
 - [ ] New sketch (S), nothing selected: three orange base planes at the origin; a click on one starts a sketch on that base plane; Esc removes them
-- [ ] fuse hunt 2: grid pattern of the group Fuse: the copies spread out (also check the Y spacing of the rows) (4e437c8) — needs you: needs fuse hunt 2, not in testdata
-- [ ] fuse hunt 2, Sketch 5 (circles touching): E extrudes its circles and the hexagon again — needs you: needs fuse hunt 2, not in testdata
+- [ ] fuse hunt 2: grid pattern of the group Fuse: the copies spread out (also check the Y spacing of the rows) (4e437c8)
+- [ ] fuse hunt 2, Sketch 5 (circles touching): E extrudes its circles and the hexagon again
 - [ ] Save a design, laser / unwrap / 3D print / drawings export: Save to row; first export asks for the document's folder once, files land in ./laser etc.; Settings → Export renames the folders — needs you: OS folder picker on first export
 - [ ] Title block Customer: type a long name while autosave runs: nothing gets overwritten (17303b2)
 - [ ] Brackets: "(" before 44+22 gives (44+22 without ), before a space or at the end ( ) (d75eb02)
@@ -164,8 +164,8 @@ Commits to check, newest first, one line each (every commit that changes what yo
 - [x] MDF sheet, Birch plywood sheet: the overlay's turn button moves the top picture and the dark sides / plies onto the next pair of faces, three times back; Overlay list says "Stone with veins, layered" (288a4bd) (duplicate: newer: "Turn overlay button on the MDF sheet")
 - [ ] ZOO: the material pieces in two groups, Default materials and Own materials, the own ones apart to the right (b76395f)
 - [ ] Versions: pick one: Restore this version is blue, as tall as other buttons; hovering a version says "Preview this version" (8c81ee8)
-- [ ] HASI FINAL FINAL: Cut shell back FINAL with lip correction: after 3 s the top bar says "Creating shell back FINAL… n s", after about 1–2 minutes the lip is cut off its back (the first time; undo/redo then fast) (7bda8bf) — needs you: needs HASI FINAL FINAL file, not in testdata
-- [ ] HASI FINAL FINAL: delete "shell back FINAL überbleisbsel...?" (it now shows the whole shell); cut shell back FINAL with "more space wo wires": one body, no " 2"; the screwdriver clearance cut there: undone with a red note "the cut came out wrong (OpenCascade; the body may be damaged there)" (d50b99d) — needs you: needs HASI FINAL FINAL file, not in testdata
+- [ ] HASI FINAL FINAL: Cut shell back FINAL with lip correction: after 3 s the top bar says "Creating shell back FINAL… n s", after about 1–2 minutes the lip is cut off its back (the first time; undo/redo then fast) (7bda8bf)
+- [ ] HASI FINAL FINAL: delete "shell back FINAL überbleisbsel...?" (it now shows the whole shell); cut shell back FINAL with "more space wo wires": one body, no " 2"; the screwdriver clearance cut there: undone with a red note "the cut came out wrong (OpenCascade; the body may be damaged there)" (d50b99d)
 - [x] HASI FINAL FINAL: select shell back FINAL, then lip correction, Boolean → Cut: one body, the lip cut off its back (takes about half a minute); a boolean that fails is undone with a red note, no " 2" / " 3" bodies (8548302, 8b2bdd4) (duplicate: newer: "HASI FINAL FINAL: Cut shell back FINAL with lip")
 - [ ] Save after a bug report: a kept version's long texts kept with it (f6783a5) · check: report a bug, then save
 - [ ] Materials dialog: open it twice (also after a reload): the list pictures, library ones with pictures too, are there at once; a material never seen before gets its small picture before the big one finishes; the big picture of a material looked at before shows finished at once (same light) (4cfe2ca) — needs you: timing perception of picture loading
