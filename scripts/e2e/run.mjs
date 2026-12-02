@@ -4,12 +4,14 @@
 //   npm run e2e -- drag bake     the checks whose names hold "drag" or "bake"
 //   npm run e2e -- --show        in a visible window, slowed down
 // Screenshots: e2e-shots/<run>/<check>/NN-<label>.png (t.shot(label), one at each check's end, one where it failed);
-// e2e-shots/latest points to the newest run.
+// e2e-shots/latest points to the newest run. t.clip(label, fn) films what fn does (.webm beside the shots);
+// t.review({ item, look, take, media }) hands an item to the user as a note in their vault (see review.mjs).
 import { mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { writeReview } from './review.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -62,6 +64,19 @@ function helpers(name) {
       await page.screenshot({ path: file });
       return file;
     },
+    /** A clip of the page while `fn()` runs (webm); its path. */
+    clip: async (label, fn) => {
+      const file = join(dir, `${String(++n).padStart(2, '0')}-${label}.webm`);
+      await page.screencast.start({ path: file, size: { width: 1200, height: 750 } });
+      try {
+        await fn();
+      } finally {
+        await page.screencast.stop();
+      }
+      return file;
+    },
+    /** A note for the user (only for what needs a person): see writeReview in review.mjs. */
+    review: (note) => (reviews.push(note.item), writeReview(note)),
     /** Fails the check with `msg` unless `cond`. */
     ok(cond, msg) {
       if (!cond) throw new Error(msg);
@@ -88,6 +103,7 @@ function helpers(name) {
 }
 
 const results = [];
+const reviews = [];
 for (const name of names) {
   const t = helpers(name);
   const started = Date.now();
@@ -114,6 +130,7 @@ for (const name of names) {
 writeFileSync(join(shots, 'results.json'), JSON.stringify(results, null, 2));
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed} passed, ${failed} failed · screenshots: ${shots}`);
+if (reviews.length) console.log(`${reviews.length} for the user in the vault`);
 await browser.close();
 await server.close();
 process.exit(failed ? 1 : 0);
