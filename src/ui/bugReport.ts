@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
+import { canUseFolders, recall, remember } from '../io/scriptFolder';
 import { recentActivity, type Activity } from './activity';
 import { closeButton } from './icons';
 import { comboText, keysOf, pressed } from './keys';
@@ -126,6 +127,7 @@ export async function bugReport(host: BugHost): Promise<string | null> {
     };
     send.onclick = async () => {
       send.disabled = true;
+      const folder = import.meta.env.DEV ? null : await reportFolder(); // asked at the click, before the work
       const text = comment.value.trim();
       const files: Record<string, Uint8Array> = {
         'report.md': strToU8(summary(text, state, activity, shots.length, attach.checked)),
@@ -134,7 +136,7 @@ export async function bugReport(host: BugHost): Promise<string | null> {
       };
       for (const [i, b] of shots.entries()) files[`shot-${i + 1}.png`] = new Uint8Array(await b.arrayBuffer());
       const name = `${new Date().toISOString().replace(/[:.]/g, '-')}${text ? `-${text.slice(0, 40).replace(/[^\w]+/g, '-').replace(/-+$/, '')}` : ''}`;
-      end(await saved(name, files));
+      end(await saved(name, files, folder));
     };
     const keys = (e: KeyboardEvent) => {
       if (dialog.style.display) return; // put aside: keys are the app's
@@ -146,7 +148,7 @@ export async function bugReport(host: BugHost): Promise<string | null> {
       else end(null);
     };
     const head = make('div', { className: 'head' }, make('h2', {}, 'Report a bug'), closeButton('Close: send nothing ({cancel})', () => end(null)));
-    const about = make('p', { className: 'hint' }, 'Sends your comment, the screenshots, the design, what is selected and the last 50 things done.');
+    const about = make('p', { className: 'hint' }, `Sends your comment, the screenshots, the design, what is selected and the last 50 things done.${import.meta.env.DEV || !canUseFolders() ? '' : ' Online, the first Send asks for a folder (the project\'s bug-reports/): reports go there from then on.'}`);
     const box: HTMLDivElement = make('div', { className: 'box' }, head, about, comment, strip, make('div', { className: 'answers' }, withDesign, more, send));
     const dialog: HTMLDivElement = make('div', { className: 'settings bug-report' }, box);
     addEventListener('keydown', keys, { capture: true });
@@ -157,8 +159,31 @@ export async function bugReport(host: BugHost): Promise<string | null> {
   });
 }
 
-/** To the dev server's bug-reports/<name>/, else (online too) downloaded as <name>.zip. Where it went. */
-async function saved(name: string, files: Record<string, Uint8Array>): Promise<string> {
+/** Online: the folder reports go to, kept in this browser per page address; asked for when there is none or it is not allowed (none picked: null). */
+async function reportFolder(): Promise<FileSystemDirectoryHandle | null> {
+  if (!canUseFolders()) return null;
+  const key = `bugReports ${location.origin}${location.pathname}`;
+  const kept = await recall<FileSystemDirectoryHandle>(key);
+  if (kept && (await kept.requestPermission({ mode: 'readwrite' }).catch(() => 'denied')) === 'granted') return kept;
+  const dir = await window.showDirectoryPicker!({ id: 'makermaker-bug-reports', mode: 'readwrite' }).catch(() => null);
+  if (dir) await remember(key, dir);
+  return dir;
+}
+
+/** Into `folder`/<name>/, else to the dev server's bug-reports/<name>/, else downloaded as <name>.zip. Where it went. */
+async function saved(name: string, files: Record<string, Uint8Array>, folder: FileSystemDirectoryHandle | null): Promise<string> {
+  if (folder)
+    try {
+      const dir = await folder.getDirectoryHandle(name, { create: true });
+      for (const [file, data] of Object.entries(files)) {
+        const out = await (await dir.getFileHandle(file, { create: true })).createWritable();
+        await out.write(data as Uint8Array<ArrayBuffer>);
+        await out.close();
+      }
+      return `${folder.name}/${name}`;
+    } catch {
+      // the folder is gone or not writable: the download below, the report is not lost
+    }
   if (import.meta.env.DEV) try {
     const body = JSON.stringify({ name, files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, btoa(Array.from(v, (c) => String.fromCharCode(c)).join(''))])) });
     const res = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
