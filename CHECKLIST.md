@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [ ] Paste in place: select a body, ⌘C, ⌘⇧V: a copy right on top of it (move it to see both), ⌘V still 5 mm aside; shapes in a sketch the same; also in the Space command box as "Paste in place" (d624e59)
 - [ ] Sketch pattern plain: select shapes in a sketch, Pattern, grid 3 pcs: copies appear; change the original's size afterwards: the copies stay as they are (55a2268)
 - [ ] Bake linked pattern: a body with a linked pattern (Linked on), right-click the original, Bake: the original and every copy are their own rows in the list, each its own solid (19549b8)
 - [ ] Extrude target lit: draw a shape on a body's face, Extrude it; while pulling the body is outlined orange for Join and Cut, not for New body (tap Alt to step through); the same right after drawing a shape on a face (0bfc6fb)
