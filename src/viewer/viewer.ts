@@ -1042,7 +1042,7 @@ export class Viewer implements ToolView {
           return e.preventDefault(), e.stopPropagation();
         }
         // a running drag takes keys also from the move field it fills
-        if (!this.drag?.moved && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement)) return;
+        if (!this.drag?.moved && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable))) return;
         // the Esc that freed a locked pointer was already handled
         if (pressed(e, 'cancel') && performance.now() - this.escFreed < 300) return e.preventDefault(), e.stopPropagation();
         const used = this.drag?.moved

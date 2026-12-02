@@ -10578,7 +10578,7 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'saveAs')) run(() => save(true));
   else if (pressed(e, 'open')) run(openDesign);
   else if (pressed(e, 'reportBug')) e.preventDefault(), void reportBug();
-  else if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+  else if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
   else if (pressed(e, 'commandBox')) e.repeat || viewer.holdNav(true); // opens when let go (`keyup` below)
   else if (pressed(e, 'newDoc')) run(newDesign);
   else if (pressed(e, 'alignOrigins')) alignOriginsPanel(selected.length ? selected : history.current.groups.filter((g) => !g.parent).map((g) => g.id));
