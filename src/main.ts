@@ -3861,8 +3861,8 @@ function threadPanel(body: string, id: string, fresh = false) {
     write,
     (ok) => (ok ? render() : fresh || history.current !== doc0 ? undo() : render()),
     `Thread ${feature.inside ? 'in a hole: Modelled or Pilot (tap-drill hole)' : 'on a shaft: Modelled or Plain'} · pick its size · Custom: type Ø and pitch · the ${where} fits it · its length ({toObject}: to a point) · [{confirm}] Finalize · [{cancel}] Abort`,
-    [],
-    [kinds, systems, pick],
+    [kinds, systems],
+    [pick], // its size first, Modelled / Plain and the system after the values
   );
   showCustom();
   if (fresh) panel.inputs[0].dispatchEvent(new Event('input')); // fits the hole or shaft at once
