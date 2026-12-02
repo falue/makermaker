@@ -10697,6 +10697,8 @@ if (import.meta.env.DEV) {
   };
   (window as unknown as { makermakerTest: unknown }).makermakerTest = {
     reset: () => load(emptyDoc('mm'), { name: 'e2e', versions: [] }),
+    /** The test pieces (src/doc/sample.ts, the ZOO) instead of an empty design. */
+    zoo: () => load(sampleDoc(), { name: 'zoo', versions: [] }),
     doc: () => history.current,
     selected: () => [...selected],
     shapes: () => [...shapeSel],
