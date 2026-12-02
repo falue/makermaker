@@ -10,7 +10,7 @@ export type PullLook = { hint: string; label: (mm: number, typed?: string) => st
 
 /**
  * Pulls anything along a direction `n` (a finish's size, dragged): reports the distance (mm, along `n` positive) live,
- * then once more when done or cancelled (0).
+ * then once more when done or cancelled (0); what was typed, if valid, along.
  */
 export class FacePullTool implements Tool {
   readonly kind = null;
@@ -24,7 +24,7 @@ export class FacePullTool implements Tool {
     private host: ToolHost,
     private n: V3,
     private at: THREE.Vector3,
-    private onPull: (mm: number, phase: 'live' | 'done' | 'cancel') => void,
+    private onPull: (mm: number, phase: 'live' | 'done' | 'cancel', typed?: string) => void,
     private look: PullLook,
   ) {
     view.el.append(this.labels);
@@ -73,10 +73,15 @@ export class FacePullTool implements Tool {
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) this.typed = (this.typed ?? '') + e.key;
     else return false;
     if (!cancel && !confirm) {
-      this.onPull(this.value(), 'live');
+      this.onPull(this.value(), 'live', this.asTyped());
       this.update();
     }
     return true;
+  }
+
+  /** What was typed, if it is a valid length. */
+  private asTyped() {
+    return this.typed !== undefined && this.host.length(this.typed) !== null ? this.typed : undefined;
   }
 
   private value() {
@@ -85,7 +90,7 @@ export class FacePullTool implements Tool {
 
   private finish(phase: 'done' | 'cancel') {
     this.view.unlockPointer();
-    this.onPull(phase === 'cancel' ? 0 : this.value(), phase);
+    this.onPull(phase === 'cancel' ? 0 : this.value(), phase, phase === 'cancel' ? undefined : this.asTyped());
   }
 
   private update() {

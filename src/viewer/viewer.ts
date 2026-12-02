@@ -1648,7 +1648,7 @@ export class Viewer implements ToolView {
   }
 
   /** Drags a value along `n` from `at` (a finish's size). */
-  startFacePull(host: ToolHost, n: Vec3, at: THREE.Vector3, onPull: (mm: number, phase: 'live' | 'done' | 'cancel') => void, look: PullLook) {
+  startFacePull(host: ToolHost, n: Vec3, at: THREE.Vector3, onPull: (mm: number, phase: 'live' | 'done' | 'cancel', typed?: string) => void, look: PullLook) {
     this.stopTool();
     this.tool = new FacePullTool(this, host, n, at, onPull, look);
     this.toolButtons(true);

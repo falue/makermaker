@@ -414,24 +414,28 @@ const viewer = new Viewer(document.getElementById('viewport')!, {
     // the edges in body coordinates (the finish runs there), as polylines on the kernel's true curves
     const { pts, normals } = finishEdges(body, edges);
     const id = newId();
-    // sizes stop at the largest the kernel found to fit (learnt while dragging)
-    const apply = (mm: number) =>
-      setIn(before, ['bodies', String(i), 'features'], [...before.bodies[i].features, { id, type: 'finish', mode: mm >= 0 ? 'fillet' : 'chamfer', size: len(Math.max(Math.abs(clamped(id, mm)), 0.1)), edges: { pts, normals }, enabled: true, baked: false, skip: [] } satisfies Feature]);
+    // sizes stop at the largest the kernel found to fit (learnt while dragging); typed and not stopped: as typed (a chamfer's turned positive)
+    const apply = (mm: number, typed?: string) => {
+      const size = Math.max(Math.abs(clamped(id, mm)), 0.1);
+      const rest = typed?.trim().slice(1);
+      const text = typed === undefined || size !== Math.abs(mm) ? undefined : mm >= 0 ? typed : rest && length(rest) === -mm ? rest : `-(${typed})`;
+      return setIn(before, ['bodies', String(i), 'features'], [...before.bodies[i].features, { id, type: 'finish', mode: mm >= 0 ? 'fillet' : 'chamfer', size: len(size, text), edges: { pts, normals }, enabled: true, baked: false, skip: [] } satisfies Feature]);
+    };
     const [a, b] = edges[0][Math.floor(edges[0].length / 2)];
     let pushed = false;
     viewer.startFacePull(
       toolHost,
       viewer.screenDir(0, 1).toArray(),
       a.clone().lerp(b, 0.5),
-      (mm, phase) => {
+      (mm, phase, typed) => {
         if (phase === 'cancel') {
           if (pushed) history.undo();
           stopTool();
           return update();
         }
         if (pushed || Math.abs(mm) >= 0.1) {
-          if (pushed) history.replace(apply(mm));
-          else history.push(apply(mm));
+          if (pushed) history.replace(apply(mm, typed));
+          else history.push(apply(mm, typed));
           pushed = true;
           update();
         }
