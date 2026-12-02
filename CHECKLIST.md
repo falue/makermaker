@@ -12,6 +12,10 @@ Commits to check, newest first, one line each (every commit that changes what yo
 
 ## Commits to check
 
+### 2026-12-02
+- [ ] Join onto linked copies asks: HASI v4, select Body 355 (6× pattern) then holder, Join: a dialog asks; Enter: holder keeps the result with all 6 tabs in it, no ring of holders; "Into all 6" gives the old ring; Cut is not asked (de7a340)
+- [ ] Construction shape in picked areas: HASI v4, "Ball 329 3" and Body 361 build again, no "a shape of a picked area is gone"; Body 361 looks as before the circle became a construction line (e0ea9e5)
+
 ### 2026-11-25
 - [ ] Bad sketch value named: type `$nope` as a circle diameter in a sketch that an extrusion uses: the body's error says "Sketch N has a value that does not work: unknown name …", not "its sketch was deleted"; fix the value: it builds again (6ddf564)
 - [ ] Baked finger partners build: the walls file from the bug report (walls 1, 2, 7, 12, floor): no "STEP file could not be read"; bake a body that gives fingers to another: the other still builds (9c43f6e)
