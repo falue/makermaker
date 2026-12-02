@@ -2335,19 +2335,19 @@ function pasteFrom(c: Clip) {
   placeCopies(copiesOf(history.current, c.bodies, c.sketches, ''), [0, 0, 0], undefined, { ...doc, params: { ...c.params, ...doc.params }, groups: [...doc.groups, ...missing(c.groups, doc.groups)], materials: [...doc.materials, ...missing(c.materials, doc.materials)] }, c.joints);
 }
 
-/** ⌘V: copies of what ⌘C or ⌘X took, as Duplicate makes them (after ⌘X: as they were, in place); nothing taken: pick what to copy. */
-function paste() {
+/** ⌘V: copies of what ⌘C or ⌘X took, as Duplicate makes them (after ⌘X or with `here`: in place); nothing taken: pick what to copy. */
+function paste(here = false) {
   if (!copied) return pickFor('duplicate', duplicate);
   const doc = history.current;
   const { shapes, cut } = copied;
   if (shapes) {
     if (!doc.sketches.some((x) => x.id === shapes.sketch)) return fail('The sketch the shapes came from is gone');
-    return addShapes(shapes.sketch, shapes.profiles, cut ? 0 : 10);
+    return addShapes(shapes.sketch, shapes.profiles, cut || here ? 0 : 10);
   }
   // as Duplicate: no Copy in the move fields; Linked while the bodies copied from are there (not after ⌘X)
   const copies = copiesOf(doc, copied.bodies, copied.sketches, cut ? '' : null, false, copied.groups);
   const there = cut ? [] : copied.bodies.filter((b) => doc.bodies.some((x) => x.id === b.id));
-  placeCopies(copies, cut ? [0, 0, 0] : [5, 5, 0], { sources: there.map((b) => b.id), copies: copies.bodies.filter((_, k) => there.includes(copied!.bodies[k])).map((b) => b.id) }, history.current, copied.joints);
+  placeCopies(copies, cut || here ? [0, 0, 0] : [5, 5, 0], { sources: there.map((b) => b.id), copies: copies.bodies.filter((_, k) => there.includes(copied!.bodies[k])).map((b) => b.id) }, history.current, copied.joints);
 }
 
 /**
@@ -10599,7 +10599,10 @@ addEventListener('keydown', (e) => {
   else if (pressed(e, 'copy')) return void copy(false); // the browser's copy event follows (see `clip`)
   else if (pressed(e, 'cut')) return void copy(true);
   // a file in the clipboard goes to the 'paste' event; it comes right after this key if there is one
-  else if (pressed(e, 'paste')) return void (pasteSoon = window.setTimeout(paste, 60));
+  else if (pressed(e, 'paste') || pressed(e, 'pasteInPlace')) {
+    pasteHere = pressed(e, 'pasteInPlace');
+    return void (pasteSoon = window.setTimeout(() => paste(pasteHere), 60));
+  }
   else if (pressed(e, 'ungroup')) sketching && shapeSel.length ? groupShapes(true) : ungroup();
   else if (pressed(e, 'group')) sketching && shapeSel.length ? groupShapes() : groupTool();
   else return;
@@ -10714,6 +10717,8 @@ const terminal = pythonTerminal(
 );
 
 let pasteSoon = 0;
+/** The last paste key was Paste in place. */
+let pasteHere = false;
 /** Whether text is marked on the page (outside fields), for ⌘C to copy instead of the selected objects. */
 const textPicked = () => !!getSelection()?.toString().trim();
 // a click into the view unmarks text, so ⌘C copies objects again
@@ -10745,7 +10750,7 @@ addEventListener('paste', (e) => {
     clearTimeout(pasteSoon);
     e.preventDefault();
     const c = JSON.parse(data) as Clip;
-    return c.token === copied?.token ? paste() : pasteFrom(c);
+    return c.token === copied?.token ? paste(pasteHere) : pasteFrom(c);
   }
   const f = e.clipboardData?.files[0];
   if (!f) return;
