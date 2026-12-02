@@ -83,13 +83,13 @@ export function legend(shapes: Shape3D[], anchors: Anchor[]): { cuts: Cut[]; not
     const [firstCut, firstNote] = [cuts.length, notes.length];
     // picture plane → sheet: scaled, this view's left edge at `left`, y down
     const at = ([u, v]: P2): P2 => [left + KEY.margin + (u - x0) * scale, -(v - y0) * scale];
-    // a line lying along a piece's fold (within the mesh's 0.05 mm) where both its faces look this way: green, as the
-    // folds on the sheet; seen with one face only (an outline), black
+    // a line lying along a piece's fold (within the mesh's 0.05 mm) where both its faces look this way: a fold, dashed;
+    // seen with one face only (an outline), solid
     const facing = (ns: [V3, V3]) => ns.every((n) => dot(n, eyes[k]) > 0.01);
     const to2 = (p: V3): P2 => [dot(p, x), dot(p, y)];
     const segments = anchors.flatMap((a) => a.folds ?? []).flatMap((f) => f.pts.slice(1).flatMap((q, i) => (facing(f.normals[i]) && facing(f.normals[i + 1]) ? [[to2(f.pts[i]), to2(q)]] : [])));
     const onFold = (line: P2[]) => line.every((p) => segments.some(([a, b]) => gap(p, a, b) < 0.1));
-    for (const line of lines) cuts.push({ hole: false, pts: line.map(at), curves: line.map(() => null), open: true, key: true, ...(onFold(line) ? { mark: true } : {}) });
+    for (const line of lines) cuts.push({ hole: false, pts: line.map(at), curves: line.map(() => null), open: true, key: true, ...(onFold(line) ? { mark: true, dash: 'dashed' as const } : {}) });
     // the numbers whose faces look this way more than the other: on the face where its circle stays clear of lines and
     // other circles, else in a column at the side they are nearer to, a line to the face
     const mine = anchors.filter((a) => dot(a.dir, eyes[k]) >= dot(a.dir, eyes[1 - k]));

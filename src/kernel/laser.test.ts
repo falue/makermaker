@@ -100,6 +100,14 @@ describe("the ZOO's laser boards (src/doc/sample.ts), each cut as modelled", () 
   };
   const across = (from: number) => [{ long: expect.closeTo(40, 3), in: expect.closeTo(from, 3) }];
 
+  it("knows each board's sheet thickness (its cuts' colour): to its back face, a miter's too; marks have none", () => {
+    for (const features of [[board(60, 3, 40)], [board(60, 6, 40), draft([30, 0, 20], [1, 0, 0], [30, -3, 0], [0, 0, 1], 45)]]) {
+      const cuts = laserCuts(features);
+      const thick = features.length === 1 ? 3 : 6;
+      for (const c of cuts) expect(c.thick).toEqual(c.mark ? undefined : expect.closeTo(thick, 6));
+    }
+  });
+
   it('miter boards keep their full 45° ends: their outer faces, nothing cut back, a mark where the miter meets the back', () => {
     // Miter board A (60 × 6, 40 high) and B (6 × 60), each end drafted 45° about the frame's outer corner, lying on the other
     const a = outlines([board(60, 6, 40), draft([30, 0, 20], [1, 0, 0], [30, -3, 0], [0, 0, 1], 45)]);

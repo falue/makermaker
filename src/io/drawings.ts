@@ -457,5 +457,5 @@ export function pageDxf(page: Page): string {
       return [{ ...mapCut(cut, down), ...(dash ? { dash } : {}) }, pen] as const;
     }),
   );
-  return dxfOf([...pens.keys()], page.texts.filter((t) => t.text).map((t) => ({ ...t, at: down(t.at) })), (c) => [pens.get(c)!.toUpperCase(), 7]);
+  return dxfOf([...pens.keys()], page.texts.filter((t) => t.text).map((t) => ({ ...t, at: down(t.at) })), (c) => [pens.get(c)!.toUpperCase(), 7], 7);
 }

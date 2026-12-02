@@ -7,9 +7,9 @@ type P2 = [number, number];
  * One cut: a loop of corners with its sides' curves (side i from corner i to i + 1; arcs exact), or a circle (kept as
  * one); `hole`: inside the outline; `open`: a path from its first point to its last (a sketch's line), not closed;
  * `mark`: a line drawn, not cut (where a slanted part meets the face: for sanding, for orientation); `key`: a line of
- * the key drawing (which piece is where), black like the names, neither cut nor marked.
+ * the key drawing (which piece is where), orange like the names, neither cut nor marked; `thick`: its sheet's thickness (mm).
  */
-export type Cut = { hole: boolean; pts: P2[]; curves: (Curve | null)[]; circle?: { c: P2; r: number }; open?: boolean; mark?: boolean; key?: boolean; /** drawn broken, still one line */ dash?: Dash };
+export type Cut = { hole: boolean; pts: P2[]; curves: (Curve | null)[]; circle?: { c: P2; r: number }; open?: boolean; mark?: boolean; key?: boolean; /** drawn broken, still one line */ dash?: Dash; thick?: number };
 export type Dash = 'dashed' | 'dotted' | 'dashdot';
 /** Each dash pattern, mm on and off (a dot: 0 long). */
 const DASHES: Record<Dash, number[]> = { dashed: [3, 1.5], dotted: [0, 1], dashdot: [3, 1, 0, 1] };
@@ -107,14 +107,35 @@ function svgPath(c: Cut) {
   return `<path d="M${f(c.pts[0][0])} ${f(c.pts[0][1])}${sides.slice(0, -1).join('')}${sides.at(-1)!.startsWith('L') ? '' : sides.at(-1)}Z"/>`;
 }
 
-/** Cuts red, marks green and key lines black, each kind in a group of its own (`stroke` mm wide), indented by `pad`. */
-function svgCuts(cuts: Cut[], stroke: number, pad: string) {
-  const group = (colour: string, of: Cut[]) => (of.length ? `\n${pad}<g fill="none" stroke="${colour}" stroke-width="${f(stroke)}">\n${pad}  ${of.map(svgShape).join(`\n${pad}  `)}\n${pad}</g>` : '');
-  return group('#ff0000', cuts.filter((c) => !c.mark && !c.key)) + group('#00ff00', cuts.filter((c) => c.mark)) + group('#000000', cuts.filter((c) => c.key && !c.mark));
+/** Not lasered (key drawings, names): orange, SVG and DXF (ACI). */
+const ORANGE = ['#ff8000', 30] as const;
+
+/**
+ * A cut's layer and colour (SVG, DXF ACI): key lines orange, marks green, cuts by their sheet's thickness (1 mm cyan,
+ * 3 mm blue, 8 mm red, others magenta; none known: red).
+ */
+function colourOf(c: Cut): [string, string, number] {
+  if (c.key) return ['KEY', ...ORANGE];
+  if (c.mark) return ['MARK', '#00ff00', 3];
+  if (c.thick === undefined) return ['CUT', '#ff0000', 1];
+  const sheets: [number, string, number][] = [[1, '#00ffff', 4], [3, '#0000ff', 5], [8, '#ff0000', 1]];
+  const [, svg, aci] = sheets.find(([mm]) => Math.abs(mm - c.thick!) < 0.05) ?? [0, '#ff00ff', 6];
+  return [`CUT_${String(+c.thick.toFixed(1)).replace('.', '_')}MM`, svg, aci];
 }
 
-/** A text in black, `pad` before it. */
-const svgText = (l: Label, pad: string) => `\n${pad}<text x="${f(l.at[0])}" y="${f(l.at[1])}" font-size="${f(l.size)}" font-family="sans-serif" fill="#000000">${xml(l.text)}</text>`;
+/** The cuts, each colour (see `colourOf`) in a group of its own (`stroke` mm wide): cuts first, then marks, then key lines; indented by `pad`. */
+function svgCuts(cuts: Cut[], stroke: number, pad: string) {
+  const groups = new Map<string, Cut[]>();
+  const rank = (c: Cut) => (c.key ? 2 : c.mark ? 1 : 0);
+  for (const c of [...cuts].sort((a, b) => rank(a) - rank(b))) {
+    const colour = colourOf(c)[1];
+    groups.set(colour, [...(groups.get(colour) ?? []), c]);
+  }
+  return [...groups].map(([colour, of]) => `\n${pad}<g fill="none" stroke="${colour}" stroke-width="${f(stroke)}">\n${pad}  ${of.map(svgShape).join(`\n${pad}  `)}\n${pad}</g>`).join('');
+}
+
+/** A text in orange (not lasered), `pad` before it. */
+const svgText = (l: Label, pad: string) => `\n${pad}<text x="${f(l.at[0])}" y="${f(l.at[1])}" font-size="${f(l.size)}" font-family="sans-serif" fill="${ORANGE[0]}">${xml(l.text)}</text>`;
 
 /** An SVG document `margin` around `box` (min x, min y, max x, max y; mm) holding `body`. */
 const svgFile = ([x0, y0, x1, y1]: number[], margin: number, body: string) => `<?xml version="1.0" encoding="UTF-8"?>
@@ -122,10 +143,10 @@ const svgFile = ([x0, y0, x1, y1]: number[], margin: number, body: string) => `<
 </svg>
 `;
 
-/** An SVG of the cuts at 1:1 in mm (`margin` around them): red 1 pt lines (`stroke` mm), marks green. */
+/** An SVG of the cuts at 1:1 in mm (`margin` around them): 1 pt lines (`stroke` mm), coloured as `colourOf` says. */
 export const svgOf = (cuts: Cut[], margin = 2, stroke = 25.4 / 72) => svgFile(boxOf(cuts), margin, svgCuts(cuts, stroke, '  '));
 
-/** An SVG of a sheet (see `sheetOf`): each piece a group (named by its id) of its cuts and its name in black. */
+/** An SVG of a sheet (see `sheetOf`): each piece a group (named by its id) of its cuts and its name in orange. */
 export function sheetSvg(pieces: Placed[], margin = 2, stroke = 25.4 / 72): string {
   const taken = new Set<string>();
   const id = (name: string) => {
@@ -139,18 +160,17 @@ export function sheetSvg(pieces: Placed[], margin = 2, stroke = 25.4 / 72): stri
 }
 
 /**
- * A DXF (R12, mm) of the cuts on layer CUT in red: closed (or open) polylines (arcs as bulges, beziers as arcs within
- * 1 µm) and circles, y up as DXF has it, broken ones with their line type; marks on layer MARK in green, key lines on layer KEY in black (its folds green); the labels as
- * text on layer LABEL in black (colour 7: black on white); `layerOf`: a cut's layer and colour instead. Written whole
+ * A DXF (R12, mm) of the cuts: closed (or open) polylines (arcs as bulges, beziers as arcs within 1 µm) and circles,
+ * y up as DXF has it, broken ones with their line type, on the layers and in the colours `colourOf` gives (cuts on a layer
+ * per thickness); the labels as text on layer LABEL in `labelColour` (orange); `layerOf`: a cut's layer and colour instead. Written whole
  * as AutoCAD R12 writes it, for strict readers (Illustrator): its version, line type, layer and text style tables, an
  * empty blocks section, codes right-aligned, CRLF, letters outside ASCII as \U+ escapes.
  */
-export function dxfOf(cuts: Cut[], labels: Label[] = [], layerOf?: (c: Cut) => [string, number]): string {
+export function dxfOf(cuts: Cut[], labels: Label[] = [], layerOf?: (c: Cut) => [string, number], labelColour: number = ORANGE[1]): string {
   const out: (string | number)[] = [];
-  const layers = new Map<string, number>(labels.length ? [['LABEL', 7]] : []);
+  const layers = new Map<string, number>(labels.length ? [['LABEL', labelColour]] : []);
   for (const c of cuts) {
-    // a key's fold: green, on the key's layer
-    const [layer, colour] = layerOf?.(c) ?? (c.key ? ['KEY', c.mark ? 3 : 7] : c.mark ? ['MARK', 3] : ['CUT', 1]);
+    const [layer, colour] = layerOf?.(c) ?? [colourOf(c)[0], colourOf(c)[2]];
     if (!layers.has(layer)) layers.set(layer, colour);
     const type = c.dash ? [6, c.dash.toUpperCase()] : [];
     if (c.circle) {
@@ -177,7 +197,7 @@ export function dxfOf(cuts: Cut[], labels: Label[] = [], layerOf?: (c: Cut) => [
     out.push(0, 'SEQEND', 8, layer);
   }
   const ascii = (t: string) => [...t].map((ch) => (ch.charCodeAt(0) < 128 ? ch : `\\U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`)).join('');
-  for (const l of labels) out.push(0, 'TEXT', 8, 'LABEL', 62, 7, 10, f(l.at[0]), 20, f(-l.at[1]), 30, 0, 40, f(l.size), 1, ascii(l.text), ...(l.turn ? [50, f(l.turn)] : []), 7, 'STANDARD');
+  for (const l of labels) out.push(0, 'TEXT', 8, 'LABEL', 62, labelColour, 10, f(l.at[0]), 20, f(-l.at[1]), 30, 0, 40, f(l.size), 1, ascii(l.text), ...(l.turn ? [50, f(l.turn)] : []), 7, 'STANDARD');
   const table = (name: string, rows: (string | number)[][]) => [0, 'TABLE', 2, name, 70, rows.length, ...rows.flat(), 0, 'ENDTAB'];
   const head = [
     ...[0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC'],

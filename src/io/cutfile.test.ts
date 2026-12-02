@@ -33,7 +33,7 @@ describe('sketch drawings', () => {
     expect(dxf[at + dxf.slice(at).indexOf('70') + 1]).toBe('0'); // flag 70: open
     expect(dxf.filter((l) => l === 'VERTEX')).toHaveLength(3);
   });
-  it('lays pieces out on one sheet, each named over its top left, 1 pt lines, the names in black', () => {
+  it('lays pieces out on one sheet, each named over its top left, 1 pt lines, the names in orange', () => {
     const square = (w: number): Cut[] => [{ hole: false, pts: [[0, 0], [w, 0], [w, w], [0, w]], curves: [null, null, null, null] }];
     const sheet = sheetOf([{ name: 'small', cuts: square(10) }, { name: 'big & tall', cuts: square(30) }]);
     const [cuts, labels] = [sheet.flatMap((p) => p.cuts), sheet.map((p) => p.label)];
@@ -50,23 +50,23 @@ describe('sketch drawings', () => {
     // each piece a group of its cuts and its name
     const svg = sheetSvg(sheet);
     expect(svg).toContain('stroke-width="0.3528"');
-    expect(svg).toMatch(/<g id="big_tall">\s*<g fill="none" stroke="#ff0000"[^>]*>\s*<path[^>]*\/>\s*<\/g>\s*<text[^>]*fill="#000000">big &amp; tall<\/text>\s*<\/g>/);
+    expect(svg).toMatch(/<g id="big_tall">\s*<g fill="none" stroke="#ff0000"[^>]*>\s*<path[^>]*\/>\s*<\/g>\s*<text[^>]*fill="#ff8000">big &amp; tall<\/text>\s*<\/g>/);
     expect(svg.match(/<g id=/g)).toHaveLength(2);
-    expect(dxfOf(cuts, labels)).toMatch(/\r\nTEXT\r\n  8\r\nLABEL\r\n 62\r\n7\r\n/);
+    expect(dxfOf(cuts, labels)).toMatch(/\r\nTEXT\r\n  8\r\nLABEL\r\n 62\r\n30\r\n/);
     // tiny pieces with long names: the names do not run into each other
     const named = sheetOf([{ name: 'a long name for a tiny piece', cuts: square(2) }, { name: 'another long name', cuts: square(2) }]);
     const ends = named.map((p) => [p.label.at[0], p.label.at[0] + p.label.text.length * p.label.size * 0.6]).sort((x, y) => x[0] - y[0]);
     expect(ends[1][0] >= ends[0][1] || named[0].label.at[1] !== named[1].label.at[1]).toBe(true);
   });
-  it("draws a key's folds green, on the key's layer", () => {
-    const line = (y: number): Cut => ({ hole: false, pts: [[0, y], [10, y]], curves: [null, null], open: true, key: true });
-    const cuts = [line(0), { ...line(5), mark: true }];
+  it('draws key lines orange (not lasered), cuts by their sheet: 1 mm cyan, 3 mm blue, 8 mm red, others magenta, none red', () => {
+    const line = (y: number, more: Partial<Cut> = {}): Cut => ({ hole: false, pts: [[0, y], [10, y]], curves: [null, null], open: true, ...more });
+    const cuts = [line(0, { key: true }), line(1, { thick: 1 }), line(2, { thick: 3.02 }), line(3, { thick: 8 }), line(4, { thick: 2.5 }), line(5), line(6, { mark: true, thick: 3 })];
     const svg = svgOf(cuts);
-    expect(svg.match(/stroke="#00ff00"[^]*?<\/g>/)![0]).toContain('M0 5');
-    expect(svg.match(/stroke="#000000"[^]*?<\/g>/)![0]).not.toContain('M0 5');
+    const colour = (y: number) => svg.match(new RegExp(`stroke="(#[0-9a-f]+)"[^<]*>(?:\\s*<path[^>]*/>)*?\\s*<path d="M0 ${y}L`))![1];
+    expect([0, 1, 2, 3, 4, 5, 6].map(colour)).toEqual(['#ff8000', '#00ffff', '#0000ff', '#ff0000', '#ff00ff', '#ff0000', '#00ff00']);
     const dxf = dxfOf(cuts).split('\r\n').map((l) => l.trim());
     const polylines = dxf.flatMap((v, i) => (v === 'POLYLINE' ? [[dxf[i + 2], dxf[i + 4]]] : []));
-    expect(polylines).toEqual([['KEY', '7'], ['KEY', '3']]);
+    expect(polylines).toEqual([['KEY', '30'], ['CUT_1MM', '4'], ['CUT_3MM', '5'], ['CUT_8MM', '1'], ['CUT_2_5MM', '6'], ['CUT', '1'], ['MARK', '3']]);
   });
   it('writes a whole R12 file as strict readers want it: version, tables of its layers, CRLF, letters outside ASCII escaped', () => {
     const line = (y: number): Cut => ({ hole: false, pts: [[0, y], [10, y]], curves: [null, null], open: true });

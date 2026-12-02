@@ -140,13 +140,16 @@ export function laserPart(features: BuildFeature[], face?: { at: V3; n: V3 }): {
     // a slanted face behind, from the face's edge through to the back (a miter): where it meets the back, seen through
     const facing = (f: Face) => dot(unit(f.normalAt(f.center).toTuple() as V3), n);
     const rim = new Set(chosen.edges.map(edgeKey));
-    const back = new Set(flat.filter((f) => facing(f) < -1 + 1e-6).flatMap((f) => f.edges.map(edgeKey)));
+    const backs = flat.filter((f) => facing(f) < -1 + 1e-6);
+    const back = new Set(backs.flatMap((f) => f.edges.map(edgeKey)));
+    // the sheet's thickness: to its farthest back face
+    const thick = backs.length ? Math.max(...backs.map((f) => dot(sub(o, f.center.toTuple() as V3), n))) : undefined;
     for (const f of flat) {
       if (facing(f) >= -1e-6 || facing(f) < -1 + 1e-6 || !f.edges.some((e) => rim.has(edgeKey(e)))) continue;
       for (const e of f.edges) if (back.has(edgeKey(e))) marks.push({ hole: false, ...sidesOf(e, flatten), open: true, mark: true });
     }
     // the outlines and each one's holes
-    const cuts = [...marks, ...cut.flatMap((f) => loopsOf(f.clone(), flatten))];
+    const cuts = [...marks, ...cut.flatMap((f) => loopsOf(f.clone(), flatten).map((c) => (thick ? { ...c, thick } : c)))];
     return { cuts, anchor: { at: insidePoint(chosen), dir: n } };
   } finally {
     shape.delete();
