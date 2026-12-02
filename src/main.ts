@@ -4767,6 +4767,12 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
   };
   const now = () => find(history.current, feature);
   let changed = isNew;
+  /** Its one undo step: made by the first change, replaced by the others. */
+  const put = (next: Doc) => {
+    if (changed) history.replace(next);
+    else history.push(next);
+    changed = true;
+  };
   const set = (patch: Partial<CoatFeature>) => {
     let next = history.current;
     for (const t of [{ body, feature }, ...also]) {
@@ -4774,9 +4780,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
       if (c) next = setIn(next, ['bodies', String(c.i), 'features', String(c.k)], { ...c.f, ...patch });
     }
     if (next === history.current) return;
-    if (changed) history.replace(next);
-    else history.push(next);
-    changed = true;
+    put(next);
     update();
   };
   const start = now();
@@ -4803,9 +4807,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
   };
   const shown = (next: Doc) => {
     selected = [body];
-    if (changed) history.replace(next);
-    else history.push(next);
-    changed = true;
+    put(next);
     showSelection();
     update();
   };
@@ -4837,8 +4839,7 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
     facesButton.textContent = `Done with faces (${c.f.exclude.length})`;
     facesButton.title = 'Show the coat again';
     let chosen = c.f.exclude.flatMap((e) => ({ ...e, item: null as FaceItem | null }));
-    history.replace(setIn(history.current, ['bodies', String(c.i), 'features', String(c.k)], { ...c.f, thickness: len(0) }));
-    changed = true;
+    put(setIn(history.current, ['bodies', String(c.i), 'features', String(c.k)], { ...c.f, thickness: len(0) })); // reopened: its own undo step, so Esc drops only this
     update();
     await kernel.idle();
     await new Promise(requestAnimationFrame);
@@ -4857,7 +4858,10 @@ function coatPanel(body: string, feature: string, isNew = false, also: { body: s
           set({ thickness: { e: panel.inputs[0].value || '0', u: history.current.units }, exclude: chosen.map(({ at, n }) => ({ at, n })) });
           return render();
         }
-        if (face.body === body || face.body === source) {
+        const kind = face.item && (face.item.mesh.userData.exact as Exact | null | undefined)?.faces[face.item.index]?.kind;
+        const curved = !!kind && kind !== 'plane';
+        if (curved && (face.body === body || face.body === source)) notify('Coat: only flat faces can stay where they are, this one is curved');
+        else if (face.body === body || face.body === source) {
           const pl = bodyPlace(body);
           const at = unplaced(pl, face.point.toArray());
           const n = unplaced(pl, face.normal.clone().negate().toArray(), true);
