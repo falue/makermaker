@@ -10,10 +10,13 @@ npm run dev        # http://localhost:5173
 npm test           # unit tests incl. geometry kernel in Node
 npm run build      # typecheck + production build into dist/
 npm run preview    # serve dist/ (service worker active, works offline after first load)
+npm run e2e        # browser checks in Chrome (own dev server); `npm run e2e -- drag bake` only those, `-- --show` in a window
 npx -p playwright node scripts/bench-open.mjs "testdata/LIO test with lights.mmk"   # opening times per number of geometry workers (dev server running)
 ```
 
 Chromium-based browsers only.
+
+Browser checks (2026-12-02, `scripts/e2e`): `run.mjs` starts its own Vite server and drives the installed Chrome (Playwright, a dev dependency; GPU on) with the real mouse and keys; each file in `scripts/e2e/checks` is one check, getting helpers (`t.run` a command, `t.app` the dev-only `window.makermakerTest` in main.ts: the design, selection, folded rows, `view()` from `Viewer.probe` (lit bodies, gizmo, angle ticks, aid planes, dragging), page positions of world points, sketch points and bodies, `look` along a direction, tools; `t.drag` / `t.drop`, `t.shot`, `t.ok`, `t.near`). Each starts on an empty design. Screenshots: `e2e-shots/<run>/<check>/NN-label.png` (`t.shot`, one at the end, one where it failed), `e2e-shots/latest` the newest run (git-ignored). Every fix that changes what can be seen gets a check; CHECKLIST.md keeps only what a check cannot judge (feel, taste).
 
 ## Layout
 
