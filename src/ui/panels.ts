@@ -928,7 +928,7 @@ function editbar(ctx: UIContext): Node[] {
       tool('extrude', 'Extrude ({extrude}): the selected shapes, or the whole sketch, picked; click more, {confirm} pulls them', ctx.extrude, on('extrude')),
       tool('bulge', 'Bulge: the selected shapes (or the one clicked next) become a dome of their own', ctx.bulgeTool),
       tool('mirror', 'Mirror: the selected shapes across a line or edge clicked next: mirrored copies (Copy off: the shapes themselves)', ctx.mirrorTool),
-      tool('offset', 'Offset: the selected shapes get outlines a distance outside (negative: inside; a line moves to its left)', ctx.offsetTool),
+      tool('offsetShapes', 'Offset ({offset}): the selected shapes get outlines a distance outside (negative: inside; a line moves to its left)', ctx.offsetTool),
       tool('project', 'Project ({project}): click faces, edges and points of bodies: they become shapes in this sketch, seen square onto its plane (a face: its outline and holes, closed; a point: a small construction circle around it)', ctx.projectTool, on('project')),
       h('hr'),
       Object.assign(tool('leaveSketch', 'Leave the sketch ({deselect})', ctx.exitSketch), { className: 'tool ok' }),
