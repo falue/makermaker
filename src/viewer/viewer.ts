@@ -326,6 +326,8 @@ interface Drag {
   plane: THREE.Plane;
   /** Picked by the drag direction when leaving the wheel's dead zone; null inside it or in the plane. */
   axis: number | null;
+  /** A flat item's plane axes (world): it moves free in its plane, along one axis only while Shift is held. */
+  free?: [THREE.Vector3, THREE.Vector3];
   /** A distance typed while dragging, moved exactly along the axis. */
   typed: string | undefined;
   last: PointerEvent | null;
@@ -1497,6 +1499,7 @@ export class Viewer implements ToolView {
     let fields: ReturnType<ViewerHost['imageDrag']> | null = null;
     this.startDrag(e, ray, start, {
       axes: [strongest(fx), strongest(fy)],
+      free: [fx, fy],
       plane: new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...im.frame.n), start),
       only: null,
       apply: (by) => {
@@ -6599,6 +6602,7 @@ export class Viewer implements ToolView {
     const strongest = (v: THREE.Vector3) => [v.x, v.y, v.z].map(Math.abs).reduce((best, c, k, a) => (c > a[best] ? k : best), 0);
     this.startDrag(e, ray, start, {
       axes: [strongest(fx), strongest(fy)],
+      free: [fx, fy],
       plane: new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...f.n), start),
       only,
       // on a page: free, no move fields; else in its plane (a slanted one's axes leave it)
@@ -6625,7 +6629,7 @@ export class Viewer implements ToolView {
     return true;
   }
 
-  private startDrag(e: PointerEvent, ray: THREE.Ray, start: THREE.Vector3, o: Pick<Drag, 'axes' | 'plane' | 'only' | 'apply' | 'end'>) {
+  private startDrag(e: PointerEvent, ray: THREE.Ray, start: THREE.Vector3, o: Pick<Drag, 'axes' | 'free' | 'plane' | 'only' | 'apply' | 'end'>) {
     this.controls.enabled = false;
     this.drag = { ...o, start, t0: [0, 1, 2].map((k) => along(ray, start, this.axisDir(k))), axis: null, typed: undefined, last: null, moved: false, by: new THREE.Vector3() };
     capture(this.renderer.domElement, e);
@@ -6651,7 +6655,8 @@ export class Viewer implements ToolView {
   /**
    * Moves the dragged bodies together: inside the dead zone they stay put and the axis is free; leaving it picks the axis
    * whose spoke points most along the drag, kept until the pointer comes back through. A typed distance moves exactly
-   * that far (in the direction dragged); else the distance lands on the zoom's step (Ctrl: the minimum). Alt: free in the plane.
+   * that far (in the direction dragged); else the distance lands on the zoom's step (Ctrl: the minimum). A flat item
+   * (`free`) moves free in its plane, by the wheel only while Shift is held or a distance is typed.
    */
   private applyDrag(d: Drag) {
     const e = d.last!;
@@ -6669,6 +6674,18 @@ export class Viewer implements ToolView {
       d.by = new THREE.Vector3(round(by.x, step), round(by.y, step), 0);
       return d.apply(d.by);
     }
+    if (d.free && typed === null && !role(e, 'constrain')) {
+      const p = ray.intersectPlane(d.plane, new THREE.Vector3());
+      if (!p) return;
+      const step = this.step(d.start, e, false);
+      const by = p.sub(d.start);
+      d.axis = null;
+      d.by = d.free[0].clone().multiplyScalar(round(by.dot(d.free[0]), step)).addScaledVector(d.free[1], round(by.dot(d.free[1]), step));
+      choose(this.wheel, null);
+      d.apply(d.by);
+      const dl = this.inAxes(d.by);
+      return this.label(d.axes.map((k) => `${'XYZ'[k]} ${this.host.format(dl.getComponent(k))}`).join('   '), d.start);
+    }
     if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) < this.deadPx) {
       d.axis = null;
       text = 'pick a direction';
@@ -6680,7 +6697,7 @@ export class Viewer implements ToolView {
     }
     choose(this.wheel, d.axis);
     if (delta) {
-      const step = this.step(d.start, e);
+      const step = this.step(d.start, e, !d.free); // flat items: Shift picks the axis, not a coarser step
       // the distance on the step in the move axes (inside a turned group: its own), so it is what the label shows
       const dl = this.inAxes(delta);
       d.by = (typed !== null && d.axis !== null) || !delta.lengthSq() ? delta : new THREE.Vector3(round(dl.x, step), round(dl.y, step), round(dl.z, step)).applyQuaternion(this.frameTurn);
