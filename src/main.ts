@@ -55,6 +55,7 @@ import { copiesOf, takenOf, topCopies, withOwnTools } from './doc/copies';
 import type { Anchor, AreaMesh, BuildFeature, CappedEdge, Sweep } from './kernel/build';
 import { Kernel } from './kernel/client';
 import { canUseFolders, recall, remember } from './io/scriptFolder';
+import { answerTabs, openElsewhere, showElsewhere, takeOver } from './io/fileTabs';
 import { openVersions, type Picture } from './ui/versions';
 import type { ExportBody, ExportFormat, Piece, PrintCheck, Unwrapped } from './kernel/worker';
 import type { Side } from './kernel/unwrap';
@@ -8507,6 +8508,7 @@ function scheduleAutosave(delay = 1500, every = 5 * 60_000) {
       run(async () => {
         // a file opened (not saved) here may only be read: writing needs a click first
         const handle = file.handle!;
+        if (!(await onlyHere(handle))) return;
         if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted')
           return notify(`Autosave: click to allow writing to ${handle.name}`, false, async () => {
             status = '';
@@ -8663,6 +8665,7 @@ async function toggleAutosave() {
     return fail('Autosave needs a Chromium browser');
   }
   if (autosave && !file.handle) await save(); // asks where to save once
+  else if (autosave && !(await onlyHere(file.handle!))) autosave = false;
   if (!file.handle) autosave = false;
   localStorage.setItem('makermaker.autosave', autosave ? 'on' : 'off');
   scheduleAutosave();
@@ -10410,6 +10413,7 @@ function load(opened: Doc, f: Omit<typeof file, 'saved'>) {
   void remember('lastDesign', f.handle); // opened again on the next start (`reopenLast`); a new design: none
   if (f.handle) void addRecent(f.handle);
   autosave = !!f.handle && localStorage.getItem('makermaker.autosave') === 'on';
+  if (f.handle) void onlyHere(f.handle, true);
   offered = false;
   selected = [];
   status = '';
@@ -10505,6 +10509,7 @@ const withViews = (doc: Doc): Doc => ({ ...doc, views: viewer.viewsState(), open
 
 /** `as`: into a new file, picked. */
 async function save(as = false) {
+  if (!as && file.handle && !(await onlyHere(file.handle))) return;
   const doc = history.current;
   const versions = addVersion(file.versions, doc);
   const saved = await saveFile(await pack(withViews(doc), versions, kernel.cached(), drawings.savedDrawings()), file.name, as ? undefined : file.handle);
@@ -10519,6 +10524,8 @@ async function save(as = false) {
     if (folder && saved.handle && (await holds(folder, saved.handle))) await rememberDocFolder(folder, saved.name);
   }
   file = { ...saved, versions, saved: doc, savedAt: new Date() };
+  // saved as a file another tab has open: that tab lets it go
+  if (as && saved.handle && (await openElsewhere(saved.handle))) takeOver(saved.handle);
   if (drawings.active) drawings.changed(); // {lastSaved}, {documentName}
   if (saved.handle) {
     void remember('lastDesign', saved.handle);
@@ -10873,6 +10880,45 @@ async function newDesign() {
   load(cubeDoc(history.current.units), { name: `untitled${EXTENSION}`, versions: [] });
 }
 
+/**
+ * Whether this tab keeps `handle`: open in another tab too (two tabs saving one file overwrite each other), asked in a
+ * dialog. Just opened (`opening`): this tab closes (the browser refusing: a new design instead) or takes the file over;
+ * about to save: it takes it over, or does not save it (autosave off).
+ */
+async function onlyHere(handle: FileSystemFileHandle, opening = false): Promise<boolean> {
+  if (!(await openElsewhere(handle))) return true;
+  showElsewhere(handle); // its title flashes: a page cannot bring another tab to the front
+  const text = 'Two tabs saving the same file overwrite each other.';
+  if (!opening) {
+    const take = (await ask(`${handle.name} is open in another tab`, `${text} Take it over here (the other tab lets it go), or do not save it here.`, ['Cancel', 'Take over'])) === 1;
+    if (take) takeOver(handle);
+    else (autosave = false), render();
+    return take;
+  }
+  if ((await ask(`${handle.name} is already open in another tab`, `${text} Close this tab and go on in the other one (its title flashes), or take the file over here: the other tab lets it go.`, ['Take over', 'Close this tab'])) === 0) {
+    takeOver(handle);
+    return true;
+  }
+  window.close();
+  // a tab the browser keeps open (it has a history): a new design instead
+  load(cubeDoc(history.current.units), { name: `untitled${EXTENSION}`, versions: [] });
+  await ask('Switch to the other tab', `${handle.name} stays open there (its title flashes). This tab shows a new design now.`, ['OK']);
+  return false;
+}
+
+// another tab took this tab's file over: it lets it go (unsaved changes stay, as an untitled design)
+answerTabs(
+  () => file.handle,
+  () => {
+    const [name, unchanged] = [file.name, history.current === file.saved];
+    clearTimeout(autosaveTimer);
+    autosave = false;
+    if (unchanged) load(cubeDoc(history.current.units), { name: `untitled${EXTENSION}`, versions: [] });
+    else (file = { name: `untitled${EXTENSION}`, versions: [], saved: file.saved }), render();
+    void ask(`${name} was taken over by another tab`, unchanged ? 'This tab let it go and shows a new design now.' : 'This tab let it go. What was not saved yet stays here as an untitled design: Save as keeps it in a new file.', ['OK']);
+  },
+);
+
 /** A design by its handle, permission asked for first if it takes that; not there any more: off the recent files. */
 async function openHandle(h: FileSystemFileHandle) {
   if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted' || !(await mayReplace())) return;
@@ -10887,7 +10933,7 @@ async function openHandle(h: FileSystemFileHandle) {
 /** The design opened or saved last, opened again; when the browser wants to ask first, a click on the note does. */
 async function reopenLast() {
   const h = canUseFolders() ? await recall<FileSystemFileHandle>('lastDesign').catch(() => undefined) : undefined;
-  if (!h) return;
+  if (!h || (await openElsewhere(h))) return; // open in another tab: this one starts with a new design
   const open = () => run(() => openHandle(h));
   if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted') return notify(`Open ${h.name} again`, false, () => ((status = ''), (statusAction = null), void open()));
   if (history.current === file.saved) await open(); // nothing changed meanwhile
