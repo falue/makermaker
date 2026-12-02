@@ -13,6 +13,7 @@ Commits to check, newest first, one line each (every commit that changes what yo
 ## Commits to check
 
 ### 2026-12-02
+- [x] Drawing a rectangle: the first press no longer throws an error (423a9d4) (e2e)
 - [ ] One file, one tab: open a design in tab A; open the same file in tab B: a big dialog in B; Close this tab: B closes (or shows a new design and says to switch), A's title flashes; again in B, Take over: A shows a dialog "taken over" and lets it go (unsaved changes there stay as untitled); a new tab no longer reopens the last design while another tab has it; two files of the same name in different folders: no dialog (b461f44)
 - [x] GLB import: parts keep their names as written, spaces too (cc9593e) (e2e)
 - [ ] Pattern moves as a whole: a body, Pattern around (Linked off), join the copies into it, move it: all fingers move with it, none swing round; a body with an around pattern (not joined), move only the original outward: the ring gets bigger as before; move all of them: the ring moves along (241eae3)
@@ -584,7 +585,7 @@ Loose ends fixed 2026-11-08:
 - [ ] Revolve, Sweep and Loft picking a shape: a click inside a closed shape picks it too, not only its outline
 - [ ] Rotate: Set bodies (beside the axis buttons): the turn so far goes back, clicks pick what turns (again: dropped), Enter turns those around the same axis
 - [ ] A circle, rectangle or polygon started on an off-grid point (a body corner, say): its size grows in whole steps (1, 2, 3 mm), not 0.37, 1.37 …; snaps still win
-- [ ] testdata/online_file.mmk (a sweep along a bezier): right after opening, a drawing tool follows the pointer fluidly, draws, Esc ends it — needs you: testdata/online_file.mmk; vanished from testdata during triage
+- [x] testdata/online_file.mmk (a sweep along a bezier): right after opening, a drawing tool follows the pointer fluidly, draws, Esc ends it (e2e on HASI FINAL FINAL FIANL.mmk instead: the file is gone; 60 fps while drawing)
 - [ ] Grey top-bar notes ("Imported …", "Saved …") go after 8 s; red ones after 5 s; one to click ("Click: Open … again") stays
 - [ ] Zoom to Fit (F) after zooming far out or panning away: the model centred and framed, the view direction kept
 - [ ] Fit (F or its button) with something selected (bodies, a group, a sketch, sketch shapes): only that framed; mostly hidden behind other bodies: the camera turns to the nearest side, edge or corner it is seen from
@@ -601,7 +602,8 @@ Loose ends fixed 2026-11-08:
 - [ ] Materials → Transparent: Wax, cream, a little see-through, a bit shiny, in the view and in a render; its picture made in the browser at first (no shipped one yet)
 - [ ] A material given to a body (picked, or a slider in Materials making a new one) goes to all its linked copies and their source too, whichever of them is selected
 - [ ] Materials → Specials: Amber light (as the sample's Glowing resin), LED white / green / red / orange: shiny in their colour, a faint glow lighting only what is within about 60 mm
-- [ ] testdata/LIO test with lights.mmk: right after opening, Rectangle: the pointer follows, clicks land (was 20 s+ per move); round edges still give their top / side guides — needs you: testdata/LIO test with lights.mmk; vanished from testdata during triage
+- [x] testdata/LIO test with lights.mmk: right after opening, Rectangle: the pointer follows, clicks land (e2e on HASI FINAL FINAL FIANL.mmk instead: the file is gone)
+- [ ] testdata/LIO test with lights.mmk: round edges still give their top / side guides while drawing — needs you: the LIO file is gone; try on any design with round edges
 - [ ] Pattern grid, Linked off: the originals and copies end up in one group "Grid" where the first original was, nothing moves; Linked on: no group
 
 Selection first, then the tool:
