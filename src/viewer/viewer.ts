@@ -2035,7 +2035,7 @@ export class Viewer implements ToolView {
   /**
    * Blue marks on the reference points of the active sketch's selected shapes (and of shapes measured from
    * elsewhere than their centre), each with an arrow in the direction the shape grows (at the centre a cross of four); the default
-   * centre (none picked) only while the pointer is over the selected shape's box (`boxHover`), as its handles.
+   * centre (none picked) only while the pointer is over the selected shape's box (`boxHover`), as its handles (a two-point line: while selected).
    */
   private refMarks(arrowPx = 36, headPx = 10, crossPx = 22) {
     const s = this.sketches.find((v) => v.id === this.activeSketch);
@@ -2044,9 +2044,10 @@ export class Viewer implements ToolView {
     const lines: THREE.Vector3[] = [];
     for (const q of s.shapes) {
       const picked = this.shapeRefs.get(q.id);
-      if (!this.selectedShapes.includes(q.id) || (!this.boxHover && !picked)) continue;
-      const ref = picked ?? [0, 0];
       const p = this.overrides.get(q.id) ?? q;
+      // a two-point line has no box: its middle shows while it is selected
+      if (!this.selectedShapes.includes(q.id) || (!this.boxHover && !picked && !simpleLine(p))) continue;
+      const ref = picked ?? [0, 0];
       const [u, v] = anchorAt(p, ref);
       const at = new THREE.Vector3(...toWorld(s.frame, u, v));
       points.push(at);
