@@ -1,5 +1,5 @@
 // A value field too narrow for a typed formula widens over its neighbours from its middle while focused, its result
-// in grey after it; the panel's layout stays; blurred it is as before.
+// in grey after it; the panel's layout stays; Enter keeps it and leaves the field, which is as before.
 export default async function (t) {
   const sk = await t.run('sketch', { plane: 'xy' });
   await t.run('rectangle', { sketch: sk, x: 0, y: 0, width: 40, height: 20 });
@@ -27,9 +27,10 @@ export default async function (t) {
   t.ok(Math.abs(open.mid - before.mid) < 2 || open.l > 0, `not from its middle: ${before.mid} → ${open.mid}`);
   t.ok(open.next === before.next, `the neighbour moved: ${before.next} → ${open.next}`);
   t.ok(ghost?.includes('= 58.6667'), `no result shown: ${ghost}`);
-  await t.keyboard.press('Escape');
-  await t.page.locator('#right').click({ position: { x: 5, y: 5 } });
-  await t.wait(300);
+  await t.keyboard.press('Enter'); // keeps it and leaves the field
+  await t.wait(400);
   const after = await frame();
-  t.ok(Math.abs(after.w - before.w) < 1, `still wide after blur: ${after.w}`);
+  t.ok(await t.page.evaluate(() => !document.activeElement?.closest('#right')), 'Enter left the focus in the field');
+  t.ok(Math.abs(after.w - before.w) < 1, `still wide after Enter: ${after.w}`);
+  t.ok(/58\.66/.test(JSON.stringify((await t.app('doc')).sketches[0].shapes[0])) || /12\.5/.test(JSON.stringify((await t.app('doc')).sketches[0].shapes[0])), 'the formula was not kept');
 }

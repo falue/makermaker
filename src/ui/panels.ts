@@ -650,7 +650,7 @@ export function renderUI(ctx: UIContext) {
   el.setSelectionRange(typing.from, typing.to);
 }
 
-/** Text input that commits on Enter or blur and reverts on Escape. */
+/** Text input that commits on Enter (which leaves it) or blur and reverts on Escape. */
 function input(path: string, shown: string, apply: (text: string) => void, error?: string, empty = false) {
   const el = h('input', { value: shown, spellcheck: false });
   el.dataset.path = path;
@@ -669,7 +669,7 @@ function input(path: string, shown: string, apply: (text: string) => void, error
   // left by Tab: kept once the focus is in the next field (the rebuild then gives it back there)
   el.onblur = () => !rendering && setTimeout(commit);
   el.onkeydown = (e) => {
-    if (pressed(e, 'confirm')) commit();
+    if (pressed(e, 'confirm')) el.blur(); // kept on blur
     else if (pressed(e, 'cancel')) {
       el.value = shown;
       el.blur();
