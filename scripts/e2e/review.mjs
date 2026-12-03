@@ -18,17 +18,25 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g
 /** An item's start as the checklist has it (a note's key may carry the old " — needs you: …" and HTML entities). */
 const startOf = (item) => item.replace(/ — needs you: .*$/, '').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
 
-/** Item `item`'s whole text in CHECKLIST.md (without its "needs you" remark) and the headings it sits under; null: not there. */
+/** An item line's orientation (`[Drawings › select a line › Info box › X]` at its start) and its text after it. */
+const CRUMB = /^\[([^\]]+)\] /;
+const parts = (line) => ({ crumb: CRUMB.exec(line.slice(6))?.[1] ?? '', text: line.slice(6).replace(CRUMB, '') });
+
+/** The open checklist line of item `item` in `lines`, its orientation left out when matching; -1: not there. */
+const lineOf = (lines, item) => lines.findIndex((l) => l.startsWith('- [ ] ') && parts(l).text.startsWith(startOf(item)));
+
+/** Item `item`'s whole text in CHECKLIST.md (without its "needs you" remark), its orientation and the headings it sits under; null: not there. */
 function fullItem(item) {
   const lines = readFileSync(join(root, 'CHECKLIST.md'), 'utf8').split('\n');
-  const k = lines.findIndex((l) => l.startsWith('- [ ] ') && l.slice(6).startsWith(startOf(item)));
+  const k = lineOf(lines, item);
   if (k < 0) return null;
   const heads = [];
   for (let i = k - 1, level = 4; i >= 0 && level > 2; i--) {
     const m = /^(#{2,3}) (.*)$/.exec(lines[i]);
     if (m && m[1].length < level) heads.unshift(m[2]), (level = m[1].length);
   }
-  return { text: lines[k].slice(6).replace(/ — needs you: .*$/, ''), where: heads.join(' › ') };
+  const { crumb, text } = parts(lines[k]);
+  return { text: text.replace(/ — needs you: .*$/, ''), crumb, where: heads.join(' › ') };
 }
 
 /** A note's text: the whole item and where it is in the checklist, so each note stands on its own. */
@@ -41,6 +49,7 @@ function noteText({ item, look, take, embeds, ok = false, comment = '' }) {
     '---',
     `# ${text.replace(/\s*\([0-9a-f]{7}\)\s*$/, '').slice(0, 90)}${text.length > 90 ? '…' : ''}`,
     '',
+    ...(full?.crumb ? [`**Where:** ${full.crumb}`, ''] : []),
     ...(full?.where ? [`*Checklist: ${full.where}*`, ''] : []),
     `**Check:** ${text}`,
     '',
@@ -103,7 +112,8 @@ function collect() {
     const ok = /^- \[x\] OK/im.test(text);
     const comment = text.split(/^## Comment\s*$/m)[1]?.trim() ?? '';
     if (!ok && !comment) continue; // not looked at yet
-    const line = list.split('\n').find((l) => l.startsWith('- [ ] ') && l.slice(6).startsWith(startOf(item)));
+    const lines = list.split('\n');
+    const line = lines[lineOf(lines, item)];
     if (line) list = list.replace(`${line}\n`, '');
     if (comment) bugs.push(`- **${item.replace(/\s*\([0-9a-f]{7}\)\s*$/, '')}** (review ${new Date().toISOString().slice(0, 10)}${ok ? ', passed, a remark' : ''}): ${comment.replace(/\n+/g, ' ')}`);
     const name = basename(f, '.md');
