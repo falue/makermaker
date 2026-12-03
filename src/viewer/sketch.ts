@@ -527,7 +527,6 @@ export class SketchTool implements Tool {
         if (ph.kind === 'polygon' && this.lastPoint) ph.cur = this.sideEnd(this.lastPoint[0], ph) ?? ph.cur;
         this.update();
       };
-      view.toggles.append(this.spaceBox);
     }
     addEventListener('keyup', this.keyUp);
     this.host.hint(this.hoverHint());
@@ -548,6 +547,11 @@ export class SketchTool implements Tool {
     return this.drawMode(this.phase.kind === 'shape' ? this.phase : undefined)?.id;
   }
 
+  /** The tool's switches, shown in its mode row after its modes (each hidden while it does not apply). */
+  options() {
+    return this.kind === 'line' ? [this.spaceBox] : [];
+  }
+
   /** The tool ended: it draws nothing more. */
   private disposed = false;
 
@@ -564,7 +568,6 @@ export class SketchTool implements Tool {
     this.litPlane(null);
     this.clearPreview();
     this.labels.remove();
-    this.spaceBox.remove();
     this.host.cursorTip(null);
     this.view.render();
   }

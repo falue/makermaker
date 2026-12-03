@@ -228,6 +228,8 @@ export interface UIContext {
   startTool(kind: ToolKind): void;
   /** Drawing tool `kind`'s modes, the one in use marked (none: it has none). */
   drawModes(kind: ToolKind): { id: string; name: string; on: boolean }[];
+  /** Drawing tool `kind`'s switches while it runs (3D line), for its mode row. */
+  drawOptions(kind: ToolKind): HTMLElement[];
   /** Drawing tool `kind` (started if it is not on) in mode `id`. */
   pickDrawMode(kind: ToolKind, id: string): void;
   /** Drawing mode `id` of `kind` described while its button is hovered. */
@@ -901,7 +903,7 @@ const shapes = () =>
 const MODED = ['rect', 'circle', 'ngon', 'line'];
 const MODE_TIP = ' · this button again (or Alt): its next drawing mode';
 
-/** A drawing tool's button; while it is on, its drawing modes beside it (the one in use marked; a click picks one), then the key that steps through them. */
+/** A drawing tool's button; while it is on, its drawing modes beside it (the one in use marked; a click picks one), then the key that steps through them and its switches. */
 function moded(ctx: UIContext, kind: ToolKind, button: HTMLButtonElement) {
   const modes = ctx.active === kind ? ctx.drawModes(kind) : [];
   if (!modes.length) return button;
@@ -912,7 +914,7 @@ function moded(ctx: UIContext, kind: ToolKind, button: HTMLButtonElement) {
     b.dataset.noTip = '';
     return b;
   };
-  return h('div', { className: 'flyout-at modes' }, button, h('div', { className: 'flyout' }, ...modes.map(mode), alt));
+  return h('div', { className: 'flyout-at modes' }, button, h('div', { className: 'flyout' }, ...modes.map(mode), alt, ...ctx.drawOptions(kind)));
 }
 
 /** Left of the 3D view (incase's toolbar): sketching and making things, grouping, duplicating, deleting. */

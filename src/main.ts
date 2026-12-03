@@ -9025,6 +9025,7 @@ function render() {
     openMaterials: materialsDialog,
     startTool: (kind) => startTool(kind, true),
     drawModes: (kind) => viewer.drawModes(kind),
+    drawOptions: (kind) => viewer.drawOptions(kind),
     pickDrawMode: (kind, id) => {
       if (viewer.activeTool !== kind) startTool(kind);
       viewer.pickDrawMode(id);

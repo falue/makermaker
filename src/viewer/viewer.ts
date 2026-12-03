@@ -658,7 +658,7 @@ export class Viewer implements ToolView {
   private sketchCutWanted = true;
   /** The sketch's breadcrumbs and the switches, side by side: shown at the edit bar's right end (see `renderUI`). */
   readonly corner = Object.assign(document.createElement('div'), { className: 'view-corner' });
-  /** Switches while they apply: the sketch's cut, a tool's (3D line). */
+  /** Switches while they apply: the sketch's cut, Upright to group. */
   readonly toggles = Object.assign(document.createElement('div'), { className: 'view-toggles' });
   /** Inside a group of a turned origin: on, the view stands upright to it (its Z up); off, the drawing's Z stays up (this session). */
   private turnBox = Object.assign(document.createElement('label'), { className: 'check', hidden: true, title: "On: the view stands upright to the group's origin (its Z up) · Off: the drawing's Z stays up", innerHTML: '<input type="checkbox" checked> Upright to group' });
@@ -1085,6 +1085,11 @@ export class Viewer implements ToolView {
   /** Drawing tool `kind`'s modes, the one in use marked (none: it has none). */
   drawModes(kind: ToolKind) {
     return SketchTool.modesOf(kind, this.tool instanceof SketchTool && this.tool.kind === kind ? this.tool.modeNow() : undefined);
+  }
+
+  /** Drawing tool `kind`'s switches while it runs (see SketchTool.options). */
+  drawOptions(kind: ToolKind) {
+    return this.tool instanceof SketchTool && this.tool.kind === kind ? this.tool.options() : [];
   }
 
   /** The running drawing tool switched to mode `id`. */

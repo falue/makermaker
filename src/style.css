@@ -1329,6 +1329,14 @@ canvas.drawing,
   top: 50%;
   transform: translateY(-50%);
 }
+/* a drawing tool's switch (3D line) after its modes */
+#toolbar .modes > .flyout > .check {
+  padding: 0 6px 0 8px;
+  border-left: 1px solid var(--line);
+}
+#toolbar .modes > .flyout > .check[hidden] {
+  display: none;
+}
 #editbar .flyout {
   left: 0;
   top: 100%;
