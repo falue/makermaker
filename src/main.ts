@@ -3367,6 +3367,12 @@ function patternPanel(sources: string[], mode: 'around' | 'grid', axis?: TurnAxi
     });
   }
   texts = fields.map((f) => f.value);
+  if (mode === 'grid') {
+    // an axis of one copy has no gap (nor overall size) to set
+    const gaps = () => panel.inputs.slice(dims, 2 * dims).forEach((input, k) => (input.parentElement!.hidden = Math.abs(Math.round(number(panel.inputs[k].value) || 1)) === 1));
+    panel.inputs.slice(0, dims).forEach((input) => input.addEventListener('input', gaps));
+    gaps();
+  }
   // a changed overall pattern: its fields hold the overall sizes already
   if (was?.mode === 'grid' && was.overall) (overall = true), (overallBox!.querySelector('input')!.checked = true), overallLabels();
   // around: the sweep, from the selection's middle; grid: each copy's turn, while it is in use
