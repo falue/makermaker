@@ -3124,12 +3124,13 @@ function placementIn(parent: Matrix4, world: Matrix4) {
   return placedIn(parent, world, history.current.units);
 }
 
-/** A panel (cut, rotate, joint, values, move) at the top of the view, below its buttons, centred left of the view cube (`cube` px); its contents wrap rather than reach under it. */
+/** A panel (cut, rotate, joint, values, move) at the top of the view, below its buttons, centred in it but clear of the view cube (`cube` px); its contents wrap rather than reach under it. */
 function atTop(box: HTMLElement, cube = 120) {
   const r = viewer.el.getBoundingClientRect();
   const [from, to] = [r.left + 8, r.right - cube];
   box.style.maxWidth = `${to - from}px`;
-  const x = from + (to - from - box.offsetWidth) / 2;
+  // under the view's middle, as its Ortho / Persp row; shifted left only as far as it would reach under the cube
+  const x = Math.max(from, Math.min(r.left + (r.width - box.offsetWidth) / 2, to - box.offsetWidth));
   const top = r.top + 44;
   box.style.setProperty('--room', `${r.bottom - top - 8}px`); // the height it has down to the view's bottom (a long panel scrolls, see .export-panel)
   keepInside(box, x, top, false, [r.left, r.top, r.right, r.bottom]);
