@@ -60,6 +60,32 @@ export function installCompletion(names: () => string[], preview: (text: string,
   let field: HTMLInputElement | HTMLTextAreaElement | null = null;
   let rest = '';
 
+  let popped: HTMLElement | null = null;
+  const unpop = () => {
+    popped?.classList.remove('popped');
+    for (const k of ['--pop-width', '--pop-left', '--pop-right']) popped?.style.removeProperty(k);
+    popped = null;
+  };
+  /**
+   * A focused field too narrow for its text and what follows (`need` px): it (with its label's frame) widens over its
+   * neighbours from its middle while its place in the layout stays, inside its nearest clipping box.
+   */
+  const pop = (el: HTMLInputElement, need: number) => {
+    const extra = need - el.getBoundingClientRect().width;
+    if (extra <= 0) return;
+    const frame = el.parentElement?.matches('.field, .cell') ? el.parentElement : el;
+    const r = frame.getBoundingClientRect();
+    let box = frame.parentElement;
+    while (box && getComputedStyle(box).overflowX === 'visible') box = box.parentElement;
+    const b = box?.getBoundingClientRect() ?? { left: 0, right: innerWidth };
+    const width = Math.min(r.width + extra, b.right - b.left - 4);
+    const left = Math.max(b.left + 2, Math.min(r.left - (width - r.width) / 2, b.right - 2 - width));
+    frame.style.setProperty('--pop-width', `${width}px`);
+    frame.style.setProperty('--pop-left', `${left - r.left}px`);
+    frame.style.setProperty('--pop-right', `${r.right - left - width}px`);
+    frame.classList.add('popped');
+    popped = frame;
+  };
   const hide = () => {
     rest = '';
     ghost.hidden = true;
@@ -68,11 +94,11 @@ export function installCompletion(names: () => string[], preview: (text: string,
     hide();
     if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.dataset.complete === undefined) return;
     field = el;
+    if (popped && popped.contains(el)) unpop();
     const end = el.value.length;
     const atEnd = el.selectionStart === end && el.selectionEnd === end;
     rest = atEnd ? restOf(el.value) : '';
     let result = preview(el.value, el);
-    if (!rest && !result) return;
     // right after the typed text, in the field's font
     const css = getComputedStyle(el);
     measure.font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
@@ -82,8 +108,12 @@ export function installCompletion(names: () => string[], preview: (text: string,
     const down = (lines.length - 1) * (parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.25);
     const tail = () => measure.measureText(`${rest}${result ? `  = ${result}` : ''}`).width;
     const pad = parseFloat(css.borderLeftWidth) + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight) + parseFloat(css.borderRightWidth);
-    // a field marked `data-grow` widens to show it all; elsewhere a result that does not fit is left out (cut off it would mislead)
-    if (el.dataset.grow !== undefined) el.style.width = `${Math.max(parseFloat(el.dataset.grow) || 0, typed + tail() + pad + 4)}px`;
+    const need = typed + tail() + pad + 4;
+    // a field marked `data-grow` widens in place; another one line field pops out while focused
+    if (el.dataset.grow !== undefined) el.style.width = `${Math.max(parseFloat(el.dataset.grow) || 0, need)}px`;
+    else if (el instanceof HTMLInputElement && el === document.activeElement) pop(el, need);
+    if (!rest && !result) return;
+    // a result that still does not fit is left out (cut off it would mislead)
     const r = el.getBoundingClientRect();
     const left = r.left + parseFloat(css.borderLeftWidth) + parseFloat(css.paddingLeft) + typed - el.scrollLeft;
     const room = r.right - parseFloat(css.paddingRight) - parseFloat(css.borderRightWidth) - left;
@@ -97,7 +127,7 @@ export function installCompletion(names: () => string[], preview: (text: string,
   document.addEventListener('input', (e) => update(e.target));
   document.addEventListener('focusin', (e) => update(e.target));
   document.addEventListener('keyup', (e) => e.key.startsWith('Arrow') && update(e.target));
-  document.addEventListener('focusout', hide);
+  document.addEventListener('focusout', () => (hide(), unpop()));
   addEventListener('scroll', hide, true);
   const write = (el: HTMLInputElement | HTMLTextAreaElement, text: string, from: number, to: number, caret: [number, number]) => {
     el.setRangeText(text, from, to);
