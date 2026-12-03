@@ -603,6 +603,8 @@ export function renderUI(ctx: UIContext) {
   const active = document.activeElement as HTMLInputElement | null;
   const path = active?.dataset?.path ?? (renaming ? `list.${renaming}` : undefined); // a name just clicked gets the focus
   const typing = active?.dataset.dirty ? { value: active.value, from: active.selectionStart, to: active.selectionEnd } : null;
+  // a button reached by Tab: the same one gets the focus back, so the next Tab goes on from there
+  const tabbed = !path && active?.matches(':focus-visible:not(input, textarea)') ? { tag: active.tagName, title: active.title, text: active.textContent } : null;
   rendering = true;
   $('topbar').replaceChildren(...topbar(ctx));
   $('toolbar').replaceChildren(...toolbar(ctx));
@@ -638,6 +640,7 @@ export function renderUI(ctx: UIContext) {
   foot.dataset.base = axisHtml(withKeys(ctx.hint ?? (ctx.sketching ? sketchHint() : hint(ctx.selected.length, ctx.shapes.length)))).replace(/\[(.+?)\]/g, '<kbd>$1</kbd>');
   foot.innerHTML = foot.dataset.base;
   rendering = false;
+  if (tabbed && !active!.isConnected) [...document.querySelectorAll<HTMLElement>(tabbed.tag)].find((b) => b.title === tabbed.title && b.textContent === tabbed.text)?.focus();
   const el = path && document.querySelector<HTMLInputElement>(`:is(input, textarea)[data-path="${CSS.escape(path)}"]`);
   if (!el) return;
   el.focus();
