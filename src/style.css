@@ -2401,6 +2401,10 @@ button.primary.wide {
 .typed-rest {
   color: var(--muted);
 }
+/* a typed calculation's result, after the caret */
+.typed-result {
+  margin-left: 0.6em;
+}
 .typed-all {
   background: var(--accent);
   color: #fff;

@@ -6821,7 +6821,7 @@ export class Viewer implements ToolView {
         const angle = deg === null ? Math.atan2(at[1] - o[1], at[0] - o[0]) : (deg * Math.PI) / 180;
         at = [o[0] + length * Math.cos(angle), o[1] + length * Math.sin(angle)];
         ed.next = controlMoved(st, ed.handle.i, ed.handle.which, at);
-        const body = (k: number, name: string, text: string) => `${name}${k === ed.axis ? '▸' : ' '}${ed.typed[k] === undefined ? text : caret(ed.typed[k]!, k === ed.axis)}`;
+        const body = (k: number, name: string, text: string) => `${name}${k === ed.axis ? '▸' : ' '}${ed.typed[k] === undefined ? text : caret(ed.typed[k]!, k === ed.axis, k ? '.rot' : '')}`;
         this.label(`${body(0, 'L', this.host.format(length))}   ${body(1, '∠', ((angle * 180) / Math.PI).toFixed(1))}`, new THREE.Vector3(...toWorld(f, ...at)));
       } else ed.next = ed.handle.kind === 'point' ? pointMoved(st, ed.handle.i, at) : controlMoved(st, ed.handle.i, ed.handle.which, at);
     } else if (ed.handle.kind === 'rotate') {

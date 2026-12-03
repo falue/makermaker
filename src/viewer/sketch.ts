@@ -2274,7 +2274,7 @@ export class SketchTool implements Tool {
         const a = (deg(Math.atan2(dv, du) - ph.base) * Math.PI) / 180; // from the direction it counts from, the short way
         sideLength = `L ${ph.typed[0] === undefined ? fmt(Math.hypot(du, dv)) : caret(ph.typed[0]!, ph.axis === 0)}`;
         const shown = `${+((a * 180) / Math.PI).toFixed(2)}°`;
-        angle = { text: `∠ ${ph.typed[1] === undefined ? shown : caret(ph.typed[1]!, ph.axis === 1)}`, active: ph.axis === 1, corner: last, end: ph.cur, base: ph.base, frame: f };
+        angle = { text: `∠ ${ph.typed[1] === undefined ? shown : caret(ph.typed[1]!, ph.axis === 1, '.rot')}`, active: ph.axis === 1, corner: last, end: ph.cur, base: ph.base, frame: f };
         this.angleArc(f, last, ph.base, a);
       }
       if (profile.kind === 'circle' && ph.kind === 'shape') {
@@ -2284,7 +2284,7 @@ export class SketchTool implements Tool {
       if (profile.kind === 'ngon' && ph.kind === 'shape') {
         const d = profile.d * this.ngonSize(ph, profile.sides);
         label('Ø', ph.typed[0], d, v3(toWorld(f, profile.x + d / 2, profile.y)), ph.axis === 0);
-        labels.push([`Sides ${ph.typed[1] === undefined ? profile.sides : caret(ph.typed[1]!, ph.axis === 1)}`, v3(toWorld(f, profile.x, profile.y - profile.d / 2)), ph.axis === 1]);
+        labels.push([`Sides ${ph.typed[1] === undefined ? profile.sides : caret(ph.typed[1]!, ph.axis === 1, '.sides')}`, v3(toWorld(f, profile.x, profile.y - profile.d / 2)), ph.axis === 1]);
       }
     }
     if (this.labelTip && this.labelAt && ph.kind === 'hover') {

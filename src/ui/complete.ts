@@ -2,6 +2,8 @@ import { pressed } from './keys';
 
 /** The parameter names now. */
 let paramNames: () => string[] = () => [];
+/** A typed calculation's result as shown for the value at `path` (its unit by it); null: none. */
+let resultOf: (text: string, path: string) => string | null = () => null;
 
 /** The rest of the first parameter whose start is what `text` ends in (after a `$`, case not mattering), else ''. */
 export function restOf(text: string) {
@@ -32,9 +34,13 @@ const CLOSING = Object.values(PAIRS);
 
 /**
  * What is typed while drawing or dragging (no field there), as a label shows it: the caret, then what Tab would add;
- * `active`: the value keys go to (only it shows marked).
+ * `active`: the value keys go to (only it shows marked, and a calculation's result); `path`: what it is, as a field's
+ * (e.g. `.rot` an angle, `.sides` a count; else a length).
  */
-export const caret = (typed: string, active = true) => `${active && typed === marked ? `\uE000${typed}\uE000` : typed}▏${restOf(typed)}`;
+export const caret = (typed: string, active = true, path = '') => {
+  const result = active ? resultOf(typed, path) : null;
+  return `${active && typed === marked ? `\uE000${typed}\uE000` : typed}▏${restOf(typed)}${result ? `\uE001${result}\uE002` : ''}`;
+};
 
 /** A label's text as HTML: the caret takes no room (the glyph's is wide), what comes after it in grey, a marked value highlighted. */
 export const caretHtml = (text: string) =>
@@ -42,18 +48,20 @@ export const caretHtml = (text: string) =>
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/\uE000(.*?)\uE000/g, '<span class="typed-all">$1</span>')
-    .replace(/▏(\w*)/g, '<span class="typed-caret"></span><span class="typed-rest">$1</span>');
+    .replace(/▏(\w*)/g, '<span class="typed-caret"></span><span class="typed-rest">$1</span>')
+    .replace(/\uE001(.*?)\uE002/g, '<span class="typed-rest typed-result">= $1</span>');
 
 /**
  * Parameter names completed in value fields (inputs with `data-complete`): after a `$`, the rest of the first name that
  * starts with what is typed shows in grey after it, Tab writes it out with a space. Typed values without a field get
  * the same from `restOf` and `caret`.
- * A calculation shows its result after that (`preview`: the text as shown, null: none). The field's value holds only
+ * A calculation shows its result after that (`preview`: the text as shown for a field's `data-path`, null: none). The field's value holds only
  * what was typed. ( [ { add their closing bracket after the caret (a selection: around it), a closing one typed before
  * the same steps over it, Backspace between an empty pair takes both.
  */
-export function installCompletion(names: () => string[], preview: (text: string, field: HTMLInputElement | HTMLTextAreaElement) => string | null) {
+export function installCompletion(names: () => string[], preview: (text: string, path: string) => string | null) {
   paramNames = names;
+  resultOf = preview;
   const ghost = Object.assign(document.createElement('div'), { className: 'completion', hidden: true });
   document.body.append(ghost);
   const measure = document.createElement('canvas').getContext('2d')!;
@@ -98,7 +106,7 @@ export function installCompletion(names: () => string[], preview: (text: string,
     const end = el.value.length;
     const atEnd = el.selectionStart === end && el.selectionEnd === end;
     rest = atEnd ? restOf(el.value) : '';
-    let result = preview(el.value, el);
+    let result = preview(el.value, el.dataset.path ?? '');
     // right after the typed text, in the field's font
     const css = getComputedStyle(el);
     measure.font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;

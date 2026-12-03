@@ -95,10 +95,9 @@ function calculated(text: string) {
 // a calculation's result: turns in degrees, sides and scales bare, else lengths in the document's units
 installCompletion(
   () => Object.keys(history.current.params),
-  (text, field) => {
+  (text, path) => {
     const v = calculated(text);
     if (v === null) return null;
-    const path = field.dataset.path ?? '';
     return /\.(rot|rx|ry|rz)$/.test(path) ? `${v}°` : /\.(sides|scale)$/.test(path) ? v : `${v} ${history.current.units}`;
   },
 );
