@@ -2386,13 +2386,18 @@ export class SketchTool implements Tool {
       const [sx, sy] = this.view.toScreen(at);
       let [x, y] = [sx, sy];
       if (out) {
-        // pushed outward until its box clears the side (with a leader: further)
+        // pushed outward until its box clears the side (with a leader: further); the part of its width beyond its height
+        // sideways where the side stands steeper than 45° on screen (blended below), so a longer text grows away from
+        // the side, not along it
         const [ox, oy] = this.view.toScreen(out);
         const d = Math.hypot(ox - x, oy - y);
         if (d > 1e-6) {
           const [ux, uy] = [(ox - x) / d, (oy - y) / d];
-          const push = (Math.abs(ux) * els[i].offsetWidth + Math.abs(uy) * els[i].offsetHeight) / 2 + (leader ? 28 : 6);
-          [x, y] = [x + ux * push, y + uy * push];
+          const [w, h] = [els[i].offsetWidth, els[i].offsetHeight];
+          const extra = Math.max(0, w - h) / 2;
+          const k = Math.min(1, Math.abs(ux) / Math.max(Math.abs(uy), 1e-9)); // its share moved sideways
+          const push = Math.abs(ux) * (Math.min(w, h) / 2 + extra * (1 - k)) + (Math.abs(uy) * h) / 2 + (leader ? 28 : 6);
+          [x, y] = [x + ux * push + Math.sign(ux) * extra * k, y + uy * push];
         }
       }
       keepInside(els[i], x, y, true, undefined, 4, controls);
