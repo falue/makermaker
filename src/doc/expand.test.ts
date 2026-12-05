@@ -18,9 +18,9 @@ const sketch = (constructionCircle: boolean): Resolved<Sketch> => ({
 const linked: Resolved<Feature> = { id: 'f', type: 'extrude', source: { kind: 'sketch', sketch: 's', shapes: ['r', 'c'] }, depth: 3, mode: 'add', through: false };
 
 describe('toBuild', () => {
-  it('leaves construction lines out of linked extrusions', () => {
-    const built = toBuild(linked, 'b', new Map([['s', sketch(false)]]), () => undefined);
-    expect(typeof built === 'object' && built?.type === 'extrude' && built.profiles.map((p) => p.id)).toEqual(['c']);
+  it('keeps a picked shape turned into a construction line in a linked extrusion', () => {
+    const built = toBuild(linked, 'b', new Map([['s', sketch(true)]]), () => undefined);
+    expect(typeof built === 'object' && built?.type === 'extrude' && built.profiles.map((p) => p.id)).toEqual(['r', 'c']);
   });
 
   it('leaves out a shape deleted from the sketch: an area it cut out of grows, one made of it goes, none left: an error', () => {
@@ -32,14 +32,10 @@ describe('toBuild', () => {
     expect(toBuild(all, 'b', sk, () => undefined)).toMatch('deleted');
   });
 
-  it('drops a shape turned into a construction line from its picked areas, an area inside only it goes', () => {
+  it('keeps its picked areas as picked when a shape turns into a construction line', () => {
     const areas = [{ in: ['r', 'c'], out: [] }, { in: ['r'], out: ['c'] }];
-    const built = toBuild({ ...linked, source: { kind: 'sketch', sketch: 's', shapes: ['r', 'c'], areas } }, 'b', new Map([['s', sketch(false)]]), () => undefined);
-    expect(typeof built === 'object' && built?.type === 'extrude' && built.areas).toEqual([{ in: ['c'], out: [] }]);
-  });
-
-  it('reports a sketch of construction lines only', () => {
-    expect(toBuild(linked, 'b', new Map([['s', sketch(true)]]), () => undefined)).toMatch('construction or open lines');
+    const built = toBuild({ ...linked, source: { kind: 'sketch', sketch: 's', shapes: ['r', 'c'], areas } }, 'b', new Map([['s', sketch(true)]]), () => undefined);
+    expect(typeof built === 'object' && built?.type === 'extrude' && built.areas).toEqual(areas);
   });
 
   it('takes a sweep in its group\'s coordinates, a cut by a shape where its sketch is', () => {

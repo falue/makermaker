@@ -12,6 +12,9 @@ Only open items: every commit that changes what you can see adds its title on to
 
 ## Commits to check
 
+### 2026-12-05
+- [ ] [Sketch › extruded shape › Q] Pull a rectangle with a circle hole, then make the circle a construction line (Q): the body keeps its hole; back to normal: no change either — not checked yet: no browser check can pick one shape
+
 ### 2026-12-02
 - [x] Sketch: breadcrumb and Section at sketch at the edit bar's right end, the green ✓ last; in a turned group Upright to group there too (672ebe8) (e2e: view-top-row)
 - [x] Hover a line in a sketch, slip off: its points and curve handles stay half a second, back on in time they stay (ea5eeda) (e2e: line-handles-linger)
