@@ -5714,8 +5714,9 @@ function sweepTool() {
 }
 
 /**
- * Loft: closed sketch shapes clicked in order (one per sketch, by their outline); from the second on the new body shows
- * through them. Enter keeps it, Esc leaves nothing. Sketches selected first are its first outlines (two or more: made at once).
+ * Loft: closed sketch shapes clicked in order (one per sketch, by their outline), or flat faces of bodies (each gets a
+ * sketch on it with its outline, which the loft runs through); from the second on the new body shows through them.
+ * Enter keeps it, Esc leaves nothing. Sketches selected first are its first outlines (two or more: made at once).
  */
 function loftTool() {
   // sketches selected first are its outlines, in that order: each its selected shape, else its first closed one
@@ -5728,6 +5729,8 @@ function loftTool() {
   });
   let body: string | null = null;
   let ended = false;
+  let stepped = false; // the tool's undo step is made (a face's sketch, then the body)
+  const step = (doc: Doc) => (stepped ? history.replace(doc) : history.push(doc), (stepped = true));
   const show = () => {
     if (picked.length < 2) return;
     const doc = history.current;
@@ -5735,7 +5738,7 @@ function loftTool() {
     if (!body) {
       const made = newBody(doc.bodies.length, [feature], null, 'Loft');
       [body, selected, shapeSel] = [made.id, [made.id], []];
-      history.push({ ...doc, bodies: [...doc.bodies, made] });
+      step({ ...doc, bodies: [...doc.bodies, made] });
     } else history.replace({ ...doc, bodies: doc.bodies.map((b) => (b.id === body ? { ...b, features: [feature] } : b)) });
     update();
   };
@@ -5745,21 +5748,48 @@ function loftTool() {
     removeEventListener('keydown', keys, { capture: true });
     viewer.cancelFacePick();
     toolHint = null;
-    if (!ok && body) return undo();
+    if (!ok && stepped) return undo();
+    render();
+  };
+  /** Flat face `face` of a body as the next section: a sketch on it, its outline drawn in it. */
+  const onFace = async (face: FaceItem) => {
+    if (face.round) return fail('Loft takes flat faces: a round one has no outline in a plane');
+    const on = await faceSketch(face, history.current.sketches.length).catch(() => null);
+    if (ended) return;
+    if (!on) return fail('No outline found on that face');
+    const doc = history.current;
+    const sketch = { ...on.sketch, name: `Loft face of ${doc.bodies.find((b) => b.id === face.body)?.name ?? 'a body'}` };
+    step({ ...doc, sketches: [...doc.sketches, sketch] });
+    picked.push({ sketch: sketch.id, shape: sketch.shapes[0].id });
+    show();
+  };
+  // clicks taken in order: a face's outline is read meanwhile, the next click already waits
+  let queue = Promise.resolve();
+  const taken = new Set(picked.map((q) => q.sketch)); // sketches and faces (body:index) as clicked (picked: once queued work is done)
+  const hint = () => {
+    toolHint = `Loft: click the shapes in order · closed sketch shapes (inside or the outline), one per sketch, or flat faces of bodies (${picked.length} so far) · [{confirm}] Finalize · [{cancel}] Abort`;
     render();
   };
   const next = () => {
-    toolHint = `Loft: click the shapes in order · closed sketch shapes (inside or the outline), one per sketch (${picked.length} so far) · [{confirm}] Finalize · [{cancel}] Abort`;
-    render();
+    hint();
     viewer.pickFace((face) => {
       if (ended) return;
       if (!face) return finish(false);
-      const at = face.sketch;
-      if (at?.shape && !picked.some((q) => q.sketch === at.id)) picked.push({ sketch: at.id, shape: at.shape }), show();
+      const { sketch: at, item } = face;
+      // a sketch taken already (its shape lies in front of a face): the face behind it
+      if (at?.shape && !taken.has(at.id)) {
+        const pick = { sketch: at.id, shape: at.shape };
+        taken.add(at.id);
+        queue = queue.then(() => void (picked.push(pick), show()));
+      } else if (item && !taken.has(`${item.body}:${item.index}`)) {
+        taken.add(`${item.body}:${item.index}`);
+        queue = queue.then(() => onFace(item));
+      }
+      queue = queue.then(() => void (!ended && hint()));
       next();
     }, false, 'inside');
   };
-  const keys = (e: KeyboardEvent) => !editingText() && pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), finish(picked.length > 1));
+  const keys = (e: KeyboardEvent) => !editingText() && pressed(e, 'confirm') && (e.stopImmediatePropagation(), e.preventDefault(), void queue.then(() => finish(picked.length > 1)));
   addEventListener('keydown', keys, { capture: true });
   if (picked.length > 1) return show(), finish(true); // all selected first: done at once
   next();
@@ -8136,6 +8166,22 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
 }
 
 /**
+ * A new sketch on flat face `face` (the `count`-th), its outline and holes drawn in it (the outline first), with where it
+ * sits; null: no place or outline found.
+ */
+async function faceSketch(face: FaceItem, count: number) {
+  const t = placeOn({ body: face.body, point: face.point, normal: face.n.clone().negate() } as PickedFace, true);
+  const steps = built.get(face.body);
+  if (!t || !steps) return null;
+  const pl = bodyPlace(face.body);
+  const frame = { o: unplaced(pl, t.frame.o), x: unplaced(pl, t.frame.x, true), y: unplaced(pl, t.frame.y, true) };
+  const loops = await kernel.outline(face.body, steps, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true), frame);
+  if (!loops.length) return null;
+  const shapes = loops.map((l): Profile => (l.circle ? { id: newId(), kind: 'circle', x: len(l.circle.c[0]), y: len(l.circle.c[1]), d: len(2 * l.circle.r) } : { id: newId(), kind: 'polygon', pts: roundPts(l.pts), ...(l.curves.some(Boolean) ? { curves: roundCurves(l.curves) } : {}), r: len(0), rot: ex('0') }));
+  return { t, sketch: { ...sketchAt({ ...t, sketch: null }, count), shapes } };
+}
+
+/**
  * Flat faces pulled into new bodies, `depth` out of them (`back` behind): each its outline and holes as a new sketch on
  * it (as if drawn there), pulled; one undo step, the bodies selected. A face with no outline found is left out.
  */
@@ -8144,15 +8190,10 @@ async function facesAsBodies(faces: FaceItem[], depth: number, back: number) {
   let doc = doc0;
   const made: string[] = [];
   for (const face of faces) {
-    const t = placeOn({ body: face.body, point: face.point, normal: face.n.clone().negate() } as PickedFace, true);
-    const steps = built.get(face.body);
-    if (!t || !steps) continue;
-    const pl = bodyPlace(face.body);
-    const frame = { o: unplaced(pl, t.frame.o), x: unplaced(pl, t.frame.x, true), y: unplaced(pl, t.frame.y, true) };
-    const loops = await kernel.outline(face.body, steps, unplaced(pl, face.point.toArray()), unplaced(pl, face.n.toArray(), true), frame);
-    if (!loops.length) continue;
-    const shapes = loops.map((l): Profile => (l.circle ? { id: newId(), kind: 'circle', x: len(l.circle.c[0]), y: len(l.circle.c[1]), d: len(2 * l.circle.r) } : { id: newId(), kind: 'polygon', pts: roundPts(l.pts), ...(l.curves.some(Boolean) ? { curves: roundCurves(l.curves) } : {}), r: len(0), rot: ex('0') }));
-    const sketch = { ...sketchAt({ ...t, sketch: null }, doc.sketches.length), shapes };
+    const on = await faceSketch(face, doc.sketches.length);
+    if (!on) continue;
+    const { t, sketch } = on;
+    const shapes = sketch.shapes;
     // its plane may face into the body (a face behind an extrusion's plane): the pull still goes out of the face
     const way = new Vector3(...t.frame.n).dot(face.n) < 0 ? -1 : 1;
     const out = withSketched({ ...doc, sketches: [...doc.sketches, sketch] }, { target: { ...t, sketch: sketch.id }, shapes: shapes.map((q) => q.id), areas: [{ in: [shapes[0].id], out: shapes.slice(1).map((q) => q.id) }], depth: way * depth, back, op: 'new' });

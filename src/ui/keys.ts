@@ -58,7 +58,7 @@ export const KEYS = {
   join: { chapter: 'Shape', name: 'Join', order: 46.6, default: [{ key: '.' }], hint: 'One body from the selected ones, the first keeps it (fewer than two selected: click them, then {confirm})' },
   subtract: { chapter: 'Shape', name: 'Cut by bodies', order: 46.7, default: [{ key: '-' }], hint: 'The other selected bodies cut the first (fewer than two selected: click them, then {confirm})' },
   intersect: { chapter: 'Shape', name: 'Intersect', order: 46.8, default: [{ key: ':' }], hint: 'Only where all the selected bodies overlap, the first keeps it (fewer than two selected: click them, then {confirm})' },
-  loft: { chapter: 'Shape', name: 'Loft', order: 46.4, default: [{ key: 'k' }], hint: 'A new body through closed sketch shapes of several sketches, clicked in order' },
+  loft: { chapter: 'Shape', name: 'Loft', order: 46.4, default: [{ key: 'k' }], hint: 'A new body through closed sketch shapes of several sketches or flat faces of bodies, clicked in order' },
   group: { chapter: 'Organize', name: 'Group', order: 50, default: [{ key: 'g', mod: true, shift: false }], hint: 'Group the selection (nothing selected: the objects clicked next)' },
   alignOrigins: { chapter: 'Organize', name: 'Align origins', order: 51.5, default: [], hint: "Turn the origins of the selected groups and those inside them (nothing selected: all) to the drawing's axes or a picked origin; nothing moves (no key by default)" },
   ungroup: { chapter: 'Organize', name: 'Ungroup', order: 51, default: [{ key: 'g', mod: true, shift: true }], hint: 'Ungroup the selected group; its contents stay where they are' },

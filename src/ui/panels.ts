@@ -967,7 +967,7 @@ function editbar(ctx: UIContext): Node[] {
     tool('extrude', 'Extrude ({extrude}): what is selected (shapes, a sketch, faces) is picked, {confirm} pulls it; or click a face or sketch shape ({add}-click: more, then {confirm})', ctx.extrude, on('extrude')),
     tool('revolve', 'Revolve ({revolve}): closed sketch shapes (selected, or the outline clicked next) turned around a line or edge in their plane', ctx.revolveTool),
     tool('sweep', 'Sweep: a line or shape outline clicked (the path), then the outline of a closed sketch shape to run along it (the profile)', ctx.sweepTool),
-    tool('loft', 'Loft ({loft}): a body through closed sketch shapes of several sketches, their outlines clicked in order ({confirm})', ctx.loftTool),
+    tool('loft', 'Loft ({loft}): a body through closed sketch shapes of several sketches or flat faces of bodies, clicked in order ({confirm})', ctx.loftTool),
     tool('bulge', 'Bulge: a face swells out smoothly, its rim kept (flat: a dome, round: a vase), or closed sketch shapes become a dome; amount, curve and peak in a panel', ctx.bulgeTool),
     tool('draft', 'Draft: a flat face (Alt-picked, or clicked next) turns about its bottom side, 5° inward (Set axis: any edge as the hinge)', ctx.draftTool),
     h('hr'),
