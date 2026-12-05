@@ -104,6 +104,15 @@ describe('shell and coat on hard forms', { timeout: 60_000 }, () => {
     expect(both).toBeLessThan(solid - 1000); // the cavity stays
   });
 
+  it('shells a loft from a rounded rectangle to a circle, closed and both ends open (OpenCascade fails on its side faces)', () => {
+    const frame = (z: number) => ({ o: [0, 0, z], x: [1, 0, 0], y: [0, 1, 0], n: [0, 0, 1] });
+    const loft = [f({ id: 'l', type: 'loft', ruled: false, sections: [{ frame: frame(0), profile: rect(60, 40, 8) }, { frame: frame(30), profile: { id: 'c', kind: 'circle', x: 0, y: 0, d: 50 } }] })];
+    const [v0, closed] = volumes(loft, [shell(2)]);
+    const [, open] = volumes(loft, [shell(2, [[0, 0, 0], [0, 0, 30]])]);
+    expect(closed).toBeLessThan(v0 / 2);
+    expect(open).toBeLessThan(closed);
+  });
+
   it('refuses walls that would fill the whole body at once', () => {
     expect(() => buildBody([...tray, shell(8)])).toThrow(/fill the whole body/);
   });

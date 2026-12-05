@@ -2,7 +2,7 @@ import { assembleWire, basicFaceExtrusion, cast, makeBox, makeCompound, makeVert
 import { add, cross, cutPlane, dot, extent, frames, norm, scale, stepsOn, sub, toWorld, type Frame, type Place } from '../doc/frames';
 import type { AnyShape, DrawingPen } from 'replicad';
 import { bakeTurn, bounds, centre, cornerCuts, cornerRadii, segments, curved, inside, lifted, mapPoints, movedLine, nesting, sideDirs, type DrawnProfile } from '../doc/profiles';
-import type { TopoDS_Shape } from 'replicad-opencascadejs';
+import type { Geom_BSplineSurface, TopoDS_Shape } from 'replicad-opencascadejs';
 import { lineUses } from '../doc/arrangement';
 import { byHash, exactOf, surfaceKey, type Exact } from './exact';
 import { stepTexts } from './key';
@@ -1013,6 +1013,12 @@ function meshBox(shape: Shape3D, near: number): [V3, V3] {
   }
 }
 
+/** The largest tolerance (mm) of `shape`'s edges: how far a face's boundary may lie from them. */
+function loosest(shape: Shape3D) {
+  const oc = getOC();
+  return Math.max(0, ...shape.edges.map((e) => oc.BRep_Tool.Tolerance(oc.TopoDS.Edge(e.wrapped))));
+}
+
 /** How far (mm) a `meshBox` may come out bigger besides its mesh's closeness: a coarser mesh the shape had already, the box's own margin. */
 const MARGIN = 0.1;
 
@@ -1091,8 +1097,8 @@ function perSolid(shape: Shape3D, make: (solid: Shape3D) => Shape3D): Shape3D {
 /**
  * `shape` hollowed to walls `t` thick, `open` faces left open, each solid alone. With faces open OpenCascade's shell
  * first: adjacent faces only intersected, failing that all against all (a face that gets too narrow for the walls then
- * goes); then the body less its inside (`hollowedByOffset`); then the body within `t` of its faces (`rolled`). A broken
- * result, or one not smaller, does not count.
+ * goes); then the body less its inside (`hollowedByOffset`); then the body within `t` of its faces (`rolled`); then a
+ * loft's walls (`loftWalls`). A broken result, or one not smaller, does not count.
  */
 function hollowed(shape: Shape3D, t: number, open: V3[]): Shape3D {
   // of several solids, one the walls would fill stays whole (all wall); all of them: an error as for one
@@ -1115,8 +1121,10 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
   const smaller = (out: Shape3D | null) => {
     const v = out ? Math.abs(measureVolume(out)) : 0;
     const [a, b] = out ? meshBox(out, near) : [[], []];
-    // the walls stay within the body's box (OpenCascade can hand back a sound but wrong solid)
-    const within = [0, 1, 2].every((k) => a[k] > lo[k] - slack && b[k] < hi[k] + slack);
+    // the walls stay within the body's box (OpenCascade can hand back a sound but wrong solid), give or take twice their
+    // edges' tolerance (a loose edge's face meshes that far past it: a loft's walls, 0.19 mm, 0.39 mm past)
+    const fits = (pad: number) => [0, 1, 2].every((k) => a[k] > lo[k] - pad && b[k] < hi[k] + pad);
+    const within = !!out && (fits(slack) || fits(slack + 2 * loosest(out)));
     if (v > 1e-9 && v < before - 1e-6 && within) return out;
     full ||= v >= before - 1e-6 && within;
     out?.delete();
@@ -1142,9 +1150,20 @@ function hollowedSolid(shape: Shape3D, t: number, open: BRepFace[]): Shape3D {
   const out =
     smaller(sound(attempt(() => hollowedByOffset(shape, t, open)))) ??
     // closed, the inside tried that already (`offsetSolid`)
-    (open.length ? smaller(sound(attempt(() => withRolled(shape, t, false, open, (band) => combined(shape, band, 'intersect'))))) : null);
+    (open.length ? smaller(sound(attempt(() => withRolled(shape, t, false, open, (band) => combined(shape, band, 'intersect'))))) : null) ??
+    smaller(sound(loftWay(shape, t, open)));
   if (out) return out;
   throw new Error(`walls ${t} mm thick do not fit: ${full ? 'they would fill the whole body' : (why(shape) ?? 'try thinner ones')}`);
+}
+
+/** `loftWalls`, null when OpenCascade throws; its own error (the sides bend too tight) goes on. */
+function loftWay(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
+  try {
+    return loftWalls(shape, t, open);
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith('walls')) throw e;
+    return null;
+  }
 }
 
 /**
@@ -1197,6 +1216,155 @@ export function hollowedByOffset(shape: Shape3D, t: number, open: BRepFace[]): S
     body.delete();
     for (const c of cuts) c.delete();
   }
+}
+
+/**
+ * The walls of a loft between two outlines (OpenCascade's offset fails where its side faces meet): its inside, the
+ * body less the side faces thickened inwards (run on past the ends, so an opening ends flush) and less each flat face
+ * not left open thickened inwards, taken from the body. Null: another kind of body (curved faces of another kind, flat
+ * faces meeting, a curved face left open, sides running almost along an open end), or OpenCascade failed. An error:
+ * the sides bend tighter than the walls are thick (no walls fit there; other CAD programs refuse that too).
+ */
+function loftWalls(shape: Shape3D, t: number, open: BRepFace[]): Shape3D | null {
+  const oc = getOC();
+  const sides = shape.faces.filter((f) => f.geomType !== 'PLANE');
+  if (!sides.length || sides.some((f) => f.geomType !== 'BSPLINE_SURFACE') || open.some((f) => f.geomType !== 'PLANE')) return null;
+  if (edgeFaces(shape).some(({ faces: [a, b] }) => a.geomType === 'PLANE' && b?.geomType === 'PLANE')) return null;
+  // copies: the body's own surfaces stay as they are
+  const surfaces = sides.map((f) => {
+    const s = oc.BRep_Tool.Surface(f.wrapped);
+    const out = oc.GeomConvert.SurfaceToBSplineSurface(s);
+    s.delete();
+    return out;
+  });
+  const parts: Shape3D[] = [];
+  try {
+    // each side a surface through two rows of poles (its ends), straight between them, all of the face
+    const whole = (s: Geom_BSplineSurface, f: BRepFace) => {
+      const { U1, U2, V1, V2 } = s.Bounds(0, 0, 0, 0);
+      const b = f.UVBounds;
+      return [b.uMin - U1, U2 - b.uMax, b.vMin - V1, V2 - b.vMax].every((d) => Math.abs(d) < 1e-9);
+    };
+    if (surfaces.some((s, n) => s.VDegree() !== 1 || s.NbVPoles() !== 2 || s.IsURational() || s.IsVRational() || !whole(s, sides[n]))) return null;
+    const outward = sides.map((f) => (f.wrapped.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1));
+    const tight = (bend: { r: number; at: Vector }) => bend.r <= t;
+    const drawn = minBy(surfaces.map((s, n) => outwardBend(s, outward[n])));
+    if (tight(drawn)) {
+      const at = drawn.at.toTuple().map((v) => +v.toFixed(1)).join(', ');
+      throw new Error(`walls ${t} mm thick do not fit: the side bends round about ${+drawn.r.toPrecision(2)} mm near ${at} (its outline's tightest bend): walls must stay thinner`);
+    }
+    const pole = (s: Geom_BSplineSurface, i: number, j: number) => {
+      const p = s.Pole(i, j);
+      const out = new Vector([p.X(), p.Y(), p.Z()]);
+      p.delete();
+      return out;
+    };
+    // each end row with the way out of it (from the other row)
+    const ends = surfaces.flatMap((s) =>
+      [1, 2].map((j) => Array.from({ length: s.NbUPoles() }, (_, i) => ({ at: pole(s, i + 1, j), out: pole(s, i + 1, j).sub(pole(s, i + 1, 3 - j)) }))),
+    );
+    // the sides run on by `k` times their length: at least `t`, past an open end so far that the walls' inner faces end
+    // past its plane (a side's run there is a mix of its rows' ways out: its slant and length within theirs)
+    let k = t / Math.min(...ends.flat().map((e) => e.out.Length));
+    for (const f of open) {
+      const [c, m] = [f.center, f.normalAt().normalized()];
+      for (const row of ends.filter((r) => r.every((e) => Math.abs(e.at.sub(c).dot(m)) < 1e-4))) {
+        if (row.some((e) => e.out.dot(m) < 0.2 * e.out.Length)) return null;
+        const along = Math.min(...row.map((e) => e.out.dot(m)));
+        k = Math.max(k, (t * Math.max(...row.map((e) => e.out.cross(m).Length))) / along ** 2 + (0.1 * t) / along);
+      }
+    }
+    for (const s of surfaces)
+      for (const j of [1, 2])
+        for (let i = 1; i <= s.NbUPoles(); i++) {
+          const [p, q] = [pole(s, i, j), pole(s, i, 3 - j)];
+          const at = new oc.gp_Pnt(...p.add(p.sub(q).multiply(k)).toTuple());
+          s.SetPole(i, j, at);
+          at.delete();
+        }
+    // run on, a side can bend tighter (an outline's corners do, past it)
+    if (tight(minBy(surfaces.map((s, n) => outwardBend(s, outward[n]))))) return null;
+    const sew = new oc.BRepBuilderAPI_Sewing(1e-6, true, true, true, false);
+    // the band from `t` outside to `t` inside: no face of it on the body's (those made the booleans fail; a tenth of `t`
+    // outside left it broken now and then)
+    const gap = t;
+    const offset = new oc.BRepOffsetAPI_MakeOffsetShape();
+    const thick = new oc.BRepOffsetAPI_MakeThickSolid();
+    try {
+      surfaces.forEach((s, n) => {
+        // turned as the side is in the body: the band grows against its outward normals
+        const maker = new oc.BRepBuilderAPI_MakeFace(s, 1e-6);
+        const face = maker.Face();
+        sew.Add(outward[n] < 0 ? face.Reversed() : face);
+        maker.delete();
+      });
+      sew.Perform(new oc.Message_ProgressRange());
+      offset.PerformBySimple(sew.SewedShape(), gap);
+      thick.MakeThickSolidBySimple(offset.Shape(), -t - gap);
+      const band = sound(owned(thick.Shape()));
+      if (!band) return null;
+      parts.push(band);
+    } finally {
+      [sew, offset, thick].forEach((x) => x.delete());
+    }
+    // each flat face not open: from `gap` outside to `t` inside
+    for (const f of shape.faces) {
+      if (f.geomType !== 'PLANE' || open.some((g) => g.isSame(f))) continue;
+      const n = f.normalAt().normalized();
+      parts.push(basicFaceExtrusion(f.clone().translate(n.multiply(gap)) as BRepFace, n.multiply(-t - gap)) as Shape3D);
+    }
+    // the booleans on offset faces leave edges' tolerances too tight for the next: widened to fit
+    const fit = (x: Shape3D) => (oc.BRepLib.SameParameter(x.wrapped, 1e-5, true), oc.BRepLib.UpdateTolerances(x.wrapped, true), x);
+    let inside = fit(combined(shape, parts[0], 'subtract'));
+    for (const slab of parts.slice(1)) {
+      const next = fit(combined(inside, slab, 'subtract'));
+      inside.delete();
+      inside = next;
+    }
+    try {
+      return fit(combined(shape, inside, 'subtract'));
+    } finally {
+      inside.delete();
+    }
+  } finally {
+    for (const s of surfaces) s.delete();
+    for (const p of parts) p.delete();
+  }
+}
+
+/** The one of `bends` with the smallest radius. */
+const minBy = (bends: { r: number; at: Vector }[]) => bends.reduce((a, b) => (b.r < a.r ? b : a));
+
+/**
+ * About the tightest radius (mm) surface `s`, straight along v, bends outwards along u (seen along its outward normal:
+ * its own times `outward`, +1 or -1), and where: from three points at a time, along five lines across it.
+ */
+function outwardBend(s: Geom_BSplineSurface, outward: number) {
+  const { U1, U2, V1, V2 } = s.Bounds(0, 0, 0, 0);
+  const at = (u: number, v: number) => {
+    const q = s.Value(u, v);
+    const out = new Vector([q.X(), q.Y(), q.Z()]);
+    q.delete();
+    return out;
+  };
+  const N = 48;
+  let best = { r: Infinity, at: at(U1, V1) };
+  for (const v of [0, 0.25, 0.5, 0.75, 1].map((f) => V1 + f * (V2 - V1))) {
+    const pts = Array.from({ length: N + 1 }, (_, i) => at(U1 + ((U2 - U1) * i) / N, v));
+    for (let i = 1; i < N; i++) {
+      const u = U1 + ((U2 - U1) * i) / N;
+      const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]];
+      // towards the circle's middle (none: straight there)
+      const middle = a.add(c).multiply(0.5).sub(b);
+      const normal = c.sub(a).cross(at(u, V2).sub(at(u, V1)));
+      if (middle.Length < 1e-12 || normal.Length < 1e-12) continue;
+      const r = (b.sub(a).Length * c.sub(a).Length * c.sub(b).Length) / (2 * b.sub(a).cross(c.sub(a)).Length);
+      // bent towards its inside: the middle lies against the outward normal
+      const inward = -middle.normalized().dot(normal.normalized()) * outward;
+      if (inward > 0.05 && r / inward < best.r) best = { r: r / inward, at: b };
+    }
+  }
+  return best;
 }
 
 /**
