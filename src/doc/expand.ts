@@ -1,4 +1,5 @@
 import type { Frame } from './frames';
+import { closedLoop, lifted } from './profiles';
 import type { Resolved } from './resolve';
 import type { BooleanFeature, BuildIn, Feature, FingersFeature, MeshFeature, Sketch, SketchPlacement } from './types';
 
@@ -39,8 +40,12 @@ export function toBuild(
     const sections = [];
     for (const { sketch: id, shape } of feature.sections) {
       const sketch = sketches.get(id);
-      const profile = sketch?.shapes.find((s) => s.id === shape);
-      if (!sketch || !profile) return 'one of its shapes was deleted';
+      const found = sketch?.shapes.find((s) => s.id === shape);
+      if (!sketch || !found) return 'one of its shapes was deleted';
+      // a line: with the lines it meets end to end, one closed outline
+      const loop = found.kind === 'line' && closedLoop(sketch.shapes.flatMap((q) => (q.kind === 'line' && !q.construction && !lifted(q) ? [q] : [])), shape);
+      if (found.kind === 'line' && !loop) return 'the lines of one of its outlines no longer close';
+      const profile = loop ? { id: shape, kind: 'polygon' as const, pts: loop.pts, ...(loop.curves ? { curves: loop.curves } : {}), r: 0, rot: 0 } : found;
       const frame = sectionFrame(sketch);
       if (!frame) return null;
       sections.push({ frame, profile });

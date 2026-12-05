@@ -53,6 +53,25 @@ describe('toBuild', () => {
     expect(asked).toEqual(['section', 'cutter']);
   });
 
+  it('takes lines meeting end to end as one closed loft section; open again: an error', () => {
+    const frame = { o: [0, 0, 0] as [number, number, number], x: [1, 0, 0] as [number, number, number], y: [0, 1, 0] as [number, number, number], n: [0, 0, 1] as [number, number, number] };
+    const lines = (end: [number, number]): Resolved<Sketch> => ({
+      ...sketch(false),
+      shapes: [
+        { id: 'a', kind: 'line', pts: [[0, 0], [10, 0], [10, 10]] },
+        { id: 'b', kind: 'line', pts: [[10, 10], [0, 10], end] },
+        { id: 'k', kind: 'line', pts: [[0, 0], [5, 5]], construction: true },
+      ],
+    });
+    const loft: Resolved<Feature> = { id: 'l', type: 'loft', sections: [{ sketch: 's', shape: 'a' }, { sketch: 't', shape: 'c' }], ruled: false };
+    const built = toBuild(loft, 'b', new Map([['s', lines([0, 0])], ['t', sketch(false)]]), () => undefined, undefined, () => frame);
+    expect(typeof built === 'object' && built?.type === 'loft' && built.sections.map((q) => q.profile)).toEqual([
+      { id: 'a', kind: 'polygon', pts: [[0, 0], [10, 0], [10, 10], [0, 10]], r: 0, rot: 0 },
+      sketch(false).shapes[1],
+    ]);
+    expect(toBuild(loft, 'b', new Map([['s', lines([0, 2])], ['t', sketch(false)]]), () => undefined, undefined, () => frame)).toMatch('no longer close');
+  });
+
   it('turns a flipped extrusion into a depth the other way', () => {
     const built = toBuild({ ...linked, flip: true as const }, 'b', new Map([['s', sketch(false)]]), () => undefined);
     expect(typeof built === 'object' && built?.type === 'extrude' && [built.depth, 'flip' in built]).toEqual([-3, false]);

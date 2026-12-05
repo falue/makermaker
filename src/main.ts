@@ -5721,10 +5721,11 @@ function sweepTool() {
 function loftTool() {
   // sketches selected first are its outlines, in that order: each its selected shape, else its first closed one
   const doc0 = history.current;
-  const closed = (q: Profile) => !q.construction && q.kind !== 'line';
+  /** Shape `q` of `sk` closes an outline: a closed shape, or a line with the lines it meets end to end. */
+  const closed = (sk: Sketch, q: Profile) => !q.construction && (q.kind !== 'line' || (!lifted(q) && !!closedLoop(sk.shapes.flatMap((x) => (x.kind === 'line' && !x.construction && !lifted(x) ? [x] : [])), q.id)));
   const picked: { sketch: string; shape: string }[] = selected.flatMap((id) => {
     const sk = doc0.sketches.find((x) => x.id === id);
-    const q = sk && (sk.shapes.find((x) => shapeSel.includes(x.id) && closed(x)) ?? sk.shapes.find(closed));
+    const q = sk && (sk.shapes.find((x) => shapeSel.includes(x.id) && closed(sk, x)) ?? sk.shapes.find((x) => closed(sk, x)));
     return sk && q ? [{ sketch: sk.id, shape: q.id }] : [];
   });
   let body: string | null = null;
@@ -5767,7 +5768,7 @@ function loftTool() {
   let queue = Promise.resolve();
   const taken = new Set(picked.map((q) => q.sketch)); // sketches and faces (body:index) as clicked (picked: once queued work is done)
   const hint = () => {
-    toolHint = `Loft: click the shapes in order · closed sketch shapes (inside or the outline), one per sketch, or flat faces of bodies (${picked.length} so far) · [{confirm}] Finalize · [{cancel}] Abort`;
+    toolHint = `Loft: click the shapes in order · closed sketch shapes (inside or the outline) or lines closing one, one per sketch, or flat faces of bodies (${picked.length} so far) · [{confirm}] Finalize · [{cancel}] Abort`;
     render();
   };
   const next = () => {
@@ -5777,7 +5778,10 @@ function loftTool() {
       if (!face) return finish(false);
       const { sketch: at, item } = face;
       // a sketch taken already (its shape lies in front of a face): the face behind it
-      if (at?.shape && !taken.has(at.id)) {
+      const sk = at && history.current.sketches.find((x) => x.id === at.id);
+      const q = sk?.shapes.find((x) => x.id === at!.shape);
+      if (sk && q && !closed(sk, q)) fail('That line closes no outline: Loft takes closed shapes, or lines meeting end to end all round');
+      else if (at?.shape && !taken.has(at.id)) {
         const pick = { sketch: at.id, shape: at.shape };
         taken.add(at.id);
         queue = queue.then(() => void (picked.push(pick), show()));
