@@ -583,16 +583,37 @@ function triGap(u: number, v: number, t: Float32Array, k: number) {
 
 /**
  * Areas pulled from `from` to `to` along their plane's normal, a solid in the world: their triangles at both ends (the
- * first at `from`), and walls along the outline (triangle edges that only one triangle has).
+ * first at `from`), and walls along their outline (see `outlineOf`).
  */
 function prismOf(f: Frame, all: Float32Array[], from: number, to: number) {
   const at = (x: number, y: number, z: number) => v3(toWorld(f, x, y)).addScaledVector(v3(f.n), z).toArray();
   const pts: number[] = [];
-  const edges = new Map<string, [number, number, number, number]>();
-  for (const t of all)
+  for (const t of all) for (let k = 0; k < t.length; k += 6) for (const z of [from, to]) for (const o of [0, 2, 4]) pts.push(...at(t[k + o], t[k + o + 1], z));
+  for (const [x0, y0, x1, y1] of outlineOf(all)) pts.push(...at(x0, y0, from), ...at(x1, y1, from), ...at(x1, y1, to), ...at(x0, y0, from), ...at(x1, y1, to), ...at(x0, y0, to));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** The last `outlineOf`: its areas and their outline (a pull asks again at every move). */
+let lastOutline: { all: Float32Array[]; edges: [number, number, number, number][] } | null = null;
+
+/**
+ * The outline of areas `all` taken together: each one's triangle edges that only one of its triangles has, but those
+ * along another of them (where two picked areas meet: their meshes do not share corners, so no wall inside).
+ */
+export function outlineOf(all: Float32Array[]) {
+  if (lastOutline && lastOutline.all.length === all.length && lastOutline.all.every((t, i) => t === all[i])) return lastOutline.edges;
+  const near = (u: number, v: number, t: Float32Array) => {
+    for (let k = 0; k + 5 < t.length; k += 6) if (triGap(u, v, t, k) < 0.06) return true; // the meshes' 0.05 mm, a hair more
+    return false;
+  };
+  const out: [number, number, number, number][] = [];
+  all.forEach((t, a) => {
+    const edges = new Map<string, [number, number, number, number]>();
     for (let k = 0; k < t.length; k += 6) {
       const tri = [0, 2, 4].map((o) => [t[k + o], t[k + o + 1]] as const);
-      for (const z of [from, to]) for (const [x, y] of tri) pts.push(...at(x, y, z));
       tri.forEach(([x0, y0], i) => {
         const [x1, y1] = tri[(i + 1) % 3];
         const key = [x0, y0, x1, y1].map((v) => v.toFixed(4));
@@ -601,9 +622,8 @@ function prismOf(f: Frame, all: Float32Array[], from: number, to: number) {
         else edges.set(key.join(), [x0, y0, x1, y1]);
       });
     }
-  for (const [x0, y0, x1, y1] of edges.values()) pts.push(...at(x0, y0, from), ...at(x1, y1, from), ...at(x1, y1, to), ...at(x0, y0, from), ...at(x1, y1, to), ...at(x0, y0, to));
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  geo.computeVertexNormals();
-  return geo;
+    for (const e of edges.values()) if (!all.some((o, b) => b !== a && near((e[0] + e[2]) / 2, (e[1] + e[3]) / 2, o))) out.push(e);
+  });
+  lastOutline = { all, edges: out };
+  return out;
 }
