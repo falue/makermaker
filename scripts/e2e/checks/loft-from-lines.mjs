@@ -1,5 +1,5 @@
-// Loft from lines that close an outline (meeting end to end, as Extrude takes them) to a circle: a click on one of the
-// lines takes the whole outline (bug report 2026-12-05).
+// Loft from lines that close an outline (meeting end to end, as Extrude takes them) to a circle: a click inside the area
+// they close (or on one of them) takes the whole outline (bug reports 2026-12-05).
 export default async function (t) {
   const a = await t.run('sketch', { plane: 'xy' });
   await t.run('line', { sketch: a, points: [[-15, -10], [15, -10], [15, 10]] });
@@ -12,7 +12,7 @@ export default async function (t) {
   await t.wait(600);
   await t.keyboard.press('k');
   await t.wait(200);
-  for (const w of [[0, -10, 0], [8, 0, 30]]) {
+  for (const w of [[-11, -6, 0], [8, 0, 30]]) {
     const p = await t.app('at', w);
     await t.mouse.move(p[0], p[1], { steps: 3 });
     await t.mouse.click(p[0], p[1]);

@@ -13,7 +13,7 @@ import type { Backdrop, BasePlane, CameraState, Light, Views } from '../doc/type
 import type { BodyMesh } from '../kernel/build';
 import { along, axisWheel, choose } from './gizmo';
 import { BASE, toWorld, type Frame, type V3 } from '../doc/frames';
-import { arcOf, area, bounds, centre, edgeDistance, inside, bakeTurn, lifted, nearestOnOutline, nearBox, segments, segPoints, type DrawnProfile, type Seg } from '../doc/profiles';
+import { arcOf, area, bounds, centre, closedLoop, edgeDistance, inside, bakeTurn, lifted, nearestOnOutline, nearBox, segments, segPoints, type DrawnProfile, type Seg } from '../doc/profiles';
 import { inGroup } from '../doc/shapegroups';
 import { anchorAt, angleAt, centreMoved, controlMoved, handlesOf, pointHandles, pointMoved, resized, rotated, simpleLine, sizeOf, smoothToggled, type Handle } from './shapes';
 import { ExtrudeTool, type AreaGroup, type ExtrudeHost, type FaceItem } from './extrude';
@@ -2123,7 +2123,8 @@ export class Viewer implements ToolView {
       if (distance > partDistance + 1e-3 || (best && distance > best.distance + 1e-6)) continue;
       const [u, v] = uvOf(s.frame, p);
       const reach = reachPx / this.pixelsPerMm(p);
-      for (const q of s.shapes) {
+      for (const shape of s.shapes) {
+        const q = this.asLoop(s, shape);
         if (lifted(q) || !nearBox(q, u, v, reach)) continue; // too far to be near or inside
         const d = q.kind === 'circle' ? Math.min(edgeDistance(q, u, v), Math.hypot(u - q.x, v - q.y)) : edgeDistance(q, u, v); // a circle's centre picks it too
         const edge = d <= reach ? d : Infinity; // outside the reach only the inside counts
@@ -2134,6 +2135,13 @@ export class Viewer implements ToolView {
       }
     }
     return best;
+  }
+
+  /** Picking insides (Loft): line `q` of `s` as the closed outline it makes with the lines it meets end to end; else `q`. */
+  private asLoop(s: ViewSketch, q: ViewSketch['shapes'][number]): ViewSketch['shapes'][number] {
+    if (this.pickOutlines !== 'inside' || q.kind !== 'line' || q.construction || lifted(q)) return q;
+    const loop = closedLoop(s.shapes.flatMap((x) => (x.kind === 'line' && !x.construction && !lifted(x) ? [x] : [])), q.id);
+    return loop ? { id: q.id, kind: 'polygon', pts: loop.pts, ...(loop.curves ? { curves: loop.curves } : {}), r: 0, rot: 0 } : q;
   }
 
   /** Picking outlines: the sketch shape (lines too) whose outline (or inside, see `pickOutlines`) is under the pointer, in front of any face; null: none. */
@@ -2164,11 +2172,12 @@ export class Viewer implements ToolView {
     this.sketchMark.clear();
     if (at) {
       const f = at.sketch.frame;
-      const shape = at.q.kind === 'line' ? new THREE.Shape() : shape2d(at.q);
+      const q = this.asLoop(at.sketch, at.q);
+      const shape = q.kind === 'line' ? new THREE.Shape() : shape2d(q);
       const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape, 32), new THREE.MeshBasicMaterial({ color: 0xff8c1a, transparent: true, opacity: 0.35, depthTest: false, side: THREE.DoubleSide }));
       fill.matrixAutoUpdate = false;
       fill.matrix.makeBasis(new THREE.Vector3(...f.x), new THREE.Vector3(...f.y), new THREE.Vector3(...f.n)).setPosition(...f.o);
-      this.sketchMark.add(fill, outline(at.q, f, 0xff8c1a, false, 1.5, 4));
+      this.sketchMark.add(fill, outline(q, f, 0xff8c1a, false, 1.5, 4));
       this.sketchMark.traverse((o) => (o.renderOrder = 1e6));
     }
     this.render();
