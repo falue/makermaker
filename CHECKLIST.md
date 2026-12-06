@@ -13,6 +13,7 @@ Only open items: every commit that changes what you can see adds its title on to
 ## Commits to check
 
 ### 2026-12-06
+- [ ] [New sketch › origin planes › hover] Hovering one of the three orange planes at the origin lights it stronger, as a work plane lights — not checked yet
 - [ ] [Sketch › lofted lines › Q] Loft from lines closing an outline, then make one of those lines a construction line (Q): the loft stays — not checked yet: no browser check can pick one shape
 
 ### 2026-12-05

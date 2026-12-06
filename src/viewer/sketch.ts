@@ -375,7 +375,7 @@ type Phase =
    * `space`): `z` each point's height off the plane, `curZ` the open side's end's; `lock`: the world axis (0 X, 1 Y,
    * 2 Z) the open side runs along.
    */
-  | { kind: 'polygon'; target: Target; pts: UV[]; z: number[]; curZ: number; lock: number | null; curves: (Curve | null)[]; sides: NonNullable<Drawn['sides']>; cur: UV; typed: (string | undefined)[]; axis: number; base: number; out: UV | null; held: { at: UV; px: [number, number]; pull: UV | null; adds: boolean; closes: boolean } | null; arcEnd: UV | null; arc: UV | null; round?: { curve: TangentCurve; near: UV; t: number; line: Segment[] } }
+  | { kind: 'polygon'; target: Target; pts: UV[]; z: number[]; curZ: number; lock: number | null; curves: (Curve | null)[]; sides: NonNullable<Drawn['sides']>; cur: UV; typed: (string | undefined)[]; axis: number; base: number; out: UV | null; held: { at: UV; px: [number, number]; pull: UV | null; adds: boolean; closes: boolean } | null; arcEnd: UV | null; arc: UV | null; round?: { curve: TangentCurve; near: UV; t: number; line: Segment[] }; presses?: [number, number] }
   /** A ball in space: the points clicked, or the planes it touches and its radius; `cur`: the point the pointer is on; `typed`: a diameter. */
   | { kind: 'ball'; pts: THREE.Vector3[]; planes: { at: THREE.Vector3; n: THREE.Vector3 }[]; cur: THREE.Vector3 | null; r: number; typed?: string }
   | ({ kind: 'pull'; target: Target; drawn: Drawn; shapes: DrawnProfile[] } & Pulling);
@@ -678,6 +678,7 @@ export class SketchTool implements Tool {
       ph.px = [e.clientX, e.clientY]; // a drag counts from this press
       this.advance(); // a further click of click-click drawing
     } else if (ph.kind === 'polygon') {
+      ph.presses = [ph.presses?.[1] ?? 1, ph.pts.length]; // points before the last press and before this one (see `dblclick`)
       const at = this.sideEnd(e, ph);
       if (!at) return true;
       const r = this.view.el.getBoundingClientRect();
@@ -731,8 +732,11 @@ export class SketchTool implements Tool {
       if (!this.kind && this.mode?.kind !== 'plane') return;
       const target = this.mode?.kind === 'plane' ? this.planeTarget(e) : this.target(e);
       this.view.markFace(target?.body && !target.sketch ? this.view.hit(e) : undefined);
-      const plane = target?.placement.kind === 'work' ? target.placement.plane : target?.placement.kind === 'image' ? target.placement.image : null;
-      this.litPlane(plane);
+      const p = target?.placement;
+      const plane = p?.kind === 'work' ? p.plane : p?.kind === 'image' ? p.image : null;
+      // a tool's temporary plane (New sketch's at the origin) the sketch goes on: lit too
+      const aid = p?.kind === 'base' && this.view.aidPlanes.find((w) => w.placement?.kind === 'base' && w.placement.axis === p.axis && w.placement.offset === p.offset);
+      this.litPlane(plane ?? (aid ? aid.id : null));
       // over nothing (no face, work plane, picture or sketch's shape): the hint the tool started with
       const empty = !this.view.hit(e) && !plane && !(this.mode?.kind === 'plane' && this.sketchUnder(e));
       this.host.hint(!target ? 'Only top faces of extrusions take sketches · [{cancel}] stops' : this.hoverHint(empty ? undefined : target));
@@ -1024,9 +1028,16 @@ export class SketchTool implements Tool {
     return this.mode?.kind === 'plane';
   }
 
-  /** Double-click: the line ends here, open (the first click set the point, the second none: see `corner`). */
+  /** Double-click: the line ends here, open, at its first press's point (one its second press set, the pointer moved between them, goes). */
   dblclick() {
-    if (this.phase.kind === 'polygon' && this.phase.pts.length >= 2) this.finishLine();
+    const ph = this.phase;
+    if (ph.kind === 'polygon' && ph.presses && ph.presses[1] > ph.presses[0] && ph.pts.length > ph.presses[1] && ph.pts.length > 2) {
+      ph.pts.pop();
+      ph.z.pop();
+      ph.curves.pop();
+      ph.sides.pop();
+    }
+    if (ph.kind === 'polygon' && ph.pts.length >= 2) this.finishLine();
     this.update();
   }
 
