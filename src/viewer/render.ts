@@ -4,6 +4,21 @@ import type { Backdrop, CameraState, Light } from '../doc/types';
 import { photoEnvironment, photoPass, photoTexture } from './photo';
 import { drawSky } from './sky';
 
+/**
+ * The next frame, or the tab hidden meanwhile; in a hidden tab (no frames there) the next free moment: a message, which
+ * background tabs do not slow down.
+ */
+export function nextFrame() {
+  if (!document.hidden)
+    return new Promise<void>((done) => {
+      const go = () => (cancelAnimationFrame(frame), document.removeEventListener('visibilitychange', go), done());
+      const frame = requestAnimationFrame(go);
+      document.addEventListener('visibilitychange', go);
+    });
+  const { port1, port2 } = new MessageChannel();
+  return new Promise<void>((done) => ((port1.onmessage = () => (port1.close(), done())), port2.postMessage(null)));
+}
+
 /** A camera as `state` describes it (z up, like the viewer's). */
 export function cameraFrom(state: CameraState): THREE.Camera {
   const [w, h] = state.size;
@@ -169,7 +184,8 @@ export async function pathTraced(traced: TracedScene, camera: THREE.Camera, widt
         shownG.drawImage(renderer.domElement, 0, 0);
       }
       watch.progress(scale < 1 ? 0 : Math.min(1, tracer.samples / samples));
-      await new Promise((next) => (watch.slow() ? setTimeout(next, slowMs) : requestAnimationFrame(next)));
+      // slow leaves the app usable; in a hidden tab nobody uses it: full speed
+      await (watch.slow() && !document.hidden ? new Promise((next) => setTimeout(next, slowMs)) : nextFrame());
     }
   }
   if (watch.cancelled()) throw new Error('Rendering cancelled');

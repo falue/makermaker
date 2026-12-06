@@ -5,7 +5,7 @@ import type { Doc } from '../doc/types';
 import type { Light } from '../doc/types';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { applyLook, boxUv, glowLight, picturesLoaded, renderMaterial, sphereOf } from './look';
-import { addHaze, depthPicture, fogBounces, hazeColourOf } from './render';
+import { addHaze, depthPicture, fogBounces, hazeColourOf, nextFrame } from './render';
 
 type Tracer = import('three-gpu-pathtracer').WebGLPathTracer;
 
@@ -240,7 +240,7 @@ export class MaterialPreview {
     while (this.tracer.samples < samples) {
       this.tracer.renderSample();
       each?.();
-      await new Promise(requestAnimationFrame);
+      await nextFrame();
       if (this.closed || this.wanted) return false;
     }
     return true;
@@ -284,7 +284,7 @@ export class MaterialPreview {
           if (done) (this.tracing = null), this.onTraced?.(this.canvas.toDataURL('image/jpeg', 0.85));
         }
       } else break;
-      await new Promise(requestAnimationFrame);
+      await nextFrame();
     }
     this.running = false;
   }
