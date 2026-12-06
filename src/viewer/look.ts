@@ -16,11 +16,12 @@ export type SurfaceFrame = { at?: THREE.Vector3; turn: THREE.Quaternion };
  * axes is doubled, so no triangle smears across two projections; `userData.weld`: each corner's original, for what
  * finds neighbours by corners; `surfaceAxis`: that axis; `userData.surfaceSpan`: twice its farthest reach from the
  * frame's middle). Laid in another frame, it starts again from the mesh as it was built: its first corners (the copies
- * come after them) and its triangles led back to them by `weld`.
+ * come after them) and its triangles led back to them by `weld`. Coordinates a file brought (`userData.uvKey` 'own',
+ * an imported mesh's) stay: its texture lies by them.
  */
 export function boxUv(geometry: THREE.BufferGeometry, frame?: SurfaceFrame) {
   const key = frame ? `${frame.at?.toArray() ?? 'mid'} ${frame.turn.toArray()}` : 'mid';
-  if (geometry.attributes.uv && geometry.userData.uvKey === key) return;
+  if (geometry.attributes.uv && (geometry.userData.uvKey === key || geometry.userData.uvKey === 'own')) return;
   // laid before: back to the mesh as built
   const welded = geometry.userData.weld as Uint32Array | undefined;
   if (welded) {

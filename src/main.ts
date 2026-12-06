@@ -1078,11 +1078,12 @@ function update() {
     return out;
   };
   for (const id of own.keys()) {
-    // an imported mesh skips the kernel: the viewer shows it as it is (again when it or its scale changed)
+    // an imported mesh skips the kernel: the viewer shows it as it is, its Scale steps applied (again when they or it changed)
     const mesh = resolvedOf.get(id)?.find((f) => f.type === 'mesh');
     if (mesh) {
-      const key = `${mesh.id} ${mesh.scale}`;
-      if (shownMeshes.get(id) !== key && mesh.scale > 0) viewer.setBody(id, meshBody(mesh.vertices, mesh.triangles, mesh.scale, mesh.uvs)), shownMeshes.set(id, key);
+      const scaled = resolvedOf.get(id)!.flatMap((f) => (f.type === 'scale' ? [{ at: f.at, by: f.by }] : []));
+      const key = `${mesh.id} ${mesh.scale} ${JSON.stringify(scaled)}`;
+      if (shownMeshes.get(id) !== key && mesh.scale > 0) viewer.setBody(id, meshBody(mesh.vertices, mesh.triangles, mesh.scale, mesh.uvs, scaled)), shownMeshes.set(id, key);
       continue;
     }
     const features = fullOf(id);
@@ -10817,6 +10818,8 @@ if (import.meta.env.DEV) {
       const m = viewer.measure(id);
       return { volume: m?.volume ?? 0, box: m ? [m.box.min.toArray(), m.box.max.toArray()] : null, pieces: pieceCounts.get(id) ?? 0, broken: brokenSteps.get(id)?.error ?? null, error: kernelErrors.get(id)?.error ?? null };
     },
+    /** Body `id`'s texture coordinates' range (see `Viewer.uvRange`). */
+    uvRange: (id: string) => viewer.uvRange(id),
     /** Body `id`'s middle on the page. */
     body: (id: string) => {
       const b = viewer.measure(id)?.box;

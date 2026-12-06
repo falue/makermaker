@@ -2836,7 +2836,7 @@ export class Viewer implements ToolView {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(mesh.vertices, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
-    if (mesh.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(mesh.uvs, 2));
+    if (mesh.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(mesh.uvs, 2)).userData.uvKey = 'own'; // its texture lies by them (see `boxUv`)
     geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
     const edges = new THREE.BufferGeometry();
     edges.setAttribute('position', new THREE.BufferAttribute(mesh.edges, 3));
@@ -5302,6 +5302,15 @@ export class Viewer implements ToolView {
       const faces = [...(solid.userData.finishFaces as Int32Array)].flatMap((k, f) => (k >= 0 && held.some((m) => same(finishes[k].mid, m)) ? [f] : []));
       return this.replaceMark(null, solid, faces, 0xff8c1a) ?? [];
     });
+  }
+
+  /** Body `id`'s texture coordinates' lowest and highest (u and v alike); null: none. */
+  uvRange(id: string): [number, number] | null {
+    const uv = (this.bodies.get(id)?.children[0] as THREE.Mesh | undefined)?.geometry.attributes.uv;
+    if (!uv) return null;
+    let [lo, hi] = [Infinity, -Infinity];
+    for (const v of uv.array as Float32Array) [lo, hi] = [Math.min(lo, v), Math.max(hi, v)];
+    return [lo, hi];
   }
 
   /** How many edges finish `feature` rounds or bevels on body `id` (its last build). */

@@ -389,6 +389,7 @@ export function openMaterials(host: MaterialsHost, startEditing?: string) {
             make('label', { className: 'check', title: 'Off: renders get a look of their own, edited in its tab' }, same, 'Renders use the same settings as the 3D view'),
             ...(look.render ? [make('div', { className: 'tabs' }, tabButton('view', '3D view'), tabButton('render', 'Rendering'))] : []),
             make('div', { className: 'row light' }, make('span', { textContent: 'Colour' }), colour('color', 'Its colour')),
+            ...(look.image ? [make('div', { className: 'row light' }, make('span', { textContent: 'Picture' }), make('button', { textContent: 'Remove', title: 'Take its picture off (an imported texture): its colour alone', onclick: () => (change({ image: undefined }, false), drawAll()) }))] : []),
             slider('bump', 'Surface', 'From a mirror over matte to bumpy', 'mirror', 'bumpy'),
             slider('reflection', 'Reflection', 'How much it mirrors what is around it, like metal'),
             slider('translucency', 'See-through', 'Solid to clear'),

@@ -322,13 +322,17 @@ export function parseStl(data: ArrayBuffer): { vertices: Float32Array; triangles
   return { vertices: merged.attributes.position.array as Float32Array, triangles: new Uint32Array(merged.index!.array) };
 }
 
-/** A stored mesh as the viewer shows it, `scale` times its size: smooth normals, edges where faces bend more than 30°, its texture coordinates if any. */
-export function meshBody(vertices: string, triangles: string, scale: number, uvs?: string): BodyMesh {
+/**
+ * A stored mesh as the viewer shows it, `scale` times its size, then each of `scaled` (`by` times from `at`): smooth
+ * normals, edges where faces bend more than 30°, its texture coordinates if any.
+ */
+export function meshBody(vertices: string, triangles: string, scale: number, uvs?: string, scaled: { at: [number, number, number]; by: number }[] = []): BodyMesh {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(fromBase64(vertices)), 3));
   g.setIndex(new THREE.BufferAttribute(new Uint32Array(fromBase64(triangles)), 1));
   if (uvs) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(fromBase64(uvs)), 2));
   g.scale(scale, scale, scale);
+  for (const { at, by } of scaled) g.translate(-at[0], -at[1], -at[2]).scale(by, by, by).translate(...at);
   g.computeVertexNormals();
   const edges = new THREE.EdgesGeometry(g, 30).attributes.position.array as Float32Array;
   const segments = edges.length / 6;
