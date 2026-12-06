@@ -734,8 +734,13 @@ export class SketchTool implements Tool {
       this.view.markFace(target?.body && !target.sketch ? this.view.hit(e) : undefined);
       const p = target?.placement;
       const plane = p?.kind === 'work' ? p.plane : p?.kind === 'image' ? p.image : null;
-      // a tool's temporary plane (New sketch's at the origin) the sketch goes on: lit too
-      const aid = p?.kind === 'base' && this.view.aidPlanes.find((w) => w.placement?.kind === 'base' && w.placement.axis === p.axis && w.placement.offset === p.offset);
+      // a tool's temporary plane (New sketch's at the origin) the sketch goes on, under the pointer: lit too
+      const under = (w: (typeof this.view.aidPlanes)[number]) => {
+        const at = planeHit(this.view.ray(e), w.frame);
+        const [u, v] = at ? uvOf(w.frame, at) : [Infinity, Infinity];
+        return u >= w.rect[0] && u <= w.rect[2] && v >= w.rect[1] && v <= w.rect[3];
+      };
+      const aid = p?.kind === 'base' && this.view.aidPlanes.find((w) => w.placement?.kind === 'base' && w.placement.axis === p.axis && w.placement.offset === p.offset && under(w));
       this.litPlane(plane ?? (aid ? aid.id : null));
       // over nothing (no face, work plane, picture or sketch's shape): the hint the tool started with
       const empty = !this.view.hit(e) && !plane && !(this.mode?.kind === 'plane' && this.sketchUnder(e));
