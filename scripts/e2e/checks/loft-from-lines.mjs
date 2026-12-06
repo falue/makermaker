@@ -24,7 +24,8 @@ export default async function (t) {
   const out = await t.page.evaluate(() => {
     const d = window.makermakerTest.doc();
     const loft = d.bodies.find((x) => x.features.some((f) => f.type === 'loft'));
-    return loft && { sections: loft.features[0].sections.length, solid: window.makermakerTest.solid(loft.id) };
+    return loft && { sections: loft.features[0].sections.length, lines: loft.features[0].sections[0].lines?.length, solid: window.makermakerTest.solid(loft.id) };
   });
-  t.ok(out?.sections === 2 && out.solid.volume > 3000 && !out.solid.error, JSON.stringify(out));
+  // the outline's two lines kept with it: construction toggles later do not change it (unit test in src/doc/expand.test.ts)
+  t.ok(out?.sections === 2 && out.lines === 2 && out.solid.volume > 3000 && !out.solid.error, JSON.stringify(out));
 }

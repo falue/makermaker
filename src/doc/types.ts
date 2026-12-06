@@ -148,8 +148,11 @@ export type StepFeature = { id: string; type: 'step'; source: string; data: stri
 /** Shapes turned `angle` degrees around `axis`, a line in their sketch plane (through `at` along `dir`, plane coordinates). */
 export type RevolveFeature = { id: string; type: 'revolve'; source: ExtrudeSource; axis: { at: [number, number]; dir: [number, number] }; angle: Expr; mode: 'add' | 'cut' };
 
-/** A solid through closed sketch shapes in order (`ruled`: straight between them, else smooth). */
-export type LoftFeature = { id: string; type: 'loft'; sections: { sketch: string; shape: string }[]; ruled: boolean };
+/**
+ * A solid through closed sketch shapes in order (`ruled`: straight between them, else smooth); a line's outline: the
+ * lines it closed with when picked (`lines`, itself among them).
+ */
+export type LoftFeature = { id: string; type: 'loft'; sections: { sketch: string; shape: string; lines?: string[] }[]; ruled: boolean };
 
 /** A closed sketch shape (`profile`, its middle on the path's start, square to it) swept along a line or shape outline (`path`). */
 export type SweepFeature = { id: string; type: 'sweep'; profile: { sketch: string; shape: string }; path: { sketch: string; shape: string } };

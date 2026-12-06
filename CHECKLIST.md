@@ -12,6 +12,9 @@ Only open items: every commit that changes what you can see adds its title on to
 
 ## Commits to check
 
+### 2026-12-06
+- [ ] [Sketch › lofted lines › Q] Loft from lines closing an outline, then make one of those lines a construction line (Q): the loft stays — not checked yet: no browser check can pick one shape
+
 ### 2026-12-05
 - [ ] [Sketch › extruded shape › Q] Pull a rectangle with a circle hole, then make the circle a construction line (Q): the body keeps its hole; back to normal: no change either — not checked yet: no browser check can pick one shape
 

@@ -38,12 +38,12 @@ export function toBuild(
   }
   if (feature.type === 'loft') {
     const sections = [];
-    for (const { sketch: id, shape } of feature.sections) {
+    for (const { sketch: id, shape, lines } of feature.sections) {
       const sketch = sketches.get(id);
       const found = sketch?.shapes.find((s) => s.id === shape);
       if (!sketch || !found) return 'one of its shapes was deleted';
-      // a line: with the lines it meets end to end, one closed outline
-      const loop = found.kind === 'line' && closedLoop(sketch.shapes.flatMap((q) => (q.kind === 'line' && !q.construction && !lifted(q) ? [q] : [])), shape);
+      // a line: with the lines it closed with when picked, one closed outline (construction lines by now too)
+      const loop = found.kind === 'line' && closedLoop(sketch.shapes.flatMap((q) => (q.kind === 'line' && lines?.includes(q.id) && !lifted(q) ? [q] : [])), shape);
       if (found.kind === 'line' && !loop) return 'the lines of one of its outlines no longer close';
       const profile = loop ? { id: shape, kind: 'polygon' as const, pts: loop.pts, ...(loop.curves ? { curves: loop.curves } : {}), r: 0, rot: 0 } : found;
       const frame = sectionFrame(sketch);

@@ -33,7 +33,7 @@ import { faceAt, pushed, sideFrame } from './doc/pull';
 import { alignedFrames, bodyOrigin, jointValue, lengthBy, localPlaces, originTo, ownOrigins, placementOf, placementIn as placedIn, placementOver, toPlace, turnOf } from './doc/origins';
 import { builtFrom, carrierOf, contents, freed, listedAfter, onFaceOf, ownerOf, ownersOf, rank, sourceSketch, tree, unlinkedFrom, whose, wholeGroups, whyNotFold, within, withToolsFolded } from './doc/groups';
 import { chainOf, unitAt } from './doc/shapegroups';
-import type { CoatFeature, TitleBlock, ViewCut } from './doc/types';
+import type { CoatFeature, LoftFeature, TitleBlock, ViewCut } from './doc/types';
 import type { DrawCut } from './kernel/drawing';
 import { drawingsUI, PAGE_CLIP, type PageClip } from './ui/drawings';
 import { pickFont, systemFont, useFonts, useShipped } from './ui/fonts';
@@ -5721,12 +5721,17 @@ function sweepTool() {
 function loftTool() {
   // sketches selected first are its outlines, in that order: each its selected shape, else its first closed one
   const doc0 = history.current;
-  /** Shape `q` of `sk` closes an outline: a closed shape, or a line with the lines it meets end to end. */
-  const closed = (sk: Sketch, q: Profile) => !q.construction && (q.kind !== 'line' || (!lifted(q) && !!closedLoop(sk.shapes.flatMap((x) => (x.kind === 'line' && !x.construction && !lifted(x) ? [x] : [])), q.id)));
-  const picked: { sketch: string; shape: string }[] = selected.flatMap((id) => {
+  /** Shape `q` of `sk` as an outline: a closed shape, or a line with the lines it meets end to end; null: it closes none. */
+  const section = (sk: Sketch, q: Profile): LoftFeature['sections'][number] | null => {
+    if (q.construction) return null;
+    if (q.kind !== 'line') return { sketch: sk.id, shape: q.id };
+    const loop = !lifted(q) && closedLoop(sk.shapes.flatMap((x) => (x.kind === 'line' && !x.construction && !lifted(x) ? [x] : [])), q.id);
+    return loop ? { sketch: sk.id, shape: q.id, lines: loop.ids } : null;
+  };
+  const picked = selected.flatMap((id) => {
     const sk = doc0.sketches.find((x) => x.id === id);
-    const q = sk && (sk.shapes.find((x) => shapeSel.includes(x.id) && closed(sk, x)) ?? sk.shapes.find((x) => closed(sk, x)));
-    return sk && q ? [{ sketch: sk.id, shape: q.id }] : [];
+    const q = sk && (sk.shapes.find((x) => shapeSel.includes(x.id) && section(sk, x)) ?? sk.shapes.find((x) => section(sk, x)));
+    return sk && q ? [section(sk, q)!] : [];
   });
   let body: string | null = null;
   let ended = false;
@@ -5780,9 +5785,10 @@ function loftTool() {
       // a sketch taken already (its shape lies in front of a face): the face behind it
       const sk = at && history.current.sketches.find((x) => x.id === at.id);
       const q = sk?.shapes.find((x) => x.id === at!.shape);
-      if (sk && q && !closed(sk, q)) fail('That line closes no outline: Loft takes closed shapes, or lines meeting end to end all round');
+      const outline = sk && q && section(sk, q);
+      if (sk && q && !outline) fail('That line closes no outline: Loft takes closed shapes, or lines meeting end to end all round');
       else if (at?.shape && !taken.has(at.id)) {
-        const pick = { sketch: at.id, shape: at.shape };
+        const pick = outline || { sketch: at.id, shape: at.shape };
         taken.add(at.id);
         queue = queue.then(() => void (picked.push(pick), show()));
       } else if (item && !taken.has(`${item.body}:${item.index}`)) {
@@ -7209,7 +7215,7 @@ function shapesKept(bodies: Body[], sketches: Sketch[], shapes?: Set<string>): {
   const byId = new Map(sketches.map((k) => [k.id, k]));
   const hit = (sketch: string, ids: string[]) => byId.has(sketch) && (!shapes || ids.some((q) => shapes.has(q)));
   const needs = (f: Feature): [string, string[]][] =>
-    f.type === 'loft' ? f.sections.map((x) => [x.sketch, [x.shape]]) : f.type === 'sweep' ? [f.profile, f.path].map((x) => [x.sketch, [x.shape]]) : f.type === 'bulge' && f.on.kind === 'sketch' ? [[f.on.sketch, f.on.shapes]] : f.type === 'split' && f.cutter.kind === 'shape' ? [[f.cutter.sketch, [f.cutter.shape]]] : [];
+    f.type === 'loft' ? f.sections.map((x) => [x.sketch, [x.shape, ...(x.lines ?? [])]]) : f.type === 'sweep' ? [f.profile, f.path].map((x) => [x.sketch, [x.shape]]) : f.type === 'bulge' && f.on.kind === 'sketch' ? [[f.on.sketch, f.on.shapes]] : f.type === 'split' && f.cutter.kind === 'shape' ? [[f.cutter.sketch, [f.cutter.shape]]] : [];
   for (const b of bodies)
     for (const f of b.features) {
       const k = needs(f).find(([id, ids]) => hit(id, ids));

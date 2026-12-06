@@ -70,7 +70,7 @@ export function copiesOf(doc: Doc, bodies: Body[], sketches: Sketch[], suffix: s
       const c = { ...structuredClone(f), id: renamed(f.id) };
       if (c.type === 'boolean') return { ...c, body: renamed(c.body) };
       if (c.type === 'split' && c.cutter.kind === 'shape') return { ...c, cutter: { ...c.cutter, sketch: renamed(c.cutter.sketch), shape: renamed(c.cutter.shape) } };
-      if (c.type === 'loft') return { ...c, sections: c.sections.map((q) => ({ sketch: renamed(q.sketch), shape: renamed(q.shape) })) };
+      if (c.type === 'loft') return { ...c, sections: c.sections.map((q) => ({ sketch: renamed(q.sketch), shape: renamed(q.shape), ...(q.lines ? { lines: q.lines.map(renamed) } : {}) })) };
       if (c.type === 'sweep') return { ...c, profile: { sketch: renamed(c.profile.sketch), shape: renamed(c.profile.shape) }, path: { sketch: renamed(c.path.sketch), shape: renamed(c.path.shape) } };
       if (c.type === 'bulge') return c.on.kind === 'sketch' ? { ...c, on: { ...c.on, sketch: renamed(c.on.sketch), shapes: c.on.shapes.map(renamed) } } : c;
       if (c.type !== 'extrude' && c.type !== 'revolve') return c;
