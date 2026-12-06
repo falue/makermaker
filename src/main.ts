@@ -8,7 +8,7 @@ import { followPatterns } from './doc/sketchPattern';
 import { toBuild } from './doc/expand';
 import { add, BASE, capFrame, cross, startFrame, cutPlane, dot, extent, frames, moved, norm, placed as inWorld, placeFrame, scale, stepsOn, sub, toWorld, unplaced, type Frame, type Place, type V3 } from './doc/frames';
 import { History } from './doc/history';
-import { alignment, area, beside, bounds, lifted, movedLine, outlineLength, segments, segPoints, centre, bakeTurn, closedLoop, cornerLimits, curved, flattened, grown, mapPoints, offsetPath, offsetRadii, roundable, type Align } from './doc/profiles';
+import { alignment, area, bounds, lifted, movedLine, outlineLength, segments, segPoints, centre, bakeTurn, closedLoop, cornerLimits, flattened, mapPoints, offsetPath, offsetRadii, roundable, type Align } from './doc/profiles';
 import { pieces } from './doc/arrangement';
 import { boreFor, fitting, THREADS } from './doc/threads';
 import { EXACT_BOXED, EXACT_MOST } from './kernel/limits';
@@ -4934,14 +4934,11 @@ function offsetShapes(sketch: string) {
     if (q.kind === 'circle' && p.kind === 'circle') return p.d + 2 * d > 0 ? { ...q, id, d: len(p.d + 2 * d) } : null;
     if (q.kind === 'ngon' && p.kind === 'ngon') return p.d + (2 * d) / Math.cos(Math.PI / p.sides) > 0 ? { ...q, id, d: len(p.d + (2 * d) / Math.cos(Math.PI / p.sides)) } : null;
     if ((q.kind === 'polygon' && p.kind === 'polygon') || (q.kind === 'line' && p.kind === 'line')) {
-      if (curved(p)) {
-        const { pts, curves } = offsetPath(p, d);
-        if (pts.length < 2) return null;
-        return { ...q, id, pts: roundPts(pts), curves: roundCurves(curves) } as Profile;
-      }
+      const { pts, curves } = offsetPath(p, d);
+      if (pts.length < (q.kind === 'polygon' ? 3 : 2)) return null;
+      const { curves: _, ...rest } = q;
+      return { ...rest, id, pts: roundPts(pts), ...(curves.some(Boolean) ? { curves: roundCurves(curves) } : {}) } as Profile;
     }
-    if (q.kind === 'polygon' && p.kind === 'polygon') return { ...q, id, pts: roundPts(grown(p.pts, d)) };
-    if (q.kind === 'line' && p.kind === 'line') return { ...q, id, pts: roundPts(beside(p.pts, d)) };
     return { ...q, id };
   };
   const hint = 'Offset: how far outside · type or scrub it; negative: inside, a line: to its left · [{confirm}] Finalize · [{cancel}] Abort';

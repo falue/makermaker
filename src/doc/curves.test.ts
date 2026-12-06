@@ -477,3 +477,50 @@ describe('offsets turning sides inside out', () => {
   });
 });
 
+
+describe('offsets at any distance (bug reports 2026-12-06)', () => {
+  /** Whether an outline's pieces cross each other anywhere. */
+  const crossesItself = (p: Parameters<typeof segments>[0]) => {
+    const flat = segments(p).flatMap((g, i) => segPoints(g, 1e-3).slice(i ? 1 : 0));
+    for (let i = 0; i + 1 < flat.length; i++)
+      for (let j = i + 2; j + 1 < flat.length; j++) {
+        const [a, b, c, e] = [flat[i], flat[i + 1], flat[j], flat[j + 1]];
+        const den = (b[0] - a[0]) * (e[1] - c[1]) - (b[1] - a[1]) * (e[0] - c[0]);
+        if (Math.abs(den) < 1e-15) continue;
+        const u = ((c[0] - a[0]) * (e[1] - c[1]) - (c[1] - a[1]) * (e[0] - c[0])) / den;
+        const w = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den;
+        if (u > 1e-9 && u < 1 - 1e-9 && w > 1e-9 && w < 1 - 1e-9) return true;
+      }
+    return false;
+  };
+  // a line of four beziers, its last a 0.9 mm hook turning back up
+  const hook = {
+    kind: 'line' as const,
+    pts: [[-16, -8], [7.974822, 51.339767], [59.882954, 66.224184], [60.232002, 46.22723], [60.251569, 47.126698]] as UV[],
+    curves: [{ c1: [-8.008393, 11.779922], c2: [-7.275889, 36.42243] }, { c1: [20.842609, 63.926269], c2: [41.968484, 67.976831] }, { c1: [66.517942, 65.575055], c2: [60.103347, 52.892655] }, { c1: [60.237789, 45.927392], c2: [60.245047, 46.826875] }] as Curve[],
+  };
+
+  it('a line: nothing nearer it than the offset, never crossing itself, whatever the distance', () => {
+    for (const d of [0.5, -1, 3, -5, 12, -27, 30, -60, 100, -200]) {
+      const out = { kind: 'line' as const, ...offsetPath(hook, d) };
+      expect(out.pts.length, `d ${d}`).toBeGreaterThan(1);
+      for (const g of segments(out)) for (const q of segPoints(g, 1e-3)) expect(edgeDistance(hook, ...q), `d ${d}`).toBeGreaterThan(Math.abs(d) - 3e-3);
+      expect(crossesItself(out), `d ${d}`).toBe(false);
+    }
+    // into the hook: no line back across it, the offset ends beside its last long bezier
+    expect(offsetPath(hook, 12).pts.at(-1)![0]).toBeCloseTo(72.23, 1);
+  });
+
+  it('a straight outline shrunk past its width: what stays is a true inset, or nothing', () => {
+    const plate = { kind: 'polygon' as const, pts: [[0, 0], [40, 0], [40, 20], [0, 20]] as UV[], r: 0, rot: 0 };
+    expect(area({ kind: 'polygon', ...offsetPath(plate, -8), r: 0, rot: 0 })).toBeCloseTo(24 * 4, 9);
+    expect(offsetPath(plate, -12).pts).toHaveLength(0);
+    // an L, its arms 10 wide: shrunk by 4 an L again, by 30 nothing near it left
+    const l = { kind: 'polygon' as const, pts: [[0, 0], [50, 0], [50, 10], [10, 10], [10, 50], [0, 50]] as UV[], r: 0, rot: 0 };
+    expect(area({ kind: 'polygon', ...offsetPath(l, -4), r: 0, rot: 0 })).toBeCloseTo(42 * 2 + 2 * 40, 6);
+    for (const d of [-6, -30]) {
+      const out = offsetPath(l, d);
+      for (const q of out.pts) expect(edgeDistance(l, ...q), `d ${d}`).toBeGreaterThan(Math.abs(d) - 3e-3);
+    }
+  });
+});

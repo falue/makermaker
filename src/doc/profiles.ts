@@ -900,7 +900,139 @@ export function offsetPath(p: Pathed, by: number, tol = 1e-3): { pts: UV[]; curv
     if (s.toB) (pts.push(s.f(s.t1)), curves.push(null));
   }
   if (!closed && live.length) pts.push(live[live.length - 1].f(live[live.length - 1].t1));
-  return { pts, curves };
+  const sides0: Seg[] = Array.from({ length: closed ? n : n - 1 }, (_, i) => ({ a: p.pts[i], b: p.pts[(i + 1) % n], c: p.curves?.[i] ?? null }));
+  return farOnly(pts, curves, closed, sides0, by, tol);
+}
+
+/** A side's point at `t`: straight, on its arc, or on its bezier. */
+function segAt({ a, b, c }: Seg, t: number): UV {
+  if (c && 'c1' in c) return bez(a, c.c1, c.c2, b, t);
+  const arc = c && arcOf(a, c.mid, b);
+  if (!arc) return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const w = arc.a0 + (arc.a1 - arc.a0) * t;
+  return [arc.c[0] + arc.r * Math.cos(w), arc.c[1] + arc.r * Math.sin(w)];
+}
+
+/** The part of a side from `t0` to `t1`, exact (a bezier's handles from its derivative there). */
+function segPart(g: Seg, t0: number, t1: number): Seg {
+  const [a, b, c] = [segAt(g, t0), segAt(g, t1), g.c];
+  if (!c) return { a, b };
+  if ('mid' in c) return { a, b, c: { mid: segAt(g, (t0 + t1) / 2) } };
+  const v = (t: number) => [0, 1].map((k) => 3 * ((1 - t) ** 2 * (c.c1[k] - g.a[k]) + 2 * (1 - t) * t * (c.c2[k] - c.c1[k]) + t ** 2 * (g.b[k] - c.c2[k])));
+  const [h, v0, v1] = [(t1 - t0) / 3, v(t0), v(t1)];
+  return { a, b, c: { c1: [a[0] + v0[0] * h, a[1] + v0[1] * h], c2: [b[0] - v1[0] * h, b[1] - v1[1] * h] } };
+}
+
+/**
+ * An offset path (`pts`, `curves`; `closed`: a ring) less all that comes nearer the original `sides` than `d`: cut where
+ * it crosses itself (around a loop) and where it comes that near, the near pieces left out; of the rest, the longest
+ * run that hangs together. Exact: its sides are cut at their parameters.
+ */
+function farOnly(pts: UV[], curves: (Curve | null)[], closed: boolean, sides: Seg[], d: number, tol: number): { pts: UV[]; curves: (Curve | null)[] } {
+  // sides of no length (where neighbours met at an end) left out
+  const segs: Seg[] = Array.from({ length: closed ? pts.length : pts.length - 1 }, (_, i): Seg => ({ a: pts[i], b: pts[(i + 1) % pts.length], c: curves[i] ?? null })).filter((g) => segLength(g) > 1e-6);
+  const path = (out: Seg[], ring: boolean) => ({ pts: [...out.map((g) => g.a), ...(ring || !out.length ? [] : [out.at(-1)!.b])], curves: out.map((g) => g.c ?? null) });
+  const lim = Math.abs(d) - 2 * tol; // the offset's own pieces are within `tol` of d away
+  if (!segs.length || lim <= 0) return path(segs, closed);
+  // the original as points (within tol / 10), each side boxed to skip it when far
+  const orig = sides.map((g) => {
+    const q = segPoints(g, tol / 10);
+    const xs = q.map((v) => v[0]);
+    const ys = q.map((v) => v[1]);
+    return { q, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+  });
+  const near = ([x, y]: UV) =>
+    orig.some(({ q, box }) => {
+      if (x < box[0] - lim || x > box[2] + lim || y < box[1] - lim || y > box[3] + lim) return false;
+      for (let k = 0; k + 1 < q.length; k++) {
+        const [a, b] = [q[k], q[k + 1]];
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+        if (Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < lim) return true;
+      }
+      return false;
+    });
+  // samples along it by a parameter s: side i from s = i to i + 1
+  const at = (s: number) => segAt(segs[Math.min(segs.length - 1, Math.floor(s))], s - Math.min(segs.length - 1, Math.floor(s)));
+  const ts = segs.flatMap((g, i) => {
+    const m = Math.min(128, Math.max(8, Math.ceil(segLength(g) / (Math.abs(d) / 4))));
+    return Array.from({ length: m }, (_, k) => i + k / m);
+  });
+  ts.push(segs.length);
+  const ps = ts.map(at);
+  const far = ps.map((q) => !near(q));
+  // where it crosses itself: its sample edges crossing, refined by Newton
+  const cuts: number[] = [];
+  const edges = ps.slice(0, -1).map((_, k) => k).sort((k, l) => Math.min(ps[k][0], ps[k + 1][0]) - Math.min(ps[l][0], ps[l + 1][0]));
+  for (let x = 0; x < edges.length; x++) {
+    const k = edges[x];
+    const [p, q] = [ps[k], ps[k + 1]];
+    for (let y = x + 1; y < edges.length; y++) {
+      const l = edges[y];
+      const [r, s] = [ps[l], ps[l + 1]];
+      if (Math.min(r[0], s[0]) > Math.max(p[0], q[0])) break;
+      if (Math.abs(k - l) < 2 || (closed && Math.abs(k - l) === edges.length - 1)) continue;
+      const [d1, d2] = [[q[0] - p[0], q[1] - p[1]], [s[0] - r[0], s[1] - r[1]]];
+      const den = d1[0] * d2[1] - d1[1] * d2[0];
+      if (Math.abs(den) < 1e-18) continue;
+      const u = ((r[0] - p[0]) * d2[1] - (r[1] - p[1]) * d2[0]) / den;
+      const w = ((r[0] - p[0]) * d1[1] - (r[1] - p[1]) * d1[0]) / den;
+      if (u < 0 || u >= 1 || w < 0 || w >= 1) continue;
+      let [a, b] = [ts[k] + u * (ts[k + 1] - ts[k]), ts[l] + w * (ts[l + 1] - ts[l])];
+      const h = 1e-7;
+      for (let it = 0; it < 30; it++) {
+        const [pa, pb] = [at(a), at(b)];
+        const e: UV = [pa[0] - pb[0], pa[1] - pb[1]];
+        if (Math.hypot(...e) < 1e-12) break;
+        const da = [(at(a + h)[0] - at(a - h)[0]) / (2 * h), (at(a + h)[1] - at(a - h)[1]) / (2 * h)];
+        const db = [(at(b + h)[0] - at(b - h)[0]) / (2 * h), (at(b + h)[1] - at(b - h)[1]) / (2 * h)];
+        const det = -da[0] * db[1] + da[1] * db[0];
+        if (Math.abs(det) < 1e-18) break;
+        // [da, -db] [Δa, Δb] = -e
+        [a, b] = [Math.min(ts[k + 1], Math.max(ts[k], a + (-e[0] * -db[1] + e[1] * -db[0]) / det)), Math.min(ts[l + 1], Math.max(ts[l], b + (da[0] * -e[1] + da[1] * e[0]) / det))];
+      }
+      cuts.push(a, b);
+    }
+  }
+  // where it comes nearer than d with no crossing between: that point, bisected
+  for (let k = 0; k + 1 < ts.length; k++) {
+    if (far[k] === far[k + 1] || cuts.some((c) => c > ts[k] && c < ts[k + 1])) continue;
+    let [lo, hi] = [ts[k], ts[k + 1]];
+    for (let it = 0; it < 40; it++) {
+      const m = (lo + hi) / 2;
+      if (!near(at(m)) === far[k]) lo = m;
+      else hi = m;
+    }
+    cuts.push((lo + hi) / 2);
+  }
+  if (!cuts.length && far.every(Boolean)) return path(segs, closed);
+  // the pieces between the cuts, the far ones kept, chained where one ends where the next starts
+  const bounds = [0, ...cuts.filter((c) => c > 1e-12 && c < segs.length - 1e-12).sort((a, b) => a - b), segs.length];
+  const kept = bounds.slice(1).map((y, i): [number, number] => [bounds[i], y]).filter(([x, y]) => y - x > 1e-12 && !near(at((x + y) / 2)));
+  const meets = (x: number, y: number) => Math.hypot(at(x)[0] - at(y)[0], at(x)[1] - at(y)[1]) < 1e-6;
+  const runs: [number, number][][] = [];
+  for (const piece of kept) {
+    const run = runs.at(-1);
+    if (run && meets(run.at(-1)![1], piece[0])) run.push(piece);
+    else runs.push([piece]);
+  }
+  if (closed && runs.length > 1 && meets(runs.at(-1)!.at(-1)![1], runs[0][0][0])) runs[0].unshift(...runs.pop()!);
+  const parts = (run: [number, number][]) =>
+    run.flatMap(([x, y]) =>
+      segs.flatMap((g, i) => {
+        const [t0, t1] = [Math.max(x, i) - i, Math.min(y, i + 1) - i];
+        return t1 - t0 > 1e-12 ? [segPart(g, t0, t1)] : [];
+      }),
+    );
+  const length = (run: [number, number][]) => parts(run).reduce((sum, g) => sum + segLength(g), 0);
+  const best = runs.reduce<[number, number][] | null>((b, r) => (!b || length(r) > length(b) ? r : b), null);
+  if (!best) return { pts: [], curves: [] };
+  const out = parts(best);
+  const ring = closed && meets(best.at(-1)![1], best[0][0]);
+  // a sliver where a near piece began (within the bisection's reach of d): left out
+  while (!ring && out.length > 1 && segLength(out[0]) < 10 * tol) out.shift();
+  while (!ring && out.length > 1 && segLength(out.at(-1)!) < 10 * tol) out.pop();
+  return path(out, ring);
 }
 
 /**
