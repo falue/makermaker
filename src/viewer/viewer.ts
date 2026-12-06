@@ -5304,6 +5304,11 @@ export class Viewer implements ToolView {
     });
   }
 
+  /** How many edges finish `feature` rounds or bevels on body `id` (its last build). */
+  finishCount(id: string, feature: string) {
+    return ((this.bodies.get(id)?.children[0]?.userData.finishes ?? []) as { feature: string }[]).filter((f) => f.feature === feature).length;
+  }
+
   setFinishMark(sel: FinishPick | null) {
     this.finishSel = sel;
     const solid = sel && (this.bodies.get(sel.body)?.children[0] as THREE.Mesh | undefined);

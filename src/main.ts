@@ -561,6 +561,7 @@ const kernel = new Kernel((results, done) => {
       viewer.setBody(r.id, r.mesh);
     } else {
       kernelErrors.set(r.id, r); // the viewer keeps the last valid geometry
+      cappedEdges.delete(r.id); // held edges told only for what was built
       if (r.max) clampFinish(r.id, r.featureId, r.max);
     }
   }
@@ -4063,7 +4064,8 @@ function draftPanel(body: string, id: string, fresh = false, degPerPx = 0.2) {
 
 /**
  * A finish's edges held at the largest size they take (body `body`'s last build) become steps of their own, one per
- * size (floored to 0.01 mm), right after it, which leaves them out: each changes apart.
+ * size (floored to 0.01 mm), right after it, which leaves them out: each changes apart. All its edges held: it keeps
+ * the largest of those sizes and its edges at it.
  */
 function splitCapped(body: string, feature: string) {
   const held = cappedEdges.get(body)?.[feature] ?? [];
@@ -4074,11 +4076,15 @@ function splitCapped(body: string, feature: string) {
   const f = steps[j];
   if (!held.length || f?.type !== 'finish') return;
   const sizeOf = (c: CappedEdge) => Math.floor(c.max * 100) / 100;
-  const own = [...new Set(held.map(sizeOf))].map((mm): Feature => {
+  const sizes = [...new Set(held.map(sizeOf))].sort((a, b) => b - a);
+  const all = held.length === viewer.finishCount(body, feature);
+  const out = held.filter((c) => !all || sizeOf(c) !== sizes[0]);
+  const own = (all ? sizes.slice(1) : sizes).map((mm): Feature => {
     const at = held.filter((c) => sizeOf(c) === mm);
     return { id: newId(), type: 'finish', mode: f.mode, size: len(mm), edges: { pts: at.map((c) => c.pts), normals: at.map((c) => c.normals) }, enabled: true, baked: f.baked, skip: [] };
   });
-  commit(setIn(doc, ['bodies', String(i), 'features'], [...steps.slice(0, j), { ...f, skip: [...f.skip, ...held.map((c) => c.pts[4])] }, ...own, ...steps.slice(j + 1)]));
+  const kept = { ...f, ...(all ? { size: len(sizes[0]) } : {}), skip: [...f.skip, ...out.map((c) => c.pts[4])] };
+  commit(setIn(doc, ['bodies', String(i), 'features'], [...steps.slice(0, j), kept, ...own, ...steps.slice(j + 1)]));
 }
 
 /** The bulge that made `face` (a free-form face of a body with bulges: the nearest of them), else null. */
