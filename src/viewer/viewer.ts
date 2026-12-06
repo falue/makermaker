@@ -525,6 +525,10 @@ export class Viewer implements ToolView {
     this.render();
   }
 
+  hideAidPlane(id: string) {
+    this.setAidPlanes(this.aidPlanes.filter((w) => w.id !== id));
+  }
+
   /** A tool's temporary planes (none: gone), see `aidPlanes`. */
   setAidPlanes(planes: AidPlane[]) {
     if (!planes.length && !this.aidPlanes.length) return;

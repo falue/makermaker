@@ -96,6 +96,8 @@ export interface ToolView {
   workPlanes: { id: string; name: string; frame: Frame; rect: [number, number, number, number] }[];
   /** A tool's temporary planes (see `basePlanesAt`): those with a placement take sketches as work planes do. */
   aidPlanes: { id: string; name: string; frame: Frame; rect: [number, number, number, number]; placement?: Target['placement'] }[];
+  /** A tool's temporary plane gone for the rest of the tool's run. */
+  hideAidPlane(id: string): void;
   /** The shown pictures (world frames, `w` × `h` mm): drawing tools draw on them as on work planes. */
   images: { id: string; name: string; frame: Frame; w: number; h: number }[];
   /** The drawing sheet shown (see Viewer's `sheet`): sketch tools draw on its paper. */
@@ -355,7 +357,12 @@ export interface ToolHost {
   toggleConstruction(): void;
   /** The drawing mode switched (or shown anew): the toolbar marks it. */
   modeChanged(): void;
+  /** Hides a body, sketch, work plane or picture (as V does). */
+  hide(id: string): void;
 }
+
+/** A flat thing sketches go on (see `planesOn`); `aid`: a tool's temporary plane. */
+type SketchPlane = { id: string; name: string; frame: Frame; rect: [number, number, number, number]; placement: Target['placement']; aid?: boolean };
 
 type UV = [number, number];
 type Segment = [THREE.Vector3, THREE.Vector3];
@@ -730,6 +737,7 @@ export class SketchTool implements Tool {
     if (this.ballMode() && (ph.kind === 'hover' || ph.kind === 'ball')) return this.ballMove(e, ph);
     if (ph.kind === 'hover') {
       if (!this.kind && this.mode?.kind !== 'plane') return;
+      if (this.mode?.kind === 'plane') this.planeAt = e;
       const target = this.mode?.kind === 'plane' ? this.planeTarget(e) : this.target(e);
       this.view.markFace(target?.body && !target.sketch ? this.view.hit(e) : undefined);
       const p = target?.placement;
@@ -742,8 +750,8 @@ export class SketchTool implements Tool {
       };
       const aid = p?.kind === 'base' && this.view.aidPlanes.find((w) => w.placement?.kind === 'base' && w.placement.axis === p.axis && w.placement.offset === p.offset && under(w));
       this.litPlane(plane ?? (aid ? aid.id : null));
-      // over nothing (no face, work plane, picture or sketch's shape): the hint the tool started with
-      const empty = !this.view.hit(e) && !plane && !(this.mode?.kind === 'plane' && this.sketchUnder(e));
+      // over nothing (no face, work plane, picture, tool plane or sketch's shape): the hint the tool started with
+      const empty = !this.view.hit(e) && !plane && !aid && !(this.mode?.kind === 'plane' && this.sketchUnder(e));
       this.host.hint(!target ? 'Only top faces of extrusions take sketches · [{cancel}] stops' : this.hoverHint(empty ? undefined : target));
       const uv = target && !this.spaceAt(e, target) ? this.point(e, target) : null; // shows a snap dot
       // a label's tip clicked: its leader follows the pointer
@@ -1049,6 +1057,7 @@ export class SketchTool implements Tool {
   /** Keys while drawing; returns true if used. Letters only count while typing a size, so tool keys still switch tools. */
   key(e: KeyboardEvent): boolean {
     const ph = this.phase;
+    if (ph.kind === 'hover' && this.mode?.kind === 'plane' && this.planeKey(e)) return true;
     if (e.key === roleKeyName('tangent')) this.holdTangent(true);
     // a line's length or angle starts with a digit, so letters still snap, fix guides and switch tools
     const sideTyping = ph.kind === 'polygon' && (ph.typed[ph.axis] !== undefined || /[\d.($+*/-]/.test(e.key));
@@ -1213,7 +1222,7 @@ export class SketchTool implements Tool {
 
   private hoverHint(target?: Target) {
     if (this.ballMode()) return this.ballHint();
-    if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Open this sketch' : `Click ${target ? target.name : 'a top face, an orange base plane or empty space'} to draw on it`} · [{cancel}] Abort`;
+    if (this.mode?.kind === 'plane') return `${target?.sketch ? 'Open this sketch' : `Click ${target ? target.name : 'a top face, an orange base plane or empty space'} to draw on it`} · [{cycle}] the next one under the pointer · [{toggleVisible}] hide it · [{cancel}] Abort`;
     if (this.kind === 'text') return `${this.drawMode()?.id === 'label' ? 'Click what the label points at, then where its line bends (its text goes there)' : 'Click where a new text goes'} (it snaps as the drawing tools do), type it, Enter keeps it; the tool goes on · [Alt] or the button again: ${this.drawMode()?.id === 'label' ? 'Text' : 'Label'} · [{cancel}] stops`;
     const m = this.drawMode();
     const how = this.kind === 'line' ? ({ polygon: 'Click points', bezier: 'Click points, drag to pull handles', arc: 'Click a start and an end, then the bulge' }[m?.id ?? ''] ?? 'Click two points') : m?.lines ? 'Click a line' : m && m.clicks > 2 ? 'Click three times' : 'Drag (or click twice)';
@@ -1239,20 +1248,8 @@ export class SketchTool implements Tool {
     // a base-plane sketch seen from behind takes no shapes: those go on that plane's sketch facing this way (below)
     if (onSketch && !(onSketch.placement.kind === 'base' && ray.direction.dot(v3(onSketch.frame.n)) > 0)) return this.sketchTarget(onSketch);
     // a work plane or picture in front of any face (the nearest): its sketch, or a new one on it
-    const planes = [
-      ...this.view.workPlanes.map((w) => ({ ...w, placement: { kind: 'work', plane: w.id } as Target['placement'] })),
-      ...this.view.aidPlanes.flatMap((w) => (w.placement ? [{ ...w, placement: w.placement }] : [])),
-      ...this.view.images.map((im) => ({ ...im, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2], placement: { kind: 'image', image: im.id } as const })),
-      ...(this.view.sheet ? [{ name: 'the sheet', frame: BASE.xy, rect: [0, 0, this.view.sheet.w, this.view.sheet.h], placement: { kind: 'sheet', sheet: this.view.sheet.id } as const }] : []),
-    ];
-    let front: { w: (typeof planes)[number]; d: number } | null = null;
-    for (const w of planes) {
-      const p = planeHit(ray, w.frame);
-      const d = p?.distanceTo(ray.origin) ?? Infinity;
-      if (!p || (hit && d > hit.distance + 1e-3) || (front && d >= front.d)) continue;
-      const [u, v] = uvOf(w.frame, p);
-      if (u >= w.rect[0] && u <= w.rect[2] && v >= w.rect[1] && v <= w.rect[3]) front = { w, d };
-    }
+    let front: { w: SketchPlane; d: number } | null = null;
+    for (const { w, d } of this.planesOn(ray)) if (!(hit && d > hit.distance + 1e-3) && !(front && d >= front.d)) front = { w, d };
     if (front) {
       const { placement, frame, name } = front.w;
       const existing = this.view.sketches.find((s) => JSON.stringify(s.placement) === JSON.stringify(placement));
@@ -1290,6 +1287,40 @@ export class SketchTool implements Tool {
     return base ? this.sketchTarget(base) : { sketch: null, placement: { kind: 'base', axis, offset: 0 }, frame, body: null, name: AXIS_NAME[axis] };
   }
 
+  /** The flat things sketches go on (work planes, a tool's planes, pictures, the open page) that `ray` passes through, each with how far. */
+  private planesOn(ray: THREE.Ray): { w: SketchPlane; d: number }[] {
+    const planes: SketchPlane[] = [
+      ...this.view.workPlanes.map((w) => ({ ...w, placement: { kind: 'work', plane: w.id } as Target['placement'] })),
+      ...this.view.aidPlanes.flatMap((w) => (w.placement ? [{ ...w, placement: w.placement, aid: true }] : [])),
+      ...this.view.images.map((im) => ({ ...im, rect: [-im.w / 2, -im.h / 2, im.w / 2, im.h / 2] as SketchPlane['rect'], placement: { kind: 'image', image: im.id } as const })),
+      ...(this.view.sheet ? [{ id: this.view.sheet.id, name: 'the sheet', frame: BASE.xy, rect: [0, 0, this.view.sheet.w, this.view.sheet.h] as SketchPlane['rect'], placement: { kind: 'sheet', sheet: this.view.sheet.id } as const }] : []),
+    ];
+    return planes.flatMap((w) => {
+      const p = planeHit(ray, w.frame);
+      if (!p) return [];
+      const [u, v] = uvOf(w.frame, p);
+      return u >= w.rect[0] && u <= w.rect[2] && v >= w.rect[1] && v <= w.rect[3] ? [{ w, d: p.distanceTo(ray.origin) }] : [];
+    });
+  }
+
+  /**
+   * New sketch: every place under the pointer a sketch can go, nearest first (Tab steps through them): sketches with a
+   * shape there, work planes, the tool's planes, pictures, the body face in front.
+   */
+  private placesUnder(e: MouseEvent): { t: Target; aid?: string }[] {
+    const ray = this.view.ray(e);
+    const found: { t: Target; d: number; aid?: string }[] = [];
+    const hit = this.view.hit(e);
+    const placed = hit && hit.face!.normal.dot(ray.direction) < 0 ? this.view.placeOn(hit) : null;
+    if (placed) found.push({ t: { sketch: null, ...placed }, d: hit!.distance });
+    for (const s of this.view.sketches) {
+      const p = planeHit(ray, s.frame);
+      if (p && s.shapes.some((q) => inside(q, ...uvOf(s.frame, p)))) found.push({ t: this.sketchTarget(s), d: p.distanceTo(ray.origin) });
+    }
+    for (const { w, d } of this.planesOn(ray)) found.push({ t: { sketch: null, placement: w.placement, frame: w.frame, body: null, name: w.name }, d, ...(w.aid ? { aid: w.id } : {}) });
+    return found.sort((a, b) => a.d - b.d);
+  }
+
   /** The sketch with a shape under the pointer (inside it, or its outline within `px`), in front of any body; null: none. */
   private sketchUnder(e: MouseEvent, px = 10): ViewSketch | null {
     const ray = this.view.ray(e);
@@ -1309,10 +1340,46 @@ export class SketchTool implements Tool {
 
   /** New sketch's pick: a sketch's shape opens that sketch (`sketch` set); anywhere else a new one goes there (none). */
   private planeTarget(e: MouseEvent): Target | null {
+    return this.planePlace(e)?.t ?? null;
+  }
+
+  /** New sketch: where a click puts it (Tab: that many places under the pointer on, see `placesUnder`); `aid`: on that tool plane. */
+  private planePlace(e: MouseEvent): { t: Target; aid?: string } | null {
     const on = this.sketchUnder(e);
-    if (on) return this.sketchTarget(on);
-    const t = this.target(e);
-    return t && { ...t, sketch: null };
+    const t = on ? this.sketchTarget(on) : this.target(e);
+    const first = t && { t: on ? t : { ...t, sketch: null } };
+    const { n, x, y } = this.planeDepth;
+    if (!n || Math.hypot(e.clientX - x, e.clientY - y) > 4) return first;
+    const key = (p: { t: Target }) => p.t.sketch ?? JSON.stringify(p.t.placement);
+    const all = [...(first ? [first] : []), ...this.placesUnder(e)].filter((p, k, list) => list.findIndex((o) => key(o) === key(p)) === k);
+    return all.length ? all[((n % all.length) + all.length) % all.length] : null;
+  }
+
+  /** New sketch: Tab's count of places under the pointer looked past, while it stays near (x, y); `at`: its last move. */
+  private planeDepth = { n: 0, x: 0, y: 0 };
+  private planeAt: PointerEvent | null = null;
+
+  /** New sketch's keys: Tab / Shift Tab the next or previous place under the pointer, V hides it (a tool plane: for this run). */
+  private planeKey(e: KeyboardEvent): boolean {
+    const at = this.planeAt;
+    if (!at) return false;
+    if (pressed(e, 'cycle') || pressed(e, 'cycleBack')) {
+      const [d, step] = [this.planeDepth, pressed(e, 'cycle') ? 1 : -1];
+      this.planeDepth = { n: Math.hypot(at.clientX - d.x, at.clientY - d.y) > 4 ? step : d.n + step, x: at.clientX, y: at.clientY };
+    } else if (pressed(e, 'toggleVisible')) {
+      const p = this.planePlace(at);
+      if (!p) return true;
+      const pl = p.t.placement;
+      // the lit place not Tabbed to tells no tool plane: the one under the pointer it lies on
+      const aid = p.aid ?? (p.t.sketch ? undefined : this.placesUnder(at).find((o) => !o.t.sketch && JSON.stringify(o.t.placement) === JSON.stringify(pl))?.aid);
+      const id = aid ? null : (p.t.sketch ?? (pl.kind === 'work' ? pl.plane : pl.kind === 'image' ? pl.image : p.t.body));
+      if (aid) this.view.hideAidPlane(aid);
+      else if (id) this.host.hide(id);
+      else return true;
+      this.planeDepth.n = 0;
+    } else return false;
+    this.move(at);
+    return true;
   }
 
   private sketchTarget(s: ViewSketch): Target {
