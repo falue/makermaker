@@ -8088,8 +8088,8 @@ function dragFinish(body: string, feature: string, at: Vector3) {
 
 /**
  * How a face pushes or pulls `doc` by `mm` along its outward normal: an end face changes its extrusion's depth, a side
- * moves that side of its shape (in the sketch, if linked); values keep their expressions. Any other flat face gets a
- * Push / pull step. Null: a round face or a finish's.
+ * moves that side of its shape (in the sketch, if linked and no other body is made from that shape); values keep their
+ * expressions. Any other face gets a Push / pull step (round: a Diameter step). Null: a finish's face.
  */
 function facePull(doc: Doc, face: FaceItem): ((d: Doc, mm: number) => Doc) | null {
   const features = built.get(face.body);
@@ -8114,6 +8114,21 @@ function movedEdges(doc: Doc, i: number, at: V3, n: V3, mm: number, tol = 0.01):
   };
   const features = doc.bodies[i].features.map((f) => (f.type === 'finish' && typeof f.edges === 'object' ? { ...f, edges: { ...f.edges, pts: f.edges.pts.map(line) }, skip: f.skip.map(move) } : f));
   return setIn(doc, ['bodies', String(i), 'features'], features);
+}
+
+/** Whether a body but `doc.bodies[bi]` makes anything from shape `shape` of sketch `sketch` (linked copies share `bi`'s steps). */
+function shapeShared(doc: Doc, bi: number, sketch: string, shape: string): boolean {
+  const is = (s: { sketch: string; shape: string }) => s.sketch === sketch && s.shape === shape;
+  return doc.bodies.some(
+    (b, i) =>
+      i !== bi &&
+      b.features.some((f) => {
+        if (f.type === 'extrude' || f.type === 'revolve') return f.source.kind === 'sketch' && f.source.sketch === sketch && f.source.shapes.includes(shape);
+        if (f.type === 'loft') return f.sections.some(is);
+        if (f.type === 'sweep') return is(f.profile) || is(f.path);
+        return f.type === 'bulge' && f.on.kind === 'sketch' && f.on.sketch === sketch && f.on.shapes.includes(shape);
+      }),
+  );
 }
 
 /** A Diameter step for round face `round` (world) of a body placed at `pl`, at Ø `d` mm (0: a hole filled). */
@@ -8169,6 +8184,8 @@ function facePullOnly(doc: Doc, face: FaceItem, features: BuildFeature[] | undef
     return (d, mm) => setIn(d, [...featurePath, key], plus(value, mm0, k * mm * hit.rate));
   }
   const src = feature.source;
+  // a shape other bodies are made from too stays as it is: a step of this body's own
+  if (src.kind === 'sketch' && shapeShared(doc, bi, src.sketch, hit.shape)) return push();
   const k = src.kind === 'sketch' ? doc.sketches.findIndex((s) => s.id === src.sketch) : -1;
   const list = src.kind === 'sketch' ? (doc.sketches[k]?.shapes ?? []) : src.profiles;
   const j = list.findIndex((q) => q.id === hit.shape);
